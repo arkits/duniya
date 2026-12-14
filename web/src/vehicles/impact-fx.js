@@ -2,7 +2,9 @@
 // on its springs, flat tyres sagging a corner, smoke from a broken engine and
 // sparks off a fallen bike or a car grinding along a wall.
 //
-//   const fx = createImpactFx(scene);
+//   const fx = createImpactFx(scene, world?);   world: see panels.js
+//                                              stepPanels (fallen parts
+//                                              against walls and vehicles)
 //   fx.update(dt, { camera, active, speed });   once per frame, after physics
 //   fx.shake                                   0..1 camera shake for the
 //                                              player's vehicle
@@ -385,7 +387,7 @@ function paintOf(root) {
   return (root.userData.paintHex = best);
 }
 
-export function createImpactFx(scene) {
+export function createImpactFx(scene, world = null) {
   const sparks = sparkLayer(scene),
     debris = debrisLayer(scene),
     smoke = smokeLayer(scene);
@@ -673,7 +675,7 @@ export function createImpactFx(scene) {
         );
       fx.shake = Math.max(fx.shake, Math.min(0.18, scrape.speed / 80));
     }
-    stepPanels(dt);
+    stepPanels(dt, world);
     sparks.update(dt);
     debris.update(dt);
     smoke.update(dt);

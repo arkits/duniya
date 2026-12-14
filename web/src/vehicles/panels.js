@@ -18,10 +18,16 @@
 //                                  normal (nx, nz) into the body; save(mesh)
 //                                  is called before a mesh's geometry is
 //                                  first changed (damage.js keeps originals)
-//   stepPanels(dt)                 swing hanging panels, fly loose debris
+//   stepPanels(dt, world?)         swing hanging panels, fly loose debris.
+//                                  world = { clear(x, z, r), vehicles() }
+//                                  lets fallen parts bounce off static
+//                                  geometry (clear: is a circle free?) and
+//                                  get shoved by vehicles (roots, as the
+//                                  capsules collisions.js uses)
 //   clearPanels(root)              drop hanging panels and recesses (repair)
 
 import * as T from "three";
+import { closestSegments } from "../physics/rigid.js";
 
 const LOOSE = 0.45, // panel wear at which it hangs
   OFF = 0.85; // and at which it tears away
@@ -338,6 +344,8 @@ function tearOff(root, p, nx, nz) {
     floor: root.position.y,
     life: DEBRIS_LIFE,
     rest: false,
+    source: root,
+    age: 0,
   };
   debris.push(d);
   while (debris.length > MAX_DEBRIS) debris.shift().group.removeFromParent();
@@ -392,6 +400,7 @@ const q = new T.Quaternion(),
   box = new T.Box3(),
   box2 = new T.Box3();
 
+// World bounding box of a piece (left in `box`); returns its lowest point.
 function lowest(g) {
   g.updateWorldMatrix(false, true);
   box.makeEmpty();
@@ -402,9 +411,153 @@ function lowest(g) {
   return box.min.y;
 }
 
-export function stepPanels(dt) {
+// A fallen part as a flat capsule along its longer horizontal side.
+const THICK = 0.12;
+function capsuleOf(out) {
+  const { min, max } = box,
+    cx = (min.x + max.x) / 2,
+    cz = (min.z + max.z) / 2;
+  const sx = max.x - min.x,
+    sz = max.z - min.z;
+  const h = Math.max(0, Math.max(sx, sz) / 2 - THICK);
+  if (sx > sz) out.splice(0, 4, cx - h, cz, cx + h, cz);
+  else out.splice(0, 4, cx, cz - h, cx, cz + h);
+  out.top = max.y;
+  return out;
+}
+
+// Vehicle velocities from their motion between steps.
+const motion = new WeakMap();
+let stepCount = 0;
+function velocityOf(root, dt) {
+  let m = motion.get(root);
+  const { x, z } = root.position;
+  if (!m) motion.set(root, (m = { x, z, vx: 0, vz: 0, step: stepCount }));
+  if (m.step !== stepCount) {
+    const fresh = m.step === stepCount - 1;
+    m.vx = fresh ? (x - m.x) / dt : 0;
+    m.vz = fresh ? (z - m.z) / dt : 0;
+    m.x = x;
+    m.z = z;
+    m.step = stepCount;
+  }
+  return m;
+}
+
+const seg = [0, 0, 0, 0],
+  ends = [0, 0, 0, 0],
+  near = [0, 0, 0, 0];
+const ANGLES = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
+
+// Shoved by any vehicle overlapping it: pushed clear and, if the vehicle
+// moves into it, knocked along at the vehicle's speed (it is far lighter).
+function hitVehicles(d, world, dt) {
+  const g = d.group;
+  capsuleOf(seg);
+  const px = (seg[0] + seg[2]) / 2,
+    pz = (seg[1] + seg[3]) / 2;
+  for (const root of world.vehicles()) {
+    if (!root || root.visible === false) continue;
+    if (root === d.source && d.age < 0.4) continue;
+    const dx = root.position.x - px,
+      dz = root.position.z - pz;
+    if (dx * dx + dz * dz > 36) continue;
+    if (
+      Math.abs(root.position.y - d.floor) > 2 ||
+      seg.top < root.position.y - 0.2
+    )
+      continue;
+    const u = root.userData,
+      half = u.half ?? 1.19,
+      radius = u.bike ? 0.413 : 0.935,
+      yaw = root.rotation.y,
+      fx = -Math.sin(yaw) * half,
+      fz = -Math.cos(yaw) * half;
+    ends[0] = root.position.x - fx;
+    ends[1] = root.position.z - fz;
+    ends[2] = root.position.x + fx;
+    ends[3] = root.position.z + fz;
+    const dist = closestSegments(...seg, ...ends, near);
+    const reach = THICK + radius;
+    if (dist >= reach) continue;
+    let nx, nz;
+    if (dist > 1e-4) {
+      nx = (near[0] - near[2]) / dist;
+      nz = (near[1] - near[3]) / dist;
+    } else {
+      nx = px - root.position.x;
+      nz = pz - root.position.z;
+      const l = Math.hypot(nx, nz) || 1;
+      nx /= l;
+      nz /= l;
+    }
+    // Out of the body...
+    const depth = reach - dist;
+    g.position.x += nx * depth;
+    g.position.z += nz * depth;
+    // ...and away at the speed it was struck.
+    const car = velocityOf(root, dt);
+    const rvx = d.vx - car.vx,
+      rvz = d.vz - car.vz,
+      vn = rvx * nx + rvz * nz;
+    if (vn < 0) {
+      d.vx -= 1.35 * vn * nx;
+      d.vz -= 1.35 * vn * nz;
+      // Driven over or punted: it lifts and tumbles.
+      const kick = Math.min(4, -vn * 0.35);
+      d.vy = Math.max(d.vy, kick);
+      d.wx += (Math.random() - 0.5) * kick * 4;
+      d.wy += (Math.random() - 0.5) * kick * 3;
+      d.wz += (Math.random() - 0.5) * kick * 4;
+      if (-vn > 0.3) d.rest = false;
+    }
+  }
+}
+
+// Bounce off static geometry: undo the step, reflect off the wall normal.
+function hitWalls(d, world, ox, oz) {
+  capsuleOf(seg);
+  const clear = (x, z) =>
+    world.clear(seg[0] + x, seg[1] + z, THICK) &&
+    world.clear(seg[2] + x, seg[3] + z, THICK) &&
+    world.clear((seg[0] + seg[2]) / 2 + x, (seg[1] + seg[3]) / 2 + z, THICK);
+  if (clear(0, 0)) return;
+  const g = d.group;
+  // Outward normal: the directions nearby that are free.
+  let nx = 0,
+    nz = 0;
+  for (const a of ANGLES) {
+    const sx = Math.sin(a),
+      sz = Math.cos(a);
+    if (clear(sx * 0.3, sz * 0.3)) {
+      nx += sx;
+      nz += sz;
+    }
+  }
+  const l = Math.hypot(nx, nz);
+  g.position.x = ox;
+  g.position.z = oz;
+  if (l < 1e-6) {
+    d.vx = d.vz = 0;
+    return;
+  }
+  nx /= l;
+  nz /= l;
+  const vn = d.vx * nx + d.vz * nz;
+  if (vn < 0) {
+    d.vx -= 1.3 * vn * nx;
+    d.vz -= 1.3 * vn * nz;
+    // Scrape along the wall and spin off it.
+    d.vx *= 0.7;
+    d.vz *= 0.7;
+    d.wy += (Math.random() - 0.5) * Math.abs(vn) * 3;
+  }
+}
+
+export function stepPanels(dt, world = null) {
   if (!(dt > 0)) return;
   dt = Math.min(dt, 0.05);
+  stepCount++;
   for (const p of hanging) {
     const root = p.root;
     if (!p.piece || !root.parent) {
@@ -460,8 +613,15 @@ export function stepPanels(dt) {
       continue;
     }
     if (d.life < 2) g.scale.setScalar(Math.max(0.01, d.life / 2));
+    d.age += dt;
+    if (world?.vehicles) {
+      lowest(g);
+      hitVehicles(d, world, dt);
+    }
     if (d.rest) continue;
     d.vy -= GRAVITY * dt;
+    const ox = g.position.x,
+      oz = g.position.z;
     g.position.x += d.vx * dt;
     g.position.y += d.vy * dt;
     g.position.z += d.vz * dt;
@@ -469,6 +629,7 @@ export function stepPanels(dt) {
     g.quaternion.premultiply(q);
     // Lowest point of the piece against the road.
     const under = d.floor + 0.01 - lowest(g);
+    if (world?.clear && box.min.y < d.floor + 2.5) hitWalls(d, world, ox, oz);
     if (under > 0) {
       g.position.y += under;
       if (d.vy < 0) d.vy *= -0.25;

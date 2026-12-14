@@ -69,3 +69,55 @@ test("a side hit opens the door on that side only", () => {
   // Its rear edge swings out to the left.
   assert.ok(door.piece.rotation.y < -0.05, "ajar " + door.piece.rotation.y);
 });
+
+// Tear a front bumper off and let it settle; returns the debris record.
+function fallenBumper() {
+  const { scene, car } = sedan();
+  damageVehicle(car, 10, 0, 1);
+  damageVehicle(car, 15, 0, 1);
+  const d = _state.debris.at(-1);
+  for (let i = 0; i < 400 && !d.rest; i++) stepPanels(1 / 60);
+  return { scene, car, d };
+}
+
+test("a fallen part bounces off a wall instead of passing through it", () => {
+  const { d } = fallenBumper();
+  const wallX = new Box3().setFromObject(d.group).max.x + 0.6;
+  const world = {
+    clear: (x, z, r) => x + r < wallX,
+    vehicles: () => [],
+  };
+  d.rest = false;
+  d.vx = 6;
+  d.vz = 0;
+  d.vy = 2;
+  d.wx = d.wy = d.wz = 0;
+  const box = new Box3();
+  let back = 0;
+  for (let i = 0; i < 120; i++) {
+    stepPanels(1 / 60, world);
+    back = Math.min(back, d.vx);
+    box.setFromObject(d.group);
+    assert.ok(box.max.x < wallX + 0.25, "through the wall: " + box.max.x);
+  }
+  assert.ok(back < -1, "bounced back: " + back);
+});
+
+test("a car driving into a fallen part shoves it along", () => {
+  const { d } = fallenBumper();
+  const start = d.group.position.clone();
+  const truck = new Group();
+  truck.userData.half = 1.19;
+  // Approach along +X from 4 m away at 8 m/s, nose first (yaw -π/2).
+  truck.rotation.y = -Math.PI / 2;
+  truck.position.set(start.x - 4, 0, start.z);
+  const world = { clear: () => true, vehicles: () => [truck] };
+  for (let i = 0; i < 60; i++) {
+    truck.position.x += 8 / 60;
+    stepPanels(1 / 60, world);
+  }
+  assert.ok(
+    d.group.position.x > start.x + 1.5,
+    "pushed ahead: " + (d.group.position.x - start.x),
+  );
+});

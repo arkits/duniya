@@ -1007,7 +1007,14 @@ const physics = createPhysics({
   footClear: clearOnFoot,
 });
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
-const crashFx = createImpactFx(scene);
+const crashFx = createImpactFx(scene, {
+  // Fallen bumpers and doors bounce off what cars collide with.
+  clear: (x, z, r) => coast.clear({ x, z }, r, true),
+  *vehicles() {
+    yield* cars;
+    for (const t of movers) if (t?.live !== false) yield t.root;
+  },
+});
 const drawDamage = createDamageHud($("damage"));
 stage("Waking the commuters");
 const fort = {
