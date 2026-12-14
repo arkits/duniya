@@ -18,6 +18,7 @@ import { createGait } from "./player/gait.js";
 import { createLocomotion, overlapsVehicle } from "./player/locomotion.js";
 import { createJump } from "./player/jump.js";
 import { createChaseCamera } from "./player/camera.js";
+import { createFirstPerson } from "./player/firstperson.js";
 import { groundHeight, solidAt, furnitureHeight } from "./world/grounding.js";
 import { waterfront, locationAt } from "./world/coast.js";
 import { makeRoadClear } from "./vehicles/collisions.js";
@@ -578,6 +579,12 @@ const chase = createChaseCamera(camera, {
   posts,
   walking: { height: 1.445, dist: 3.51 },
 });
+const firstPerson = createFirstPerson(camera);
+// Chase-camera pitch limits; first person may look further up and down.
+const clampPitch = (v) =>
+  firstPerson.on
+    ? T.MathUtils.clamp(v, -1.2, 1.25)
+    : T.MathUtils.clamp(v, -0.065, 0.85);
 const roadClear = makeRoadClear({
   cars,
   traffic: movers,
@@ -753,6 +760,10 @@ onkeydown = (e) => {
     changePlayer().finally(() => (switching = false));
   }
   if (e.code === "KeyG" && !active && !currentArena) jump.wave();
+  if (e.code === "KeyV" && !currentArena) {
+    firstPerson.toggle();
+    pitch = clampPitch(pitch);
+  }
   if (e.code === "Space" && !active) {
     e.preventDefault();
     jump.request();
@@ -796,7 +807,7 @@ onblur = () => {
   drag = false;
 };
 renderer.domElement.addEventListener("wheel", (e) => {
-  if (active || e.ctrlKey || !e.deltaY) return;
+  if (active || firstPerson.on || e.ctrlKey || !e.deltaY) return;
   const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
   chase.zoomBy((-e.deltaY * unit) / 500);
 });
@@ -805,7 +816,7 @@ onpointerup = () => (drag = false);
 onpointermove = (e) => {
   if (drag) {
     yaw -= e.movementX * 0.005;
-    pitch = T.MathUtils.clamp(pitch + e.movementY * 0.004, -0.065, 0.85);
+    pitch = clampPitch(pitch + e.movementY * 0.004);
     lookTime = 1.2;
   }
 };
@@ -862,7 +873,8 @@ function pinPrompt(el, car) {
   el.style.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - h - 8)}px)`;
 }
 function hud(pos) {
-  const hint = active ? "Exit" : nearest ? "Drive" : "";
+  const hint =
+    (active ? "Exit" : nearest ? "Drive" : "") + (firstPerson.on ? "1p" : "");
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
     $("keys").innerHTML = [
@@ -876,7 +888,10 @@ function hud(pos) {
           ]
         : []),
       ["Drag", "Look"],
-      ...(!active ? [["Wheel", "Zoom"]] : []),
+      ...(!active && !firstPerson.on ? [["Wheel", "Zoom"]] : []),
+      ...(!currentArena
+        ? [["V", firstPerson.on ? "Third person" : "First person"]]
+        : []),
       ...(active ? [["E", "Exit"]] : []),
       ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
     ]
@@ -1074,6 +1089,13 @@ function frame(now) {
         clearOnFoot,
         !!currentArena,
       );
+    if (firstPerson.on && !physics.busy(player.root))
+      player.root.rotation.y +=
+        Math.atan2(
+          Math.sin(yaw + pi - player.root.rotation.y),
+          Math.cos(yaw + pi - player.root.rotation.y),
+        ) *
+        (1 - Math.exp(-12 * dt));
     player.update(dt, distance, jump.airborne);
     jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
     nearest = null;
@@ -1125,7 +1147,7 @@ function frame(now) {
   }
   const offset = T.MathUtils.damp(
     camera.view?.offsetX ?? innerWidth * 0.072,
-    active ? 0 : innerWidth * 0.072,
+    active || firstPerson.on ? 0 : innerWidth * 0.072,
     6,
     dt,
   );
@@ -1138,6 +1160,14 @@ function frame(now) {
     innerHeight,
   );
   chase.update({ dt, pos, active, yaw, pitch, speed });
+  firstPerson.update({
+    dt,
+    yaw,
+    pitch,
+    active,
+    root: player.root,
+    enabled: !currentArena,
+  });
   updateCrowd(dt, pos, camera.position, camera, !!active);
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);

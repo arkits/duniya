@@ -1,0 +1,185 @@
+// First-person view layered over the chase camera.
+//
+// The chase camera runs every frame as usual; this then blends its pose
+// toward an eye point at the player's (or rider's) head, so toggling glides
+// the camera in along the boom and back out again. The look direction is the
+// reverse of the chase boom, so yaw/pitch drive both views the same way.
+// While the eye is inside the head, that head (and a rider's helmet) is
+// collapsed so its back faces never fill the screen.
+
+import * as T from "three";
+
+const DURATION = 0.5; // seconds for a full move in or out
+const FP_FOV = 72; // vertical; the chase camera's ~50 feels zoomed in first person
+const ray = new T.Raycaster(),
+  down = new T.Vector3();
+
+/**
+ * Hood camera for a car without a rider rig (the car bodies are shells with
+ * no cabin): probe the roofline down the centre from the nose, find where
+ * the bonnet meets the windscreen and sit just above the bonnet there. A
+ * flat-fronted van has no bonnet, so the eye rides above its front roof edge.
+ * Vehicles face local -z. Measured once per car, in car space.
+ */
+function hoodEye(car) {
+  if (car.userData.hoodEye) return car.userData.hoodEye;
+  car.updateWorldMatrix(true, true);
+  const solid = [];
+  car.traverseVisible((o) => {
+    if (o.isMesh && !o.material.transparent) solid.push(o);
+  });
+  const toLocal = car.matrixWorld.clone().invert(),
+    box = new T.Box3(),
+    part = new T.Box3();
+  for (const o of solid) {
+    o.geometry.computeBoundingBox();
+    box.union(
+      part
+        .copy(o.geometry.boundingBox)
+        .applyMatrix4(new T.Matrix4().multiplyMatrices(toLocal, o.matrixWorld)),
+    );
+  }
+  down
+    .set(0, -1, 0)
+    .applyQuaternion(car.getWorldQuaternion(new T.Quaternion()));
+  const heightAt = (z) => {
+    ray.set(car.localToWorld(new T.Vector3(0, box.max.y + 1, z)), down);
+    const hit = ray.intersectObjects(solid, false)[0];
+    return hit ? car.worldToLocal(hit.point.clone()).y : null;
+  };
+  // Centre-line roof profile from the nose back to mid-car. The bumper and
+  // bonnet rise from the nose; the windscreen base is the next place the
+  // profile climbs steeply (over 12 cm across two samples).
+  const front = box.min.z,
+    profile = [];
+  for (let z = front + 0.05; z < 0; z += 0.08) {
+    const h = heightAt(z);
+    if (h != null) profile.push({ z, h });
+  }
+  const roof = Math.max(...profile.map((s) => s.h), 0.5);
+  const screen = profile.find(
+    (s, i) => i >= 2 && s.z > front + 0.3 && s.h - profile[i - 2].h > 0.12,
+  );
+  let eye;
+  if (screen) {
+    const at = Math.max(front + 0.35, screen.z - 0.3);
+    eye = new T.Vector3(0, (heightAt(at) ?? screen.h) + 0.36, at);
+  } else eye = new T.Vector3(0, roof + 0.3, front + 0.3);
+  return (car.userData.hoodEye = eye);
+}
+
+const ease = (t) => t * t * (3 - 2 * t);
+
+export function createFirstPerson(camera) {
+  let on = false,
+    blend = 0;
+  const hidden = [],
+    chasePos = new T.Vector3(),
+    chaseQ = new T.Quaternion(),
+    fpQ = new T.Quaternion(),
+    eye = new T.Vector3(),
+    forward = new T.Vector3(),
+    flat = new T.Vector3(),
+    look = new T.Vector3();
+
+  function restore() {
+    for (const [o, prop, value] of hidden.splice(0))
+      if (prop === "scale") o.scale.setScalar(value);
+      else o.visible = value;
+  }
+  function collapse(bone) {
+    if (!bone) return;
+    hidden.push([bone, "scale", 1]);
+    bone.scale.setScalar(1e-3);
+  }
+  function hide(o) {
+    hidden.push([o, "visible", o.visible]);
+    o.visible = false;
+  }
+
+  /** Eye in world space: head bone of the rider/player, else a car seat. */
+  function eyePoint(active, root) {
+    const rider = active?.getObjectByName("Rider");
+    const head = active
+      ? rider?.getObjectByName("Head")
+      : root.getObjectByName("Head");
+    flat.set(forward.x, 0, forward.z).normalize();
+    if (head) {
+      head.updateWorldMatrix(true, false);
+      return {
+        point: head
+          .getWorldPosition(eye)
+          .addScaledVector(flat, 0.11)
+          .setY(eye.y + 0.09),
+        head,
+        rider,
+      };
+    }
+    active.updateWorldMatrix(true, false);
+    return {
+      point: active.localToWorld(eye.copy(hoodEye(active))),
+      head: null,
+      rider,
+    };
+  }
+
+  /** Call right after the chase camera has posed `camera` for this frame. */
+  function update({ dt, yaw, pitch, active, root, enabled = true }) {
+    restore();
+    const target = on && enabled ? 1 : 0;
+    blend = T.MathUtils.clamp(
+      blend + Math.sign(target - blend) * (dt / DURATION),
+      0,
+      1,
+    );
+    const t = ease(blend);
+    camera.zoom =
+      1 +
+      (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) /
+        Math.tan(T.MathUtils.degToRad(FP_FOV / 2)) -
+        1) *
+        t;
+    camera.updateProjectionMatrix();
+    if (t === 0) return 0;
+
+    // Look along the reverse of the chase boom.
+    forward.set(
+      -Math.sin(yaw) * Math.cos(pitch),
+      -Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
+    );
+    const { point, head, rider } = eyePoint(active, root);
+    chasePos.copy(camera.position);
+    chaseQ.copy(camera.quaternion);
+    camera.position.copy(point);
+    camera.lookAt(look.copy(point).add(forward));
+    fpQ.copy(camera.quaternion);
+    camera.position.lerpVectors(chasePos, point, t);
+    // Arc over the cabin so the glide into a car never passes through it.
+    if (active && !rider) camera.position.y += 4 * t * (1 - t) * 0.9;
+    camera.quaternion.slerpQuaternions(chaseQ, fpQ, t);
+
+    // Only once the lens is about to enter the head, so the glide in never
+    // shows a headless body.
+    if (camera.position.distanceToSquared(point) < 0.35 ** 2) {
+      collapse(head);
+      // The riding helmet and anything else beside the body sits on the head.
+      if (rider) for (const o of rider.children.slice(1)) hide(o);
+    }
+    return t;
+  }
+
+  return {
+    update,
+    toggle() {
+      on = !on;
+      return on;
+    },
+    get on() {
+      return on;
+    },
+    get blend() {
+      return blend;
+    },
+  };
+}
