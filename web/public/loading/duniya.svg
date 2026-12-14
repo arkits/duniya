@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 468 260">
+  <title>Duniya Mumbai</title>
+  <defs>
+    <g id="duniya" fill-rule="evenodd">
+      <path d="M0 0H49Q78 0 78 29V83Q78 112 49 112H0ZM32 24V88H39Q46 88 46 80V32Q46 24 39 24Z"/>
+      <path d="M83 0H115V81Q115 89 122 89T129 81V0H161V83Q161 114 122 114T83 83Z"/>
+      <path d="M166 112V0H197L218 53V0H246V112H216L194 60V112Z"/>
+      <path d="M251 0H283V112H251Z"/>
+      <path d="M286 0H319L329 43L339 0H371L345 72V112H313V72Z"/>
+      <path d="M350 112L374 0H420L441 112H408L405 93H385L382 112ZM388 70H402L395 25Z"/>
+    </g>
+    <g id="mumbai" fill-rule="evenodd">
+      <path d="M0 72Q9 37 33 6L46 2L42 45Q59 17 81 0L91 4Q69 38 66 75L51 80Q51 57 66 25Q50 44 36 68L27 66L30 30Q15 53 12 76Z"/>
+      <path d="M84 32L98 30Q83 63 89 62Q97 61 113 31L126 30Q111 62 116 61L131 48L129 58Q106 85 103 63Q84 82 77 69Q73 60 84 32Z"/>
+      <path d="M121 71L138 31L150 29L145 43Q174 13 168 42Q202 10 189 48Q178 75 201 49L200 59Q169 89 174 58L180 41Q169 49 159 71L147 72L158 42Q145 53 134 72Z"/>
+      <path d="M195 58Q202 29 224 1L236 0Q230 18 212 40Q242 17 232 48Q227 64 209 72Q189 78 195 58ZM207 63Q217 60 222 43Q209 49 207 63Z"/>
+      <path d="M259 33L263 29L274 30Q256 77 277 49V59Q256 83 252 65Q229 83 230 62Q232 45 247 34Q254 29 259 33ZM242 62Q251 58 258 40Q248 43 242 62Z"/>
+      <path d="M282 32L296 30Q272 80 310 47Q306 61 289 71Q259 82 282 32ZM289 24L296 10L310 8L301 23Z"/>
+      <path d="M39 94Q146 66 285 78L263 82L286 84Q172 81 56 102Z"/>
+    </g>
+  </defs>
+  <g transform="translate(23 46) rotate(-4) skewX(-9)" stroke-linejoin="round">
+    <g fill="#090909" stroke="#090909" stroke-width="16">
+      <use href="#duniya" y="8"/>
+      <use href="#duniya"/>
+    </g>
+    <use href="#duniya" fill="#fffbee"/>
+    <g transform="translate(127 111) rotate(-3)">
+      <use href="#mumbai" y="3" fill="#090909" stroke="#090909" stroke-width="11"/>
+      <use href="#mumbai" fill="#ffbc26"/>
+    </g>
+  </g>
+</svg>

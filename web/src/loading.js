@@ -1,32 +1,25 @@
-// Drives the #load screen in index.html: a fare meter that ticks up as the
-// city's assets arrive, and a status line naming the stage in progress.
-// The screen is plain DOM + CSS so it keeps animating while world
-// generation blocks the main thread between awaits.
+// Reserve the last few percent for the first rendered frame.
 const EXPECTED = 18; // promises main.js tracks before the first frame
 const el = (id) => document.getElementById(id);
 let done = 0,
   finished = false;
 
-function paint() {
-  const p = Math.min(done / EXPECTED, 0.97);
-  el("load")?.style.setProperty("--p", p.toFixed(3));
-  const fare = el("load-fare");
-  if (fare) fare.textContent = String(Math.round(p * 100)).padStart(3, "0");
+function paint(progress) {
+  const load = el("load");
+  if (!load) return;
+  load.style.setProperty("--p", progress);
+  el("load-percent").textContent = Math.round(progress * 100) + "%";
 }
 
 export function stage(text) {
-  const s = el("load-stage");
-  if (!s || finished) return;
-  s.textContent = text;
-  s.classList.remove("tick");
-  void s.offsetWidth; // restart the fade-in
-  s.classList.add("tick");
+  const status = el("load-stage");
+  if (status && !finished) status.textContent = text;
 }
 
 export function track(promise) {
   return Promise.resolve(promise).then((v) => {
     done++;
-    paint();
+    paint(Math.min(done / EXPECTED, 0.97));
     return v;
   });
 }
@@ -37,17 +30,16 @@ export function finishLoading() {
   finished = true;
   const load = el("load");
   if (!load) return;
-  load.style.setProperty("--p", "1");
-  el("load-fare").textContent = "100";
+  paint(1);
   load.classList.add("done");
-  setTimeout(() => load.remove(), 1100);
+  setTimeout(() => load.remove(), 900);
 }
 
 function fail() {
   const load = el("load");
   if (!load || finished) return;
   load.classList.add("failed");
-  el("load-stage").textContent = "Traffic jam. Refresh to try again.";
+  stage("Traffic jam. Refresh to try again.");
 }
 addEventListener("error", fail);
 addEventListener("unhandledrejection", fail);
