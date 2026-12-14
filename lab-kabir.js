@@ -3,6 +3,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { dressPlayer } from "./wardrobe.js";
 
 /**
  * Generic world-space rest-pose retarget (no per-bone hacks). Both rigs must be in their bind/rest
@@ -12,7 +13,12 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
  * where W = world-space rest rotation. The Hips position track is re-expressed in the target
  * parent's space and scaled by the ratio of world-space hip heights.
  */
-export function retargetClip(clip, sourceRoot, targetRoot, prefix = "mixamorig") {
+export function retargetClip(
+  clip,
+  sourceRoot,
+  targetRoot,
+  prefix = "mixamorig",
+) {
   sourceRoot.updateMatrixWorld(true);
   targetRoot.updateMatrixWorld(true);
   const wq = (o) => o.getWorldQuaternion(new T.Quaternion());
@@ -20,9 +26,12 @@ export function retargetClip(clip, sourceRoot, targetRoot, prefix = "mixamorig")
   const tracks = [];
   for (const track of clip.tracks) {
     const dot = track.name.lastIndexOf(".");
-    const srcName = track.name.slice(0, dot), prop = track.name.slice(dot + 1);
+    const srcName = track.name.slice(0, dot),
+      prop = track.name.slice(dot + 1);
     const a = sourceRoot.getObjectByName(srcName);
-    const b = targetRoot.getObjectByName(srcName.replace(prefix, "").replace(/^:/, ""));
+    const b = targetRoot.getObjectByName(
+      srcName.replace(prefix, "").replace(/^:/, ""),
+    );
     if (!a || !b || !b.isBone) continue;
     if (prop === "quaternion") {
       const left = wq(b.parent).invert().multiply(wq(a.parent));
@@ -31,7 +40,11 @@ export function retargetClip(clip, sourceRoot, targetRoot, prefix = "mixamorig")
       t.name = b.name + ".quaternion";
       const q = new T.Quaternion();
       for (let i = 0; i < t.values.length; i += 4)
-        q.fromArray(t.values, i).premultiply(left).multiply(right).normalize().toArray(t.values, i);
+        q.fromArray(t.values, i)
+          .premultiply(left)
+          .multiply(right)
+          .normalize()
+          .toArray(t.values, i);
       tracks.push(t);
     } else if (prop === "position" && /Hips$/.test(srcName)) {
       const ratio = wp(b).y / wp(a).y;
@@ -41,7 +54,11 @@ export function retargetClip(clip, sourceRoot, targetRoot, prefix = "mixamorig")
       t.name = b.name + ".position";
       const d = new T.Vector3();
       for (let i = 0; i < t.values.length; i += 3) {
-        d.fromArray(t.values, i).sub(a.position).applyMatrix3(sp).multiplyScalar(ratio).applyMatrix3(tp);
+        d.fromArray(t.values, i)
+          .sub(a.position)
+          .applyMatrix3(sp)
+          .multiplyScalar(ratio)
+          .applyMatrix3(tp);
         d.add(b.position).toArray(t.values, i);
       }
       tracks.push(t);
@@ -51,7 +68,10 @@ export function retargetClip(clip, sourceRoot, targetRoot, prefix = "mixamorig")
 }
 
 const P = new URLSearchParams(location.search);
-const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new T.WebGLRenderer({
+  antialias: true,
+  preserveDrawingBuffer: true,
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = T.SRGBColorSpace;
@@ -69,7 +89,14 @@ const sun = new T.DirectionalLight(0xffe0b0, 3.1);
 sun.position.set(-3, 5, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2.5, bottom: -0.5, near: 0.5, far: 15 });
+Object.assign(sun.shadow.camera, {
+  left: -2,
+  right: 2,
+  top: 2.5,
+  bottom: -0.5,
+  near: 0.5,
+  far: 15,
+});
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 scene.add(sun);
@@ -81,7 +108,10 @@ const tex = new T.TextureLoader().load("/asphalt.jpg", (t) => {
   t.repeat.set(8, 8);
   t.colorSpace = T.SRGBColorSpace;
 });
-const ground = new T.Mesh(new T.PlaneGeometry(30, 30), new T.MeshStandardMaterial({ map: tex, roughness: 0.92 }));
+const ground = new T.Mesh(
+  new T.PlaneGeometry(30, 30),
+  new T.MeshStandardMaterial({ map: tex, roughness: 0.92 }),
+);
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
@@ -89,16 +119,54 @@ scene.add(ground);
 const camera = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
 const controls = new OrbitControls(camera, renderer.domElement);
 const VIEWS = {
-  front: [[0, 1.0, 4.4], [0, 0.92, 0]],
-  back: [[0, 1.0, -4.4], [0, 0.92, 0]],
-  side: [[4.4, 1.0, 0], [0, 0.92, 0]],
-  q: [[2.6, 1.2, 3.4], [0, 0.92, 0]],
-  wide: [[-0.5, 1.0, 6.5], [-0.5, 0.92, 0]],
-  upper: [[1.5, 1.35, 1.5], [0, 1.15, 0]],
-  upperb: [[-1.4, 1.3, -1.6], [0, 1.1, 0]],
-  legs: [[1.6, 0.6, 1.2], [0, 0.45, 0]],
-  face: [[0, 1.62, 0.85], [0, 1.6, 0]],
-  facel: [[0.55, 1.62, 0.65], [0, 1.6, 0]],
+  front: [
+    [0, 1.0, 4.4],
+    [0, 0.92, 0],
+  ],
+  back: [
+    [0, 1.0, -4.4],
+    [0, 0.92, 0],
+  ],
+  side: [
+    [4.4, 1.0, 0],
+    [0, 0.92, 0],
+  ],
+  q: [
+    [2.6, 1.2, 3.4],
+    [0, 0.92, 0],
+  ],
+  wide: [
+    [-0.5, 1.0, 6.5],
+    [-0.5, 0.92, 0],
+  ],
+  upper: [
+    [1.5, 1.35, 1.5],
+    [0, 1.15, 0],
+  ],
+  upperb: [
+    [-1.4, 1.3, -1.6],
+    [0, 1.1, 0],
+  ],
+  legs: [
+    [1.6, 0.6, 1.2],
+    [0, 0.45, 0],
+  ],
+  bag: [
+    [-0.5, 1.25, -0.85],
+    [-0.07, 1.08, -0.1],
+  ],
+  boots: [
+    [0.7, 0.25, 0.9],
+    [0, 0.08, 0],
+  ],
+  face: [
+    [0, 1.62, 0.85],
+    [0, 1.6, 0],
+  ],
+  facel: [
+    [0.55, 1.62, 0.65],
+    [0, 1.6, 0],
+  ],
 };
 function setView(v) {
   const [p, t] = VIEWS[v] || VIEWS.front;
@@ -114,15 +182,30 @@ addEventListener("resize", () => {
 });
 
 const loader = new GLTFLoader();
-const [kabir, bot] = await Promise.all([loader.loadAsync("/kabir.glb"), loader.loadAsync("/Xbot.glb")]);
+const [kabir, bot, ...textiles] = await Promise.all([
+  loader.loadAsync("/kabir.glb"),
+  loader.loadAsync("/Xbot.glb"),
+  ...["trucker", "jeans", "leather"].map((n) =>
+    new T.TextureLoader().loadAsync("/" + n + ".jpg"),
+  ),
+]);
+for (const t of textiles) {
+  t.colorSpace = T.SRGBColorSpace;
+  t.wrapS = t.wrapT = T.MirroredRepeatWrapping;
+  t.anisotropy = 8;
+}
 const root = kabir.scene;
+// Same garment shaders and body scale as the game (skip with ?raw).
+if (!P.has("raw")) dressPlayer(root, textiles);
 let tris = 0;
 const mats = new Set();
 root.traverse((o) => {
   if (!o.isMesh) return;
   o.castShadow = o.receiveShadow = true;
   o.frustumCulled = false;
-  tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+  tris += o.geometry.index
+    ? o.geometry.index.count / 3
+    : o.geometry.attributes.position.count / 3;
   mats.add(o.material.name);
   if (P.has("nonormal")) o.material.normalMap = null;
   if (P.has("flat")) o.material.map = null;
@@ -190,11 +273,16 @@ renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
     mixer.update(dt);
     if (botMixer) botMixer.update(dt);
-  }
-  else root.position.z = 0;
+  } else root.position.z = 0;
   // keep walking/running in place for inspection
   const hips = root.getObjectByName("Hips");
   if (hips && freeze === null && anim !== "idle") hips.position.z = 0;
   renderer.render(scene, camera);
 });
-window.__kabir = { ready: true, tris, materials: [...mats], height: size.y, clips: Object.keys(clips) };
+window.__kabir = {
+  ready: true,
+  tris,
+  materials: [...mats],
+  height: size.y,
+  clips: Object.keys(clips),
+};

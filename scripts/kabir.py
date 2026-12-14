@@ -227,6 +227,10 @@ bm=bmesh.new(); bm.from_mesh(front.data)
 def wopen(z): return W0+(W1-W0)*(z-Z0)/(Z1-Z0)
 dead=[f for f in bm.faces if abs(f.calc_center_median().x)<wopen(f.calc_center_median().z) and f.calc_center_median().y<0.0]
 bmesh.ops.delete(bm,geom=dead,context='FACES')
+# straighten the opening: whole faces were removed, so pull the ragged boundary onto the cut line
+for v in bm.verts:
+    if v.is_boundary and v.co.y<0 and HEM+0.004<v.co.z<1.415 and abs(v.co.x)<wopen(v.co.z)+0.03:
+        v.co.x=math.copysign(wopen(v.co.z),v.co.x)
 bm.to_mesh(front.data); bm.free()
 bm=bmesh.new(); bm.from_mesh(front.data)
 bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.calc_center_median().z>1.425 and abs(f.calc_center_median().x)<0.125],context='FACES')
@@ -347,13 +351,13 @@ for s,side in ((1,'Left'),(-1,'Right')):
 if STAGE=='trim': raise SystemExit
 
 # ---------- 6. boots: shoe shell + leather shaft up under the jeans ----------
-for v in shoes.data.vertices:      # chunkier, taller boot upper; slightly thicker sole
+for v in shoes.data.vertices:      # chunkier, taller boot upper (ankle height under the jeans); thicker lug sole
     c=v.co; s_=1 if c.x>0 else -1
     cx=s_*0.155
-    k=1.06
+    k=1.09
     c.x=cx+(c.x-cx)*k; c.y=-0.03+(c.y+0.03)*1.03
-    if c.z>0.055: c.z+= (c.z-0.055)*0.55
-    c.z*=1.04
+    if c.z>0.055: c.z+= (c.z-0.055)*1.1
+    c.z*=1.1
 shafts=[]
 for s,side in ((1,'Left'),(-1,'Right')):
     knee=bone(side+'Leg'); ank=bone(side+'Foot')
@@ -401,9 +405,64 @@ def catmull(pts,n):
             t=k/n
             out.append(0.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t*t+(-p0+3*p1-3*p2+p3)*t**3))
     out.append(pts[-1]); return out
-# strap: right hip (front) -> across chest -> over the left shoulder -> down the back -> pouch on the back-right hip
-SP=[(-0.215,0.05,0.975),(-0.195,-0.02,0.978),(-0.165,-0.07,0.99),(-0.125,-0.11,1.05),(-0.05,-0.13,1.16),(0.03,-0.13,1.27),(0.092,-0.11,1.36),(0.128,-0.06,1.43),
-    (0.13,0.0,1.465),(0.125,0.07,1.43),(0.09,0.125,1.35),(0.02,0.14,1.24),(-0.05,0.15,1.12),(-0.085,0.17,1.04)]
+# Sling bag worn on the back: a banana-shaped leather pouch lies diagonally across the lower back, from
+# the spine down to the right flank. Its strap leaves the upper end, rises over the left shoulder,
+# crosses the chest and wraps round the right flank into the lower end (character sheet back + front).
+def back_hit(x,z):
+    h=shell.ray_cast(Vector((x,0.6,z)),Vector((0,-1,0)),1.0)
+    return h[0] if h[0] is not None else None
+# The jacket's back is folded and stops at the hem, so ray-cast drapes crumple. Instead the bag rests on
+# a smooth elliptic cylinder fitted to the jacket's back between the shoulder blades and the hem.
+_tv=[v.co for v in jacket.data.vertices if 1.04<v.co.z<1.2 and abs(v.co.x)<0.3]
+ELL_A=max(abs(v.x) for v in _tv)+0.004
+ELL_Y0=sum(v.y for v in _tv if abs(v.x)>ELL_A-0.02)/max(1,len([v for v in _tv if abs(v.x)>ELL_A-0.02]))
+ELL_B=max(back_hit(0,zz).y for zz in (1.05,1.1,1.15,1.2) if back_hit(0,zz) is not None)-ELL_Y0+0.004
+print('INFO bag ellipse',round(ELL_A,3),round(ELL_Y0,3),round(ELL_B,3))
+_arc=[(0.0,0.0)]
+for k in range(1,400):
+    f0=(k-1)/399*1.45; f1=k/399*1.45
+    d=math.hypot(ELL_A*(math.sin(f1)-math.sin(f0)),ELL_B*(math.cos(f1)-math.cos(f0)))
+    _arc.append((f1,_arc[-1][1]+d))
+def back_frame(x,z):
+    """x is read as arc length across the back from the spine; returns the point and outward normal."""
+    sx=1 if x>=0 else -1; L=abs(x)
+    f=next((fa for fa,la in _arc if la>=L),_arc[-1][0])
+    p=Vector((sx*ELL_A*math.sin(f),ELL_Y0+ELL_B*math.cos(f),z))
+    n=Vector((sx*math.sin(f)/ELL_A,math.cos(f)/ELL_B,0)).normalized()
+    return p,n
+BAG_A=Vector((0.05,1.195)); BAG_B=Vector((-0.175,1.0))     # (x,z) of the upper / lower bag ends
+BL=(BAG_B-BAG_A).length+0.03; BH,BD,GAP=0.14,0.07,0.006
+axis2=(BAG_B-BAG_A).normalized(); up2=Vector((-axis2.y,axis2.x))
+if up2.y<0: up2=-up2
+NU,NV=32,26
+verts=[];fuv=[];faces=[]
+def bag_point(t,th):
+    r_=max(0.0,(abs(2*t-1)-0.6)/0.4); e=max(0.03,1-r_*r_)**0.5   # capsule: hemispherical end caps             # rounded ends
+    hh=BH*(0.72+0.28*(1-(2*t-1)**2))*e/2
+    zc=0.018*(2*t-1)**2                               # ends ride up: a slight smile
+    c,sn=math.cos(th),math.sin(th)
+    h=hh*c+zc
+    d=BD*e*abs(sn)**0.75*(1-0.18*max(0,-c)) if sn>=0 else -0.004*e*abs(sn)   # bulging front, flat back
+    s=(t-0.5)*BL
+    q=BAG_A+axis2*((BAG_B-BAG_A).length/2+s)+up2*h
+    x,z=q.x,q.y
+    # wrap: the bag follows the back and the flank
+    pr,nr=back_frame(x,z)
+    return pr+nr*(GAP+0.004*e+d)
+for j in range(NV+1):
+    for i in range(NU):
+        verts.append(bag_point(j/NV,2*math.pi*i/NU))
+for j in range(NV):
+    for i in range(NU):
+        a_=j*NU+i;b_=j*NU+(i+1)%NU; faces.append((a_,b_,b_+NU,a_+NU))
+        fuv.append([(i/NU,j/NV),((i+1)/NU,j/NV),((i+1)/NU,(j+1)/NV),(i/NU,(j+1)/NV)])
+pouch=new_obj('Pouch',verts,faces,face_uvs=fuv)
+for p_ in pouch.data.polygons: p_.use_smooth=True
+pouch.data.polygons.foreach_set('use_smooth',[True]*len(pouch.data.polygons))
+# end tabs where the strap enters the bag
+endA=bag_point(0.03,0.0); endB=bag_point(0.97,0.0)
+SP=[endB+Vector((0,-0.01,0.0)),(-0.212,0.07,1.0),(-0.205,-0.015,0.99),(-0.17,-0.07,1.0),(-0.125,-0.11,1.05),(-0.05,-0.13,1.16),(0.03,-0.13,1.27),(0.092,-0.11,1.36),(0.128,-0.06,1.43),
+    (0.13,0.0,1.465),(0.125,0.07,1.43),(0.10,0.115,1.36),(0.07,0.135,1.29),(0.045,0.14,1.235),endA]
 path=catmull([Vector(p) for p in SP],7)
 proj=[project_out(p) for p in path]
 for _ in range(3):   # relax along the surface so the band doesn't kink over folds
@@ -414,43 +473,15 @@ rows=[]
 for i,(p,n) in enumerate(proj):
     t=(proj[min(i+1,len(proj)-1)][0]-proj[max(i-1,0)][0]).normalized()
     b=t.cross(n).normalized(); n=b.cross(t).normalized()
-    W,T=0.019,0.0016
+    W,T=0.018,0.0024
     rows.append([p+b*W-n*T,p+b*W+n*T,p-b*W+n*T,p-b*W-n*T])
 strap=ring_grid('Strap',[[r[j] for r in rows] for j in range(4)]+[[rows[i][0] for i in range(len(rows))]],closed=False)
-# pouch: soft half-moon bag hugging the back of the right hip
-hit=shell.ray_cast(Vector((-0.10,0.6,0.985)),Vector((0,-1,0)),1.0)
-back_y=hit[0].y if hit[0] else 0.13
-verts=[];faces=[];uvs=[]
-NU,NV=28,14
-BW,BH,BD=0.13,0.07,0.06
-for j in range(NV+1):
-    v=j/NV; ph=math.pi*(v-0.5)
-    for i in range(NU):
-        u=i/NU; th=2*math.pi*u
-        cx=math.cos(th); cz=math.sin(th)
-        ex=math.copysign(abs(cx)**0.7,cx); ez=math.copysign(abs(cz)**0.85,cz)
-        w=math.cos(ph)**0.6
-        x=BW*ex*w; z=BH*ez*w*(1-0.12*(ex*ex)) - 0.012*ex*ex     # crescent: ends droop
-        y=BD*math.sin(ph)
-        y=max(y,-BD*0.25)         # flat side against the body
-        verts.append(Vector((x,y,z))); uvs.append((u,v))
-fuv=[]
-for j in range(NV):
-    for i in range(NU):
-        a=j*NU+i;b=j*NU+(i+1)%NU; faces.append((a,b,b+NU,a+NU))
-        fuv.append([(i/NU,j/NV),((i+1)/NU,j/NV),((i+1)/NU,(j+1)/NV),(i/NU,(j+1)/NV)])
-tilt=Matrix.Rotation(math.radians(-14),4,'Y')
-center=Vector((-0.085,back_y+BD*0.3+0.018,0.975))
-for k,p in enumerate(verts):
-    q=tilt@p
-    q.y+= -4.5*(q.x)**2      # wrap around the hip
-    verts[k]=center+q
-pouch=new_obj('Pouch',verts,faces,face_uvs=fuv)
-set_weights(pouch,[{'Hips':0.75,'Spine':0.25}]*len(verts))
 transfer_weights(strap,jacket)
-# strap end tabs attach into the pouch ends; pin the tail end of the strap to the hips
-for i,v in enumerate(strap.data.vertices):
-    pass
+transfer_weights(pouch,jacket,'NEAREST')
+# the bag rides on the spine and hips only: drop any arm influence picked up at the flank
+for v in pouch.data.vertices:
+    for g in v.groups:
+        if 'Arm' in pouch.vertex_groups[g.group].name or 'Shoulder' in pouch.vertex_groups[g.group].name: g.weight=0
 # watch (left wrist) and leather bracelet (right wrist) wrap the forearm lofts
 def wrist_band(f,t_row,width,lift,name,segments=28):
     rows_=[]
@@ -491,7 +522,7 @@ def make_hair_texture(path,size=1024):
     a[H-int(0.06*H):,:]=1.0; col[H-int(0.06*H):,:]=0.018        # opaque strip (lashes / brows)
     for k in range(1500):
         x0=rng.uniform(0,W); width=rng.uniform(1.2,3.2)*size/1024
-        amp=rng.uniform(2,14)*size/1024; fr=rng.uniform(1,3.5); ph=rng.uniform(0,6.3)
+        amp=rng.uniform(1,7)*size/1024; fr=rng.uniform(1,3.5); ph=rng.uniform(0,6.3)
         tip=rng.uniform(0.62,1.0); root=rng.uniform(0.07,0.2)
         cx=x0+amp*np.sin(fr*v*6.28+ph)+rng.uniform(-6,6)*v*v*size/1024
         d=np.abs(xs-cx)
@@ -551,7 +582,7 @@ def flow(p,n):
     d_back=Vector((0.0,0.25,-1.0))
     back=smoothstep(0.02,0.08,p.y)*smoothstep(1.72,1.64,p.z)
     d=d_side.lerp(d_top,top).lerp(d_back,back)
-    d=d+Vector((rnd.gauss(0,.22),rnd.gauss(0,.22),rnd.gauss(0,.22)))
+    d=d+Vector((rnd.gauss(0,.14),rnd.gauss(0,.14),rnd.gauss(0,.14)))
     if p.y<-0.03 and d.y<0.7: d.y=0.7            # nothing combs forward over the forehead
     d=d-n*d.dot(n); return d.normalized()
 verts=[];faces=[];uvs=[]
@@ -572,20 +603,20 @@ def card(p0,n0,length,width,lift,u0,seg=5,fall=0.6):
     for k,(p,n,d) in enumerate(pts):
         t=k/seg; w=width*(1-0.55*t)/2
         b=n.cross(d).normalized()
-        b=(b+n*rnd.uniform(-.2,.2)).normalized()   # some cards stand up a little: breaks the helmet look
+        b=(b+n*rnd.uniform(-.07,.07)).normalized()   # a slight tilt breaks the helmet look without edge-on fans
         verts.extend([p-b*w,p+b*w]); vv=0.08+0.9*t
         uvs.extend([(u0,vv),(u0+0.22,vv)])
         if k: faces.append((base+2*k-2,base+2*k-1,base+2*k+1,base+2*k))
-NC=900
+NC=1300
 for i in range(NC):
     p,n=sample_scalp()
     frontal=p.y<-0.03
     top=smoothstep(1.66,1.74,p.z)*smoothstep(0.07,-0.03,p.y)
     front=smoothstep(-0.02,-0.08,p.y)*smoothstep(1.68,1.73,p.z)
     nape=smoothstep(1.66,1.58,p.z)
-    length=(rnd.uniform(0.03,0.05)+0.055*top+0.02*front)*(1-0.45*nape)
-    lift=[0.003,0.007,0.012][i%3]*(0.55+1.7*top)*(1-0.6*nape)
-    card(p,n,length,rnd.uniform(0.009,0.015)*(1+0.3*top),lift,rnd.choice([0,0.25,0.5,0.75]),fall=0.0 if frontal else 0.6)
+    length=(rnd.uniform(0.025,0.042)+0.07*top+0.025*front)*(1-0.5*nape)
+    lift=[0.002,0.005,0.009][i%3]*(0.55+2.6*top+0.8*front)*(1-0.7*nape)
+    card(p,n,length,rnd.uniform(0.008,0.013)*(1+0.3*top),lift,rnd.choice([0,0.25,0.5,0.75]),fall=0.0 if frontal else 0.6)
 hair=new_obj('Hair',verts,faces,uvs)
 set_weights(hair,[{'Head':1.0}]*len(verts))
 sb.free(); bm.free()
@@ -610,6 +641,11 @@ for _ in range(7):
         new[v.index]=(mask.get(v.index,0)+sum(nb))/(1+len(nb))
     mask=new
 for v in bm.verts: v.co-=v.normal*0.0035*mask.get(v.index,0)
+# leaner adult face: draw the lower cheeks in under the cheekbones (the source face is round and soft)
+for v in bm.verts:
+    c=v.co
+    w=smoothstep(1.515,1.555,c.z)*smoothstep(1.61,1.575,c.z)*smoothstep(0.025,0.06,abs(c.x))*smoothstep(0.03,-0.02,c.y)
+    c.x*=1-0.075*w
 bm.to_mesh(head.data); bm.free()
 if STAGE=='beard': raise SystemExit
 
@@ -752,17 +788,18 @@ def finish(name,col,Hm,P,valid,base_n,nvalid,rough,metal,size_orm=1024,nstrength
 def skin_tex(R):
     P,ID,S,N0,UV=unpack(R); valid=ID>0
     x,y,z=P[...,0],P[...,1],P[...,2]; ax=np.abs(x)
-    warm=np.array([0.67,0.545,0.46],np.float32)
+    warm=np.array([0.645,0.54,0.475],np.float32)
     def adj(c):
         c=np.power(np.clip(c,0,1),1.04)*warm
         l=(0.3*c[...,0]+0.59*c[...,1]+0.11*c[...,2])[...,None]
-        return l+(c-l)*0.82
+        return l+(c-l)*0.72
     col=adj(S)
     lum=0.3*S[...,0]+0.59*S[...,1]+0.11*S[...,2]
     head=ID==1
     cheek=head&(z>1.60)&(z<1.63)&(ax>0.035)&(ax<0.06)&(y<-0.06)&(lum>0.25)
     skin_base=col[cheek].mean(0) if cheek.any() else np.array([0.3,0.18,0.12])
     reg=ss(1.628,1.585,z)*ss(0.035,-0.01,y)*ss(1.44,1.475,z)
+    reg=reg*(1-ss(0.03,0.05,ax)*ss(1.588,1.606,z)*ss(-0.03,-0.06,y))   # lower, trimmed cheek line
     dark=ss(0.2,0.12,lum)*head
     for _ in range(14):  # dilate the beard so its soft fringe is replaced too
         dark=np.maximum.reduce([dark,np.roll(dark,2,0),np.roll(dark,-2,0),np.roll(dark,2,1),np.roll(dark,-2,1)])
@@ -775,12 +812,20 @@ def skin_tex(R):
     if os.environ.get('KDEBUG'):
         save_img('dbgM',np.stack([M,reg*head,lum],-1),os.environ['KDEBUG'],'Non-Color')
     brow=head*(ax<0.013)*(z>1.635)*(z<1.665)*(y<-0.07)*dark
-    dots=field(vnoise,P,valid,1400.0,3); dots2=field(vnoise,P,valid,700.0,4)
+    dots=field(vnoise,P,valid,2300.0,3); dots2=field(vnoise,P,valid,1100.0,4)
     stub=np.clip((dots-0.42)*2.4,0,1)*0.7+np.clip((dots2-0.45)*2,0,1)*0.3
     dens=0.72+0.3*ss(0.05,0.0,ax)*ss(1.50,1.56,z)-0.35*ss(1.53,1.48,z)
     tone=skin_base*(0.93+0.12*field(fbm,P,valid,30.0,3,9))[...,None]
-    stubble=tone*0.9*(1-np.clip(stub*dens,0,0.85))[...,None]*np.array([0.93,0.95,1.0])
-    col=col*(1-M[...,None])+stubble*M[...,None]
+    # short beard: grey-blue shadow of the shaved follicles, then dense near-black bristles, heaviest on
+    # the moustache and chin; the cheek line is broken up with noise so it doesn't read as a decal
+    mouth=ss(0.045,0.015,ax)*ss(1.50,1.53,z)*ss(1.60,1.575,z)
+    dens=dens+0.25*mouth
+    edge=ss(0.25,0.75,field(fbm,P,valid,90.0,3,15))
+    Mb=np.clip(M*(0.75+0.5*edge),0,1)
+    shadow=tone*np.array([0.50,0.49,0.52])
+    bristle=np.clip(stub*dens*1.5,0,0.95)
+    stubble=shadow*(1-bristle[...,None])+lin(16,12,10)*bristle[...,None]
+    col=col*(1-Mb[...,None])+stubble*Mb[...,None]
     col=col*(1-brow[...,None]*0.7)+skin_base*brow[...,None]*0.7
     # forearms: wrist tone from the hands, mottled, with fine dark hair streaks along the arm
     hand=ID==2; wr=hand&(ax>0.635)&(ax<0.66)
@@ -795,7 +840,7 @@ def skin_tex(R):
     rough=np.full(z.shape,0.62,np.float32)
     rough=np.where(head,0.6-0.06*ss(0.3,0.6,lum)+0.1*M,rough)
     rough=np.where(eye,0.3,rough)
-    Hm=np.where(fa,0.00012*field(vnoise,P,valid,500.0,2),0)
+    Hm=np.where(fa,0.00012*field(vnoise,P,valid,500.0,2),0)+head*(0.00005*field(vnoise,P,valid,1800.0,21)+0.00004*Mb*stub)
     bn=N0.copy()
     flatn=np.array([0.5,0.5,1.0,1.0],np.float32)
     bn=np.where((M>0.02)[...,None],bn*(1-0.85*M[...,None])+flatn*0.85*M[...,None],bn)
@@ -807,7 +852,7 @@ def cloth_tex(R):
     P,ID,S,N0,UV=unpack(R); valid=ID>0
     x,y,z=P[...,0],P[...,1],P[...,2]; ax=np.abs(x)
     jac=ID==1; col_=ID==2; cuf=ID==3; tee=ID==4
-    olive=lin(78,82,60)
+    olive=lin(64,68,46)
     n1=field(fbm,P,valid,7.0,4,1); n2=field(fbm,P,valid,38.0,3,2); grain=field(vnoise,P,valid,650.0,3)
     col=olive*(0.84+0.32*n1)[...,None]*(0.93+0.14*n2)[...,None]*(0.96+0.08*grain)[...,None]
     H=0.00012*grain
@@ -861,7 +906,12 @@ def cloth_tex(R):
     # washed / abraded canvas: lighter at seams, edges, shoulders; darker under the collar
     wn=field(fbm,P,valid,22.0,3,5)
     wear=wear*ss(0.35,0.7,wn)
-    col=col*(1+0.55*wear[...,None])*np.array([1.03,1.02,0.97])
+    col=col*(1+0.8*wear[...,None])*np.array([1.03,1.02,0.97])
+    # stone-washed: broad faded patches and darker dye left in the drape folds
+    fade=field(fbm,P,valid,3.5,3,16)
+    col=col*(0.82+0.36*fade)[...,None]
+    drape=jac*(ax<0.215)*ss(1.30,1.06,z)*np.sin(x*2*np.pi/0.07+4*n1+2.0)
+    H+=0.0011*drape; col=col*(1+0.10*drape[...,None])
     sun=ss(1.3,1.45,z)*0.12*jac
     col=col*(1+sun[...,None])
     # sleeve fold creases toward the rolled cuff
@@ -893,7 +943,13 @@ def cloth_tex(R):
     kill=((jac|tee)&(y<-0.02)&(ax<0.17)&(z<1.17))|((jac|tee)&(z>1.38)&(ax<0.13))
     k=kill.astype(np.float32)[...,None]
     bn=N0*(1-k)+flatn*k
-    bn=bn*0.75+flatn*0.25
+    # the hoodie's own normal map quilts the shell with horizontal ridges: keep only a trace on the jacket
+    bn=np.where(jac[...,None],bn*0.15+flatn*0.85,bn*0.55+flatn*0.45)
+    # cotton canvas: fine diagonal twill and soft creases at the elbows and the small of the back
+    tw=np.sin((x+z)*2*np.pi/0.0016+1.5*grain)
+    H+=0.00003*tw*(jac|col_|cuf)
+    elbow=jac*(ax>0.38)*(ax<0.52)*np.sin((ax*3+z*1.4+0.02*n2)*2*np.pi/0.05+9*n1)*ss(0.0,0.06,0.07-np.abs(ax-0.45))*ss(0.3,0.7,n2)
+    H+=0.0006*elbow
     finish('cloth',col,H,P,valid,bn,valid,np.clip(rough,0,1),metal)
 
 def denim_tex(R):
@@ -916,7 +972,7 @@ def leather_tex(R):
     P,ID,S,N0,UV=unpack(R); valid=ID>0
     x,y,z=P[...,0],P[...,1],P[...,2]
     n1=field(fbm,P,valid,16.0,4,11); n2=field(fbm,P,valid,70.0,3,12); g=field(vnoise,P,valid,420.0,13)
-    brown=lin(66,44,30); worn=lin(112,82,58)
+    brown=lin(58,38,26); worn=lin(104,78,56)
     wear=ss(0.58,0.78,field(fbm,P,valid,9.0,3,14))
     col=brown*(0.78+0.42*n1)[...,None]
     col=col*(1-0.55*wear[...,None])+worn*(0.8+0.3*n2)[...,None]*0.55*wear[...,None]
@@ -929,11 +985,13 @@ def leather_tex(R):
         st=groove(d,0.0006)*dash*mask
         col=col*(1-0.6*st[...,None])+thread*0.6*st[...,None]; H-=0.0003*groove(d,0.0012)*mask
     shoe=ID==1
-    sole=shoe&(z<0.027)
-    rub=lin(58,44,34)*(0.85+0.3*n2)[...,None]
+    sole=shoe&(z<0.031)
+    rub=lin(30,25,21)*(0.85+0.3*n2)[...,None]
     col=np.where(sole[...,None],rub,col); rough=np.where(sole,0.9,rough)
-    H=np.where(sole,-0.0012*(np.sin(y*2*np.pi/0.009)>0.3)*(z<0.012),H)
-    stitch(shoe&(z>0.027),np.abs(z-0.034),y+x)
+    H=np.where(sole,-0.0016*(np.sin(y*2*np.pi/0.011)>0.2)*(z<0.016),H)
+    stitch(shoe&(z>0.031),np.abs(z-0.038),y+x)
+    scuff=shoe*(~sole)*ss(0.55,0.8,field(fbm,P,valid,40.0,3,17))
+    col=col*(1+0.6*scuff[...,None]); rough=rough+0.15*scuff
     toe=shoe&(y<-0.08)
     H+=toe*0.0006*np.sin((y*1.0+z*2)*2*np.pi/0.012+4*n1)*ss(0.05,0.07,z)
     lace=ID==8
@@ -942,12 +1000,23 @@ def leather_tex(R):
     stitch(shaft,np.abs(z-0.19),x+y)
     pouch=ID==3
     u,v=UV[...,0],UV[...,1]
-    col=np.where(pouch[...,None],col*0.85,col)
-    zip_=pouch&(np.abs(u-0.25)<0.012)&(v>0.3)&(v<0.97)
-    teeth=zip_*(np.sin(v*2*np.pi*90)>0)
-    col=np.where(zip_[...,None],lin(42,40,38)*(1+0.6*teeth)[...,None],col); metal=np.where(zip_,0.6,metal); rough=np.where(zip_,0.45,rough)
-    H-=zip_*0.0008
-    stitch(pouch,np.abs(v-0.5)*0.1,u*0.9); stitch(pouch,np.abs(np.abs(u-0.25)-0.03)*0.4,v*0.25)
+    # u runs round the profile (0 = top edge, 0.5 = bottom edge, front panel u<0.5), v along the bag
+    col=np.where(pouch[...,None],col*0.82,col)
+    du=np.minimum(np.abs(u-0.5),np.minimum(u,1-u))
+    piping=pouch*(groove(np.abs(u-0.5)*0.30,0.0016)+groove(np.minimum(u,1-u)*0.30,0.0016))*ss(0.02,0.06,v)*ss(0.98,0.94,v)
+    H+=0.0009*piping; col=col*(1-0.25*piping[...,None])
+    for zu,v0,v1 in ((0.085,0.07,0.93),(0.27,0.2,0.8)):    # main zip on the top, pocket zip on the front
+        zz=pouch&(np.abs(u-zu)<0.011)&(v>v0)&(v<v1)
+        teeth=zz*(np.sin(v*2*np.pi*150)>0)
+        col=np.where(zz[...,None],lin(34,32,30)*(1+0.9*teeth)[...,None],col); metal=np.where(zz,0.55,metal); rough=np.where(zz,0.42,rough)
+        H-=zz*0.0006
+        stitch(pouch&(v>v0-0.02)&(v<v1+0.02),np.abs(np.abs(u-zu)-0.02)*0.3,v*0.3)
+        pull=pouch&(np.abs(u-zu-0.01)<0.008)&(np.abs(v-v1+0.05)<0.01)
+        col=np.where(pull[...,None],lin(96,80,56),col); metal=np.where(pull,1.0,metal); rough=np.where(pull,0.3,rough)
+    stitch(pouch,np.abs(np.abs(u-0.5)-0.012)*0.3,v*0.3); stitch(pouch,np.abs(np.minimum(u,1-u)-0.012)*0.3,v*0.3)
+    # creased, scuffed hide: lighter on the bulge, darker in the folds near the ends
+    crease=pouch*np.clip(np.sin(v*2*np.pi*3+5*n1)*np.sin(u*2*np.pi*2),0,1)*ss(0.3,0.0,np.abs(v-0.5)-0.2)
+    H+=0.0012*crease; col=col*(1+0.25*crease[...,None])
     strap=ID==4
     stitch(strap,np.minimum(np.abs(v-0.285),np.abs(v-0.465))*0.15,u*1.6)
     ws=ID==5
@@ -1039,6 +1108,41 @@ tris=sum(len(p.vertices)-2 for o in D.objects if o.type=='MESH' for p in o.data.
 print('INFO triangles',tris,'materials',sorted({m.name for o in D.objects if o.type=='MESH' for m in o.data.materials}))
 if STAGE=='bake':
     bpy.ops.wm.save_as_mainfile(filepath=os.environ.get('KABIR_BLEND','/tmp/kabir.blend')); raise SystemExit
+
+# ---------- 10b. adult proportions ----------
+# The source avatar reads young in third person: a large head, narrow shoulders and a soft neck.
+# Applied last (after baking, so every region constant above still refers to the source layout) as one
+# smooth space warp on all meshes and bones: head and hair 8 % smaller about the jaw, shoulders, chest
+# and neck broader, arms thicker, and the legs stretched by the height the head gave up (still 1.78 m).
+HEAD_S=0.915; CHEST=0.12; ARM_T=1.07; R_SH=0.2
+HEAD_C=Vector((0,0.012,1.545))
+LEG_K=1+(1.765-HEAD_C.z)*(1-HEAD_S)/(0.90-0.08)
+def warp(p):
+    x,y,z=p
+    zo=z
+    wh=smoothstep(1.47,1.565,zo)
+    s=1-wh*(1-HEAD_S)
+    x,y,z=(HEAD_C+(Vector((x,y,z))-HEAD_C)*s)
+    a=CHEST*smoothstep(1.0,1.31,zo)*smoothstep(1.60,1.50,zo)
+    if abs(x)<=R_SH: x=x*(1+a)
+    else:
+        sx=1 if x>0 else -1
+        t=smoothstep(R_SH,R_SH+0.05,abs(x))*smoothstep(0.66,0.58,abs(x))
+        k=1+(ARM_T-1)*t*(zo>1.2)
+        y=0.058+(y-0.058)*k; z=1.398+(z-1.398)*k
+        x=x+sx*R_SH*a
+    y=y*(1+0.45*a*smoothstep(1.62,1.45,zo))
+    if zo>0.08: z=0.08+(min(zo,0.90)-0.08)*LEG_K+(z-min(zo,0.90))
+    return Vector((x,y,z))
+for o in [o for o in D.objects if o.type=='MESH']:
+    mw=o.matrix_world; inv=mw.inverted()
+    for v in o.data.vertices: v.co=inv@warp(mw@v.co)
+    o.data.update()
+activate(rig); bpy.ops.object.mode_set(mode='EDIT')
+for b in rig.data.edit_bones:
+    b.head=warp(b.head); b.tail=warp(b.tail)
+bpy.ops.object.mode_set(mode='OBJECT')
+print('INFO warp leg',round(LEG_K,4))
 
 # ---------- 11. export ----------
 bpy.ops.object.select_all(action='SELECT')
