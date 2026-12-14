@@ -112,8 +112,11 @@ void main(){
   // limbs, a crowd) passes both depth tests. Detect it as history lying
   // outside the current 3x3 colour range: jittered samples of a static
   // edge span its history, so wires and fine texture keep their history.
+  // The range is the min/max box tightened to 1.1 sigma: at 1.5 a sub-pixel
+  // (0.4-4 px/frame) mover's lagged history stays inside and smears. Below
+  // ~0.8 converged static edges start to trip it and lose their history.
   vec3 mu=m1/9.,sig=sqrt(max(m2/9.-mu*mu,0.));
-  vec3 hy=toYCoCg(hist),out3=max(max(lo,mu-1.5*sig)-hy,hy-min(hi,mu+1.5*sig));
+  vec3 hy=toYCoCg(hist),out3=max(max(lo,mu-1.1*sig)-hy,hy-min(hi,mu+1.1*sig));
   float outside=max(out3.x,.75*max(out3.y,out3.z));
   float moving=smoothstep(.01,.06,outside);
   // Tighter clip where the history is doubtful or the object moved.

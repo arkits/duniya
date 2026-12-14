@@ -70,7 +70,8 @@ export function reflectionParallax() {
 // projective from the stored texture matrix, so a pure rotation stays exact
 // away from the frame edges; translation shifts nearby reflected objects by
 // parallax. Both are measured in reflection texels, and age caps how stale
-// moving traffic may become.
+// moving traffic may become. A view offset (the aiming shoulder shift)
+// slides the frustum like a turn, exposing the clamped rim by its full shift.
 export function reflectionCache({
   height,
   maxAge = 66,
@@ -82,7 +83,10 @@ export function reflectionCache({
     orientation = [0, 0, 0, 1];
   let time = -Infinity,
     fov = 0,
-    aspect = 0;
+    aspect = 0,
+    offsetX = 0,
+    offsetY = 0;
+  const offset = (cam) => (cam.view?.enabled ? cam.view : null);
   return {
     error(cam) {
       const focal = height / (2 * Math.tan((cam.fov * Math.PI) / 360));
@@ -105,8 +109,20 @@ export function reflectionCache({
       // Edges drift by the turn angle; budget a few texels of clamped rim.
       const turn = (2 * Math.acos(dot) * focal) / 3;
       const zoom = (Math.abs(cam.fov - fov) * Math.PI * focal) / 180;
+      const view = offset(cam);
+      // Compare offsets in reflection texels, including across window resizes.
+      // Disabling a view offset returns the projection to the centre.
+      const slide =
+        height *
+        Math.hypot(
+          (view ? view.offsetX / view.height : 0) - offsetX,
+          (view ? view.offsetY / view.height : 0) - offsetY,
+        );
       return (
-        (moved * focal * budget) / (depth * translationBudget) + turn + zoom
+        (moved * focal * budget) / (depth * translationBudget) +
+        turn +
+        zoom +
+        slide
       );
     },
     stale(cam, now) {
@@ -128,6 +144,9 @@ export function reflectionCache({
       orientation[3] = q.w;
       fov = cam.fov;
       aspect = cam.aspect;
+      const view = offset(cam);
+      offsetX = view ? view.offsetX / view.height : 0;
+      offsetY = view ? view.offsetY / view.height : 0;
     },
   };
 }

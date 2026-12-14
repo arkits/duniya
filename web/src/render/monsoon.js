@@ -56,7 +56,12 @@ export function wetAsphalt(scene, camera) {
  // Clamp to the plane at contact and to infinity for sky pixels.
  float invZ=dot(inverseDepth,vec4(uv,texture2D(mirrorDepth,uv).x,1.));
  float parallax=clamp(1.-vUv.w*invZ,0.,1.);
- uv+=(uv*mirrorOrigin.w-mirrorOrigin.xy)*parallax/max(.1,vUv.w-mirrorOrigin.w);
+ vec2 shifted=uv+(uv*mirrorOrigin.w-mirrorOrigin.xy)*parallax/max(.1,vUv.w-mirrorOrigin.w);
+ // Past the cached frame the clamp smears its rim texel; keep the road's
+ // own texel there, nearer in content than a streak, and blend in over
+ // a few texels so the shift does not tear at the border.
+ vec2 rim=max(-shifted,shifted-1.)*vec2(640.,360.);
+ uv=mix(shifted,uv,smoothstep(0.,4.,max(rim.x,rim.y)));
  float pool=smoothstep(.64,.68,depth);
  uv.y+=((noise(p*14.)-.5)*.013+(grain-.5)*.006)*(1.-.7*pool);
  vec3 reflected=texture2D(tDiffuse,uv).rgb;

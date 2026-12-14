@@ -42,6 +42,74 @@ export function patch(cols, rows, point, projection) {
   return g;
 }
 
+// Bake a second facial pose once. Normals follow the moving jaw and brow,
+// and the light stays on the painted irises even during a steep head tilt.
+export function expressiveFace(
+  parent,
+  material,
+  geometry,
+  deform,
+  { iris, mark, light },
+) {
+  const target = geometry.clone();
+  const { position, uv } = target.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const [dy, dz] = deform(Math.abs(uv.getX(i) - 0.5), 1 - uv.getY(i));
+    if (position.getZ(i) > 0)
+      position.setXYZ(
+        i,
+        position.getX(i),
+        position.getY(i) + dy,
+        position.getZ(i) + dz,
+      );
+  }
+  target.computeVertexNormals();
+  geometry.morphAttributes.position = [position];
+  geometry.morphAttributes.normal = [target.attributes.normal];
+  const intensity = { value: 1 };
+  material.customProgramCacheKey = () => "asura-portrait";
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.iris = { value: iris };
+    shader.uniforms.mark = { value: mark };
+    shader.uniforms.eyeLight = { value: light };
+    shader.uniforms.eyePower = intensity;
+    shader.fragmentShader =
+      `
+      uniform vec2 iris,mark;
+      uniform vec3 eyeLight;
+      uniform float eyePower;
+      ` +
+      shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `
+      #include <emissivemap_fragment>
+      vec2 faceUV=vec2(abs(vMapUv.x-.5),1.-vMapUv.y);
+      vec2 eye=faceUV-iris;
+      eye.y+=.24*eye.x;
+      vec2 core=eye/vec2(.046,.019);
+      float shine=exp(-dot(core,core));
+      float aura=exp(-dot(eye,eye)*123.);
+      vec2 brow=vec2(faceUV.x/mark.y,(faceUV.y-mark.x)/.058);
+      // Outline the forehead stone. Darken the facets beneath its lit rim
+      // so the painted highlight still has a centre during a lightning flash.
+      float diamond=dot(abs(brow),vec2(1.));
+      float edge=clamp(fwidth(diamond)*.46,.09,.38);
+      float inset=1.-smoothstep(.67-edge,.67+edge,diamond);
+      diffuseColor.rgb*=1.-.78*inset;
+      totalEmissiveRadiance*=1.-.78*inset;
+      float jewel=1.-smoothstep(.1,.28+edge,abs(diamond-.8));
+      totalEmissiveRadiance+=eyePower*(eyeLight*(shine*2.1+.25*aura+.68*jewel)
+        +vec3(1.,.86,.66)*(shine*shine*1.54+.24*jewel*jewel));`,
+      );
+  };
+  const portrait = mesh(parent, material, geometry);
+  portrait.name = "Expression";
+  return (tension, power) => {
+    portrait.morphTargetInfluences[0] = T.MathUtils.clamp(tension, 0, 1);
+    intensity.value = power;
+  };
+}
+
 // A single skin spans both links. Blend through the crook of the arm so a
 // flexed elbow can't separate or expose the open ends of two sleeves.
 export function armSkin(

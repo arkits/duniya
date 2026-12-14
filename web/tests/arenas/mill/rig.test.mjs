@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { loadBoss } from "../../../src/arenas/mill/boss.js";
 
-test("Mahishasura's secondary arms follow the animated chest and settle with the body", async () => {
+test("Mahishasura's arms, fingers, jaw and mane follow the attack and settle on recovery", async () => {
   const boss = await loadBoss("/arenas/mill/mahishasura.glb", {
     async loadAsync(path) {
       const bytes = await readFile(
@@ -33,7 +33,7 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
   // A rigid splice easily passes a hand-position check. Require vertices
   // that actually span each bend, with a normalized pair of influences.
   const blends = new Set();
-  for (const mesh of [sculpt, mane]) {
+  for (const mesh of [sculpt, mane, boss.root.getObjectByName("Asura_Hide")]) {
     const { skinIndex, skinWeight } = mesh.geometry.attributes;
     const names = mesh.skeleton.bones.map((b) => b.name);
     for (let i = 0; i < skinIndex.count; i++) {
@@ -58,6 +58,22 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
     ])
       assert.ok(blends.has(joint), joint);
   }
+  const digits = [];
+  for (const hand of ["handL", "handR", "crestForearmL", "crestForearmR"]) {
+    for (let index = 0; index < 5; index++) {
+      const base = boss.root.getObjectByName(hand + "Knuckle" + index);
+      const bend = boss.root.getObjectByName(hand + "Bend" + index);
+      assert.equal(base.parent.name, hand);
+      assert.equal(bend.parent, base);
+      assert.ok(blends.has(hand + "/" + base.name));
+      assert.ok(blends.has(base.name + "/" + bend.name));
+      digits.push({ base, bend, free: hand === "handL" });
+    }
+  }
+  const jaw = boss.root.getObjectByName("jaw");
+  assert.equal(jaw.parent.name, "head");
+  assert.ok(blends.has("head/jaw"));
+  assert.ok(blends.has("jaw/maneTips"));
   const { skinIndex, position } = sculpt.geometry.attributes;
   const arms = ["L", "R"].map((side) => {
     const arm = boss.root.getObjectByName("crestArm" + side);
@@ -103,13 +119,31 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
   }
   const idle = pose("idle", 45);
   const restingHair = tips.quaternion.clone();
+  const restingJaw = jaw.quaternion.clone();
+  const restingDigits = digits.map(({ bend }) => bend.quaternion.clone());
+  const restingKnuckles = digits.map(({ base }) => base.quaternion.clone());
   assert.ok(idle[0].x > 3.5 && idle[1].x < -3.5);
   const raised = pose("slam", 55, 0.65);
   assert.ok(tips.quaternion.angleTo(restingHair) > 0.1);
+  assert.ok(jaw.quaternion.angleTo(restingJaw) > 0.19);
+  const raisedDigits = digits.map(({ bend }) => bend.quaternion.clone());
+  for (const [i, { free, base }] of digits.entries()) {
+    const change = raisedDigits[i].angleTo(restingDigits[i]);
+    const knuckle = base.quaternion.angleTo(restingKnuckles[i]);
+    // Contact fingers tighten only slightly, while the empty hand curls.
+    assert.ok(free ? change > 0.2 : change > 0.04 && change < 0.15);
+    assert.ok(knuckle > change * 0.5 && knuckle < change);
+  }
   pose("slam", 60, 0);
+  for (const [i, { bend, free }] of digits.entries()) {
+    if (free) assert.ok(bend.quaternion.angleTo(raisedDigits[i]) > 0.4);
+  }
   assert.ok(tips.quaternion.angleTo(restingHair) < 0.12);
+  assert.ok(jaw.quaternion.angleTo(restingJaw) < 0.07);
   const fallen = pose("dead", 180);
   const reset = pose("idle", 120);
+  for (const [i, { bend }] of digits.entries())
+    assert.ok(bend.quaternion.angleTo(restingDigits[i]) < 0.12);
   for (const i of [0, 1]) {
     assert.ok(raised[i].y > idle[i].y + 0.3);
     assert.ok(fallen[i].y < idle[i].y - 1.5);

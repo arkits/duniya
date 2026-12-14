@@ -124,3 +124,26 @@ test("zoom and aspect changes invalidate immediately", () => {
   cam.aspect = 4 / 3;
   assert.ok(cache.stale(cam, 1));
 });
+
+test("an aiming shoulder shift slides the frame like a turn", () => {
+  const cache = reflectionCache({ height: 360, translationBudget: 9 });
+  const cam = camera();
+  cam.setViewOffset(1200, 720, 86, 0, 1200, 720);
+  cache.store(cam, 0);
+  // Sub-pixel damping at rest keeps the image.
+  cam.setViewOffset(1200, 720, 86.5, 0, 1200, 720);
+  assert.ok(!cache.stale(cam, 16));
+  // The same frame at double the resolution has the same projected centre.
+  cam.setViewOffset(2400, 1440, 172, 0, 2400, 1440);
+  assert.ok(!cache.stale(cam, 16));
+  cam.setViewOffset(2400, 1440, 86, 0, 2400, 1440);
+  assert.ok(cache.stale(cam, 16));
+  // One 60 Hz step of the focus blend toward the centred view moves the
+  // frame by ~10 reflection texels, exposing that much clamped rim.
+  cam.setViewOffset(1200, 720, 66, 0, 1200, 720);
+  assert.ok(cache.error(cam) > 9);
+  assert.ok(cache.stale(cam, 16));
+  cache.store(cam, 16);
+  cam.clearViewOffset();
+  assert.ok(cache.stale(cam, 17));
+});

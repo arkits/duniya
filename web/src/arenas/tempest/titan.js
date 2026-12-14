@@ -5,6 +5,7 @@ import * as T from "three";
 import {
   armSkin,
   bendArm,
+  expressiveFace,
   hairSheen,
   mesh,
   ball,
@@ -68,18 +69,21 @@ function headpiece(parent, m, maps, U) {
   hairSheen(hair, 0x50697b);
   const horn = relief(maps.hide, 0.12, 0.43, 0.36);
   horn.color.set(0x847684);
-  const face = relief(maps.visage, 0.68, 0.03, 0.55);
+  const face = relief(maps.visage, 0.48, 0.03, 0.48);
   // Arc across the skull with raised brow, recessed sockets, a broad bridge,
   // projecting nose and hollow behind the fangs.
   const facePoint = (u, v) => {
-    const x = (u - 0.5) * 2.56,
-      y = 2.04 - v * 2.62;
+    const x = (u - 0.5) * 2.56;
     const bulge = (cx, cy, rx, ry) =>
       exp(-(((abs(x) - cx) / rx) ** 2 + ((v - cy) / ry) ** 2));
+    const crest = bulge(0, 0, 0.69, 0.13);
+    const y =
+      2.04 - v * 2.62 + 0.31 * crest + 0.171 * bulge(0, 0.737, 0.62, 0.114);
     const z =
       1.66 -
       0.48 * x * x -
       0.13 * y * y +
+      0.34 * crest +
       0.2 * bulge(0.54, 0.09, 0.4, 0.07) -
       0.16 * bulge(0.57, 0.19, 0.34, 0.065) +
       0.44 * bulge(0, 0.358, 0.38, 0.11) +
@@ -89,7 +93,32 @@ function headpiece(parent, m, maps, U) {
     return [x, y, z];
   };
   ball(parent, horn, 0, 0.87, 0.05, 1.42, 1.61, 1.31);
-  mesh(parent, face, patch(80, 80, facePoint));
+  const expression = expressiveFace(
+    parent,
+    face,
+    patch(80, 80, facePoint),
+    (x, v) => {
+      // The teeth follow their respective jaws. Open the snarl out at the
+      // throat and pitch the chin down as the storm gathers.
+      const jaw =
+        exp(-((x / 0.289) ** 2)) *
+        T.MathUtils.smoothstep(v, 0.55, 0.705) *
+        (1 - T.MathUtils.smoothstep(v, 0.79, 0.99));
+      const brow = exp(
+        -(((x - 0.13) / 0.117) ** 2 + ((v - 0.111) / 0.068) ** 2),
+      );
+      const lip = exp(-((x / 0.218) ** 2 + ((v - 0.486) / 0.055) ** 2));
+      return [
+        -0.34 * jaw - 0.081 * brow + 0.078 * lip,
+        -0.092 * jaw + 0.083 * brow + 0.043 * lip,
+      ];
+    },
+    {
+      iris: new T.Vector2(0.225, 0.196),
+      mark: new T.Vector2(0.087, 0.061),
+      light: new T.Color(0.053, 0.76, 1.98),
+    },
+  );
   const locks = (points, r) =>
     sweep(
       parent,
@@ -100,10 +129,6 @@ function headpiece(parent, m, maps, U) {
       7,
     );
   for (const s of [-1, 1]) {
-    const [x, y, z] = facePoint(0.5 + s * 0.222, 0.19);
-    const eye = ball(parent, m.core, x, y, z + 0.049, 0.151, 0.057, 0.081);
-    eye.rotation.z = s * 0.32;
-    glow(parent, x, y, z + 0.2, 1.02, new T.Color(0.09, 0.48, 1.58));
     // Kinked keratin growth rings on the two pairs of horns.
     for (let j = 0; j < 2; j++) {
       const line = (
@@ -223,6 +248,7 @@ function headpiece(parent, m, maps, U) {
       );
   }
   batch(parent);
+  return expression;
 }
 
 function body(parent, m, maps, U) {
@@ -464,7 +490,7 @@ export function sculptTitan(root, maps, U, chargeSkin) {
   chargeSkin(m.skin, U);
   const trunk = group(root, "Cuirass"),
     head = group(root, "Visage");
-  headpiece(head, m, maps, U);
+  const expression = headpiece(head, m, maps, U);
   const chestMaterial = body(trunk, m, maps, U);
   const arms = [];
   for (const s of [-1, 1]) {
@@ -520,7 +546,7 @@ export function sculptTitan(root, maps, U, chargeSkin) {
     seeds,
     arms,
     chestMaterial,
-    update() {
+    update(exertion, alive) {
       const hip = p("spine"),
         neck = p("neck"),
         skull = p("head");
@@ -535,6 +561,10 @@ export function sculptTitan(root, maps, U, chargeSkin) {
         skull.clone().sub(neck).normalize(),
       );
       head.rotateX(-0.045);
+      expression(
+        (0.17 + 0.126 * sin(U.time.value * 2.95) + exertion) * alive,
+        (1.04 + 0.65 * exertion) * alive,
+      );
       m.edge.emissiveIntensity =
         1.07 + U.charge.value * 1.3 + 0.26 * sin(U.time.value * 4);
       for (const { arm, fore, id, s, upper, summon } of arms) {

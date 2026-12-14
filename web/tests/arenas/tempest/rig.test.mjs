@@ -65,13 +65,25 @@ test("Vritra's support hand stays on the trident throughout the storm cycle", as
     }
   };
   play("idle", 0.5);
+  const face = b.root.getObjectByName("Expression");
+  assert.ok(face.morphTargetInfluences[0] < 0.4);
+  const { position: rest } = face.geometry.attributes;
+  const [roar] = face.geometry.morphAttributes.position;
+  const lowersJaw = Array.from(
+    { length: rest.count },
+    (_, i) => rest.getY(i) - roar.getY(i),
+  );
+  assert.ok(Math.max(...lowersJaw) > 0.3);
   const [left, right] = b.hands();
   assert.ok(left.distanceTo(right) > 12 && left.y > b.head().y);
   assert.ok(b.tridentTip().y > b.chest().y);
   play("sweep", CONFIG.strikeTelegraph);
   assert.ok(b.hands()[0].y < left.y - 1);
   play("idle", 1);
+  b.U.charge.value = 1;
   play("slam", CONFIG.waveTelegraph - 0.35);
+  assert.ok(face.morphTargetInfluences[0] > 0.9, "jaw opens at full charge");
+  b.U.charge.value = 0;
   const raised = b.tridentTip();
   // At full extension, the shaft and support hand must clear the chest.
   const chest = b.root.getObjectByName("Cuirass");

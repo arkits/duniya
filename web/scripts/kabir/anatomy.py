@@ -136,14 +136,38 @@ def features(x, y, z, mira):
     trough = 1634 + 0.016 * (d - 30) ** 2
     Z += 0.52 * region(31, trough + 3.6, 14, 1.9)
     Z -= (0.48 if mira else 0.8) * region(30, trough, 16, 2.6)
-    Z += 1.58 * region(46, 1622, 17, 12) - 1.72 * region(48, 1593, 15, 23)
+    # Carry the cheekbone into the temple, then taper into the buccal pad.
+    # A broad slope avoids a hard shelf at the outside of the eye socket.
+    Z += 0.84 * region(43, 1620, 21, 17) - 1.22 * region(48, 1593, 17, 24)
+    X -= np.sign(x) * (1.95 if mira else 2.35) * region(57, 1624, 15, 20)
     # Two columns above the lip, a shallow bow and the fold beneath it.
     mouth = 1581 if mira else 1579
     Y += 0.66 * region(6, mouth + 4, 4, 5) - 0.39 * region(0, mouth, 4, 4)
     Y += 0.55 * np.sign(x) * region(24, mouth, 9, 9)
     Z += 0.68 * region(5, mouth + 11, 3, 6) - 0.52 * region(0, mouth + 12, 3, 6)
     Z -= 1.45 * region(24, mouth, 6, 5) + 1.15 * region(0, mouth - 15, 17, 4)
+    # Follow the curved fold from the wing of the nose to the mouth corner.
+    # Keep the inner lip seam continuous as the outer corners widen.
+    fold = 19 + 0.42 * (1600 - y) - 0.005 * (1594 - y) ** 2
+    strength = 0.74 if mira else 1.18
+    Z += strength * (region(fold + 6, 1594, 7, 14) - region(fold, 1594, 3.7, 14))
+    X += np.sign(x) * (0.86 if mira else 1.65) * region(22, mouth, 14, 11)
     return np.column_stack([X, Y, Z])
+
+
+def smooth_cheeks(points, faces):
+    """Relax the sparse lateral cheek rings without pulling on the lids or ears."""
+    x, y, z = points.T
+    weight = np.exp(-(((abs(x) - 56) / 18) ** 2) - ((y - 1622) / 19) ** 2)
+    weight *= np.clip((z - 16) / 24, 0, 1) * np.clip((1638 - y) / 9, 0, 1)
+    src = faces.ravel()
+    dst = np.roll(faces, -1, axis=1).ravel()
+    count = np.bincount(src, minlength=len(points))
+    for _ in range(2):
+        neighbours = np.zeros_like(points)
+        np.add.at(neighbours, src, points[dst])
+        neighbours /= np.maximum(count[:, None], 1)
+        points += (neighbours - points) * (0.52 * weight[:, None])
 
 
 def binding(x, y, z):
@@ -199,6 +223,7 @@ def head(shape=sculpt, lashes=None, mira=False):
     p, uv, faces = refine(*source())
     coords = uv * [0.78, 0.67] + [1596, 12]
     points = shape(p)
+    smooth_cheeks(points, faces)
     for (x, y, z), (u, v) in zip(points, coords):
         if 1634 < y < 1658 and z > 73 and 12 < abs(x) < 49:
             skin.blink[len(skin.verts)] = xyz(close_lid(x, y, z, mira))

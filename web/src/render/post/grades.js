@@ -6,18 +6,18 @@
 // Colours are sRGB hex like an artist would pick them; the film converts them.
 
 export const GRADES = Object.freeze({
-  // Warm golden afternoon on the stone streets, deep but clean shade.
+  // Sunlit sandstone stays warm. Keep the asphalt and shaded fabrics neutral.
   fort: {
-    exposure: 0.14,
-    whiteTemp: 6850,
+    exposure: 0.23,
+    whiteTemp: 6560,
     tint: 0.0,
-    contrast: 1.065,
-    saturation: 0.91,
-    lift: [0.014, 0.017, 0.024],
+    contrast: 1.035,
+    saturation: 0.84,
+    lift: [0.014, 0.019, 0.025],
     gamma: [1.0, 1.0, 1.0],
-    gain: [1.03, 1.0, 0.95],
+    gain: [1.0, 1.01, 1.028],
     shadowTint: 0x2b3440,
-    highlightTint: 0xffd6a6,
+    highlightTint: 0xffe6ca,
     haze: {
       color: 0xd8c8b0,
       sun: 0xffc78f,

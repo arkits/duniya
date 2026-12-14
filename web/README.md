@@ -117,6 +117,8 @@ To rebuild the crowd, place `a46bc9.glb` and `acf520.glb` in `scripts/source/cha
 
 Append `&expression` to either character lab URL to inspect the in-game gaze, eyelids, brow and jaw. For example, open `/labs/lab-kabir.html?view=face&anim=idle&expression` or `/labs/lab-mira.html?view=face&clip=idle&portrait&expression`. Switch to the run clip to see exertion. The game blends exertion in and out with speed. [expression.js](src/player/expression.js) builds the extra shapes once from the bind pose and the shared iris atlas coordinates. Keep the millimetre scale and cornea projection in sync with the Blender builds.
 
+Both heads use the same facial UV layout. When editing [complexion.py](scripts/kabir/complexion.py), leave the iris free of painted highlights. [skin.js](src/player/skin.js) uses the surface normals, camera direction and scene lights to place them at runtime. Orbit the frozen face in the lab to check that the reflections move across the iris. When repacking the hair atlas, keep each strand triangle on one side of the 780 px boundary between the crown and loose fibres in [wardrobe.js](src/player/wardrobe.js).
+
 The secondary pedestrian rig uses `scripts/character.py` and `scripts/source/resident.glb`. The Mira lab uses the game materials and retargeted clips.
 
 ## Verification

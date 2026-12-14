@@ -79,6 +79,26 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " keeps loose fibres on their own atlas tile", () => {
+    const mesh = model.scene.getObjectByName(
+      name === "kabir" ? "Kabir_Strands" : "Mira_Strands",
+    );
+    const {
+      index,
+      attributes: { uv },
+    } = mesh.geometry;
+    // A triangle crossing the 780 px boundary would interpolate across
+    // the two different mip fallbacks in the groom shader.
+    const loose = (i) => uv.getX(index.getX(i)) * 2048 >= 780;
+    let fibres = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const tile = loose(i);
+      assert.equal(loose(i + 1), tile);
+      assert.equal(loose(i + 2), tile);
+      if (tile) fibres++;
+    }
+    assert.ok(fibres > 0 && fibres < index.count / 3);
+  });
   test(name + " keeps a glance from accumulating over a held pose", () => {
     const body = clone(model.scene);
     const head = body.getObjectByName("Head");

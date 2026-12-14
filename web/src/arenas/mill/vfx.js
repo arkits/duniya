@@ -91,12 +91,15 @@ void main(){
   vec2 c = vUv - 0.5;
   float r = length(c) * 2.0;
   float n = fbm2(c * 3.5 + vSeed + vec2(0.0, -time * 1.5));
-  float body = 1.0 - smoothstep(0.35 + 0.45 * n, 1.0, r + vLife * 0.35);
+  // Let the initial flash break into tongues of fire so the lower hand
+  // and the boss's planted feet become visible during the follow-through.
+  float body = 1.0 - smoothstep(0.22 + 0.41 * n, 1.0, r + vLife * 0.38);
+  body *= smoothstep(.21,.66,n + .21*(1.-r));
   float core = (1.0 - smoothstep(0.0, 0.55, r)) * (1.0 - vLife);
   float fade = (1.0 - vLife) * smoothstep(0.0, 0.06, vLife + 0.01);
   vec3 col = mix(vec3(0.55, 0.06, 0.0), vec3(1.0, 0.42, 0.06), body);
   col = mix(col, vec3(1.0, 0.85, 0.5), core);
-  gl_FragColor = vec4(col * body * fade * (1.1 + core * 1.5), 1.0);
+  gl_FragColor = vec4(col * body * fade * fade * (.67 + core * 1.24), 1.0);
 }`;
 
 const SMOKE = /* glsl */ `
@@ -519,7 +522,7 @@ void main(){
       st.vx = Math.cos(a) * sp;
       st.vy = 1.5 + Math.random() * (big ? 4 : 2);
       st.vz = Math.sin(a) * sp;
-      st.s = (big ? 1.6 : 1) * (0.7 + Math.random() * 0.8);
+      st.s = (big ? 1.32 : 1) * (0.7 + Math.random() * 0.8);
     }
     // sparks
     for (let i = 0; i < (big ? 160 : 60); i++) {
@@ -683,7 +686,14 @@ void main(){
         d.r.z += d.w.z * dt;
       }
       const sink = d.age > 5 ? Math.max(0, 1 - (d.age - 5)) : 1;
-      m4.compose(d.p, q.setFromEuler(d.r), sv.setScalar(d.s * sink + 1e-4));
+      // Thin, irregular shards of the broken slab share one instanced mesh.
+      const size = d.s * sink + 1e-4;
+      sv.set(
+        size * (0.86 + 0.18 * (i % 4)),
+        size * (0.31 + 0.085 * (i % 5)),
+        size * (0.55 + 0.071 * (i % 7)),
+      );
+      m4.compose(d.p, q.setFromEuler(d.r), sv);
       debris.setMatrixAt(i, m4);
     });
     debris.instanceMatrix.needsUpdate = true;

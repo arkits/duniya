@@ -99,11 +99,8 @@ def bake_eyes(sheet, radius=1.12, lift=0):
         0.81 + 0.16 * np.sin(63 * a + np.sin(7 * r)) + 0.19 * np.sin(113 * a + 0.91 * r)
     )
     fibres *= 0.62 + 0.54 * line(r - 4.3, 1.48)
-    tint(np.array([0.265, 0.159, 0.101]) * fibres[..., None], smooth((6.7 - r) / 0.72))
-    tint([0.048, 0.032, 0.029], smooth((3.37 - r) / 0.56) + 0.89 * line(r - 6.21, 0.59))
-    tint(
-        [0.99, 0.98, 0.94],
-        1.12 * line(x + 2.2, 0.9) * line(y + 0.74, 0.84)
-        + 0.45 * line(x - 2, 0.54) * line(y - 2.9, 0.46),
-    )
+    # A darker outer rim grades into the fibres. The clear corneal highlight
+    # comes from the scene lighting so it moves independently of the iris.
+    tint(np.array([0.308, 0.19, 0.116]) * fibres[..., None], smooth((6.7 - r) / 0.72))
+    tint([0.048, 0.032, 0.029], smooth((3.14 - r) / 0.55) + 0.82 * line(r - 6.13, 0.63))
     sheet[758:902, 1684:1828, :3] = diffuse

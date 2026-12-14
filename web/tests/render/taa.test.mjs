@@ -176,6 +176,11 @@ test("resolve shader drops history on independent motion", () => {
   // Constant-depth motion passes the depth tests; history outside the
   // current colour range must switch to a near-full current-frame blend.
   assert.match(TAA_GLSL, /float moving=smoothstep\(/);
+  // Slow movers: a 1.5 sigma band lets lagged history pass as static.
+  assert.match(
+    TAA_GLSL,
+    /out3=max\(max\(lo,mu-1\.1\*sig\)-hy,hy-min\(hi,mu\+1\.1\*sig\)\)/,
+  );
   assert.match(TAA_GLSL, /\.92\*moving/);
   assert.match(TAA_GLSL, /mix\(\.75,1\.25,conf\)\*\(1\.-\.4\*moving\)/);
 });

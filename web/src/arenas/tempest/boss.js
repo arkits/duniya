@@ -117,7 +117,8 @@ export async function createBoss(
     a.timeScale = c.scale;
     actions[name] = a;
   }
-  let current = "idle";
+  let current = "idle",
+    exertion = 0;
   actions.idle.play();
 
   const bone = (n) => root.getObjectByName(n);
@@ -169,7 +170,19 @@ export async function createBoss(
         root.position.y = waterline - 23 * sink;
         root.visible = sink < 1;
       }
-      pose();
+      // Keep the jaw open through impact, then ease back into the rest pose.
+      const effort = U.charge.value + 0.69 * U.hit.value;
+      exertion = T.MathUtils.damp(
+        exertion,
+        effort,
+        effort > exertion ? 16 : 5,
+        dt,
+      );
+      const alive =
+        current === "defeated"
+          ? 1 - T.MathUtils.smoothstep(actions.defeated.time, 0.1, 0.8)
+          : 1;
+      pose(exertion, alive);
       chestMaterial.emissiveIntensity =
         0.17 + 0.95 * U.hit.value + 0.22 * U.charge.value;
       U.hit.value = Math.max(0, U.hit.value - dt * 4);
@@ -188,6 +201,7 @@ export async function createBoss(
       root.rotation.y = spawnFacing;
       for (const a of Object.values(actions)) a.stop();
       current = "idle";
+      exertion = 0;
       U.charge.value = U.hit.value = 0;
       actions.idle.reset().play();
     },

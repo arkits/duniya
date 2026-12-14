@@ -23,7 +23,7 @@ def bake_hair(sheet):
         value = (
             21 + 2 * j + 23 * grain + 7 * np.cos(2.45 * f) + 4 * np.sin(f * 0.6)
         ) * (0.55 + 0.48 * np.sin(t * pi) ** 0.65)
-        value += 7 * np.cos(2 * pi * (u + 0.07 * t))
+        value -= 6 * np.cos(2 * pi * (u + 0.07 * t))
         value += (
             12
             * np.exp(
@@ -31,6 +31,10 @@ def bake_hair(sheet):
             )
             * (0.6 + 0.8 * grain)
         )
+        # Scattered light shows through the loose, thinner bundles at the
+        # temple. Lift their exposed ends instead of painting a black line.
+        if j == 3:
+            value = 0.64 * value + 18 + 25 * t**2
         value = np.maximum(6, value)
         sheet[1000:1256, 940 + 64 * j : 1004 + 64 * j, :3] = value[..., None] * [
             0.87 / 255,
@@ -44,23 +48,22 @@ def lock_brush(centre, rng):
     jitter = random.Random(129).uniform
 
     def tuft(path, width, depth, steps=10, segments=6, bind=None, wisps=0):
-        # Catmull-Rom centreline with an elliptical section. Transport the
-        # width axis along the centreline so a curl never flips inside out.
+        # A uniform cubic B-spline relaxes the kinks at guide knots. Extend
+        # the endpoints linearly to keep the roots and tips planted.
         pts = list(map(Vector, path))
+        pts = [2 * pts[0] - pts[1], *pts, 2 * pts[-1] - pts[-2]]
 
         def centreline(t):
-            s = t * (len(pts) - 1)
-            i = min(int(s), len(pts) - 2)
+            s = t * (len(pts) - 3)
+            i = min(int(s), len(pts) - 4)
             f = s - i
-            a, b, c, d = (
-                pts[max(0, i - 1)],
-                pts[i],
-                pts[i + 1],
-                pts[min(i + 2, len(pts) - 1)],
-            )
-            return b + 0.5 * f * (
-                (c - a) + f * ((2 * a - 5 * b + 4 * c - d) + f * (3 * (b - c) + d - a))
-            )
+            a, b, c, d = pts[i : i + 4]
+            return (
+                a * (1 - f) ** 3
+                + b * (4 - 6 * f * f + 3 * f**3)
+                + c * (1 + 3 * f + 3 * f * f - 3 * f**3)
+                + d * f**3
+            ) / 6
 
         frames = []
         for j in range(steps + 1):
@@ -72,30 +75,42 @@ def lock_brush(centre, rng):
             radial = p - centre
             radial.x *= 1.35
             radial.normalize()
+            # Gently steer the transported frame back against the scalp.
+            # A twisted solid lock otherwise presents its edge as a fin.
+            tangent = direction.cross(radial)
             if j == 0:
-                across = direction.cross(radial).normalized()
+                across = tangent.normalized()
             else:
                 across = (across - direction * across.dot(direction)).normalized()
+                if across.dot(tangent) > 0:
+                    across = (across + tangent * 0.4).normalized()
             up = across.cross(direction)
+            p += radial * (min(depth, 2.7) * sin(pi * t) ** 0.7)
             frames.append((p, across, up, radial))
         patch = rng.randrange(4)
+        # Keep mip selection comparable on a broad lock and a single wisp.
+        # The fourth tile is reserved for the translucent-looking tips.
+        span = min(59, 6 * width)
+        tile = 3 if width < 1.8 else patch % 3
+        column = 942 + tile * 64 + (59 - span) * (patch + 0.5) / 4
 
         def taper(t):
             return (0.07 + 0.93 * smooth(t, 0, 0.22)) * (
-                1 - 0.987 * smooth(t, 0.69 if width < 1.5 else 0.43, 1)
+                1 - 0.987 * smooth(t, 0.80 if width < 1.5 else 0.43, 1)
             )
 
         def section(u, t):
             p, w, n, radial = frames[round(t * steps)]
             radius = taper(t)
-            a = TAU * u
+            # Put the UV seam underneath the lock, away from the glint.
+            a = TAU * (u - (segments // 2) / segments)
             point = p + radius * (w * (width * sin(a)) + n * (depth * cos(a)))
             norm = (w * (sin(a) * depth / width) + n * cos(a)).normalized()
-            norm = norm.lerp(radial, 0.64 if width > 2 else 0.78).normalized()
+            norm = norm.lerp(radial, 0.71 if width > 2 else 0.82).normalized()
             strands.normals.append(xyz(norm).normalized())
             return (
                 point,
-                (942 + 64 * patch + 59 * u, 1004 + 246 * t),
+                (column + span * u, 1004 + 246 * t),
                 bind(point) if bind else "Head",
             )
 
@@ -106,10 +121,10 @@ def lock_brush(centre, rng):
         # The solid core remains opaque even when the strips turn edge-on.
         for i in range(wisps):
             lateral = jitter(-0.92, 0.92)
-            height = jitter(1.0, 5.5)
+            height = jitter(0.7, 3.8)
             phase = jitter(0, TAU)
-            thickness = jitter(0.18, 0.50)
-            column = 946 + patch * 64 + jitter(0, 48)
+            thickness = jitter(0.25, 0.48)
+            strand_column = 946 + 3 * 64 + jitter(0, 48)
 
             def fibre(u, t):
                 p, w, n, radial = frames[round(t * steps)]
@@ -123,7 +138,7 @@ def lock_brush(centre, rng):
                 )
                 pos = p + w * offset + n * rise
                 strands.normals.append(xyz(radial).normalized())
-                return pos, (column + 2 * u, 1004 + 246 * t), "Head"
+                return pos, (strand_column + 2 * u, 1004 + 246 * t), "Head"
 
             strands.grid(1, steps, fibre)
 
@@ -218,7 +233,7 @@ def hairstyle():
                 for k, p in enumerate(guide):
                     t = k / (len(guide) - 1)
                     q = p + (p - centre).normalized() * (
-                        3.8 * sin(pi * t) + t * uniform(1, 4)
+                        3.3 * sin(pi * t) + t * uniform(0.3, 2.5)
                     )
                     q += Vector(
                         (2 * cos(phase), 2 * sin(phase), 4 * sin(t * 6 + phase))
@@ -326,15 +341,15 @@ def hairstyle():
             (-11, 1723, 99),
             (-31, 1724, 104),
             (-43, 1710, 99),
-            (-46, 1691, 95),
-            (-54, 1676, 83),
+            (-48, 1690, 95),
+            (-51, 1672, 83),
         ],
         [
             (34, 1712, 69),
             (43, 1711, 90),
-            (51, 1706, 89),
-            (54, 1690, 86),
-            (59, 1678, 79),
+            (49, 1706, 91),
+            (51, 1690, 88),
+            (55, 1677, 79),
         ],
         [
             (16, 1734, 43),
@@ -349,8 +364,8 @@ def hairstyle():
             (-43, 1749, 82),
             (-61, 1740, 71),
             (-73, 1720, 57),
-            (-84, 1714, 38),
-            (-86, 1718, 28),
+            (-80, 1714, 38),
+            (-83, 1718, 28),
         ],
         [
             (-10, 1714, 76),
@@ -358,7 +373,7 @@ def hairstyle():
             (-38, 1713, 100),
             (-41, 1696, 96),
             (-44, 1684, 95),
-            (-51, 1677, 86),
+            (-48, 1679, 86),
         ],
         [
             (15, 1710, 70),
@@ -399,8 +414,8 @@ def hairstyle():
             ]
             tuft(
                 points,
-                1.32 if j == 0 else uniform(0.32, 0.73),
-                1.0 if j == 0 else 0.4,
+                1.18 if j == 0 else uniform(0.32, 0.69),
+                0.82 if j == 0 else 0.4,
                 14,
                 3,
                 wisps=1 if j == 0 else 0,

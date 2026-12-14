@@ -221,7 +221,7 @@ export async function world(
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor=clamp(.55+roughnessFactor*.4+.2*grit-.12*trench*step(.55,h1)-.28*oil,.32,.96);`,
+          roughnessFactor=clamp(.59+roughnessFactor*.4+.13*grit+trench*mix(.09,-.136,fresh)-.108*seal-.28*oil,.32,.96);`,
         );
       };
     }
@@ -270,7 +270,7 @@ export async function world(
       map,
       color: 0xd8d4ce,
       bumpMap: map,
-      bumpScale: 0.042,
+      bumpScale: 0.027,
     });
   }
   for (let i = 0; i < 4; i++)
@@ -307,7 +307,7 @@ export async function world(
       new T.MeshStandardMaterial({
         map: tar,
         bumpMap: repair,
-        bumpScale: 0.042,
+        bumpScale: 0.027,
         roughnessMap: repair,
         roughness: 5.3,
         color: 0xaaa9a4,
@@ -330,22 +330,29 @@ export async function world(
       float worn=smoothstep(.47,.475,blob);
       diffuseColor.rgb*=mix(1.,1.16,worn);
       float rim=1.-smoothstep(.0,.006,abs(blob-.4725));
-      // Rectangular trench repairs, cut and resealed in a different batch.
-      vec2 cellSize=vec2(2.9,4.1);
-      vec2 cell=floor(coord/cellSize);
-      vec2 local=fract(coord/cellSize);
-      float h1=texture2D(detail,(cell+.5)*.0731).r;
-      float h2=texture2D(detail,(cell+.5)*.1193+.37).g;
-      float h3=texture2D(detail,(cell.yx+.5)*.0917+.61).b;
-      vec2 centre=.5+(vec2(h2,h3)-.5)*.32;
-      vec2 extent=vec2(.16+.22*h3,.14+.26*h2);
-      vec2 q=abs(local-centre)/extent;
-      float box=max(q.x,q.y)+.05*(grit-.5)+.04*(fine-.5);
-      float trench=step(.38,fract(h1*7.31))*(1.-step(1.,box));
-      float tone=h1>.55?.6:1.32;
-      diffuseColor.rgb*=mix(1.,tone,trench);
-      float seal=step(.38,fract(h1*7.31))*(1.-smoothstep(.0,.035,abs(box-1.)));
-      diffuseColor.rgb*=1.-.55*max(seal,rim*.8);
+      // Stagger road cuts along each lane. Use a constant seed within each
+      // cell so the shape cannot change as the detail texture changes mip.
+      vec2 cellSize=vec2(3.45,5.2);
+      vec2 st=coord/cellSize;
+      st.y+=fract(floor(st.x)*.618034);
+      vec3 seed=fract(floor(st).xyx*vec3(.1031,.103,.0973));
+      seed+=dot(seed,seed.yzx+33.33);
+      vec3 cut=fract((seed.xxy+seed.yzz)*seed.zyx);
+      vec2 halfSize=vec2(.39,.53)+cut.xy*vec2(.92,1.54);
+      vec2 offset=(cut.yz-.5)*(cellSize-2.*halfSize-.32);
+      vec2 q=abs((fract(st)-.5)*cellSize-offset)-halfSize;
+      // A 3 cm bitumen seal borders ragged aggregate. Integrate its width
+      // over a pixel at grazing angles to keep distant seams stable.
+      float edge=max(q.x,q.y)+clamp((grit-.26)*.14+(fine-.28)*.07,-.06,.10);
+      vec2 footprint=fwidth(coord);
+      float aa=max(.005,.5*mix(footprint.y,footprint.x,step(q.y,q.x)));
+      float repairMask=step(.54,cut.z)*(1.-smoothstep(.16,.54,max(footprint.x,footprint.y)));
+      float trench=repairMask*(1.-smoothstep(-aa,aa,edge));
+      float seal=repairMask*(smoothstep(-aa,aa,edge+.018)-smoothstep(-aa,aa,edge-.015));
+      float fresh=smoothstep(.71,.84,cut.z);
+      vec3 tone=mix(vec3(1.24,1.21,1.18),vec3(.57,.61,.66),fresh);
+      diffuseColor.rgb*=mix(vec3(1.),tone,trench);
+      diffuseColor.rgb*=1.-.65*max(seal,rim*.65);
       // Polished wheel paths and oil drips down the centre of each lane.
       float track=smoothstep(.14,.64,abs(mod(lane+.14,1.86)-.93));
       diffuseColor.rgb*=mix(.82,1.,track);
@@ -928,7 +935,7 @@ export async function world(
       map,
       color: 0xd8d4ce,
       bumpMap: map,
-      bumpScale: 0.042,
+      bumpScale: 0.027,
     });
   }
   const signs = [

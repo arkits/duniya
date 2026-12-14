@@ -1,5 +1,14 @@
 import * as T from "three";
-import { ball, batch, hairSheen, mesh, patch, ring, sweep } from "./sculpt.js";
+import {
+  ball,
+  batch,
+  expressiveFace,
+  hairSheen,
+  mesh,
+  patch,
+  ring,
+  sweep,
+} from "./sculpt.js";
 import { rng } from "./layout.js";
 
 const { sin, cos, PI, abs, exp, pow } = Math;
@@ -10,9 +19,9 @@ const gaussian = (x, w) => exp(-(x * x) / (w * w));
 function portrait(head, maps) {
   const face = new T.MeshStandardMaterial({
     map: maps.face,
-    roughness: 0.57,
+    roughness: 0.48,
     emissiveMap: maps.face,
-    emissive: 0x97787d,
+    emissive: 0xa78d8d,
   });
   const g = patch(80, 72, (u, v) => {
     const a = (u - 0.5) * PI * 2,
@@ -44,7 +53,26 @@ function portrait(head, maps) {
       0.5 + position.getX(i) / 0.155,
       (position.getY(i) - 1.595) / 0.184,
     );
-  mesh(head, face, g);
+  return expressiveFace(
+    head,
+    face,
+    g,
+    (x, v) => {
+      // Draw the inner brows together, raising the cheeks below the sockets.
+      const brow = gaussian(x - 0.156, 0.165) * gaussian(v - 0.2, 0.094);
+      const cheek = gaussian(x - 0.29, 0.138) * gaussian(v - 0.44, 0.13);
+      const lips = gaussian(x, 0.24) * gaussian(v - 0.84, 0.098);
+      return [
+        -0.007 * brow + 0.004 * cheek - 0.006 * lips,
+        0.005 * brow + 0.004 * cheek + 0.002 * lips,
+      ];
+    },
+    {
+      iris: new T.Vector2(0.236, 0.306),
+      mark: new T.Vector2(0.126, 0.03),
+      light: new T.Color(2.1, 0.047, 0.021),
+    },
+  );
 }
 
 function wind(mat, uniforms, start, strength) {
@@ -93,6 +121,85 @@ function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
   ball(head, gem, 0, 1.852, 0.122, 0.01, 0.014, 0.008);
   const rand = rng(87);
   for (const s of [-1, 1]) {
+    // A fitted diadem dips towards the forehead stone, following the brow
+    // to the temples. The gold ribs keep its silhouette against the hair.
+    sweep(
+      head,
+      gold,
+      [
+        [0, 1.77, 0.118],
+        [s * 0.035, 1.797, 0.112],
+        [s * 0.078, 1.791, 0.101],
+        [s * 0.114, 1.754, 0.065],
+      ],
+      (t) => 0.0041 * (1 - 0.48 * t),
+      24,
+      6,
+    );
+    mesh(
+      head,
+      bronze,
+      patch(18, 5, (u, v) => {
+        const t = s > 0 ? 1 - u : u;
+        const a = t * 1.17;
+        return [
+          s * 0.125 * sin(a),
+          1.777 + 0.033 * sin(PI * t) - 0.02 * t + 0.034 * v,
+          0.116 * cos(a) + 0.006 * sin(PI * v),
+        ];
+      }),
+    );
+    sweep(
+      head,
+      gold,
+      [
+        [0, 1.774, 0.119],
+        [s * 0.014, 1.796, 0.123],
+        [0, 1.831, 0.128],
+      ],
+      () => 0.0032,
+      16,
+      6,
+    );
+    sweep(
+      head,
+      bronze,
+      [
+        [0, 1.835, 0.123],
+        [s * 0.035, 1.877, 0.118],
+        [s * 0.016, 1.93, 0.094],
+        [0, 1.977, 0.097],
+      ],
+      (t) => 0.008 * (1 - 0.79 * t),
+      24,
+      7,
+    );
+    // Sloped ear rim and pendant chain leave the horn tips unobstructed.
+    sweep(
+      head,
+      hair,
+      [
+        [s * 0.076, 1.678, 0.02],
+        [s * 0.112, 1.714, 0.023],
+        [s * 0.17, 1.758, 0.008],
+      ],
+      (t) => 0.026 * (1 - t ** 1.24),
+      16,
+      8,
+    );
+    sweep(
+      head,
+      bronze,
+      [
+        [s * 0.098, 1.707, 0.047],
+        [s * 0.135, 1.676, 0.03],
+        [s * 0.148, 1.724, 0.021],
+      ],
+      () => 0.0019,
+      20,
+      5,
+    );
+    ball(head, gold, s * 0.135, 1.667, 0.03, 0.004, 0.009, 0.004);
     const paths = [
       [
         [0.055, 1.805, 0],
@@ -351,9 +458,9 @@ export function dressMatriarch(bind, maps, metals, uniforms) {
     alphaTest: 0.35,
   });
   const materials = { ...metals, ornament };
-  portrait(head, maps);
+  const expression = portrait(head, maps);
   headdress(head, materials, uniforms);
   costume(chest, hips, materials, uniforms);
   for (const group of [head, chest, hips]) batch(group);
-  return head;
+  return expression;
 }

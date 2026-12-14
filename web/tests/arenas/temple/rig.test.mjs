@@ -77,6 +77,9 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   boss.reset();
   advance(0.7);
   checkElbows();
+  const face = boss.root.getObjectByName("Expression");
+  const rest = face.morphTargetInfluences[0];
+  assert.ok(rest > 0 && rest < 0.2);
   const tip = boss.sockets.trident_tip;
   assert.ok(Math.abs(position(tip).y - HALL.water) < 0.15);
   const a = position(boss.sockets["orb_u.L"]),
@@ -85,6 +88,10 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   boss.telegraph();
   advance(RULES.telegraph);
   checkElbows();
+  assert.ok(
+    face.morphTargetInfluences[0] > 0.9,
+    "brows lower during the wind-up",
+  );
   assert.ok(position(tip).y > 1.5);
   boss.slam();
   advance(RULES.impactDelay);
@@ -92,6 +99,7 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   assert.ok(position(tip).y < HALL.water);
   boss.die();
   advance(1);
+  assert.equal(face.morphTargetInfluences[0], 0, "face relaxes on defeat");
   assert.equal(boss.fx.visible, false);
   boss.reset();
   advance(0.2);

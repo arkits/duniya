@@ -323,14 +323,16 @@ function facePlanes(add) {
   add("Hide", "head", g, 0x736d6a);
 }
 
-function visage({ add, oval, sweep, ring }) {
+function visage({ add, oval, sweep, ring, joint }) {
   // The snout projects over an open, recessed jaw. The brows and eye
   // sockets are separate forms so the snarl still reads from the floor.
   const bone = "head";
+  const jaw = joint("jaw", bone, [0, 5.817, 1.253]);
   facePlanes(add);
-  oval("Hide", bone, [0, 5.48, 1.81], [0.395, 0.36, 0.235], 0x200e11);
-  oval("Hide", bone, [0, 5.24, 1.75], [0.4, 0.15, 0.31], hide);
-  oval("Hide", bone, [0, 5.32, 1.99], [0.27, 0.088, 0.081], 0x8b3530);
+  oval("Hide", "jaw", [0, 5.493, 1.765], [0.389, 0.397, 0.258], 0x200e11);
+  oval("Hide", "jaw", [0, 5.385, 1.963], [0.217, 0.084, 0.096], 0x8c3735);
+  oval("Hide", "jaw", [0, 5.24, 1.75], [0.4, 0.15, 0.31], hide);
+  oval("Hide", "jaw", [0, 5.32, 1.99], [0.27, 0.088, 0.081], 0x8b3530);
   oval("Hide", bone, [0, 5.9, 1.94], [0.438, 0.195, 0.19], 0x443d3b);
   ring(bone, [0, 5.72, 2.14], [0, 0, 1], 0.144, 0.031, gold);
   for (const s of [-1, 1]) {
@@ -398,7 +400,7 @@ function visage({ add, oval, sweep, ring }) {
     );
     sweep(
       "Hide",
-      bone,
+      "jaw",
       [
         [s * 0.255, 5.26, 1.987],
         [s * 0.332, 5.39, 2.047],
@@ -407,18 +409,48 @@ function visage({ add, oval, sweep, ring }) {
       [0.065, 0.044, 0.005],
       ivory,
     );
-    for (let k = 0; k < 3; k++)
+    for (let k = 0; k < 3; k++) {
       oval(
         "Hide",
-        bone,
+        "jaw",
         [s * (0.046 + 0.081 * k), 5.327 + 0.008 * k, 2.049 - 0.008 * k],
         [0.035, 0.038 + 0.006 * k, 0.023],
         0xbaa180,
       );
+      oval(
+        "Hide",
+        bone,
+        [s * (0.042 + 0.081 * k), 5.716 - 0.014 * k, 2.027 - 0.01 * k],
+        [0.041, 0.064 + 0.01 * k, 0.042],
+        0xb99a77,
+      );
+    }
+    // Bridge the cheek and moving lower lip, with the corners yielding
+    // to the jaw while the top of the muzzle stays fixed.
+    const corner = sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.341, 5.803, 1.874],
+        [s * 0.413, 5.66, 1.891],
+        [s * 0.43, 5.497, 1.897],
+        [s * 0.356, 5.321, 1.971],
+      ],
+      [0.105, 0.079, 0.066, 0.059],
+      0x5d3b36,
+    );
+    const { skinIndex, skinWeight } = corner.attributes;
+    const { radialSegments, tubularSegments } = corner.parameters;
+    for (let i = 0; i < skinIndex.count; i++) {
+      const t = Math.floor(i / (radialSegments + 1)) / tubularSegments;
+      const weight = T.MathUtils.smoothstep(t, 0, 1);
+      skinIndex.setY(i, jaw.index);
+      skinWeight.setXY(i, 1 - weight, weight);
+    }
     // Lower lip, flared nostrils, masseter and ears.
     sweep(
       "Hide",
-      bone,
+      "jaw",
       [
         [0, 5.267, 2.065],
         [s * 0.297, 5.268, 2.047],
@@ -473,6 +505,43 @@ function visage({ add, oval, sweep, ring }) {
       [0.02, 0.094, 0.004],
       0x7a413b,
     );
+    // A heavy folded brow and a crease at the lower lid frame each ember.
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.081, 6.518, 1.486],
+        [s * 0.266, 6.556, 1.456],
+        [s * 0.457, 6.671, 1.376],
+        [s * 0.64, 6.711, 1.241],
+      ],
+      [0.021, 0.071, 0.086, 0.013],
+      0x81756d,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.204, 6.423, 1.439],
+        [s * 0.367, 6.363, 1.458],
+        [s * 0.51, 6.43, 1.375],
+        [s * 0.596, 6.517, 1.303],
+      ],
+      [0.019, 0.037, 0.042, 0.006],
+      0x68554c,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.094, 6.403, 1.565],
+        [s * 0.258, 6.286, 1.558],
+        [s * 0.378, 6.145, 1.572],
+        [s * 0.424, 5.948, 1.827],
+      ],
+      [0.013, 0.032, 0.048, 0.011],
+      0x5a514c,
+    );
     // Swept, ringed horn sheaths with a sharply recurved silhouette.
     const profile = [
       [0.45, 6.68, 0.75],
@@ -518,13 +587,29 @@ function visage({ add, oval, sweep, ring }) {
       0x776d68,
     );
   }
+  // Drive the bite from one hinge so the gums, tusks and beard stay together.
+  const turn = new T.Quaternion();
+  const hinge = V([1, 0, 0]);
+  let opening = 0;
+  return (dt, t, state, impactIn) => {
+    const roar = (state === "slam" || state === "stomp") && impactIn > 0;
+    const target = roar
+      ? 0.218
+      : state === "dead"
+        ? 0.118
+        : -0.048 + 0.031 * Math.sin(t * 3.68);
+    opening = T.MathUtils.damp(opening, target, roar ? 7 : 4, dt);
+    jaw.bone.quaternion
+      .copy(jaw.rest)
+      .multiply(turn.setFromAxisAngle(hinge, opening));
+  };
 }
 
 // Group loose flyaways around a darker core. Root vertices follow the
 // skull, while the tips trail the head through the attack and recovery.
 function mane({ joint, sweep }) {
   const tips = joint("maneTips", "head", [0, 6.62, 0.75]);
-  function lock(path, radius, seed, tint) {
+  function lock(path, radius, seed, tint, parent = "head") {
     for (let strand = 0; strand < 4; strand++) {
       const core = strand === 0;
       const size = radius * (core ? 1 : 0.116 + 0.079 * strand);
@@ -544,7 +629,7 @@ function mane({ joint, sweep }) {
         steps = core ? 15 : 11;
       const g = sweep(
         "Mane",
-        "head",
+        parent,
         line,
         [0.79 * size, size, 0.83 * size, 0.57 * size, 0.251 * size, 0.002],
         tint,
@@ -630,6 +715,7 @@ function mane({ joint, sweep }) {
         0.078,
         i,
         i % 2 ? 0x493329 : 0x674e3f,
+        "jaw",
       );
     }
   }
@@ -653,7 +739,83 @@ function mane({ joint, sweep }) {
   };
 }
 
-function harness({ limb, oval, sweep, ring, cuff, add }) {
+// Give each finger a knuckle and a second hinge. The wrist still owns the
+// palm, so the GLB can crossfade clips without displacing the grip.
+function fingerRig({ joint, sweep }) {
+  const fingers = [];
+  function digit(parent, index, path, radii, axis) {
+    const base = joint(parent + "Knuckle" + index, parent, path[1]);
+    const bend = joint(parent + "Bend" + index, base.bone.name, path[2]);
+    const g = sweep("Skin", parent, path, radii, 0xffffff, 9, 16);
+    const { skinIndex, skinWeight } = g.attributes;
+    const palm = skinIndex.getX(0);
+    // Tube rings use arc length. Locate the hinges in that same space
+    // before blending across them, including on short curled thumbs.
+    const { path: curve, radialSegments, tubularSegments } = g.parameters;
+    const samples = 16;
+    const lengths = curve.getLengths((path.length - 1) * samples);
+    const first = lengths[samples] / lengths.at(-1),
+      second = lengths[2 * samples] / lengths.at(-1);
+    const width = Math.min(0.131, (second - first) * 0.45);
+    for (let i = 0; i < skinIndex.count; i++) {
+      const t = Math.floor(i / (radialSegments + 1)) / tubularSegments;
+      const distal = t > (first + second) * 0.5;
+      const center = distal ? second : first;
+      const weight = T.MathUtils.smoothstep(t, center - width, center + width);
+      skinIndex.setXY(
+        i,
+        distal ? base.index : palm,
+        distal ? bend.index : base.index,
+      );
+      skinWeight.setXY(i, 1 - weight, weight);
+    }
+    fingers.push({
+      base,
+      bend,
+      axis: V(axis).normalize(),
+      index,
+      free: parent === "handL",
+      curl: 0,
+    });
+    return bend.bone.name;
+  }
+  const turn = new T.Quaternion();
+  function animate(dt, t, state, impactIn) {
+    const attack = state === "slam" || state === "stomp";
+    // Close the free hand during the lift, then fan it out for balance.
+    // Gripping fingers only tighten a few degrees around the handle.
+    const load = attack ? T.MathUtils.smoothstep(impactIn ?? 0, 0.04, 0.42) : 0;
+    const limp = state === "dead" || state === "stagger";
+    for (const finger of fingers) {
+      const { base, bend, axis, index, free } = finger;
+      const rest = 0.052 * Math.sin(t * 2.3 + index * 0.76);
+      let target = limp ? -0.08 : rest * 0.21 + 0.097 * load;
+      if (free) {
+        const flex = limp
+          ? -0.11
+          : attack
+            ? -0.19 + load * 0.834
+            : 0.182 + rest;
+        target = flex * (index === 4 ? 0.63 : 0.861 + index * 0.067);
+      }
+      finger.curl = T.MathUtils.damp(
+        finger.curl,
+        target,
+        13 - index * 0.72,
+        dt,
+      );
+      base.bone.quaternion
+        .copy(base.rest)
+        .multiply(turn.setFromAxisAngle(axis, finger.curl * 0.67));
+      bend.bone.quaternion
+        .copy(bend.rest)
+        .multiply(turn.setFromAxisAngle(axis, finger.curl));
+    }
+  }
+  return { digit, animate };
+}
+
+function harness({ limb, oval, sweep, ring, cuff, add }, digit) {
   for (const s of [-1, 1]) {
     const side = s > 0 ? "L" : "R";
     const arm = "upperarm" + side;
@@ -803,58 +965,84 @@ function harness({ limb, oval, sweep, ring, cuff, add }) {
       0.43,
     );
     const hand = "hand" + side;
-    // The lower left palm hangs open, the right fingers curl around the grip.
+    const free = s > 0;
     for (let i = 0; i < 4; i++) {
-      const x = s * (1.703 + 0.171 * i);
-      const y = 2.717 + 0.044 * Math.abs(i - 1.28);
-      const end =
-        s > 0
-          ? [
-              x - 0.185 + 0.026 * i,
-              y - 0.48 + 0.065 * Math.abs(i - 1),
-              0.61 - 0.059 * i,
-            ]
-          : [x + 0.051, y - 0.14, 0.543];
+      const x = s * (1.691 + 0.178 * i);
+      const y = 2.763 + 0.042 * Math.abs(i - 1.28);
+      const length = [0.486, 0.546, 0.502, 0.394][i];
+      const end = free
+        ? [x - 0.165 + 0.041 * i, y - length, 0.649 - 0.043 * i]
+        : [x + 0.051, y - 0.178, 0.538];
+      // The tendons converge toward the cuff, then rise over the knuckles.
+      const relief = Math.abs(i - 1.5) * 0.035;
       sweep(
         "Skin",
         hand,
         [
-          [x, 3.133, 0.481],
-          [x, 2.963, 0.733],
-          [x, y, 0.83],
+          [1.91 * s + (x - 1.91 * s) * 0.52, 3.236, 0.617],
+          [x, 3.045, 0.739 - relief],
+          [x, 2.907, 0.778 - relief],
+          [x, y, 0.79 - relief],
+        ],
+        [0.024, 0.046, 0.062, 0.084],
+        0xffffff,
+      );
+      const nail = digit(
+        hand,
+        i,
+        [
+          [x, 3.122, 0.52],
+          [x, y, 0.797 - 0.022 * Math.abs(i - 1)],
           [
-            x + (i - 1.5) * 0.042,
-            y - (s > 0 ? 0.275 - 0.012 * i : 0.101),
-            0.819 - 0.041 * i,
+            x + (i - 1.5) * 0.043,
+            y - (free ? length * 0.534 : 0.137),
+            0.843 - 0.024 * i,
+          ],
+          [
+            x + (free ? -0.082 + 0.027 * i : 0.026),
+            y - (free ? length * 0.85 : 0.189),
+            0.728 - 0.037 * i,
           ],
           end,
         ],
-        [0.073, 0.092, 0.115, 0.093, 0.061],
-        0xffffff,
+        [0.074, 0.082, 0.116, 0.104, 0.091, 0.102, 0.084, 0.077, 0.063],
+        [0.826, 0, -0.511 * s],
       );
       sweep(
         "Hide",
-        hand,
+        nail,
         [
           end,
-          [end[0] - 0.045 * s, end[1] - 0.078, end[2] - 0.046],
-          [end[0] - 0.135 * s, end[1] - 0.064, end[2] - 0.168],
+          [end[0] - 0.091 * s, end[1] - 0.059, end[2] - 0.063],
+          [end[0] - 0.17 * s, end[1] - 0.043, end[2] - 0.147],
         ],
-        [0.061, 0.045, 0.002],
-        0x3f3028,
+        [0.066, 0.049, 0.003],
+        0x56483a,
       );
     }
-    sweep(
-      "Skin",
+    const thumbEnd = [s * (free ? 1.389 : 1.55), 2.638, 0.636];
+    const thumb = digit(
       hand,
+      4,
       [
-        [s * 1.803, 3.115, 0.53],
-        [s * 1.589, 2.971, 0.705],
-        [s * (s > 0 ? 1.429 : 1.52), 2.776, 0.763],
-        [s * (s > 0 ? 1.473 : 1.55), 2.663, 0.69],
+        [s * 1.789, 3.106, 0.493],
+        [s * 1.578, 2.977, 0.687],
+        [s * (free ? 1.358 : 1.52), 2.805, 0.732],
+        thumbEnd,
       ],
-      [0.171, 0.154, 0.119, 0.051],
-      0xffffff,
+      [0.144, 0.151, 0.123, 0.109, 0.07],
+      [0.32, 0.14, 0.82 * s],
+    );
+    sweep(
+      "Hide",
+      thumb,
+      [
+        thumbEnd,
+        [thumbEnd[0] + 0.055 * s, 2.592, 0.568],
+        [thumbEnd[0] + 0.093 * s, 2.572, 0.487],
+      ],
+      [0.071, 0.047, 0.003],
+      0x584432,
     );
     const collar = [
       [1.12, 5.83, 0.19],
@@ -947,7 +1135,7 @@ function harness({ limb, oval, sweep, ring, cuff, add }) {
 }
 // The second pair opens high behind the original arms. Motion is layered
 // on the chest so recoil, slumps and the death clip carry all four arms.
-function secondaryArms({ limb, joint, oval, sweep, cuff, add }) {
+function secondaryArms({ limb, joint, oval, sweep, cuff, add }, digit) {
   const pair = [];
   for (const s of [-1, 1]) {
     const side = s > 0 ? "L" : "R",
@@ -1035,23 +1223,23 @@ function secondaryArms({ limb, joint, oval, sweep, cuff, add }) {
       const y = 0.213 - 0.143 * k;
       const x = 0.29 * y;
       const reach = 0.244 - 0.02 * Math.abs(k - 1);
-      sweep(
-        "Skin",
+      digit(
         fore,
+        k,
         [
           at(x + 0.052, y, -0.113),
           at(x + reach, y - 0.022, 0.037),
-          at(x + reach * 0.797, y - 0.033, 0.218),
+          at(x + reach * 0.833, y - 0.033, 0.218),
           at(x + 0.019, y + 0.013, 0.301),
-          at(x - 0.105, y + 0.009, 0.232),
+          at(x - 0.119, y + 0.009, 0.204),
         ],
-        [0.087, 0.091, 0.098, 0.08, 0.053],
-        0xffffff,
+        [0.087, 0.093, 0.081, 0.096, 0.076, 0.057],
+        [0, -s, 0],
       );
     }
-    sweep(
-      "Skin",
+    digit(
       fore,
+      4,
       [
         at(-0.173, -0.111, 0.033),
         at(-0.226, 0.083, 0.19),
@@ -1059,7 +1247,7 @@ function secondaryArms({ limb, joint, oval, sweep, cuff, add }) {
         at(0.019, 0.127, 0.337),
       ],
       [0.143, 0.121, 0.094, 0.064],
-      0xffffff,
+      [-0.3, s, 0],
     );
   }
   const turn = new T.Quaternion(),
@@ -1101,13 +1289,16 @@ function secondaryArms({ limb, joint, oval, sweep, cuff, add }) {
 
 export function sculptAsura(root, mats) {
   const model = sculptor(root, mats);
-  visage(model);
-  harness(model);
-  const arms = secondaryArms(model);
+  const face = visage(model);
+  const fingers = fingerRig(model);
+  harness(model, fingers.digit);
+  const arms = secondaryArms(model, fingers.digit);
   const hair = mane(model);
   model.finish();
   return (dt, t, state, impactIn) => {
     arms(dt, t, state, impactIn);
+    fingers.animate(dt, t, state, impactIn);
     hair(dt, t, state, impactIn);
+    face(dt, t, state, impactIn);
   };
 }

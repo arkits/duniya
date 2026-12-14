@@ -171,28 +171,13 @@ export async function createBoss(loader, spot, maps) {
     return group;
   }
   const metals = metalwork(maps.metal);
-  const head = dressMatriarch(bind, maps, metals, uniforms);
+  const expression = dressMatriarch(bind, maps, metals, uniforms);
   const pose = armMatriarch(model, bind, skin, metals, sockets);
   const root = new T.Group();
   root.name = "taraka";
   root.position.set(spot.x, 0, spot.z);
   root.scale.setScalar(spot.scale);
   root.add(model);
-
-  // Glowing eyes: two soft sprites riding on the head socket.
-  const eyeMat = new T.SpriteMaterial({
-    map: glowTexture(),
-    color: new T.Color(0.82, 0.012, 0.026),
-    blending: T.AdditiveBlending,
-    depthWrite: false,
-    transparent: true,
-  });
-  for (const sx of [-1, 1]) {
-    const e = new T.Sprite(eyeMat);
-    e.position.set(sx * 0.036, 1.723, 0.102);
-    e.scale.set(0.038, 0.017, 1);
-    head.add(e);
-  }
 
   const mixer = new T.AnimationMixer(model);
   const clip = (n) =>
@@ -360,6 +345,11 @@ export async function createBoss(loader, spot, maps) {
         T.MathUtils.smoothstep(deathT, 0.35, 1.3),
       );
       fx.visible = deathT < 0.56;
+      const alive = Math.max(0, 1 - deathT * 2);
+      expression(
+        (power + 0.6 * Math.max(0, hitT / 0.32)) * alive,
+        (0.62 + power * 0.94) * alive,
+      );
       root.updateMatrixWorld(true);
       if (!fx.visible) return power;
       cinders.update(
@@ -369,7 +359,6 @@ export async function createBoss(loader, spot, maps) {
           (1 - T.MathUtils.smoothstep(slamT, 1.7, 3.3)) +
           deathT * 1.8,
       );
-      eyeMat.opacity = Math.min(1, 0.73 + power) * Math.max(0, 1 - deathT * 2);
       for (const o of orbs) {
         o.socket.getWorldPosition(tmp);
         o.pos.copy(toLocal(tmp));
