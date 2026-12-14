@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <title>Ambient occlusion stability check</title>
+  <body>
+    <output>Checking the wall and contact shadows...</output>
+    <script type="module">
+      // Open /tests/render/ao.html on the dev server. A flat wall viewed at
+      // an angle must stay unoccluded except next to the projecting column.
+      import * as T from "three";
+      import { createFilm } from "../../src/render/film.js";
+
+      history.replaceState(null, "", "?debug=ao");
+      const renderer = new T.WebGLRenderer({ preserveDrawingBuffer: true });
+      document.body.appendChild(renderer.domElement);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera(48, 1, 0.08, 2500);
+      const wall = new T.Mesh(new T.PlaneGeometry(160, 80));
+      const column = new T.Mesh(new T.BoxGeometry(0.5, 8, 0.8));
+      column.position.z = 0.4;
+      wall.add(column);
+      wall.position.z = -25;
+      scene.add(wall);
+      const gl = renderer.getContext();
+      const output = document.querySelector("output");
+      for (const quality of ["high", "low"]) {
+        const render = createFilm(renderer, scene, camera, { quality });
+        for (const [w, h] of [
+          [1152, 720],
+          [1153, 721],
+        ]) {
+          renderer.setSize(w, h);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          const line = new Uint8Array(w * 4);
+          for (const yaw of [0.9, 0.92, -0.94]) {
+            wall.rotation.y = yaw;
+            render();
+            gl.readPixels(
+              0,
+              Math.floor(h / 2),
+              w,
+              1,
+              gl.RGBA,
+              gl.UNSIGNED_BYTE,
+              line,
+            );
+            let wallMin = 255,
+              contactMin = 255;
+            // Keep the far end of the wall inside the AO distance limit.
+            for (let x = Math.floor(w / 4); x < w * 0.75; x++) {
+              const value = line[x * 4];
+              if (Math.abs(x - w / 2) < 80)
+                contactMin = Math.min(contactMin, value);
+              else wallMin = Math.min(wallMin, value);
+            }
+            if (wallMin < 245 || contactMin > 210) {
+              output.textContent = `Failed ${quality} ${w}x${h} yaw ${yaw}, wall ${wallMin}, contact ${contactMin}`;
+              throw new Error(output.textContent);
+            }
+          }
+        }
+      }
+      output.textContent = "Passed both presets and both viewport sizes.";
+    </script>
+  </body>
+</html>

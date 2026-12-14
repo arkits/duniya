@@ -40,31 +40,48 @@ uniform sampler2D depth;
 uniform mat4 proj;
 uniform vec2 fullPixel;
 uniform float radius,intensity,fade;
-vec3 P(vec2 uv){return viewPosAt(uv,texture2D(depth,uv).r);}
+// Reconstruct on the ray through the exact texel we read. Half-resolution
+// UVs can land between full-resolution pixels, making a sloped wall look
+// corrugated when neighbouring depths round in different directions.
+vec3 positionAt(ivec2 pixel,float d){
+  return viewPosAt((vec2(pixel)+.5)*fullPixel,d);
+}
+vec3 P(ivec2 pixel){
+  return positionAt(pixel,texelFetch(depth,pixel,0).r);
+}
+// Prefer the smaller depth jump. At a screen edge only the inward
+// difference is valid, since clamping the other would give a zero vector.
+vec3 tangentAt(ivec2 pixel,ivec2 offset,ivec2 last,vec3 p){
+  ivec2 lo=pixel-offset,hi=pixel+offset;
+  if(any(lessThan(lo,ivec2(0))))return P(hi)-p;
+  if(any(greaterThan(hi,last)))return p-P(lo);
+  vec3 a=p-P(lo),b=P(hi)-p;
+  return abs(a.z)<abs(b.z)?a:b;
+}
 void main(){
-  float d=texture2D(depth,v).r;
-  vec3 p=viewPosAt(v,d);
+  // First pixel of each 2x2 block, including a partial block at odd sizes.
+  ivec2 pixel=ivec2(gl_FragCoord.xy)*2;
+  ivec2 last=textureSize(depth,0)-1;
+  float d=texelFetch(depth,pixel,0).r;
+  vec3 p=positionAt(pixel,d);
   float z=-p.z;
-  if(d>=1.||z>fade){gl_FragColor=vec4(1.,z,0.,1.);return;}
-  // Normal from the smaller of the two one-sided depth differences.
-  vec2 ox=vec2(fullPixel.x*2.,0.),oy=vec2(0.,fullPixel.y*2.);
-  vec3 r=P(v+ox),l=P(v-ox),u=P(v+oy),b=P(v-oy);
-  vec3 dx=abs(r.z-p.z)<abs(p.z-l.z)?r-p:p-l;
-  vec3 dy=abs(u.z-p.z)<abs(p.z-b.z)?u-p:p-b;
+  if(d>=1.||z>fade||min(last.x,last.y)<2){gl_FragColor=vec4(1.,z,0.,1.);return;}
+  vec3 dx=tangentAt(pixel,ivec2(2,0),last,p);
+  vec3 dy=tangentAt(pixel,ivec2(0,2),last,p);
   vec3 n=normalize(cross(dx,dy));
   if(dot(n,p)>0.)n=-n;
   // Disc of 'radius' metres projected to uv, capped so close-ups stay cheap.
   vec2 disc=radius*vec2(proj[0][0],proj[1][1])*.5/z;
   float s=min(1.,.12/disc.y);
-  disc*=s;
+  disc*=s/fullPixel;
   float r2=radius*radius*s*s;
   float spin=ign(gl_FragCoord.xy)*6.2831853;
   float sum=0.;
   for(int i=0;i<SAMPLES;i++){
     float a=(float(i)+.5)/float(SAMPLES);
     float ang=a*43.98+spin;
-    vec2 uv=v+vec2(cos(ang),sin(ang))*disc*a;
-    vec3 w=P(uv)-p;
+    ivec2 offset=ivec2(round(vec2(cos(ang),sin(ang))*disc*a));
+    vec3 w=P(clamp(pixel+offset,ivec2(0),last))-p;
     float vv=dot(w,w),vn=dot(w,n);
     float f=max(r2-vv,0.)/r2;
     sum+=f*f*f*max(vn-.15*sqrt(vv)-.001*z,0.)/(.01+vv);
