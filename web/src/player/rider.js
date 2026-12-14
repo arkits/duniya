@@ -2,6 +2,7 @@ import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { dressPlayer } from "./wardrobe.js";
+import { ridingHelmet } from "./helmet.js";
 import { BACKPACK } from "./rider-gear.js";
 
 const V = T.Vector3,
@@ -118,113 +119,6 @@ function backpack() {
     );
   }
   return g;
-}
-
-// Cross sections of a full-face shell. The chin projects forward and down,
-// while the rear rim rises behind the neck to clear the collar in a lean.
-// Coordinates are millimetres relative to the centre of the rider's head.
-function ridingHelmet() {
-  const helmet = new T.Group();
-  helmet.name = "Road helmet";
-  function band(name, rings, color, metalness, roughness, arc = Math.PI) {
-    const xyz = [],
-      index = [];
-    const steps = 48;
-    rings.forEach(([y, width, depth, shift, drop], row) => {
-      for (let i = 0; i <= steps; i++) {
-        const a = ((2 * i) / steps - 1) * arc,
-          forward = Math.cos(a);
-        xyz.push(
-          (width * Math.sin(a)) / 1000,
-          (y - drop * forward) / 1000,
-          (shift + depth * forward) / 1000,
-        );
-        if (!row || !i) continue;
-        const b = row * (steps + 1) + i,
-          a0 = b - steps - 2;
-        index.push(a0, a0 + 1, b, a0, b, b - 1);
-      }
-    });
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    const mesh = new T.Mesh(
-      g,
-      new T.MeshStandardMaterial({ color, metalness, roughness }),
-    );
-    mesh.name = name;
-    helmet.add(mesh);
-  }
-  band(
-    "Shell",
-    [
-      [-126, 69, 84, 25, 23],
-      [-122, 105, 133, 26, 24],
-      [-113, 122, 150, 25, 24],
-      [-88, 136, 166, 20, 17],
-      [-60, 140, 173, 17, 10],
-      [-40, 143, 167, 9, 5],
-      [5, 145, 164, 3, 0],
-      [55, 137, 151, -3, 0],
-      [83, 123, 136, -5, 0],
-      [115, 97, 108, -8, 0],
-      [138, 67, 78, -8, 0],
-      [152, 37, 44, -8, 0],
-      [157, 0, 0, -8, 0],
-    ],
-    0x27292c,
-    0.26,
-    0.26,
-  );
-  band(
-    "Visor seal",
-    [
-      [-48, 146, 176, 11, 6],
-      [-40, 147, 174, 11, 4],
-      [38, 147, 163, 0, 0],
-      [48, 143, 158, -2, 0],
-    ],
-    0x101114,
-    0.12,
-    0.56,
-    1.39,
-  );
-  band(
-    "Smoked visor",
-    [
-      [-42, 148, 178, 11, 5],
-      [-14, 150, 176, 7, 2],
-      [20, 149, 170, 2, 0],
-      [43, 146, 164, -1, 0],
-    ],
-    0x405667,
-    0.63,
-    0.14,
-    1.36,
-  );
-  band(
-    "Reflector",
-    [
-      [-83, 139, 170, 19, 16],
-      [-78, 140, 171, 19, 15],
-    ],
-    0xcaae80,
-    0.38,
-    0.29,
-  );
-  band(
-    "Neck roll",
-    [
-      [-139, 80, 98, 25, 23],
-      [-124, 115, 141, 25, 24],
-      [-117, 119, 149, 25, 24],
-    ],
-    0x161619,
-    0.05,
-    0.72,
-  );
-  return helmet;
 }
 
 export function mountRider(model, textiles, auto = false) {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ridingHelmet } from "../player/helmet.js";
 import { createFall } from "./fall.js";
 import { fitArms, fitCap, UNIFORM, CAP_COLOUR } from "./police.js";
 import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
@@ -1079,28 +1080,24 @@ export async function populate(scene, sites, shadow, movers) {
       new T.Vector3(0, 1, 0),
       Math.PI,
     );
-  const helmet = new T.InstancedMesh(
-    new T.SphereGeometry(1, 24, 16),
-    new T.MeshStandardMaterial({
-      color: 0x27272b,
-      metalness: 0.37,
-      roughness: 0.26,
-    }),
-    Math.max(1, drivers.length),
+  const [helmet, visor] = ridingHelmet().children.map(
+    ({ geometry, material, name }) => {
+      const mesh = new T.InstancedMesh(
+        geometry,
+        material,
+        Math.max(1, drivers.length),
+      );
+      mesh.name = "Traffic " + name;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    },
   );
-  const visor = new T.InstancedMesh(
-    new T.SphereGeometry(1, 24, 14),
-    new T.MeshStandardMaterial({
-      color: 0x343338,
-      metalness: 0.62,
-      roughness: 0.13,
-    }),
-    Math.max(1, drivers.length),
-  );
-  for (const mesh of [helmet, visor]) {
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  }
+  // Both batches follow the same head transform, including on banked bikes.
+  visor.instanceMatrix = helmet.instanceMatrix;
+  // Centre on the baked commuter's skull, 12 mm off the bike centreline.
+  const head = new T.Matrix4().makeTranslation(-0.012, 1.328, 0.115);
   const local = new T.Matrix4();
   // The rider bake is Eric's height; seat offsets below were tuned for it.
   const riderScale = 1.859 / models[0].height;
@@ -1124,17 +1121,14 @@ export async function populate(scene, sites, shadow, movers) {
       riders.setMatrixAt(count, ridePose);
       write(riderAttrs, riders, count++, riderLooks[i]);
       if (bike) {
-        local.makeScale(0.147, 0.173, 0.158).setPosition(0, 1.336, 0.104);
-        helmet.setMatrixAt(h, local.premultiply(ridePose));
-        local.makeScale(0.144, 0.068, 0.099).setPosition(0, 1.338, 0.196);
-        visor.setMatrixAt(h++, local.premultiply(ridePose));
+        helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
       }
     }
-    for (const m of [riders, helmet, visor]) {
-      m.count = m === riders ? count : h;
-      m.instanceMatrix.needsUpdate = true;
-    }
+    visor.count = helmet.count = h;
+    if (h) helmet.instanceMatrix.needsUpdate = true;
+    riders.count = count;
     if (count) {
+      riders.instanceMatrix.needsUpdate = true;
       riders.instanceColor.needsUpdate = true;
       flush(riderAttrs, count);
     }

@@ -108,7 +108,7 @@ const flat = (people = [], extra = {}) => ({
   ...extra,
 });
 
-async function world() {
+async function world(movers = []) {
   const scene = new T.Scene();
   const chowpatty = flat(
     [
@@ -124,9 +124,41 @@ async function world() {
   const gateway = flat([{ x: -70, z: -120, yaw: 0, role: "police" }]);
   const shadow = (w, d) =>
     new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial());
-  const update = await populate(scene, { chowpatty, gateway }, shadow, []);
+  const update = await populate(scene, { chowpatty, gateway }, shadow, movers);
   return { scene, update };
 }
+
+test("traffic helmets stay fitted in a turn and are batched only for visible bikes", async () => {
+  const bike = new T.Group(),
+    auto = new T.Group();
+  bike.userData = { half: 0.65, bike: true };
+  bike.position.set(2, 0, 3);
+  auto.userData.half = 0.82;
+  const { scene, update } = await world([{ root: auto }, { root: bike }]);
+  const shell = scene.getObjectByName("Traffic Shell");
+  const visor = scene.getObjectByName("Traffic Smoked visor");
+  assert.equal(visor.instanceMatrix, shell.instanceMatrix);
+  const step = () => update(1 / 60, new T.Vector3(), new T.Vector3(0, 2, 5));
+  const matrix = new T.Matrix4();
+  for (const yaw of [0, Math.PI / 2]) {
+    bike.rotation.y = yaw;
+    step();
+    assert.equal(shell.count, 1);
+    assert.equal(visor.count, 1);
+    shell.getMatrixAt(0, matrix);
+    const centre = new T.Vector3()
+      .setFromMatrixPosition(matrix)
+      .applyMatrix4(bike.matrix.clone().invert());
+    assert.ok(Math.abs(centre.x) < 0.025 && Math.abs(centre.z) < 0.04);
+    assert.ok(centre.y > 1.53 && centre.y < 1.68);
+    const forward = new T.Vector3(0, 0, 1).transformDirection(matrix);
+    assert.ok(forward.dot(bike.getWorldDirection(new T.Vector3())) < -0.999);
+  }
+  bike.visible = false;
+  step();
+  assert.equal(shell.count, 0);
+  assert.equal(visor.count, 0);
+});
 
 test("populate exposes live agents and an impact hook on the update function", async () => {
   const { scene, update } = await world();
