@@ -41,6 +41,106 @@ const KID_ROLES = new Set([
 // Mean linear value of each scan's skin, used to keep its shading while retinting.
 const SKIN_REF = { a46bc9: 0.3, acf520: 0.25 };
 
+// The baked photo key leaves each hand straight off its forearm, so the
+// fingers cross in an X in front of the chest. Turn each hand about its wrist
+// so the fingers stand up beside the phone's short edges, then centre the
+// phone between the palms. Hand vertices carry no zone weight; the wrist is
+// where they blend into the forearm. Rotating towards a direction makes this
+// a no-op on a key that already holds the phone upright.
+function holdCamera(p, g, gAttr, index, zone) {
+  const n = p.length / 3;
+  const hand = (i) =>
+    1 - zone[4 * i] - zone[4 * i + 1] - zone[4 * i + 2] - zone[4 * i + 3];
+  // Group hand vertices into connected pieces (each hand, the head).
+  const root = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (i) => {
+    while (root[i] !== i) i = root[i] = root[root[i]];
+    return i;
+  };
+  for (let t = 0; t < index.length; t += 3)
+    for (let e = 0; e < 3; e++) {
+      const a = index[t + e],
+        b = index[t + ((e + 1) % 3)];
+      if (hand(a) > 0.1 && hand(b) > 0.1) root[find(a)] = find(b);
+    }
+  const groups = new Map();
+  for (let i = 0; i < n; i++)
+    if (hand(i) > 0.1) {
+      const r = find(i);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(i);
+    }
+  const v = new T.Vector3(),
+    mean = (ids) => {
+      const c = new T.Vector3();
+      for (const i of ids) c.add(v.fromArray(p, 3 * i));
+      return c.divideScalar(ids.length);
+    };
+  // Both hands are held out ahead of the face; the head sits over the spine.
+  const hands = [...groups.values()]
+    .filter((ids) => ids.length > 100 && mean(ids).z > 0.25)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 2);
+  if (hands.length < 2) return;
+  const moved = new T.Vector3(),
+    q = new T.Quaternion(),
+    part = new T.Quaternion();
+  for (const ids of hands) {
+    // Wrist: the forearm vertices closest to the hand piece. Match by
+    // position: one scan splits the hand off along a seam.
+    const box = new T.Box3();
+    for (const i of ids) box.expandByPoint(v.fromArray(p, 3 * i));
+    box.expandByScalar(0.08);
+    const u = new T.Vector3(),
+      rim = [];
+    for (let j = 0; j < n; j++) {
+      if (zone[4 * j + 1] < 0.5 || !box.containsPoint(u.fromArray(p, 3 * j)))
+        continue;
+      let d = Infinity;
+      for (const i of ids)
+        d = Math.min(d, v.fromArray(p, 3 * i).distanceToSquared(u));
+      rim.push([d, j]);
+    }
+    if (rim.length < 12) return;
+    rim.sort((a, b) => a[0] - b[0]);
+    const wrist = mean(rim.slice(0, 12).map(([, j]) => j));
+    const palm = mean(ids.filter((i) => hand(i) > 0.95));
+    // Fingers up, tipped a little in towards the phone.
+    const want = new T.Vector3(-Math.sign(wrist.x) * 0.2, 1, 0.08).normalize();
+    const along = palm.clone().sub(wrist).normalize();
+    q.setFromUnitVectors(along, want);
+    // Bend over a few centimetres either side of the wrist so the seam
+    // between the hand and the sleeve does not tear.
+    const arm = rim
+      .map(([, j]) => j)
+      .filter((j) => v.fromArray(p, 3 * j).distanceTo(wrist) < 0.07);
+    for (const i of [...ids, ...arm]) {
+      const t = v
+        .fromArray(p, 3 * i)
+        .sub(wrist)
+        .dot(along);
+      part.identity().slerp(q, T.MathUtils.smoothstep(t, -0.035, 0.03));
+      v.fromArray(p, 3 * i)
+        .sub(wrist)
+        .applyQuaternion(part)
+        .add(wrist);
+      v.toArray(p, 3 * i);
+    }
+    moved.add(mean(ids.filter((i) => hand(i) > 0.95)));
+  }
+  moved.multiplyScalar(0.5);
+  const phone = [];
+  for (let i = 0; i < gAttr.count; i++) if (gAttr.getX(i) === 4) phone.push(i);
+  if (!phone.length) return;
+  const c = new T.Vector3();
+  for (const i of phone) c.add(v.fromArray(g, 3 * i));
+  moved.sub(c.divideScalar(phone.length));
+  for (const i of phone)
+    v.fromArray(g, 3 * i)
+      .add(moved)
+      .toArray(g, 3 * i);
+}
+
 function weldNormals(frames) {
   // Seams in the scan split vertices; average normals over shared positions so
   // the UV islands do not show as creases.
@@ -257,6 +357,13 @@ export async function loadCrowd(id) {
   const gAttr = new T.BufferAttribute(take(Float32Array, na * 4), 4);
   const gPos = Array.from({ length: F }, () =>
     metres(take(Int16Array, na * 3)),
+  );
+  holdCamera(
+    bodyPos[POSE.photo],
+    gPos[POSE.photo],
+    gAttr,
+    index.array,
+    zone.array,
   );
 
   // Replace the hand across the face and straight-out arms with a relaxed
