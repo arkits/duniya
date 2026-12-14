@@ -4,6 +4,7 @@ import { createFilm } from "./film.js";
 import { shoreX, createChowpatty } from "./chowpatty.js";
 import { createSeaLink } from "./sealink.js";
 import { createGateway } from "./gateway.js";
+import { loadArenas, arenaAt } from "./arenas/registry.js";
 import { retargetClip } from "./retarget.js";
 import { populate } from "./crowd.js";
 import { wetAsphalt } from "./monsoon.js";
@@ -107,6 +108,13 @@ const coast = waterfront(sites, {
   height: (x, z, r) => groundHeight(x, z, r),
   clear: (q, r) => canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
 });
+// Set-piece arenas sit far outside the city and bring their own ground.
+const arenas = await loadArenas();
+let currentArena = null;
+const groundAt = (x, z, r) => {
+  const a = arenaAt(arenas, x, z);
+  return a ? a.instance.height(x, z) : coast.height(x, z, r);
+};
 // Convert the source skeleton's local rotations through both world-space rest poses.
 function retarget(clip) {
   const tracks = [];
@@ -492,7 +500,9 @@ function clearOnFoot(next) {
     );
   };
   return (
-    coast.clear(next, 0.32) &&
+    (currentArena
+      ? currentArena.instance.clear(next, 0.32)
+      : coast.clear(next, 0.32)) &&
     !walkers.some(
       ({ root }) =>
         root.visible &&
@@ -556,9 +566,26 @@ const places = {
   Digit3: { name: "Sea Link", key: "sealink", drive: true },
   Digit4: { name: "Gateway", key: "gateway" },
 };
+for (const arena of arenas)
+  places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
+const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
+async function travel(code) {
+  const arena = places[code].arena;
+  if (arena && !arena.instance) {
+    arena.loading ??= arena
+      .create(arenaContext)
+      .then((i) => (arena.instance = i));
+    await arena.loading;
+  }
+  teleport(code);
+}
 function teleport(code) {
   const place = places[code],
-    s = place.drive ? bikeStart : sites[place.key]?.spawn;
+    s = place.arena
+      ? place.arena.instance?.spawn
+      : place.drive
+        ? bikeStart
+        : sites[place.key]?.spawn;
   if (!s) return;
   dismount();
   fares.reset();
@@ -571,13 +598,14 @@ function teleport(code) {
   speed = 0;
   yaw = s.yaw - (place.key === "gateway" ? 0.08 : 0);
   pitch =
-    place.key === "chowpatty"
+    s.pitch ??
+    (place.key === "chowpatty"
       ? 0.146
       : place.key === "gateway"
         ? -0.012
         : place.drive
           ? 0.12
-          : 0.079;
+          : 0.079);
   if (place.drive) {
     const car = motorcycle;
     delete car.userData.physics;
@@ -588,14 +616,14 @@ function teleport(code) {
     active = car;
     player.root.visible = false;
   } else {
-    p.set(s.x, coast.height(s.x, s.z), s.z);
+    p.set(s.x, groundAt(s.x, s.z), s.z);
     player.root.rotation.y = s.yaw + pi;
   }
   jump.reset();
   chase.reset();
 }
 onkeydown = (e) => {
-  if (!e.repeat && places[e.code]) teleport(e.code);
+  if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
   if (e.repeat) return;
   if (e.code === "KeyC" && !switching) {
@@ -670,7 +698,7 @@ function hud(pos) {
         : []),
       ["Drag", "Look"],
       ...(active ? [["E", "Exit"]] : []),
-      ["1–4", "Travel"],
+      ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
     ]
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
@@ -684,7 +712,9 @@ function hud(pos) {
       sealink: "Bandra–Worli Sea Link",
       chowpatty: "Girgaum Chowpatty",
       gateway: "Apollo Bunder",
-    }[locationAt(pos.x, pos.z)] ?? district(pos.x);
+    }[locationAt(pos.x, pos.z)] ??
+    currentArena?.name ??
+    district(pos.x);
   if ($("street").textContent !== streetLabel)
     $("street").textContent = streetLabel;
   $("hud").classList.toggle(
@@ -697,6 +727,7 @@ function hud(pos) {
       gateway: "Visit the Gateway of India",
       sealink: "Cross the Sea Link to Bandra",
     }[locationAt(pos.x, pos.z)] ??
+    currentArena?.instance.objective ??
     (active === motorcycle
       ? "Ride through " + streetLabel
       : (nearest ? "Enter the vehicle" : "Find a vehicle") +
@@ -840,7 +871,7 @@ function frame(now) {
     player.update(dt, v.lengthSq() ? (run ? 2 : 1) : 0);
     jump.update(
       dt,
-      coast.height(p.x, p.z) +
+      groundAt(p.x, p.z) +
         (jump.airborne ? 0 : Math.min(0.035, Math.max(0, -player.sole()))),
     );
     nearest = cars.find(
@@ -865,8 +896,16 @@ function frame(now) {
   }
   // The reflector draws the city a second time. Skip it when none of the
   // patches within the shader's 46 m fade range can be visible.
-  puddles.visible = pos.x > -62;
-  sun.userData.lightAt(pos, sites.chowpatty);
+  const arena = arenaAt(arenas, pos.x, pos.z) ?? null;
+  if (arena !== currentArena) {
+    currentArena?.instance.exit?.();
+    currentArena = arena;
+    currentArena?.instance.enter?.();
+  }
+  puddles.visible = !arena && pos.x > -62;
+  if (arena)
+    arena.instance.update?.(dt, now / 1000, { pos, keys, camera, player });
+  else sun.userData.lightAt(pos, sites.chowpatty);
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000);
 
   updateTraffic(dt, pos, cars, active);
@@ -901,7 +940,7 @@ function frame(now) {
     );
   fares.update(dt, active === motorcycle ? null : active, speed);
   hud(pos);
-  render(sun.userData.evening.value);
+  render(currentArena?.instance.evening ?? sun.userData.evening.value);
   $("load")?.remove();
   requestAnimationFrame(frame);
 }
