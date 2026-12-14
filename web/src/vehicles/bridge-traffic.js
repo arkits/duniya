@@ -115,6 +115,8 @@ export function createBridgeTraffic(
             (car.root.position.z - pos.z) ** 2 >
           WRECK_CLEAR ** 2;
         if (!far) continue;
+        // Towed away and replaced while nobody was looking.
+        repair(car.root);
         car.wreck = false;
         car.offset = car.yawOff = 0;
       }
@@ -182,7 +184,7 @@ export function createBridgeTraffic(
         Math.sin(root.rotation.y - laneYaw),
         Math.cos(root.rotation.y - laneYaw),
       );
-    if (Math.abs(off) > 3.2 || Math.abs(yawOff) > 1.1) {
+    if (root.userData.roll || Math.abs(off) > 3.2 || Math.abs(yawOff) > 1.1) {
       car.wreck = true;
       car.offset = off;
       car.yawOff = yawOff;

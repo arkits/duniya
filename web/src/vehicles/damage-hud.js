@@ -146,8 +146,11 @@ export function createDamageHud(canvas) {
       rearStart - frontEnd,
     );
     if (!bike) {
-      // Cabin: windscreen and roof, for orientation only.
-      c.fillStyle = "rgba(241,238,226,0.16)";
+      // Cabin: the roof, dim until it is crushed in a roll.
+      const roof = parts.roof ?? 0,
+        rf = bump("roof", roof, dt);
+      c.fillStyle =
+        roof > 0.02 || rf ? tint(roof, rf) : "rgba(241,238,226,0.16)";
       c.fillRect(
         cx - mid + seam / 2,
         frontEnd,

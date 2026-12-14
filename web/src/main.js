@@ -1513,8 +1513,13 @@ function frame(now) {
     f = axis("W", "S"),
     pos = active?.position ?? p;
   if (active) {
-    speed = drive(active, speed, dt, keys, roadClear);
-    settle(active);
+    // Rolling over (or lying on its side or roof) the car is out of the
+    // driver's hands; the contact solver moves it.
+    if (active.userData.roll) speed = 0;
+    else {
+      speed = drive(active, speed, dt, keys, roadClear);
+      settle(active);
+    }
     if (active?.userData.bike) {
       const lateral =
         (speed * speed * Math.tan(active.userData.physics.steer)) /
@@ -1576,7 +1581,7 @@ function frame(now) {
     let best = 4.7 ** 2;
     for (const car of cars) {
       const d = car.position.distanceToSquared(p);
-      if (!car.userData.parkedBus && d < best) {
+      if (!car.userData.parkedBus && !car.userData.roll && d < best) {
         nearest = car;
         best = d;
       }

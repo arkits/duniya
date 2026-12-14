@@ -54,6 +54,7 @@ import { createGrid } from "./grid.js";
 import { createKnockdown } from "./knockdown.js";
 import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.js";
 import { TIP_ANY, TIP_SIDE, stepTip, tipOver } from "./tipping.js";
+import { ROLL_DV, rollShape, rolled, startRoll, stepRoll } from "./rollover.js";
 import { setVelocity } from "../vehicles/physics.js";
 
 export const SKIN = 0.05; // m: capsules closer than reach + SKIN touch
@@ -186,8 +187,10 @@ export function createPhysics({
     const n = Math.min(24, Math.max(1, Math.ceil((speed * dt) / SUBSTEP)));
     const h = dt / n;
     b.hitV = null;
-    // A bike on its side slides on bars, pegs and bodywork.
-    if (b.root.userData.tip) b.roll = b.slide = 0.5 * G;
+    // A bike on its side slides on bars, pegs and bodywork; a car off its
+    // wheels on doors and roof.
+    if (b.root.userData.tip || b.root.userData.roll?.angle > 0.3)
+      b.roll = b.slide = 0.5 * G;
     const trapped = !roadClear(b.root, b.root.position);
     for (let i = 0; i < n; i++) {
       tyreFriction(b, b.yaw, h, b.roll, b.slide);
@@ -254,7 +257,12 @@ export function createPhysics({
     }
     settle(b.root);
     // Sleep once still for a moment.
-    if (Math.hypot(b.vx, b.vz) < SLEEP_V && Math.abs(b.w) < SLEEP_W) {
+    const rolling = b.root.userData.roll && !b.root.userData.roll.done;
+    if (
+      !rolling &&
+      Math.hypot(b.vx, b.vz) < SLEEP_V &&
+      Math.abs(b.w) < SLEEP_W
+    ) {
       b.rest += dt;
       if (b.rest > SLEEP_T) {
         b.vx = b.vz = b.w = 0;
@@ -290,6 +298,27 @@ export function createPhysics({
       amount: 0,
     });
     return true;
+  }
+
+  // A rolling car's corner hitting the road: crush that side or the roof.
+  // Corners 0, 1 are on the side it rolls toward, 1, 2 at the roof.
+  function landed(b, corner, speed, side) {
+    const root = b.root,
+      shape = rollShape(root),
+      x =
+        (corner < 2 ? side : -side) * (corner === 1 || corner === 2 ? 0.7 : 1),
+      roof = corner === 1 || corner === 2;
+    const rx = Math.cos(b.yaw),
+      rz = -Math.sin(b.yaw);
+    damageVehicle(
+      root,
+      2.6 + 1.6 * speed,
+      -Math.sign(x) * rx,
+      -Math.sign(x) * rz,
+      b.x + rx * x * shape.w,
+      b.z + rz * x * shape.w,
+      { y: roof ? shape.H : 0.5, roof, ground: true },
+    );
   }
 
   // Try to move a body by (dx, dz) without entering static geometry.
@@ -694,7 +723,9 @@ export function createPhysics({
         if (entry) entry.knocked = false;
       }
       b.hitV = null;
-      if (root === active) {
+      // The player's car is driven, unless it is rolling over or lies on
+      // its side or roof: then it is a free body like any other.
+      if (root === active && !rolled(root)) {
         b.kind = "player";
         b.free = false;
         const st = root.userData.physics ?? {};
@@ -767,10 +798,26 @@ export function createPhysics({
     // out of it; struck parked cars wake up.
     for (const b of list) {
       const was = before.get(b);
-      if (!was || b.kind === "player") continue;
+      if (!was) continue;
       const dvx = b.vx - was.vx,
         dvz = b.vz - was.vz,
         dw = b.w - was.w;
+      // A hard sideways blow trips a car over its far wheels.
+      const sideways = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw);
+      if (
+        !b.root.userData.bike &&
+        Math.abs(sideways) > ROLL_DV &&
+        startRoll(b.root, sideways, Math.abs(sideways) - ROLL_DV * 0.4)
+      ) {
+        b.free = true;
+        b.rest = 0;
+        if (b.kind === "player") b.kind = "parked";
+        if (b.entry) {
+          b.entry.knocked = true;
+          b.entry.rejoin = false;
+        }
+      }
+      if (b.kind === "player") continue;
       if (b.root.userData.bike) {
         const side = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw);
         if (Math.abs(side) > TIP_SIDE || Math.hypot(dvx, dvz) > TIP_ANY)
@@ -810,6 +857,17 @@ export function createPhysics({
     // let toppled bikes finish falling.
     for (const b of list)
       if (b.root.userData.tip && b.kind !== "player") stepTip(b.root, dt);
+    for (const b of list) {
+      const roll = b.root.userData.roll;
+      if (!roll || roll.done) continue;
+      const travel = stepRoll(b.root, dt, (corner, speed) =>
+        landed(b, corner, speed, roll.side),
+      );
+      // Rolling over a corner carries the body sideways.
+      shift(b, Math.cos(b.yaw) * travel, -Math.sin(b.yaw) * travel);
+      b.free = true;
+      b.rest = 0;
+    }
     for (const b of list)
       if (b.free) {
         integrate(b, dt);

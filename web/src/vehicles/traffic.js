@@ -475,7 +475,12 @@ export function createTraffic(vehicle, options = {}) {
             ),
           };
       }
-    if (!best || Math.abs(best.off) > 3.5 || Math.abs(best.yawOff) > 1.1) {
+    if (
+      !best ||
+      car.root.userData.roll || // on its side or roof
+      Math.abs(best.off) > 3.5 ||
+      Math.abs(best.yawOff) > 1.1
+    ) {
       // Too far off the road or facing the wrong way: a wreck.
       car.wreck = true;
       car.offset = car.yawOff = 0;

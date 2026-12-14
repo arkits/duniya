@@ -566,13 +566,24 @@ export function createImpactFx(scene) {
         !eye ||
         (eye.x - root.position.x) ** 2 + (eye.z - root.position.z) ** 2 <
           90 ** 2;
-      // A bike grinding along on its side.
-      const tip = root.userData.tip;
-      if (near && tip && tip.angle > 1 && moved > 1.2 && moved < 40) {
-        const n = Math.min(6, Math.round(moved * dt * 30 + Math.random()));
-        const side = tip.side,
+      // A bike grinding along on its side, or a car on its door or roof.
+      const tip = root.userData.tip,
+        roll = root.userData.roll;
+      const down = tip
+        ? tip.angle > 1
+        : roll && roll.angle > 1 && Math.abs(roll.angle - 2 * Math.PI) > 0.4;
+      if (near && down && moved > 1.2 && moved < 40) {
+        const n = Math.min(
+          roll ? 10 : 6,
+          Math.round(moved * dt * (roll ? 45 : 30) + Math.random()),
+        );
+        const side = (tip ?? roll).side,
           y = root.rotation.y;
-        local.set(side * 0.35, 0.08, rand(-0.6, 0.6));
+        local.set(
+          side * (roll ? 0.9 : 0.35),
+          0.08,
+          rand(-1.2, 1.2) * (roll ? 1.6 : 0.5),
+        );
         const wx =
             root.position.x + Math.cos(y) * local.x + Math.sin(y) * local.z,
           wz = root.position.z - Math.sin(y) * local.x + Math.cos(y) * local.z;

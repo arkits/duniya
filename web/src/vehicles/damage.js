@@ -1,4 +1,5 @@
 import { Matrix4, Vector3 } from "three";
+import { unroll } from "../physics/rollover.js";
 
 // Vehicle damage: dented geometry plus a per-part condition model.
 //
@@ -8,6 +9,7 @@ import { Matrix4, Vector3 } from "three";
 // root.userData.damage   0..1 overall wear (what the impulse solver charges).
 // root.userData.parts    per-part wear, 0..1, created on the first hit:
 //   front, rear, left, right   body panels (local -Z is the nose)
+//   roof                       crushed when a car lands on it
 //   engine                     under the bonnet (behind the cab on an auto,
 //                              mid-frame on a two-wheeler)
 //   wheels                     [{ key, x, z, damage }] in body space; key is
@@ -40,6 +42,7 @@ export function repair(root) {
       mesh.geometry = geometry;
     }
   originals.delete(root);
+  unroll(root);
   delete root.userData.damage;
   delete root.userData.parts;
 }
@@ -62,7 +65,7 @@ function wheelsOf(root) {
   const found = new Map();
   if (root.traverse) {
     root.updateWorldMatrix(true, true);
-    const toBody = root.matrixWorld.clone().invert(),
+    const toBody = (data.rollBody ?? root).matrixWorld.clone().invert(),
       p = new Vector3();
     root.traverse((o) => {
       if (!o.name?.startsWith("Wheel") || o === root) return;
@@ -108,6 +111,7 @@ export function partsOf(root) {
     rear: 0,
     left: 0,
     right: 0,
+    roof: 0,
     engine: 0,
     wheels: wheelsOf(root),
   });
@@ -189,7 +193,10 @@ export function condition(root) {
 
 // Loss of speed normal to the contact in m/s. nx,nz point INTO the vehicle.
 // For wall contacts, locate the strike at the support point of its capsule.
-export function damageVehicle(root, loss, nx, nz, cx, cz) {
+// `at` places a strike off the usual bumper height: { y } in body space,
+// roof: true to crush downward from the top, ground: true when the road
+// is what hit it (sparks at road level).
+export function damageVehicle(root, loss, nx, nz, cx, cz, at = null) {
   if (!(loss > 1.4)) return;
   const data = root.userData;
   const c = Math.cos(root.rotation?.y ?? 0),
@@ -211,7 +218,7 @@ export function damageVehicle(root, loss, nx, nz, cx, cz) {
     root,
     kind: "hit",
     x: px + c * x + s * z,
-    y: (root.position?.y ?? 0) + (data.bike ? 0.55 : 0.5),
+    y: (root.position?.y ?? 0) + (at?.ground ? 0.12 : data.bike ? 0.55 : 0.5),
     z: pz - s * x + c * z,
     nx,
     nz,
@@ -220,15 +227,22 @@ export function damageVehicle(root, loss, nx, nz, cx, cz) {
   });
   if (raw <= 0) return;
   // Parts keep wearing after the body as a whole is written off.
-  wearParts(root, raw, x, z);
+  if (at?.roof) {
+    const parts = partsOf(root);
+    parts.roof = clamp01(parts.roof + 2.2 * raw);
+    // A roof corner also folds the pillar on that side.
+    wearParts(root, raw * 0.4, x, z);
+  } else wearParts(root, raw, x, z);
   if (amount <= 0) return;
   data.damage = previous + amount;
   if (!root.traverse) return;
-  const reach = data.bike ? 0.72 : half < 1 ? 1.03 : 1.45;
+  const reach = data.bike ? 0.72 : half < 1 ? 1.03 : 1.45,
+    hy = at?.y ?? 0.68;
   const saved = originals.get(root) ?? new Map();
   originals.set(root, saved);
   root.updateWorldMatrix(true, true);
-  const local = root.matrixWorld.clone().invert(),
+  // Body space is the roll group's when the car lies on its side or roof.
+  const local = (data.rollBody ?? root).matrixWorld.clone().invert(),
     p = new Vector3();
   function dent(mesh) {
     if (
@@ -245,7 +259,10 @@ export function damageVehicle(root, loss, nx, nz, cx, cz) {
       for (let i = 0; i < attr.count; i++) {
         p.fromBufferAttribute(attr, i).applyMatrix4(toBody);
         const d =
-          ((p.x - x) ** 2 + (p.z - z) ** 2 + (p.y - 0.68) ** 2) / reach ** 2;
+          ((p.x - x) ** 2 +
+            (at?.roof ? 0.25 : 1) * (p.z - z) ** 2 +
+            (p.y - hy) ** 2) /
+          reach ** 2;
         if (d >= 1 || p.y < 0.13) continue;
         if (!saved.has(mesh)) {
           saved.set(mesh, mesh.geometry);
@@ -257,7 +274,9 @@ export function damageVehicle(root, loss, nx, nz, cx, cz) {
         // flat panel buckles instead of moving as one sheet.
         const crush = reach * 0.5 * amount * (1 - d) ** 2;
         const ripple = 0.75 + 0.25 * Math.sin(17 * p.x + 11 * p.z + 7 * p.y);
-        p.y += crush * (0.2 + 0.2 * Math.sin(23 * p.y + 6 * p.z));
+        p.y += at?.roof
+          ? -crush * (0.8 + 0.2 * Math.sin(9 * p.z))
+          : crush * (0.2 + 0.2 * Math.sin(23 * p.y + 6 * p.z));
         p.x += dx * crush * ripple;
         p.z += dz * crush * ripple;
         p.applyMatrix4(back);

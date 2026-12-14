@@ -118,6 +118,8 @@ export function shadow(w, d) {
   const s = new T.Mesh(new T.PlaneGeometry(w, d), shade);
   s.rotation.x = -pi / 2;
   s.position.y = 0.033;
+  // Stays on the road when a car rolls (physics/rollover.js).
+  s.userData.groundShadow = true;
   return s;
 }
 export async function world(

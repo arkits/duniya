@@ -225,7 +225,8 @@ export function createPursuit(cops, { drive, roadClear, settle = () => {} }) {
     for (const c of cops) {
       if (!c.live) continue;
       c.lastSpeed = c.v;
-      if (c.knocked) {
+      // Knocked about, or overturned for good.
+      if (c.knocked || c.root.userData.roll) {
         c.v = c.speed = 0;
         continue;
       }

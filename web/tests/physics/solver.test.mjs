@@ -422,3 +422,22 @@ test("a car driving into a parked motorcycle's flank knocks it over", () => {
   assert.equal(Math.sign(tip.side), Math.sign(-right.z));
   assert.ok(bike.userData.parts.left + bike.userData.parts.right > 0);
 });
+
+test("a fast broadside hit rolls the struck car; a slow one does not", () => {
+  const hit = (speed) => {
+    const car = vehicle(0, 0),
+      target = vehicle(0, -3.4, Math.PI / 2);
+    const cars = [car, target];
+    const roadClear = makeRoadClear({ cars, canMove: world() });
+    const physics = createPhysics({ cars, roadClear });
+    let v = speed;
+    for (let i = 0; i < 240; i++) {
+      v = drive(car, v, DT, new Set(), roadClear);
+      v = physics.step(DT, { active: car, speed: v });
+    }
+    return target.userData.roll;
+  };
+  assert.equal(hit(6), undefined);
+  const roll = hit(22);
+  assert.ok(roll?.angle > 1.2, "rolled: " + roll?.angle);
+});
