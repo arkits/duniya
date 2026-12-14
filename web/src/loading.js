@@ -2,7 +2,7 @@
 // city's assets arrive, and a status line naming the stage in progress.
 // The screen is plain DOM + CSS so it keeps animating while world
 // generation blocks the main thread between awaits.
-const EXPECTED = 17; // promises main.js tracks before the first frame
+const EXPECTED = 18; // promises main.js tracks before the first frame
 const el = (id) => document.getElementById(id);
 let done = 0,
   finished = false;

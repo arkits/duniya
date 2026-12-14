@@ -1,0 +1,149 @@
+import { Box3, Matrix4, Ray, Vector3 } from "three";
+import { SEA_LEVEL } from "../render/atmosphere.js";
+
+// Index solid scenery once. Query the swept envelope of a bolt instead
+// of raycasting every instance in the city's render batches each frame.
+const cell = (x) => Math.floor(x / 12);
+const key = (x, z) => x * 4096 + z;
+function scenery(objects) {
+  const cells = new Map(),
+    frame = new Matrix4();
+  for (const root of objects)
+    root.traverseVisible((mesh) => {
+      if (!mesh.isMesh || mesh.material.transparent) return;
+      const geo = mesh.geometry;
+      if (
+        !["BoxGeometry", "RoundedBoxGeometry", "CylinderGeometry"].includes(
+          geo.type,
+        )
+      )
+        return;
+      mesh.updateWorldMatrix(true, false);
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      for (let i = 0; i < (mesh.isInstancedMesh ? mesh.count : 1); i++) {
+        if (mesh.isInstancedMesh) {
+          mesh.getMatrixAt(i, frame);
+          frame.premultiply(mesh.matrixWorld);
+        } else frame.copy(mesh.matrixWorld);
+        const box = geo.boundingBox.clone().applyMatrix4(frame);
+        const { min, max } = box;
+        if (
+          max.y < 0.04 ||
+          min.y > 65 ||
+          max.y - min.y < 0.06 ||
+          Math.max(max.x - min.x, max.z - min.z) < 0.09
+        )
+          continue;
+        // A diagonal cable's enclosing box would block the entire street.
+        if (
+          geo.type === "CylinderGeometry" &&
+          Math.abs(frame.elements[5]) <
+            0.92 * Math.hypot(...frame.elements.slice(4, 7))
+        )
+          continue;
+        for (let x = cell(min.x); x <= cell(max.x); x++)
+          for (let z = cell(min.z); z <= cell(max.z); z++) {
+            const k = key(x, z);
+            if (!cells.has(k)) cells.set(k, []);
+            cells.get(k).push(box);
+          }
+      }
+    });
+  return cells;
+}
+
+export function createCityCast({
+  objects,
+  ground,
+  cars,
+  movers,
+  walkers,
+  agents,
+}) {
+  let cells;
+  const ray = new Ray(),
+    local = new Ray(),
+    scratch = new Box3(),
+    point = new Vector3(),
+    inverse = new Matrix4();
+  return (from, to) => {
+    cells ??= scenery(objects);
+    ray.origin.copy(from);
+    ray.direction.subVectors(to, from);
+    let nearest = ray.direction.length();
+    if (!nearest) return null;
+    ray.direction.normalize();
+    let hit = null;
+    function accept(position, kind, ref) {
+      const distance = from.distanceTo(position);
+      if (distance > nearest) return;
+      nearest = distance;
+      hit = { point: position.clone(), kind, ref };
+    }
+    const x0 = Math.min(from.x, to.x),
+      x1 = Math.max(from.x, to.x),
+      z0 = Math.min(from.z, to.z),
+      z1 = Math.max(from.z, to.z);
+    for (let x = cell(x0); x <= cell(x1); x++)
+      for (let z = cell(z0); z <= cell(z1); z++)
+        for (const box of cells.get(key(x, z)) ?? []) {
+          if (box.containsPoint(from)) accept(from, "wall");
+          else if (ray.intersectBox(box, point)) accept(point, "wall");
+        }
+    function vehicle(root) {
+      const p = root.position,
+        data = root.userData;
+      const width = data.halfWidth ?? (data.bike ? 0.37 : 0.94);
+      const length = (data.half ?? 1.19) + width;
+      const range = length + width;
+      if (
+        !root.visible ||
+        p.x < x0 - range ||
+        p.x > x1 + range ||
+        p.z < z0 - range ||
+        p.z > z1 + range
+      )
+        return;
+      root.updateWorldMatrix(true, false);
+      local.copy(ray).applyMatrix4(inverse.copy(root.matrixWorld).invert());
+      scratch.min.set(-width, 0, -length);
+      scratch.max.set(width, data.height ?? 1.65, length);
+      if (local.intersectBox(scratch, point))
+        accept(point.applyMatrix4(root.matrixWorld), "vehicle", root);
+    }
+    for (const car of cars) vehicle(car);
+    for (const entry of movers) if (entry.live !== false) vehicle(entry.root);
+    function person(p, kind, ref, h) {
+      if (p.x < x0 - 0.3 || p.x > x1 + 0.3 || p.z < z0 - 0.3 || p.z > z1 + 0.3)
+        return;
+      scratch.min.set(p.x - 0.25, p.y, p.z - 0.25);
+      scratch.max.set(p.x + 0.25, p.y + h, p.z + 0.25);
+      if (ray.intersectBox(scratch, point)) accept(point, kind, ref);
+    }
+    for (const { root } of walkers)
+      if (root.visible) person(root.position, "walker", root, 1.73);
+    for (const a of agents)
+      person(
+        a,
+        "agent",
+        a,
+        a.mode === "fallen" ? 0.38 : a.seated ? 1.1 : (a.height ?? 1.7),
+      );
+    // Follow the same sloped bridge and beach surfaces as player movement.
+    const above = (t) => {
+      ray.at(t, point);
+      return point.y - Math.max(SEA_LEVEL, ground(point.x, point.z, 0));
+    };
+    if (above(nearest) <= 0) {
+      let lo = 0,
+        hi = nearest;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (above(mid) > 0) lo = mid;
+        else hi = mid;
+      }
+      accept(ray.at(hi, point), "ground");
+    }
+    return hit;
+  };
+}

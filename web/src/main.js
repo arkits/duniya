@@ -120,6 +120,8 @@ const [
   tempo,
   sun,
   textiles,
+  finishAtlas,
+  { createSidearms },
 ] = await Promise.all(
   [
     "kaali",
@@ -150,6 +152,8 @@ const [
           ),
         ),
       ),
+      track(new T.TextureLoader().loadAsync("/arcade-finishes.png")),
+      import("./gameplay/sidearms.js"),
     ),
 );
 for (const texture of textiles) {
@@ -183,6 +187,7 @@ const [sealink, chowpatty, gateway] = await Promise.all([
   track(createGateway(scene)),
 ]);
 const sites = { sealink, chowpatty, gateway };
+const cityScenery = scene.children.slice();
 const coast = waterfront(sites, {
   height: (x, z, r) => groundHeight(x, z, r),
   clear: (q, r) => canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
@@ -793,6 +798,7 @@ function interact() {
     }
     jack = null;
     resetMotion();
+    sidearms.holster();
     active = nearest;
     // Pick a toppled bike back up.
     if (active.userData.tip) righten(active);
@@ -1042,6 +1048,20 @@ const updateCrowd = await track(
   populate(scene, { ...sites, fort }, shadow, movers),
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
+const sidearms = createSidearms({
+  scene,
+  camera,
+  atlas: finishAtlas,
+  objects: cityScenery,
+  ground: coast.height,
+  cars,
+  movers,
+  walkers,
+  crowd: updateCrowd,
+  physics,
+  wanted,
+  hud: $("hud"),
+});
 stage("Switching on the street lights");
 const places = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
@@ -1062,6 +1082,7 @@ async function travel(code) {
   teleport(code);
 }
 function teleport(code) {
+  sidearms.clear();
   const place = places[code],
     s = place.arena
       ? place.arena.instance?.spawn
@@ -1122,7 +1143,17 @@ onkeydown = (e) => {
     switching = true;
     changePlayer().finally(() => (switching = false));
   }
-  if (e.code === "KeyG" && !active && !currentArena) jump.wave();
+  if (!active && !currentArena) {
+    if (e.code === "KeyQ" && !physics.busy(player.root) && !jump.vaulting)
+      sidearms.switch();
+    if (e.code === "KeyH") sidearms.holster();
+    if (e.code === "KeyJ") sidearms.press();
+    if (e.code === "KeyR" && sidearms.equipped) {
+      sidearms.reload();
+      return;
+    }
+    if (e.code === "KeyG" && !sidearms.equipped) jump.wave();
+  }
   if (e.code === "KeyV" && !currentArena) {
     firstPerson.toggle();
     pitch = clampPitch(pitch);
@@ -1140,6 +1171,7 @@ onkeydown = (e) => {
 };
 // Back to the starting taxi in Fort (R, 1, or after being busted).
 function restart(full) {
+  sidearms.reset();
   clearWanted();
   lookTime = 0;
   fares.reset();
@@ -1164,8 +1196,12 @@ function restart(full) {
   yaw = 0.518;
   pitch = 0.099;
 }
-onkeyup = (e) => keys.delete(e.code);
+onkeyup = (e) => {
+  keys.delete(e.code);
+  if (e.code === "KeyJ") sidearms.release();
+};
 onblur = () => {
+  sidearms.cancel();
   keys.clear();
   drag = false;
 };
@@ -1177,10 +1213,27 @@ renderer.domElement.addEventListener("wheel", (e) => {
 });
 onpointerdown = () => (drag = true);
 onpointerup = () => (drag = false);
+// Mouse button changes still arrive while the other button holds the orbit.
+renderer.domElement.addEventListener("mousedown", (e) => {
+  if (e.button === 2) sidearms.focus(true);
+  if (e.button === 0) sidearms.press();
+});
+addEventListener("mouseup", (e) => {
+  if (e.button === 2) sidearms.focus(false);
+  if (e.button === 0) sidearms.release();
+});
+renderer.domElement.addEventListener("contextmenu", (e) => {
+  if (sidearms.equipped) e.preventDefault();
+});
+onpointercancel = () => {
+  drag = false;
+  sidearms.cancel();
+};
 onpointermove = (e) => {
   if (drag) {
-    yaw -= e.movementX * 0.005 * firstPerson.lookScale;
-    pitch = clampPitch(pitch + e.movementY * 0.004 * firstPerson.lookScale);
+    const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
+    yaw -= e.movementX * 0.005 * scale;
+    pitch = clampPitch(pitch + e.movementY * 0.004 * scale);
     lookTime = 1.2;
   }
 };
@@ -1238,27 +1291,40 @@ function pinPrompt(el, car) {
 }
 function hud(pos) {
   const hint =
-    (active ? "Exit" : nearest ? "Drive" : "") + (firstPerson.on ? "1p" : "");
+    (active ? "Exit" : nearest ? "Drive" : "") +
+    (firstPerson.on ? "1p" : "") +
+    (sidearms.equipped ? "armed" : currentArena ? "arena" : "");
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
-    $("keys").innerHTML = [
-      ["WASD", active ? "Drive" : "Move"],
-      active ? ["Space", "Brake"] : ["Shift", "Sprint"],
-      ...(!active
+    $("keys").innerHTML = (
+      sidearms.equipped
         ? [
-            ["Space", "Jump"],
-            ["C", "Character"],
-            ["G", "Wave"],
+            ["Q", "Switch"],
+            ["RMB", "Aim"],
+            ["LMB", "Fire"],
+            ["R", "Reload"],
+            ["H", "Holster"],
+            ["V", firstPerson.on ? "Third person" : "First person"],
           ]
-        : []),
-      ["Drag", "Look"],
-      ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
-      ...(!currentArena
-        ? [["V", firstPerson.on ? "Third person" : "First person"]]
-        : []),
-      ...(active ? [["E", "Exit"]] : []),
-      ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
-    ]
+        : [
+            ["WASD", active ? "Drive" : "Move"],
+            active ? ["Space", "Brake"] : ["Shift", "Sprint"],
+            ...(!active
+              ? [
+                  ["Space", "Jump"],
+                  ["C", "Character"],
+                  ...(!currentArena ? [["Q", "Weapons"]] : [["J", "Attack"]]),
+                ]
+              : []),
+            ["Drag", "Look"],
+            ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
+            ...(!currentArena
+              ? [["V", firstPerson.on ? "Third person" : "First person"]]
+              : []),
+            ...(active ? [["E", "Exit"]] : []),
+            ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
+          ]
+    )
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
   }
@@ -1307,7 +1373,7 @@ function hud(pos) {
   if ($("wanted").textContent !== stars) $("wanted").textContent = stars;
   $("wanted").classList.toggle("seen", copNear < SEEN);
   const prompt =
-    !active && nearest && !jump.airborne
+    !active && nearest && !jump.airborne && !sidearms.equipped
       ? "<kbd>E</kbd> " +
         (jack?.root === nearest
           ? nearest.userData.bike
@@ -1429,6 +1495,7 @@ const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
+  sidearms.restore();
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const a = axis("A", "D"),
@@ -1478,7 +1545,11 @@ function frame(now) {
         clearOnFoot,
         !!currentArena,
       );
-    if (firstPerson.on && !physics.busy(player.root))
+    if (
+      (firstPerson.on || sidearms.equipped) &&
+      !vault &&
+      !physics.busy(player.root)
+    )
       player.root.rotation.y +=
         Math.atan2(
           Math.sin(yaw + pi - player.root.rotation.y),
@@ -1520,6 +1591,7 @@ function frame(now) {
   if (arena !== currentArena) {
     currentArena?.instance.exit?.();
     currentArena = arena;
+    if (arena) sidearms.clear();
     currentArena?.instance.enter?.();
   }
   puddles.visible = !arena && pos.x > -62;
@@ -1577,7 +1649,9 @@ function frame(now) {
   }
   const offset = T.MathUtils.damp(
     camera.view?.offsetX ?? innerWidth * 0.072,
-    active || firstPerson.on ? 0 : innerWidth * 0.072,
+    active || firstPerson.on
+      ? 0
+      : innerWidth * (sidearms.equipped ? 0.145 : 0.072),
     6,
     dt,
   );
@@ -1589,8 +1663,16 @@ function frame(now) {
     innerWidth,
     innerHeight,
   );
-  chase.update({ dt, pos, active, yaw, pitch, speed });
-  firstPerson.update({
+  chase.update({
+    dt,
+    pos,
+    active,
+    yaw,
+    pitch,
+    speed,
+    armed: sidearms.equipped && !firstPerson.on,
+  });
+  const eyeBlend = firstPerson.update({
     dt,
     yaw,
     pitch,
@@ -1598,6 +1680,12 @@ function frame(now) {
     root: player.root,
     enabled: !currentArena,
   });
+  sidearms.update(
+    dt,
+    player.root,
+    !!active || !!currentArena || jump.vaulting || physics.busy(player.root),
+    eyeBlend,
+  );
   updateCrowd(dt, pos, camera.position, camera, !!active);
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);

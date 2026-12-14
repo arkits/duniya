@@ -14,6 +14,7 @@ import { scooterModel } from "../../src/world/scooter.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
 import { specFor, SPECS } from "../../src/vehicles/physics.js";
 import { mountRider } from "../../src/player/rider.js";
+import { aimPose } from "../../src/player/aim-pose.js";
 import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.js";
 
 globalThis.self = globalThis;
@@ -75,6 +76,30 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " holds both sidearms and restores the walking pose", () => {
+    const { root, advance, pos } = player(model);
+    root.rotation.y = Math.PI;
+    const pose = aimPose(root);
+    const prop = new T.Group();
+    for (const slot of ["pistol", "smg"]) {
+      advance(1.5, 8);
+      const rest = new Map();
+      root.traverse((o) => {
+        if (o.isBone) rest.set(o, o.quaternion.clone());
+      });
+      pose.apply(prop, slot, new T.Quaternion(), 0, 0, 0, pos("Head"), 0);
+      assert.ok(pos("RightHand").distanceTo(prop.position) < 0.08);
+      if (slot === "smg") {
+        const support = prop.localToWorld(
+          new T.Vector3(-0.008, -0.014, -0.125),
+        );
+        assert.ok(pos("LeftHand").distanceTo(support) < 0.1);
+      }
+      pose.restore();
+      for (const [bone, q] of rest)
+        assert.ok(bone.quaternion.equals(q), bone.name);
+    }
+  });
   test(name + " pedals the bicycle, freewheels and parks", () => {
     const { scene } = bicycleModel();
     const rider = mountRider(model, textures, "bicycle");

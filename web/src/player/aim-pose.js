@@ -1,0 +1,97 @@
+import { MathUtils, Vector3 as V, Quaternion as Q } from "three";
+import { at, aim, rotate, limb } from "./limb.js";
+
+// Layer the pose over this frame's gait, then put every joint back before
+// the next mixer tick. Both characters use the same names but different spans.
+export function aimPose(root) {
+  const saved = [];
+  function arm(name, side) {
+    const bone = (suffix) => root.getObjectByName(name + suffix);
+    const upper = bone("Arm"),
+      lower = bone("ForeArm"),
+      hand = bone("Hand");
+    const fingers = ["Index", "Middle", "Ring", "Pinky"].map((f) =>
+      [1, 2, 3].map((n) => bone("Hand" + f + n)),
+    );
+    const thumb = [1, 2, 3].map((n) => bone("HandThumb" + n));
+    const joints = [upper, lower, hand, ...fingers.flat(), ...thumb];
+    const rest = joints.map((o) => o.quaternion.clone());
+    function reach(center, rotation) {
+      joints.forEach((joint, i) => rest[i].copy(joint.quaternion));
+      saved.push(() =>
+        joints.forEach((joint, i) => joint.quaternion.copy(rest[i])),
+      );
+      const axis = (x, y, z) => new V(x, y, z).applyQuaternion(rotation);
+      const wrist = axis(side * 0.031, -0.009, 0.059).add(center);
+      limb(upper, lower, hand, wrist, axis(side * 0.68, -1, 0.25));
+      const forward = axis(-side * 0.12, 0.08, -1).normalize();
+      aim(hand, fingers[1][0], at(hand).add(forward));
+      const across = at(fingers[0][0])
+        .sub(at(fingers[3][0]))
+        .projectOnPlane(forward)
+        .normalize();
+      const up = axis(0, 1, 0).projectOnPlane(forward).normalize();
+      rotate(
+        hand,
+        new Q().setFromAxisAngle(
+          forward,
+          Math.atan2(across.clone().cross(up).dot(forward), across.dot(up)),
+        ),
+      );
+      for (const [base, mid, tip] of fingers) {
+        aim(base, mid, at(base).add(axis(-side, 0.02, -0.58)));
+        aim(mid, tip, at(mid).add(axis(-side, 0.02, 0.83)));
+      }
+      aim(thumb[0], thumb[1], at(thumb[0]).add(axis(-side, 0.35, -0.25)));
+      aim(thumb[1], thumb[2], at(thumb[1]).add(axis(-side * 0.25, 0.1, -1)));
+      return at(hand).sub(wrist);
+    }
+    return { upper, reach };
+  }
+  const left = arm("Left", -1),
+    right = arm("Right", 1);
+  return {
+    restore() {
+      while (saved.length) saved.pop()();
+    },
+    apply(model, slot, view, kick, reload, focus, eye, blend) {
+      const smg = slot === "smg";
+      const center = at(left.upper).lerp(at(right.upper), 0.5);
+      const local = (x, y, z) => new V(x, y, z).applyQuaternion(view);
+      model.position
+        .copy(center)
+        .add(
+          local(
+            smg ? 0.076 : 0.135,
+            0.012 + 0.052 * focus,
+            smg ? -0.36 : -0.505,
+          ),
+        );
+      // Keep the silhouette in frame while the eye camera pitches and moves.
+      // The arm solver still limits reach to the character's actual span.
+      const first = local(
+        (smg ? 0.124 : 0.17) * (1 - 0.91 * focus),
+        (smg ? -0.208 : -0.186) + 0.072 * focus,
+        smg ? -0.271 : -0.369,
+      ).add(eye);
+      // Wait until the chase camera has cleared the character's back.
+      model.position.lerp(first, MathUtils.smoothstep(blend, 0.94, 1));
+      model.position.add(
+        local(0.037 * reload, -0.015 * reload, 0.045 * kick + 0.026 * reload),
+      );
+      model.quaternion.copy(view);
+      model.rotateY(0.48 * reload);
+      model.rotateX(kick * 0.16 + reload * 0.34);
+      model.rotateZ(reload * 0.45);
+      model.position.add(right.reach(model.position, model.quaternion));
+      if (smg)
+        left.reach(
+          new V(-0.008, -0.014, -0.125)
+            .applyQuaternion(model.quaternion)
+            .add(model.position),
+          model.quaternion,
+        );
+      return center;
+    },
+  };
+}

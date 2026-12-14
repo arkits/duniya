@@ -1,0 +1,137 @@
+import { Vector3 } from "three";
+
+// Arcade tuning in world units. Each slot keeps its charge across switches.
+export const loadout = {
+  pistol: {
+    name: "Tara",
+    capacity: 12,
+    interval: 0.26,
+    reload: 1.05,
+    speed: 118,
+    spread: 0.0025,
+    kick: 1,
+    color: 0xffb34a,
+  },
+  smg: {
+    name: "Vaayu",
+    capacity: 30,
+    interval: 0.09,
+    reload: 1.46,
+    speed: 97,
+    spread: 0.009,
+    kick: 0.55,
+    color: 0x56ffe2,
+  },
+};
+
+export function createLoadout() {
+  const ammo = {};
+  let slot = null,
+    cooldown = 0,
+    remaining = 0,
+    held = false,
+    pending = false;
+  function cancel() {
+    held = pending = false;
+  }
+  function select(next) {
+    cancel();
+    remaining = 0;
+    slot = next;
+  }
+  function reset() {
+    select(null);
+    cooldown = 0;
+    for (const [kind, spec] of Object.entries(loadout))
+      ammo[kind] = spec.capacity;
+  }
+  reset();
+  function reload() {
+    if (slot && !remaining && ammo[slot] < loadout[slot].capacity) {
+      remaining = loadout[slot].reload;
+      pending = false;
+    }
+  }
+  return {
+    get slot() {
+      return slot;
+    },
+    get rounds() {
+      return ammo[slot];
+    },
+    get reloadLeft() {
+      return remaining;
+    },
+    reset,
+    cancel,
+    reload,
+    switch() {
+      select(slot === "pistol" ? "smg" : "pistol");
+    },
+    holster() {
+      select(null);
+    },
+    press() {
+      if (!held && !remaining) pending = true;
+      held = true;
+    },
+    release() {
+      held = false;
+    },
+    step(dt) {
+      cooldown = Math.max(0, cooldown) - dt;
+      if (!slot) return false;
+      if (remaining) {
+        remaining = Math.max(0, remaining - dt);
+        if (remaining) return false;
+        ammo[slot] = loadout[slot].capacity;
+      }
+      const firing = pending || (held && slot === "smg");
+      if (!firing || cooldown > 1e-8) {
+        if (!firing) cooldown = Math.max(0, cooldown);
+        return false;
+      }
+      if (!ammo[slot]) {
+        reload();
+        return false;
+      }
+      pending = false;
+      ammo[slot]--;
+      // Carry the fractional frame into a burst, never bank time while idle.
+      cooldown =
+        loadout[slot].interval + (held && slot === "smg" ? cooldown : 0);
+      return true;
+    },
+  };
+}
+
+const gravity = 12;
+export function launch(slot, origin, target, spread, random = Math.random) {
+  const velocity = target.clone().sub(origin).normalize();
+  const right = new Vector3(-velocity.z, 0, velocity.x).normalize();
+  const up = new Vector3().crossVectors(right, velocity);
+  const angle = random() * Math.PI * 2,
+    radius = Math.sqrt(random()) * spread;
+  velocity
+    .addScaledVector(right, Math.cos(angle) * radius)
+    .addScaledVector(up, Math.sin(angle) * radius);
+  return {
+    slot,
+    position: origin.clone(),
+    velocity: velocity.setLength(loadout[slot].speed),
+    life: 1.35,
+  };
+}
+
+// Sweep the entire path, even when a frame spans a thin wall. A hit ends
+// the bolt at first contact and leaves the final segment for the tracer.
+export function advance(shot, dt, cast) {
+  const t = Math.min(dt, shot.life);
+  const end = shot.position.clone().addScaledVector(shot.velocity, t);
+  end.y -= (gravity * t * t) / 2;
+  shot.velocity.y -= gravity * t;
+  const hit = cast(shot.position, end);
+  shot.position.copy(hit?.point ?? end);
+  shot.life = hit ? 0 : shot.life - t;
+  return hit;
+}

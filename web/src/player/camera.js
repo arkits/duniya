@@ -182,12 +182,15 @@ export function createChaseCamera(
     yaw = 0,
     pitch = 0,
     speed = 0,
+    armed = false,
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     const mode = active?.userData?.bike ? RIDING : active ? DRIVING : walking;
     // Unreal's portrait shot uses a 1.41 m boom and a 33.6° horizontal
     // field of view. Three.js stores the vertical field of view instead.
-    zoom = active ? 0 : damp(zoom, desiredZoom, 8, dt);
+    zoom = active
+      ? 0
+      : damp(zoom, armed ? Math.max(0.44, desiredZoom) : desiredZoom, 8, dt);
     const ideal = mode.dist + (1.41 - mode.dist) * zoom;
 
     if (active !== lastActive && !fresh) blend = 0.55;
