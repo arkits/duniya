@@ -1,0 +1,204 @@
+import * as T from "three";
+
+// Choose details in each existing facade's local frame. The placements don't
+// depend on traversal order, and no new part extends down onto the sidewalk.
+export function dressFort(scene, sources) {
+  const batches = new Map();
+  const cube = new T.BoxGeometry();
+  const pipe = new T.CylinderGeometry(1, 1, 1, 8);
+  const pot = new T.CylinderGeometry(0.16, 0.11, 0.25, 10);
+  const leaf = new T.IcosahedronGeometry(0.17, 0);
+  const metal = new T.MeshStandardMaterial({
+    metalness: 0.39,
+    roughness: 0.51,
+  });
+  const paint = new T.MeshStandardMaterial({ roughness: 0.81 });
+  const V = T.Vector3;
+  const windows = [0x345951, 0x525e65, 0x426875, 0x824d33, 0x5e6357, 0xa57b55];
+  const linen = [
+    0xb34532, 0x18385b, 0xe8d3a5, 0xb06828, 0x36605c, 0x943b52, 0xc0b9a7,
+  ];
+  const cast = new T.Matrix4();
+  let count = 0;
+  scene.traverseVisible((o) => {
+    if (!o.isInstancedMesh) return;
+    const path = sources.get(o.material.map?.image);
+    if (!["/market.jpg", "/b7d3.jpg", "/fort.jpg"].includes(path)) return;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, cast);
+      const m = cast.elements;
+      const x = m[12],
+        y = m[13],
+        z = m[14];
+      if (Math.abs(m[5] - 9) > 0.05) continue;
+      const yaw = Math.atan2(m[8], m[10]);
+      const front = new V(Math.sin(yaw), 0, Math.cos(yaw));
+      const right = new V(Math.cos(yaw), 0, -Math.sin(yaw));
+      // Draw only the faces looking out at streets, not internal party walls.
+      const edge = (a, b) => Math.abs(a - b * Math.round(a / b));
+      if (Math.abs(front.x) > 0.9 ? edge(x, 72) > 12.1 : edge(z, 84) > 12.1)
+        continue;
+      const near = Math.hypot(x - 72, z - 30) < 85;
+      const place = (a, b, c) =>
+        new V(x, y, z)
+          .addScaledVector(right, a)
+          .addScaledVector(front, c)
+          .add(new V(0, b, 0));
+      let seed = (4969 + Math.round(321 * x + 703 * z + 5807 * y)) >>> 0;
+      const rnd = () =>
+        (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+      const choose = (a) => a[Math.floor(rnd() * a.length)];
+      function add(geo, mat, color, p, scale, rot = yaw) {
+        const key = geo.uuid + mat.uuid;
+        if (!batches.has(key)) batches.set(key, { geo, mat, items: [] });
+        const q =
+          typeof rot === "number"
+            ? new T.Quaternion().setFromAxisAngle(new V(0, 1, 0), rot)
+            : rot;
+        batches
+          .get(key)
+          .items.push([
+            new T.Matrix4().compose(p, q, new V(...scale)),
+            new T.Color(color),
+          ]);
+      }
+      const box = (u, v, d, w, h, l, col, rot = yaw) =>
+        add(cube, paint, col, place(u, v, d), [w, h, l], rot);
+      function rod(a, b, r, col) {
+        const d = b.clone().sub(a);
+        add(
+          pipe,
+          metal,
+          col,
+          a.clone().lerp(b, 0.5),
+          [r, d.length(), r],
+          new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), d.normalize()),
+        );
+      }
+      const heritage = path === "/fort.jpg";
+      const wallColor = choose([
+        0xaa9a81, 0xb6a489, 0x99927e, 0xbfaa86, 0x9e917e,
+      ]);
+      const frame = choose(windows);
+      count++;
+      const edgeX = rnd() > 0.5 ? 5.69 : -5.69;
+      rod(place(edgeX, -4.5, 0.19), place(edgeX, 4.5, 0.19), 0.062, 0x605e53);
+      for (const h of [-3.95, -1.36, 1.21, 3.91])
+        box(edgeX, h, 0.12, 0.21, 0.079, 0.34, 0x463f37);
+      if (heritage) continue;
+      const market = path === "/market.jpg";
+      const bays = market ? 3 : 4,
+        step = 12 / bays;
+      for (let row = 0; row < 3; row++) {
+        const sill = -3.91 + 3 * row;
+        for (let col = 0; col < bays; col++) {
+          const u = (col + 0.5) * step - 6;
+          const width = market ? 2.97 : 1.85;
+          box(u, sill, 0.1, width + 0.28, 0.122, 0.34, wallColor);
+          if (!near) continue;
+          const shade = rnd();
+          if (shade < 0.31) {
+            const side = rnd() < 0.5 ? -1 : 1;
+            const angle = yaw - side * (0.27 + rnd() * 0.81);
+            const a = u + side * (width * 0.5 - 0.22);
+            box(a, sill + 1.07, 0.34, 0.66, 1.94, 0.06, frame, angle);
+            for (const b of [0.17, 0.93, 1.94])
+              box(a, sill + b, 0.38, 0.675, 0.066, 0.053, 0x514634, angle);
+          } else if (shade < 0.58) {
+            const n = 1 + Math.floor(3 * rnd());
+            for (let j = 0; j < n; j++) {
+              const a = u + (j - n * 0.5) * 0.35;
+              add(
+                pot,
+                paint,
+                choose([0x974927, 0x75412e, 0xb1794b]),
+                place(a, sill + 0.184, 0.23),
+                [1, 1, 1],
+              );
+              for (let k = 0; k < 4; k++)
+                add(
+                  leaf,
+                  paint,
+                  choose([0x455122, 0x697537, 0x384423]),
+                  place(
+                    a + rnd() * 0.3 - 0.15,
+                    sill + 0.34 + rnd() * 0.28,
+                    0.18 + 0.12 * rnd(),
+                  ),
+                  [0.88, 0.8 + rnd(), 1],
+                );
+            }
+          } else if (shade < 0.76) {
+            box(
+              u,
+              sill + 2.13,
+              0.41,
+              width + 0.32,
+              0.082,
+              0.87,
+              choose([0x35534b, 0x68736c, 0x625d50, 0x734332]),
+            );
+            for (const side of [-1, 1])
+              rod(
+                place(u + side * width * 0.42, sill + 1.69, 0.07),
+                place(u + side * width * 0.42, sill + 2.13, 0.75),
+                0.019,
+                0x433f38,
+              );
+          }
+        }
+        if (!near || rnd() > 0.49) continue;
+        const u = choose([-3.7, 0, 3.7]);
+        const cable = (t) =>
+          place(
+            u + 3.65 * (t - 0.5),
+            sill + 1.33 - 0.22 * Math.sin(t * Math.PI),
+            0.84,
+          );
+        for (let part = 0; part < 8; part++)
+          rod(cable(part / 8), cable((part + 1) / 8), 0.009, 0x493f37);
+        for (let side of [-1, 1])
+          rod(
+            place(u + side * 1.825, sill + 1.33, 0.02),
+            cable((side + 1) / 2),
+            0.018,
+            0x493f37,
+          );
+        for (let j = 0; j < 4; j++) {
+          if (rnd() < 0.24) continue;
+          const t = 0.157 + j * 0.217,
+            p = cable(t),
+            l = 0.46 + rnd() * 0.49;
+          const col = choose(linen);
+          for (let k = 0; k < 7; k++) {
+            const q = p
+              .clone()
+              .addScaledVector(right, (k - 3) * 0.086)
+              .addScaledVector(front, 0.027 * Math.sin(1.81 * k));
+            q.y -= l * 0.5 + 0.014 * Math.sin(k);
+            add(
+              cube,
+              paint,
+              col,
+              q,
+              [0.094, l, 0.015],
+              yaw + 0.43 * Math.cos(1.81 * k),
+            );
+          }
+        }
+      }
+    }
+  });
+  let objects = 0;
+  for (const { geo, mat, items } of batches.values()) {
+    const group = new T.InstancedMesh(geo, mat, items.length);
+    items.forEach(([matrix, color], i) => {
+      group.setMatrixAt(i, matrix);
+      group.setColorAt(i, color);
+    });
+    group.castShadow = true;
+    scene.add(group);
+    objects += items.length;
+  }
+  console.log("Fort facade sections", count, "details", objects);
+}
