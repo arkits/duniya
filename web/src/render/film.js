@@ -21,7 +21,10 @@ export function createFilm(renderer, scene, camera, options = {}) {
   const frame = new T.WebGLRenderTarget(1, 1, {
     type: T.HalfFloatType,
     samples: high ? 4 : 0,
-    depthTexture: new T.DepthTexture(1, 1),
+    // 32-bit float depth. With the renderer's reversed depth buffer this
+    // keeps sub-millimetre precision out to the horizon despite the 8 cm
+    // near plane; a 24-bit buffer z-fights decals and sign faces from ~40 m.
+    depthTexture: new T.DepthTexture(1, 1, T.FloatType),
   });
   const display = new T.WebGLRenderTarget(1, 1, {
     depthBuffer: false,
@@ -35,7 +38,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
   });
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
-  const composite = createComposite();
+  const composite = createComposite(renderer);
   const aa = createAA(renderer, { quality });
   const lens = createLens(renderer, { quality, lens: LENS });
   const timer = createGpuTimer(renderer);

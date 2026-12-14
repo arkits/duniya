@@ -295,6 +295,7 @@ export function streetDress({
   art,
   frontage,
   staticBikes = true,
+  cables = [],
 }) {
   const { blades, boards, hoardings, clutter } = layoutFrontage(frontage);
   const signs = signMaterials();
@@ -323,8 +324,10 @@ export function streetDress({
       b.yaw,
     );
     for (const side of [1, -1]) {
-      const ox = Math.sin(b.yaw) * side * 0.047,
-        oz = Math.cos(b.yaw) * side * 0.047;
+      // Faces stand 1.5 cm proud of the 9 cm box: closer and the dark box
+      // z-fights through the art at distance.
+      const ox = Math.sin(b.yaw) * side * 0.06,
+        oz = Math.cos(b.yaw) * side * 0.06;
       put(
         plane,
         signs.blade[b.id],
@@ -368,9 +371,9 @@ export function streetDress({
       plane,
       signs.board[b.id],
       0xffffff,
-      b.x + nx * 0.052,
+      b.x + nx * 0.065,
       b.y,
-      b.z + nz * 0.052,
+      b.z + nz * 0.065,
       b.w,
       b.h,
       1,
@@ -444,9 +447,9 @@ export function streetDress({
       plane,
       material,
       0xffffff,
-      h.x + nx * 0.205,
+      h.x + nx * 0.215,
       mid,
-      h.z + nz * 0.205,
+      h.z + nz * 0.215,
       h.w,
       h.h,
       1,
@@ -476,7 +479,11 @@ export function streetDress({
       case "crates": {
         const cols = 1 + (c.seed % 2);
         for (let col = 0; col < cols; col++)
-          solid((col - (cols - 1) / 2) * 0.56, 0.24, 0.76 + ((c.seed >> col) % 3) * 0.32);
+          solid(
+            (col - (cols - 1) / 2) * 0.56,
+            0.24,
+            0.76 + ((c.seed >> col) % 3) * 0.32,
+          );
         for (let col = 0; col < cols; col++)
           for (let n = 0; n < 2 + ((c.seed >> col) % 3); n++) {
             const [x, z] = at((col - (cols - 1) / 2) * 0.56, 0);
@@ -646,22 +653,23 @@ export function streetDress({
     for (const b of parkedBikes([72, 144], [-252, -168, -84, 0, 84, 168])) {
       // Cover the whole wheelbase along local X, including the two tyres.
       for (const offset of [-0.78, -0.39, 0, 0.39, 0.78])
-        posts.push([b.x + Math.cos(b.yaw) * offset, b.z - Math.sin(b.yaw) * offset, 0.21, 1.12]);
+        posts.push([
+          b.x + Math.cos(b.yaw) * offset,
+          b.z - Math.sin(b.yaw) * offset,
+          0.21,
+          1.12,
+        ]);
       put(bikeGeo.frame, bikePaint, 0xffffff, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
       put(bikeGeo.panels, bikePaint, b.tint, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
     }
   }
   // Cable bundles strung between facades across the market avenues.
   const blocksZ = [-252, -168, -84, 0, 84, 168];
-  for (const span of cableSpans([72, 144], blocksZ)) {
-    const a = new V(...span.from),
-      b = new V(...span.to);
-    const point = (t) =>
-      a
-        .clone()
-        .lerp(b, t)
-        .setY(a.y + (b.y - a.y) * t - span.sag * Math.sin(t * pi));
-    for (let k = 0; k < 10; k++)
-      beam(point(k / 10), point((k + 1) / 10), span.width, 0x1e1d1c);
-  }
+  for (const span of cableSpans([72, 144], blocksZ))
+    cables.push({
+      a: span.from,
+      b: span.to,
+      r: span.width / 2,
+      sag: span.sag,
+    });
 }

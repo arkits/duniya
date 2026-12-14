@@ -8,6 +8,7 @@
 //   const mesh = createCableMesh(cables, material)
 //   cables: [{ a: [x, y, z], b: [x, y, z], r, sag }]  (metres, world space)
 //   material: MeshStandardMaterial (onBeforeCompile is chained)
+// Also used for Fort's overhead street wires (world.js).
 import * as T from "three";
 
 const SEGMENTS = 8;
@@ -70,7 +71,8 @@ export function cableGeometry(cables) {
 
 export function createCableMesh(cables, material) {
   const res = { value: new T.Vector2(1920, 1080) };
-  const prev = material.onBeforeCompile;
+  const prev = material.onBeforeCompile,
+    prevKey = material.customProgramCacheKey.bind(material);
   material.transparent = true;
   material.onBeforeCompile = (sh, r) => {
     prev?.(sh, r);
@@ -116,7 +118,9 @@ void main() {`,
   diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.25, vAlong));`,
       );
   };
-  material.customProgramCacheKey = () => "sealink-cable";
+  // Keep the chained shader's key so differently patched materials (the Sea
+  // Link's hazy stays, Fort's street wires) never share a program.
+  material.customProgramCacheKey = () => "cable|" + prevKey();
   const mesh = new T.Mesh(cableGeometry(cables), material);
   mesh.frustumCulled = false;
   // Shadows: same ribbon, at least 6 cm wide, facing the light.

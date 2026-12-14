@@ -42,13 +42,34 @@ export function resolveQuality(q) {
   return "high";
 }
 
+/** Shader defines for passes that read the scene depth texture. */
+export function depthDefines(renderer) {
+  return renderer.capabilities.reversedDepthBuffer
+    ? { REVERSED_DEPTH: "" }
+    : {};
+}
+
 // View-space position from the hardware depth buffer. Uses the inverse
 // projection so off-centre (setViewOffset) frusta reconstruct correctly.
+// With a reversed buffer (REVERSED_DEPTH) depth runs 1 at the near plane to 0
+// at the far plane and is already NDC z. nearness() gives the reversed value
+// either way (0 = far plane / sky) and fromNearness() inverts it.
 export const VIEW_POS_GLSL = `
 uniform mat4 projInv;
+#ifdef REVERSED_DEPTH
+vec3 viewPosAt(vec2 uv,float d){
+  vec4 p=projInv*vec4(uv*2.-1.,d,1.);
+  return p.xyz/p.w;
+}
+float nearness(float d){return d;}
+float fromNearness(float g){return g;}
+#else
 vec3 viewPosAt(vec2 uv,float d){
   vec4 p=projInv*vec4(uv*2.-1.,d*2.-1.,1.);
   return p.xyz/p.w;
 }
+float nearness(float d){return 1.-d;}
+float fromNearness(float g){return 1.-g;}
+#endif
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 `;

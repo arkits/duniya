@@ -6,6 +6,7 @@ import { shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
 import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "../render/atmosphere.js";
+import { createCableMesh } from "../districts/sealink-cables.js";
 import * as T from "three";
 const V = T.Vector3,
   pi = Math.PI;
@@ -45,11 +46,20 @@ export function propHeight(x, z, r, feet) {
   indexPosts();
   const reach = r + widest;
   let support = 0;
-  streetGrid.query(x - reach, z - reach, x + reach, z + reach,
+  streetGrid.query(
+    x - reach,
+    z - reach,
+    x + reach,
+    z + reach,
     ([a, b, radius, top]) => {
-      if (top <= feet && top > support && (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2)
+      if (
+        top <= feet &&
+        top > support &&
+        (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2
+      )
         support = top;
-    });
+    },
+  );
   return support;
 }
 
@@ -57,13 +67,18 @@ function clearOfPosts(x, z, r, y) {
   indexPosts();
   const reach = r + widest;
   let clear = true;
-  streetGrid.query(x - reach, z - reach, x + reach, z + reach,
+  streetGrid.query(
+    x - reach,
+    z - reach,
+    x + reach,
+    z + reach,
     ([a, b, radius = 0.15, top = Infinity]) => {
       if (y < top && (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2) {
         clear = false;
         return false;
       }
-    });
+    },
+  );
   return clear;
 }
 
@@ -145,6 +160,9 @@ export async function world(
     pole = new T.CylinderGeometry(0.5, 0.55, 1, 9);
   const base = new T.MeshStandardMaterial({ roughness: 0.82 }),
     dummy = new T.Object3D();
+  // Overhead wires, drawn as pixel-clamped ribbons that fade out instead of
+  // breaking up into shimmering dashes at distance (see sealink-cables.js).
+  const cables = [];
   function put(geo, mat, c, x, y, z, w, h, d, rot = 0) {
     const key = geo.uuid + mat.uuid;
     if (!groups.has(key)) groups.set(key, { geo, mat, items: [] });
@@ -919,16 +937,13 @@ export async function world(
       const b = z + 5 + n * 21;
       beam(new V(8.22, 0, b), new V(8.22, 7.25, b), 0.126, 0x4a4846);
       box(8.22, 7, b, 1.06, 0.083, 0.083, 0x3c3532);
-      for (let wire = 0; wire < 3; wire++) {
-        const pt = (t) =>
-          new V(
-            7.85 + wire * 0.36,
-            7.04 - (1 + wire * 0.18) * Math.sin(pi * t),
-            b + 21 * t,
-          );
-        for (let k = 0; k < 10; k++)
-          beam(pt(k / 10), pt((k + 1) / 10), 0.022, 0x252422);
-      }
+      for (let wire = 0; wire < 3; wire++)
+        cables.push({
+          a: [7.85 + wire * 0.36, 7.04, b],
+          b: [7.85 + wire * 0.36, 7.04, b + 21],
+          r: 0.011,
+          sag: 1 + wire * 0.18,
+        });
     }
     for (let k = 0; k < 3; k++) {
       const b = z + k * 18 + 6;
@@ -955,6 +970,7 @@ export async function world(
       art,
       frontage,
       staticBikes,
+      cables,
     });
   }
   for (const { geo, mat, items } of groups.values()) {
@@ -983,5 +999,16 @@ export async function world(
       scene.add(mesh);
     }
   }
+  if (cables.length)
+    scene.add(
+      createCableMesh(
+        cables,
+        new T.MeshStandardMaterial({
+          color: 0x222120,
+          roughness: 0.6,
+          side: T.DoubleSide,
+        }),
+      ),
+    );
   return sun;
 }

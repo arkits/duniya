@@ -88,6 +88,10 @@ const $ = (id) => document.getElementById(id),
   pi = Math.PI;
 const renderer = new T.WebGLRenderer({
   antialias: false,
+  // Reversed-Z (with the float depth target in film.js): far-field geometry
+  // keeps its depth precision instead of z-fighting. Needs EXT_clip_control;
+  // three falls back to a standard buffer without it.
+  reversedDepthBuffer: true,
   powerPreference: "high-performance",
 });
 document.body.appendChild(renderer.domElement);
@@ -1267,12 +1271,14 @@ function pinPrompt(el, car) {
     .project(camera);
   // Roof above the top of the frame (vehicle right beside the camera): fall
   // back to its body centre so the chip stays over the visible part.
-  if (promptAt.y > 0.92 && promptAt.z <= 1)
+  // NDC z leaves [0, 1] (reversed depth) or [-1, 1] behind the camera.
+  const behindCamera = (p) => (camera.reversedDepth ? p.z < 0 : p.z > 1);
+  if (promptAt.y > 0.92 && !behindCamera(promptAt))
     promptAt
       .copy(car.position)
       .setY(car.position.y + car.userData.promptHeight * 0.5)
       .project(camera);
-  const behind = promptAt.z > 1;
+  const behind = behindCamera(promptAt);
   el.classList.toggle("off", behind);
   if (behind) return;
   const w = el.offsetWidth,

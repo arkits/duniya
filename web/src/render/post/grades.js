@@ -109,7 +109,8 @@ export const LENS = Object.freeze({
   vignette: 0.22,
   grain: 0.9, // in 8-bit steps
   aberration: 0.00038,
-  sharpen: 0.22,
+  // Kept low: sharpening amplifies sub-pixel crawl on cables and window grids.
+  sharpen: 0.08,
 });
 
 /**

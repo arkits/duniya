@@ -4,7 +4,7 @@
 // composite can upsample it without halos. Maps to UE's SSAO settings
 // (Intensity, Radius, Fade Out Distance).
 import * as T from "three";
-import { fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
+import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
 
 const SETTINGS = {
   low: { samples: 6, blur: false },
@@ -65,7 +65,7 @@ void main(){
   float d=texelFetch(depth,pixel,0).r;
   vec3 p=positionAt(pixel,d);
   float z=-p.z;
-  if(d>=1.||z>fade||min(last.x,last.y)<2){gl_FragColor=vec4(1.,z,0.,1.);return;}
+  if(nearness(d)<=0.||z>fade||min(last.x,last.y)<2){gl_FragColor=vec4(1.,z,0.,1.);return;}
   vec3 dx=tangentAt(pixel,ivec2(2,0),last,p);
   vec3 dy=tangentAt(pixel,ivec2(0,2),last,p);
   vec3 n=normalize(cross(dx,dy));
@@ -90,6 +90,7 @@ void main(){
   ao=mix(ao,1.,smoothstep(fade*.55,fade,z));
   gl_FragColor=vec4(ao,z,0.,1.);
 }`,
+    { defines: depthDefines(renderer) },
   );
   const source = { value: raw.texture },
     direction = { value: new T.Vector2() };

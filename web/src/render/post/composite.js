@@ -4,9 +4,9 @@
 // luma in alpha for the anti-aliasing pass. Each block corresponds to a UE
 // post-process volume setting (see post/grades.js).
 import * as T from "three";
-import { fullscreen, VIEW_POS_GLSL } from "./pass.js";
+import { depthDefines, fullscreen, VIEW_POS_GLSL } from "./pass.js";
 
-export function createComposite() {
+export function createComposite(renderer) {
   const u = {
     source: { value: null },
     depth: { value: null },
@@ -74,8 +74,8 @@ float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
   vec3 c=texture2D(source,v).rgb;
   float d=texture2D(depth,v).r;
-  bool sky=d>=.99999;
-  vec3 vp=viewPosAt(v,sky?.9999:d);
+  bool sky=nearness(d)<=1e-5;
+  vec3 vp=viewPosAt(v,sky?fromNearness(1e-4):d);
   float z=-vp.z;
   float dist=sky?1400.:length(vp);
   // Ambient occlusion: full in shade, eased on very bright (sunlit) pixels.
@@ -116,6 +116,7 @@ void main(){
   g=clamp(g,0.,1.);
   gl_FragColor=vec4(g,sqrt(luma(g)));
 }`,
+    { defines: depthDefines(renderer) },
   );
   return { uniforms: u, render: (renderer) => pass.render(renderer) };
 }
