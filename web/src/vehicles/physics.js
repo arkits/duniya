@@ -131,16 +131,34 @@ export const SPECS = {
   },
 };
 
-export const specFor = (car) =>
-  car.userData?.bicycle
-    ? SPECS.bicycle
-    : car.userData?.scooter
-      ? SPECS.scooter
-      : car.userData?.bike
-        ? SPECS.bike
-        : (car.userData?.half ?? 1.19) < 0.9
-          ? SPECS.rickshaw
-          : SPECS.taxi;
+// Short hatchbacks and autos have similar capsule lengths. A modeled
+// wheelbase takes precedence over the old length-based classification.
+const regionalSpecs = new Map();
+export function specFor(car) {
+  const u = car.userData;
+  if (u?.bicycle) return SPECS.bicycle;
+  if (u?.scooter) return SPECS.scooter;
+  if (u?.bike) return SPECS.bike;
+  if (u?.model) {
+    if (!regionalSpecs.has(u.model)) {
+      const spec = { ...SPECS.taxi, wheelbase: u.wheelbase };
+      if (u.truck)
+        Object.assign(spec, {
+          accel: 3.4,
+          top: 25,
+          brake: 6.3,
+          hardBrake: 8.7,
+          reverseTop: 4.8,
+          steerRate: 1.65,
+          steerReturn: 2.6,
+          grip: 0.79,
+        });
+      regionalSpecs.set(u.model, spec);
+    }
+    return regionalSpecs.get(u.model);
+  }
+  return (u?.half ?? 1.19) < 0.9 ? SPECS.rickshaw : SPECS.taxi;
+}
 
 const has = (keys, ...codes) => codes.some((c) => keys.has(c));
 const toward = (v, target, step) =>

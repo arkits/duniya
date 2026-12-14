@@ -24,9 +24,10 @@ export { wrap };
 export function massOf(o) {
   const u = o.userData ?? {};
   const half = u.half ?? 1.19;
-  const radius = u.bike ? 0.413 : 0.935;
+  const radius = u.model ? u.halfWidth : u.bike ? 0.413 : 0.935;
   let mass;
-  if (u.parkedBus || half > 3) mass = 11500;
+  if (u.mass) mass = u.mass;
+  else if (u.parkedBus || half > 3) mass = 11500;
   else if (u.bicycle) mass = 92; // steel roadster + rider
   else if (u.scooter) mass = 175; // step-through + rider
   else if (u.bike) mass = 230; // bike + rider

@@ -481,6 +481,8 @@ export function fitCoachwork(models, reflection) {
   const rimMat = metalwork(reflection);
   rimMat.side = T.DoubleSide;
   const tyres = new Map();
+  const fleetTrim = metalwork(reflection);
+  fleetTrim.side = T.DoubleSide;
   for (const { scene } of models) {
     // The roadster already has its own spoked wheels and fork. Its builder
     // packs the same metal/roughness pair as the car trim into TEXCOORD_0.
@@ -499,6 +501,12 @@ export function fitCoachwork(models, reflection) {
     const vanTrim = scene.getObjectByName("Omni") && metalwork(reflection);
     let isAuto = false;
     scene.traverse((o) => {
+      if (o.material?.name === "FleetTrim") {
+        // Spun hubs and paired truck tyres are already part of this batch.
+        o.geometry.setAttribute("finish", o.geometry.getAttribute("uv"));
+        o.material = fleetTrim;
+        return;
+      }
       if (vanTrim && o.material?.name === "OmniHardware") {
         o.geometry.setAttribute("finish", o.geometry.getAttribute("uv"));
         o.material = vanTrim;

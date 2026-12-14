@@ -119,14 +119,16 @@ function layout(root) {
   // Doors: sedans and vans have four hung on the front edge; an auto
   // rickshaw is open-sided and a tempo's load bed has no doors.
   const tempo = (data.height ?? 0) > 2.4;
-  if (!data.auto && (data.half ?? 1.19) >= 0.9) {
+  if (!data.auto && (data.model || (data.half ?? 1.19) >= 0.9)) {
     const mid = (wf + wr) / 2 - 0.05;
-    const spans = tempo
-      ? [["F", wf + 0.35, wf + 1.15]]
-      : [
-          ["F", wf + 0.62, mid],
-          ["R", mid, wr - 0.32],
-        ];
+    const spans = data.truck
+      ? [["F", data.doorZ - 0.42, data.doorZ + 0.42]]
+      : tempo
+        ? [["F", wf + 0.35, wf + 1.15]]
+        : [
+            ["F", wf + 0.62, mid],
+            ["R", mid, wr - 0.32],
+          ];
     const top = min.y + (max.y - min.y) * (tempo ? 0.62 : 0.86);
     for (const [end, z0, z1] of spans)
       for (const [side, s] of [

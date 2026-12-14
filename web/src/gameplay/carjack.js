@@ -50,11 +50,12 @@ export function local(root, x, z) {
 
 /** Driver's door first, then the far door, then behind and ahead. */
 export function doorSpot(root, clear = () => true) {
+  const door = root.userData?.doorZ ?? 0;
   const w = root.userData?.bike ? 0.9 : root.userData?.half < 1 ? 1.2 : 1.6,
     l = (root.userData?.half ?? 1.19) + 1.7;
   for (const [x, z] of [
-    [w, 0],
-    [-w, 0],
+    [w, door],
+    [-w, door],
     [0, l],
     [0, -l],
   ]) {

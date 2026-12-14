@@ -28,7 +28,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Left / right arrows        | Orbit horizontally on foot                                                                                                                      |
 | Mouse wheel                | Zoom between a full-body view and a close-up on foot                                                                                            |
 | G                          | Wave while standing still and unarmed outside an arena                                                                                          |
-| E                          | Enter the closest parked taxi or auto-rickshaw, ride a bicycle, motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
+| E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic, or get out |
 | F                          | Request or cancel a fare in a taxi or auto-rickshaw                                                                                             |
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving                                                 |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |
@@ -42,6 +42,8 @@ Each weapon keeps its own ammo count when you switch. Shots travel in an arc and
 
 From the starting point in Fort, turn around and follow the taxi-side kerb to the motorcycle and auto-rickshaw. The prompt identifies the nearest vehicle. Both characters can ride motorcycles and [scooters](docs/riding-scooter.jpg). Scooters turn more tightly and have a lower top speed than motorcycles. Look for [bicycles](docs/bicycle.jpg) and scooters parked along the kerb by the shops. On a bicycle, hold W to pedal, release it to coast and use Space to brake. Only taxis and autos can take fares.
 
+Fort and the Sea Link also carry five car designs inspired by the [Hindustan Ambassador](docs/ambassador.jpg), Maruti 800, Tata Nano, Suzuki Swift and Mahindra Bolero. To find the [Punjab Roadways truck](docs/punjab-truck.jpg) from the starting taxi, turn around and follow the opposite kerb past the cream saloon to the next crossing. The [Konkan Express lorry](docs/konkan-truck.jpg) parks on Mill Road. Both have a wider turning circle and a higher chase camera than the cars.
+
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 
 Pedestrians take short steps around an approaching runner. Fast vehicles trigger evasive movement. Hard impacts send pedestrians into a joint simulation until they regain their footing. The crowd uses temporary meshes for falls while individual Fort commuters use their existing skeletons.
@@ -52,7 +54,7 @@ Run at a low obstacle and press Space to vault it instead of jumping into it. Th
 
 ## Stealing a vehicle
 
-Walk up to a car, van, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.js`.
+Walk up to a car, van, truck, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.js`.
 
 Every theft adds a wanted star, up to three, and sends two to four patrol vans after you. They follow the Fort street grid and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.js`.
 
@@ -98,6 +100,8 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 Optimized models and image-generated textures are included in `public`. The [credits](public/credits.txt) identify the original authors, links and modifications. Keep the CC BY 4.0 attribution with the game. Review distribution rights for the Ready Player Me sample and Xbot animation clips before publishing.
 
 From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus starts parked and cannot be driven.
+
+Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains seven separate vehicle roots. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads and shared sign atlas. [The fleet selector](src/vehicles/fleet.js) rotates paint colours and mixes these vehicles with the existing traffic.
 
 Run `node scripts/omni.mjs` from `web/` to rebuild the [Omni taxi](docs/omni.jpg), including its cabin and paint atlas. The game fits the shared wheels to the four axle pivots. The Sea Link patrol variant replaces the luggage carrier with a light bar.
 

@@ -59,6 +59,7 @@ import {
   FINE,
 } from "./gameplay/police.js";
 import { dressPatrol } from "./vehicles/bridge-livery.js";
+import { regionalFleet } from "./vehicles/fleet.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.js";
@@ -135,6 +136,7 @@ const [
   hero,
   bike,
   tempo,
+  fleet,
   sun,
   faceAtlas,
   finishAtlas,
@@ -151,6 +153,7 @@ const [
     "kabir",
     "motorbike",
     "tempo",
+    "models/fleet",
   ]
     .map((n) =>
       track(
@@ -177,7 +180,17 @@ const updateLights = fitJunctions(
 );
 updateLights(0);
 dressFort(scene);
-finishVehicles(renderer, scene, [taxi, auto, premier, omni, bus, tempo, bike]);
+finishVehicles(renderer, scene, [
+  taxi,
+  auto,
+  premier,
+  omni,
+  bus,
+  tempo,
+  bike,
+  fleet,
+]);
+const regional = regionalFleet(fleet.scene);
 tempo.scene.traverse((o) => {
   if (o.name === "Windows") {
     o.material.metalness = 0.5;
@@ -483,12 +496,17 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
     }
   });
   root.add(
-    root.userData.scooter || root.userData.bicycle
-      ? shadow(1.05, 2.38)
-      : shadow(
-          motorcycle ? 1.28 : 2.93,
-          motorcycle ? 3.38 : small ? 4.45 : 6.35,
-        ),
+    root.userData.model
+      ? shadow(
+          root.userData.halfWidth * 3.25,
+          (root.userData.half + root.userData.halfWidth) * 2.93,
+        )
+      : root.userData.scooter || root.userData.bicycle
+        ? shadow(1.05, 2.38)
+        : shadow(
+            motorcycle ? 1.28 : 2.93,
+            motorcycle ? 3.38 : small ? 4.45 : 6.35,
+          ),
   );
   for (const wheel of root.children.filter((o) => o.name.startsWith("Wheel"))) {
     const contact = shadow(0.58, 0.85);
@@ -524,6 +542,13 @@ const cars = [
   vehicle(78.48, 46, Math.PI, true),
   vehicle(6.48, 24, Math.PI, true),
   vehicle(-6.45, -50, 0, true),
+  vehicle(65.62, 43, 0, false, regional.parked.Ambassador),
+  vehicle(78.45, 51.5, pi, false, regional.parked.Maruti800),
+  vehicle(65.62, -25, 0, false, regional.parked.Nano),
+  vehicle(78.45, -66, pi, false, regional.parked.Swift),
+  vehicle(65.62, -46, 0, false, regional.parked.Bolero),
+  vehicle(65.9, 66, 0, false, regional.parked.Punjab),
+  vehicle(137.9, -42, 0, false, regional.parked.Konkan),
 ];
 // Replace the decorative kerb bikes with usable ones on the road side
 // of each kerb. Leave pull-out clearance at both ends and around parked cars.
@@ -691,12 +716,16 @@ parkCycles(
   "Frame",
   "Fork blades",
 );
-let throughIndex = 0;
 function throughVehicle(x, z, angle, small) {
   if (small && (x < -7 || smallIndex++ % 3 !== 1))
     return vehicle(x, z, angle, true, bike);
-  const cargo = !small && throughIndex++ % 7 === 1;
-  return vehicle(x, z, angle, small, cargo ? tempo : undefined);
+  return vehicle(
+    x,
+    z,
+    angle,
+    small,
+    small ? undefined : regional.trafficModel(tempo),
+  );
 }
 const {
   traffic,
@@ -790,11 +819,13 @@ function clearOnFoot(next) {
 }
 function interact() {
   if (active) {
+    const door = active.userData.doorZ ?? 0;
+    const end = active.userData.half + 1.73;
     for (const [x, z] of [
-      [1.62, 0],
-      [-1.62, 0],
-      [0, 2.92],
-      [0, -2.92],
+      [1.62, door],
+      [-1.62, door],
+      [0, end],
+      [0, -end],
     ]) {
       const dest = new V(x, 0, z)
         .applyQuaternion(active.quaternion)
@@ -892,7 +923,7 @@ function carjack(entry) {
 // Stolen cars, vans and tempos are not taxis: only taxis and autos take fares.
 function forHire() {
   const u = active?.userData;
-  if (!u || u.bike) return null;
+  if (!u || u.bike || u.model) return null;
   return u.stolen && !u.sedan && !u.auto ? null : active;
 }
 const fugitives = [];
@@ -1025,12 +1056,13 @@ function settle(car) {
     car.rotation.x = 0;
     return;
   }
-  const dx = -Math.sin(car.rotation.y) * 1.3,
-    dz = -Math.cos(car.rotation.y) * 1.3,
+  const wheelbase = car.userData.wheelbase ?? 2.6;
+  const dx = (-Math.sin(car.rotation.y) * wheelbase) / 2,
+    dz = (-Math.cos(car.rotation.y) * wheelbase) / 2,
     front = coast.height(x + dx, z + dz, 0),
     back = coast.height(x - dx, z - dz, 0);
   car.position.y = (front + back) / 2 + 0.015;
-  car.rotation.x = Math.atan2(front - back, 2.6);
+  car.rotation.x = Math.atan2(front - back, wheelbase);
 }
 settle(motorcycle);
 // Momentum between the player's car, parked cars, traffic and people.

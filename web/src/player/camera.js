@@ -16,6 +16,7 @@ const ON_FOOT = { height: 1.16, dist: 4.38 };
 // like the Sea Link reference; FOV ~50 matches the concept framing.
 const RIDING = { height: 1.6, dist: 4.6 };
 const DRIVING = { height: 1.24, dist: 7.4 };
+const TRUCK = { height: 2.94, dist: 10.8 };
 const FOV = 50;
 const NEAR_R = 0.2; // camera sphere: covers the near-plane corners with margin
 // Vehicles: on-foot focus may be 1.12 m from a taxi's axis (clearOnFoot), only
@@ -67,7 +68,10 @@ function carHit(car, o, d, r) {
     ldz = d.x * s + d.z * c;
   const dim = carDims(car),
     hw = (car.userData?.halfWidth ?? dim.halfW) + r,
-    hl = (car.userData?.half ?? 1.19) + dim.extraL + r;
+    hl =
+      (car.userData?.half ?? 1.19) +
+      (car.userData?.model ? car.userData.halfWidth : dim.extraL) +
+      r;
   const hit = slab2(lx, lz, ldx, ldz, -hw, hw, -hl, hl);
   if (!hit) return null;
   let [t0, t1] = hit;
@@ -185,7 +189,13 @@ export function createChaseCamera(
     armed = false,
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
-    const mode = active?.userData?.bike ? RIDING : active ? DRIVING : walking;
+    const mode = active?.userData?.truck
+      ? TRUCK
+      : active?.userData?.bike
+        ? RIDING
+        : active
+          ? DRIVING
+          : walking;
     // Unreal's portrait shot uses a 1.41 m boom and a 33.6° horizontal
     // field of view. Three.js stores the vertical field of view instead.
     zoom = active

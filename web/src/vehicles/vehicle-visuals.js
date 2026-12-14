@@ -27,6 +27,7 @@ export function finishVehicles(renderer, scene, models) {
         m.roughness = 0.25;
       }
       if (
+        m.name === "FleetPaint" ||
         o.name === "Body" ||
         m.name === "a73829" ||
         m.name === "e3d3b2" ||
@@ -40,7 +41,16 @@ export function finishVehicles(renderer, scene, models) {
         m.onBeforeCompile = weather;
         m.customProgramCacheKey = () => m.name;
       }
-      if (o.name === "Windows" || m.name === "324859") {
+      if (m.name === "FleetSigns") m.map.anisotropy = 8;
+      if (m.name === "FleetGlass") {
+        m.depthWrite = false;
+        m.forceSinglePass = true;
+      }
+      if (
+        o.name === "Windows" ||
+        m.name === "324859" ||
+        m.name === "FleetGlass"
+      ) {
         m.envMap = reflection;
         m.envMapIntensity = 1.4;
       }
@@ -87,6 +97,7 @@ export function finishVehicles(renderer, scene, models) {
 // Enamel paints get a clear lacquer layer: sharp street reflections over a
 // softer, grimier base coat. [clearcoat, clearcoat roughness]
 const CLEARCOAT = {
+  FleetPaint: [0.92, 0.086],
   Enamel: [1, 0.085],
   PremierPaint: [1, 0.07],
   OmniPaint: [0.9, 0.09],
@@ -153,7 +164,9 @@ export function animateVehicle(root) {
   const crank = root.userData.bicycle && root.getObjectByName("Crank");
   const stand =
     (root.userData.scooter || crank) && root.getObjectByName("Stand");
-  const wheelbase = fork ? -2 * fork.position.z : 2.4;
+  const wheelbase = fork
+    ? -2 * fork.position.z
+    : (root.userData.wheelbase ?? 2.4);
   const axis = crank
     ? new T.Vector3(0, 0.635, 0.2).normalize()
     : root.userData.scooter

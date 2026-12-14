@@ -1,3 +1,4 @@
+import { extraLength } from "./fleet.js";
 import { repair } from "./damage.js";
 // Through traffic on the Bandra–Worli Sea Link.
 //
@@ -60,6 +61,7 @@ export function createBridgeTraffic(
       if (livery) liveries.push(livery);
       traffic.push({
         root,
+        small,
         lane,
         offset: 0,
         yawOff: 0,
@@ -80,7 +82,8 @@ export function createBridgeTraffic(
     const { root, lane } = car,
       x = root.position.x,
       z = lane.z + (car.offset ?? 0),
-      d = 1.3 * lane.dir,
+      wheelbase = root.userData.wheelbase ?? 2.6,
+      d = (wheelbase / 2) * lane.dir,
       front = link.height(x + d, z),
       back = link.height(x - d, z),
       ok = Number.isFinite(front) && Number.isFinite(back);
@@ -89,7 +92,7 @@ export function createBridgeTraffic(
     root.rotation.order = "YXZ";
     root.rotation.y =
       (lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2) + (car.yawOff ?? 0);
-    root.rotation.x = ok ? Math.atan2(front - back, 2.6) : 0;
+    root.rotation.x = ok ? Math.atan2(front - back, wheelbase) : 0;
   }
 
   let clock = 0;
@@ -97,9 +100,8 @@ export function createBridgeTraffic(
     dt = Math.min(dt, 0.1);
     clock += dt;
     for (const l of liveries) l.update(clock);
-    const blockers = traffic.map((c) => c.root.position);
-    if (active) blockers.push(active.position);
-    else blockers.push(pos);
+    const blockers = traffic.map((c) => c.root);
+    blockers.push(active ?? { position: pos });
     for (const car of traffic) {
       if (car.knocked) {
         // The contact solver owns the body until it comes to rest.
@@ -126,11 +128,13 @@ export function createBridgeTraffic(
       // Distance to the nearest obstacle ahead in this lane.
       let gap = Infinity;
       for (const b of blockers) {
-        const width =
-          active?.userData?.bike && b === active.position ? 1.48 : 2.3;
-        if (b === root.position || Math.abs(b.z - lane.z) > width) continue;
-        const ahead = (b.x - x) * lane.dir;
-        if (ahead > 0 && ahead < gap) gap = ahead;
+        const width = active?.userData?.bike && b === active ? 1.48 : 2.3;
+        if (b === root || Math.abs(b.position.z - lane.z) > width) continue;
+        const ahead = (b.position.x - x) * lane.dir;
+        if (ahead <= 0) continue;
+        // The regular seven-metre following distance assumes two sedans.
+        const extra = extraLength(root) + extraLength(b);
+        gap = Math.min(gap, ahead - extra);
       }
       if (lane.dir > 0 && nearMouth(pos)) gap = Math.min(gap, STOP_X - x + 2.6);
       const target = Math.max(0, Math.min(car.cruise, (gap - 7) * 0.9));
@@ -202,7 +206,7 @@ export function createBridgeTraffic(
       lane.x0 + 6,
       lane.z,
       lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2,
-      stolen.userData.half < 1,
+      car.small,
     );
     const livery = dressBridgeVehicle(car.root);
     if (livery) liveries.push(livery);

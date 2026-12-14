@@ -92,7 +92,12 @@ export function makeRoadClear({
   const ax = { x: 0, z: 0 },
     bx = { x: 0, z: 0 },
     pt = { x: 0, z: 0 };
-  const width = (o) => (o.userData?.bike ? 0.413 : carRadius);
+  function width(o, solid = false) {
+    const u = o.userData;
+    if (u?.model) return u.halfWidth;
+    if (u?.bike) return solid ? 0.42 : 0.413;
+    return solid ? radius : carRadius;
+  }
 
   function samples(car, next, fn) {
     axisOf(car, ax);
@@ -144,14 +149,13 @@ export function makeRoadClear({
 
   function roadClear(car, next) {
     return (
-      samples(car, next, (q) =>
-        canMove(q, car.userData?.bike ? 0.42 : radius),
-      ) && vehicles(car, next, () => false)
+      samples(car, next, (q) => canMove(q, width(car, true))) &&
+      vehicles(car, next, () => false)
     );
   }
 
   roadClear.solid = (car, next) =>
-    samples(car, next, (q) => canMove(q, car.userData?.bike ? 0.42 : radius));
+    samples(car, next, (q) => canMove(q, width(car, true)));
 
   // Largest r in [MIN_R, radius] with canMove(q, r), by bisection.
   function clearance(q, radius) {
@@ -168,7 +172,7 @@ export function makeRoadClear({
   }
 
   roadClear.depths = (car, next) => {
-    const size = car.userData?.bike ? 0.42 : radius;
+    const size = width(car, true);
     let solid = 0,
       cars = 0;
     samples(car, next, (q) => {

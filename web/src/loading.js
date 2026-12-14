@@ -1,5 +1,5 @@
 // Reserve the last few percent for the first rendered frame.
-const EXPECTED = 18; // promises main.js tracks before the first frame
+const EXPECTED = 19; // promises main.js tracks before the first frame
 const el = (id) => document.getElementById(id);
 let done = 0,
   finished = false;

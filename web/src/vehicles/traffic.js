@@ -1,3 +1,4 @@
+import { extraLength } from "./fleet.js";
 import { repair } from "./damage.js";
 // Left-hand NPC traffic on the street grid drawn by world.js.
 //
@@ -297,14 +298,16 @@ export function createTraffic(vehicle, options = {}) {
 
   // ---- Obstacles: capsules for parked/player cars, traffic, and the walker ----
   const obstacles = [];
-  function capsule(root, half, r, owner) {
+  const radius = (root) =>
+    root.userData?.model ? root.userData.halfWidth : RADIUS;
+  function capsule(root, half, owner) {
     const a = root.rotation.y;
     return {
       x: root.position.x,
       z: root.position.z,
       ax: -Math.sin(a) * half,
       az: -Math.cos(a) * half,
-      r,
+      r: radius(root),
       owner,
     };
   }
@@ -333,13 +336,11 @@ export function createTraffic(vehicle, options = {}) {
             owner: null,
           });
     for (const t of traffic)
-      if (t.live) obstacles.push(capsule(t.root, t.half, RADIUS, t));
+      if (t.live) obstacles.push(capsule(t.root, t.half, t));
     for (const c of cars)
-      obstacles.push(capsule(c, c.userData?.half ?? 1.19, RADIUS, null));
+      obstacles.push(capsule(c, c.userData?.half ?? 1.19, null));
     if (active && !cars.includes(active))
-      obstacles.push(
-        capsule(active, active.userData?.half ?? 1.19, RADIUS, null),
-      );
+      obstacles.push(capsule(active, active.userData?.half ?? 1.19, null));
     if (!active)
       obstacles.push({
         x: pos.x,
@@ -378,7 +379,7 @@ export function createTraffic(vehicle, options = {}) {
     for (let d = 0; d <= look; d += 0.75) {
       pathPoint(car, car.half + d, tmp);
       for (const o of near) {
-        const r = RADIUS + o.r;
+        const r = radius(car.root) + o.r;
         if (segDist2(tmp.x, tmp.z, o) < r * r) return d;
       }
     }
@@ -394,7 +395,7 @@ export function createTraffic(vehicle, options = {}) {
       for (const o of obstacles) {
         if (o.owner === self) continue;
         if (o.owner && (o.owner.v > 3 || o.owner.turn?.node === node)) continue;
-        const r = RADIUS + o.r + (o.owner ? 0 : 0.3);
+        const r = radius(self.root) + o.r + (o.owner ? 0 : 0.3);
         if (segDist2(tmp.x, tmp.z, o) < r * r) return false;
       }
     }
@@ -424,7 +425,13 @@ export function createTraffic(vehicle, options = {}) {
     // Do not enter a box that is physically blocked or whose exit is full.
     return (
       stretchClear(t, 0, t.len, car, t.node) &&
-      stretchClear(t.exit, 0, 2 * (car.half + RADIUS) + 3, car, t.node)
+      stretchClear(
+        t.exit,
+        0,
+        2 * (car.half + radius(car.root)) + 3,
+        car,
+        t.node,
+      )
     );
   }
 
@@ -523,12 +530,14 @@ export function createTraffic(vehicle, options = {}) {
             !o.live ||
             o === car ||
             Math.hypot(o.root.position.x - p.x, o.root.position.z - p.z) >
-              (cfg.spacing ?? 14),
+              (cfg.spacing ?? 14) + extraLength(car.root) + extraLength(o.root),
         ) &&
         cars.every(
           (c) =>
             Math.hypot(c.position.x - p.x, c.position.z - p.z) >
-            (c.userData?.parkedBus ? 6.9 : (cfg.parkClearance ?? 9)),
+            (c.userData?.parkedBus ? 6.9 : (cfg.parkClearance ?? 9)) +
+              extraLength(car.root) +
+              extraLength(c),
         );
       if (!clear) continue;
       release(car);
@@ -560,7 +569,11 @@ export function createTraffic(vehicle, options = {}) {
     if (car.rejoin) rejoin(car);
     if (car.wreck) return;
     const seg = car.seg;
-    if (car.turn && seg === car.turn.exit && car.s > car.half + RADIUS + 1)
+    if (
+      car.turn &&
+      seg === car.turn.exit &&
+      car.s > car.half + radius(car.root) + 1
+    )
       release(car);
 
     let target = seg.kind === "lane" ? car.cruise : seg.limit;
@@ -571,7 +584,8 @@ export function createTraffic(vehicle, options = {}) {
       target = Math.min(target, Math.sqrt(next.limit ** 2 + 2 * B * rem));
       if (!car.turn) {
         // Fort's painted line is 0.99 m before the end of the lane.
-        const stop = rem - car.half - RADIUS - (cfg.greenLight ? 1.4 : 0.4);
+        const stop =
+          rem - car.half - radius(car.root) - (cfg.greenLight ? 1.4 : 0.4);
         if (stop < (car.v * car.v) / (2 * B) + 2.5) {
           if (canEnter(car, next)) reserve(car, next);
           else {

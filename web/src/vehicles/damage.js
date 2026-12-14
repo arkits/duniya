@@ -57,7 +57,7 @@ const sizeOf = (data) => {
   return {
     half,
     width: data.halfWidth ?? (data.bike ? 0.39 : half < 1 ? 0.69 : 0.94),
-    nose: half + (data.bike ? 0.413 : 0.935),
+    nose: half + (data.model ? data.halfWidth : data.bike ? 0.413 : 0.935),
   };
 };
 
@@ -141,7 +141,9 @@ function wearParts(root, amount, x, z) {
   // mid-frame on a bike where any hit can reach it.
   const engineShare = data.bike
     ? 0.45
-    : data.auto || (data.half ?? 1.19) < 0.9
+    : data.auto ||
+        data.model === "Nano" ||
+        (!data.model && (data.half ?? 1.19) < 0.9)
       ? w.rear / sum
       : w.front / sum;
   const engine = parts.engine + 1.5 * amount * engineShare;
