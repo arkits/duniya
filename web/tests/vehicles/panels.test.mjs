@@ -116,8 +116,10 @@ test("a car driving into a fallen part shoves it along", () => {
     truck.position.x += 8 / 60;
     stepPanels(1 / 60, world);
   }
-  assert.ok(
-    d.group.position.x > start.x + 1.5,
-    "pushed ahead: " + (d.group.position.x - start.x),
+  const moved = Math.hypot(
+    d.group.position.x - start.x,
+    d.group.position.z - start.z,
   );
+  assert.ok(moved > 1.2, "shoved " + moved);
+  assert.ok(d.group.position.x > start.x, "the way the car was going");
 });

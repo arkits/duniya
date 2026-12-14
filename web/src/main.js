@@ -563,15 +563,28 @@ function attachRider(car) {
 // Crashing a bike: it goes over and the rider is thrown off along the way
 // they were travelling.
 const BIKE_CRASH = 6; // m/s lost in one hit
+const BIKE_SHOVE = 2.2; // m/s knocked sideways
 let rideTime = 0,
   scrapeTime = 0,
   scrapeSpeed = 0;
-function crashBike(impact) {
-  // Bikes barely reverse, so the rider always goes over the front.
+function crashBike(impact, shove = null) {
+  // Bikes barely reverse, so a rider who hits something goes over the
+  // front; one struck from the side is thrown the way they were shoved,
+  // carried forward by their own speed.
   const bike = active,
     lean = bike.rotation.z,
-    y = bike.rotation.y;
-  // Land the rider beside the bike, a little ahead, wherever there is room.
+    y = bike.rotation.y,
+    ahead = Math.max(0, bike.userData.physics?.speed ?? 0);
+  let tx = -Math.sin(y),
+    tz = -Math.cos(y);
+  if (shove) {
+    tx = shove.x + tx * 0.3 * ahead;
+    tz = shove.z + tz * 0.3 * ahead;
+    const l = Math.hypot(tx, tz) || 1;
+    tx /= l;
+    tz /= l;
+  }
+  // Land the rider beside the bike, toward the throw, wherever there is room.
   const spot =
     [
       [0, -1.1],
@@ -585,24 +598,43 @@ function crashBike(impact) {
       .map(([x, z]) =>
         new V(x, 0, z).applyQuaternion(bike.quaternion).add(bike.position),
       )
+      .sort((a, b) =>
+        shove
+          ? (b.x - bike.position.x) * tx +
+            (b.z - bike.position.z) * tz -
+            ((a.x - bike.position.x) * tx + (a.z - bike.position.z) * tz)
+          : 0,
+      )
       .find((q) => clearOnFoot(q)) ?? bike.position.clone();
   dismount();
   active = null;
   speed = 0;
-  // Falls the way it was leaning (or either way when upright).
-  const side = Math.abs(lean) > 0.05 ? -Math.sign(lean) : 0;
-  if (physics.topple(bike, side, impact) && bike.userData.tip)
+  // Knocked over the way it was shoved; otherwise the way it was leaning
+  // (or either way when upright).
+  const pushed = shove ? shove.x * Math.cos(y) - shove.z * Math.sin(y) : 0;
+  const side = shove
+    ? Math.sign(pushed)
+    : Math.abs(lean) > 0.05
+      ? -Math.sign(lean)
+      : 0;
+  if (
+    physics.topple(bike, side, Math.max(impact, Math.abs(pushed))) &&
+    bike.userData.tip &&
+    -Math.sign(lean) === bike.userData.tip.side
+  )
     bike.userData.tip.angle = Math.max(0.02, Math.abs(lean));
-  bike.rotation.z = lean;
+  bike.rotation.z = bike.userData.tip
+    ? -bike.userData.tip.side * bike.userData.tip.angle
+    : lean;
   p.set(spot.x, coast.height(spot.x, spot.z), spot.z);
   resetMotion();
   player.root.visible = true;
   player.root.rotation.y = y + pi;
   physics.knocks.hit(
     player.root,
-    -Math.sin(y),
-    -Math.cos(y),
-    Math.min(12, 4.8 + 0.6 * impact),
+    tx,
+    tz,
+    Math.min(12, 4.8 + 0.6 * impact + 0.3 * ahead),
   );
 }
 function dismount() {
@@ -1668,7 +1700,16 @@ function frame(now) {
       st.impact ?? 0,
       scrapeTime > 0.25 ? scrapeSpeed : 0,
     );
-    if (impact > BIKE_CRASH && rideTime > 0.5) crashBike(impact);
+    // Struck from the side (traffic, a police van): a two-wheeler can't
+    // take much of a sideways shove before it goes over.
+    const y = active.rotation.y,
+      sideways = st.shove
+        ? st.shove.x * Math.cos(y) - st.shove.z * Math.sin(y)
+        : 0;
+    if (rideTime > 0.5) {
+      if (Math.abs(sideways) > BIKE_SHOVE) crashBike(impact, st.shove);
+      else if (impact > BIKE_CRASH) crashBike(impact);
+    }
   }
   for (const npc of movers) {
     const braking = npc.v < 0.3 || npc.v < npc.lastSpeed - 0.5 * dt;

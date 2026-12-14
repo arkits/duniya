@@ -441,3 +441,29 @@ test("a fast broadside hit rolls the struck car; a slow one does not", () => {
   const roll = hit(22);
   assert.ok(roll?.angle > 1.2, "rolled: " + roll?.angle);
 });
+
+test("traffic ploughing into the player's bike from the side shoves it sideways", () => {
+  // The player waits on a bike facing -Z; a taxi in cross traffic drives
+  // along -X into its right flank.
+  const bike = vehicle(0, 0, 0, { bike: true, half: 0.75 }),
+    taxi = vehicle(3.2, 0, Math.PI / 2);
+  const entry = { root: taxi, v: 9, live: true };
+  const roadClear = makeRoadClear({
+    cars: [bike],
+    traffic: [entry],
+    canMove: world(),
+  });
+  const physics = createPhysics({ cars: [bike], movers: [entry], roadClear });
+  let speed = 0,
+    shove = null;
+  for (let i = 0; i < 40 && !shove; i++) {
+    speed = drive(bike, speed, DT, new Set(), roadClear);
+    if (!entry.knocked) taxi.position.x -= entry.v * DT;
+    speed = physics.step(DT, { active: bike, speed });
+    shove = bike.userData.physics.shove;
+  }
+  assert.ok(shove, "struck");
+  // Pushed toward -X: the bike's left (local -X at yaw 0).
+  const sideways = shove.x;
+  assert.ok(sideways < -2.2, "sideways " + sideways);
+});

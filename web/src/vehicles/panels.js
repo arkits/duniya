@@ -396,6 +396,7 @@ export function clearPanels(root) {
 }
 
 const q = new T.Quaternion(),
+  oq = new T.Quaternion(),
   e = new T.Euler(),
   box = new T.Box3(),
   box2 = new T.Box3();
@@ -515,12 +516,22 @@ function hitVehicles(d, world, dt) {
 }
 
 // Bounce off static geometry: undo the step, reflect off the wall normal.
-function hitWalls(d, world, ox, oz) {
-  capsuleOf(seg);
-  const clear = (x, z) =>
-    world.clear(seg[0] + x, seg[1] + z, THICK) &&
-    world.clear(seg[2] + x, seg[3] + z, THICK) &&
-    world.clear((seg[0] + seg[2]) / 2 + x, (seg[1] + seg[3]) / 2 + z, THICK);
+// The whole footprint counts (corners, edge middles and centre of the
+// world box), since a part may come to lie at any angle.
+const FOOT = [-1, 0, 1];
+// Is the footprint in `box`, shifted by (x, z), clear of static geometry?
+function footClear(world, x = 0, z = 0) {
+  const { min, max } = box,
+    cx = (min.x + max.x) / 2,
+    cz = (min.z + max.z) / 2,
+    hx = Math.max(0, (max.x - min.x) / 2 - 0.05),
+    hz = Math.max(0, (max.z - min.z) / 2 - 0.05);
+  return FOOT.every((i) =>
+    FOOT.every((j) => world.clear(cx + i * hx + x, cz + j * hz + z, 0.05)),
+  );
+}
+function hitWalls(d, world, ox, oz, oq) {
+  const clear = (x, z) => footClear(world, x, z);
   if (clear(0, 0)) return;
   const g = d.group;
   // Outward normal: the directions nearby that are free.
@@ -537,6 +548,11 @@ function hitWalls(d, world, ox, oz) {
   const l = Math.hypot(nx, nz);
   g.position.x = ox;
   g.position.z = oz;
+  // The turn could have swung an end into the wall as well.
+  g.quaternion.copy(oq);
+  d.wx *= -0.4;
+  d.wy *= -0.4;
+  d.wz *= -0.4;
   if (l < 1e-6) {
     d.vx = d.vz = 0;
     return;
@@ -622,6 +638,7 @@ export function stepPanels(dt, world = null) {
     d.vy -= GRAVITY * dt;
     const ox = g.position.x,
       oz = g.position.z;
+    oq.copy(g.quaternion);
     g.position.x += d.vx * dt;
     g.position.y += d.vy * dt;
     g.position.z += d.vz * dt;
@@ -629,7 +646,8 @@ export function stepPanels(dt, world = null) {
     g.quaternion.premultiply(q);
     // Lowest point of the piece against the road.
     const under = d.floor + 0.01 - lowest(g);
-    if (world?.clear && box.min.y < d.floor + 2.5) hitWalls(d, world, ox, oz);
+    if (world?.clear && box.min.y < d.floor + 2.5)
+      hitWalls(d, world, ox, oz, oq);
     if (under > 0) {
       g.position.y += under;
       if (d.vy < 0) d.vy *= -0.25;
@@ -644,12 +662,18 @@ export function stepPanels(dt, world = null) {
         Math.hypot(d.vx, d.vy, d.vz) < 0.15 &&
         Math.hypot(d.wx, d.wy, d.wz) < 0.3
       ) {
-        // Lay it flat-ish where it fell.
+        // Lay it flat-ish where it fell, unless that tips it into a wall.
+        oq.copy(g.quaternion);
+        const oy = g.position.y;
         e.setFromQuaternion(g.quaternion, "YXZ");
         e.x *= 0.5;
         e.z *= 0.5;
         g.quaternion.setFromEuler(e);
         g.position.y += d.floor + 0.01 - lowest(g);
+        if (world?.clear && !footClear(world)) {
+          g.quaternion.copy(oq);
+          g.position.y = oy;
+        }
         d.rest = true;
       }
     }

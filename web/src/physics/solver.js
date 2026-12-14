@@ -921,6 +921,9 @@ export function createPhysics({
         out = setVelocity(b.root, b.vx, b.vz, b.w - was.w);
         const st = b.root.userData.physics;
         st.impact = Math.max(st.impact ?? 0, dv);
+        // The world velocity change, so a rider can tell a sideways
+        // blow (traffic ploughing into them) from a head-on stop.
+        st.shove = { x: b.vx - was.vx, z: b.vz - was.vz };
       }
     }
 

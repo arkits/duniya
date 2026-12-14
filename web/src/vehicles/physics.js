@@ -181,6 +181,7 @@ export function drive(car, speed, dt, keys, roadClear) {
     contact: false,
   });
   st.impact = 0;
+  st.shove = null;
   st.hitV = null;
   st.scrape = null;
   if (!Number.isFinite(st.spin)) st.spin = 0;
