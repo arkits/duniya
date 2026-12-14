@@ -25,7 +25,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | G | Wave while standing still outside an arena |
 | E | Enter the closest parked taxi or auto-rickshaw, mount a motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
 | F | Request or cancel a fare in a taxi or auto-rickshaw |
-| Space | Jump on foot or brake hard while driving |
+| Space | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving |
 | Arrow keys | Drive and steer while in a vehicle |
 | R | Return to the starting point, reset the first taxi and repair drivable vehicles |
 
@@ -38,6 +38,10 @@ From the starting point in Fort, turn around and follow the taxi-side kerb to th
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 
 Pedestrians take short steps around an approaching runner. Fast vehicles trigger evasive movement. Hard impacts send pedestrians into a joint simulation until they regain their footing. The crowd uses temporary meshes for falls while individual Fort commuters use their existing skeletons.
+
+## Parkour
+
+Run at a low obstacle and press Space to vault it instead of jumping into it. This works on the seawall between Chowpatty and the coast road, the promenade benches and the shop crates. The take-off, a ballistic arc and the landing are planned before you leave the ground, and the vault is refused if anything is in the way or there is nowhere safe to land. For waist-high obstacles, the body rolls down onto one planted hand while both knees tuck over the other side. Lower ones are hurdled without a hand. Inverse kinematics keep the hand on the top and the feet above it. You land running at the speed you carried. The planner is in `src/player/vault.js` and the pose is in `src/player/jump.js`.
 
 ## Stealing a vehicle
 

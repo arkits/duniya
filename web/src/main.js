@@ -17,9 +17,15 @@ import { wetAsphalt } from "./render/monsoon.js";
 import { createGait } from "./player/gait.js";
 import { createLocomotion, overlapsVehicle } from "./player/locomotion.js";
 import { createJump } from "./player/jump.js";
+import { planVault } from "./player/vault.js";
 import { createChaseCamera } from "./player/camera.js";
 import { createFirstPerson } from "./player/firstperson.js";
-import { groundHeight, solidAt, furnitureHeight } from "./world/grounding.js";
+import {
+  groundHeight,
+  solidAt,
+  furnitureHeight,
+  ledgeTop,
+} from "./world/grounding.js";
 import { waterfront, locationAt } from "./world/coast.js";
 import { makeRoadClear } from "./vehicles/collisions.js";
 import { dressFort } from "./world/fort-frontages.js";
@@ -713,7 +719,7 @@ function interact() {
       speed = 0;
       break;
     }
-  } else if (nearest && !jump.airborne) {
+  } else if (nearest && !jump.airborne && !jump.vaulting) {
     if (jack?.root === nearest) {
       nearest = carjack(jack);
       speed = 0;
@@ -727,6 +733,33 @@ function interact() {
     player.root.visible = false;
     lookTime = 0;
   }
+}
+// Parkour (player/vault.js): Space while running at a low wall, bench or
+// crate vaults it instead of jumping into it.
+function tryVault() {
+  if (
+    active ||
+    currentArena ||
+    jump.airborne ||
+    jump.vaulting ||
+    physics.busy(player.root)
+  )
+    return false;
+  const v = locomotion.velocity,
+    speed = Math.hypot(v.x, v.z);
+  player.hip ??=
+    player.root.getObjectByName("Hips").getWorldPosition(new V()).y - p.y;
+  const plan = planVault(
+    { x: p.x, z: p.z, y: p.y, dx: v.x, dz: v.z, speed, hip: player.hip },
+    {
+      ledge: ledgeTop,
+      clear: (x, z, y) => clearOnFoot({ x, y, z }),
+      ground: (x, z) => groundAt(x, z),
+    },
+  );
+  if (!plan) return false;
+  jump.vault(plan);
+  return true;
 }
 // Carjacking (gameplay/carjack.js): the vehicle leaves its traffic pool for
 // the parked list, the pool respawns a fresh one out of sight, and the driver
@@ -1021,7 +1054,7 @@ onkeydown = (e) => {
   }
   if (e.code === "Space" && !active) {
     e.preventDefault();
-    jump.request();
+    if (!tryVault()) jump.request();
   }
   if (e.code === "KeyE") {
     interact();
@@ -1360,7 +1393,10 @@ function frame(now) {
     const run = keys.has("ShiftLeft") || keys.has("ShiftRight");
     const v = new V(-a, 0, -f).normalize().applyAxisAngle(new V(0, 1, 0), yaw);
     let distance = 0;
+    const vault = jump.vaulting ? jump.lastVault : null;
     if (physics.busy(player.root)) locomotion.reset();
+    // The vault plan moves the body (in jump.update) until it lands.
+    else if (vault) distance = (jump.airborne ? vault.vx : vault.run) * dt;
     else
       distance = locomotion.step(
         player.root,
@@ -1380,6 +1416,9 @@ function frame(now) {
         (1 - Math.exp(-12 * dt));
     player.update(dt, distance, jump.airborne);
     jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
+    // Run on out of a vault with the speed it carried.
+    if (vault && !jump.vaulting)
+      locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);
     nearest = null;
     let best = 4.7 ** 2;
     for (const car of cars) {

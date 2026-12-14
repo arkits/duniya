@@ -18,6 +18,15 @@ export function createLocomotion() {
     reset() {
       vx = vz = 0;
     },
+    /** Current ground velocity (m/s). */
+    get velocity() {
+      return { x: vx, z: vz };
+    },
+    /** Carry momentum in, e.g. out of a vault. */
+    carry(x, z) {
+      vx = x;
+      vz = z;
+    },
     step(root, direction, dt, sprint, airborne, clear, arena = false) {
       if (!(dt > 0)) return 0;
       const p = root.position,

@@ -8,10 +8,14 @@
 //   jump.request();
 //   // when entering/leaving a vehicle or teleporting:
 //   jump.reset();
+//   // a parkour vault planned by vault.js (on foot, instead of request()):
+//   jump.vault(plan);   // then update() also owns root x/z until it lands
+
 //
 // update() owns root.position.y. Bone edits are written fresh every frame from
 // the animated (or rest) pose, so nothing accumulates between frames.
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
+import { contact } from "./vault.js";
 
 export const GRAVITY = 24; // m/s²
 export const JUMP_HEIGHT = 0.95; // metres at the apex
@@ -42,6 +46,13 @@ const KEYS = [
   "elbow",
   "legs", // 0..1: how much the legs follow the jump pose instead of the clip
   "drop", // 0..1: whether to lower the body to keep bent legs on the ground
+  // Vaults: the pelvis pitches and turns as both knees swing to one side,
+  // the chest turns back to stay square to the line of travel.
+  "hipPitch",
+  "hipYaw",
+  "chestYaw",
+  "abduct",
+  "roll", // body rolled about the line of travel, + raises the left side
 ];
 const neutral = Object.fromEntries(KEYS.map((k) => [k, 0]));
 
@@ -77,6 +88,40 @@ function landPose(t, impact) {
   p.armUp = 0.3 * recovery;
   p.armFwd = 0.27 * recovery + 0.21 * k;
   p.elbow = 0.3 * recovery;
+  return p;
+}
+
+// A speed vault, `a` seconds into the flight; side +1 swings the knees over
+// on the character's left. The body rolls down towards the right hand, which
+// plants on the top as the hips close on it, while both knees tuck up and
+// over on the left; then the legs reach through and down for the landing
+// and the arms lift for balance. jump.js's IK places the hand and feet.
+function vaultPose(a, flight, { touch, release, folded, unfold, plant }, side) {
+  const p = { ...neutral };
+  const gather = MathUtils.smoothstep(a, -0.05, folded);
+  const out = MathUtils.smoothstep(a, unfold, flight * 0.95);
+  const tuck = gather * (1 - out);
+  const lean =
+    MathUtils.smoothstep(a, 0, touch) *
+    (1 - MathUtils.smoothstep(a, release, flight));
+  const reach = MathUtils.smoothstep(a, release, flight);
+  p.legs = 1;
+  p.split = 0.35 * (1 - gather) + 0.12 * reach;
+  p.thigh = 0.42 + 1.12 * tuck - 0.12 * reach;
+  p.trailThigh = 0.3 + 1.22 * tuck + 0.08 * reach;
+  p.knee = 0.6 + 1.42 * tuck - 0.2 * reach;
+  p.trailKnee = 0.65 + 1.5 * tuck - 0.25 * reach;
+  p.toes = 0.3 * tuck + 0.15;
+  p.spine = 0.12 + 0.36 * lean;
+  p.hipPitch = 0.34 * lean;
+  p.hipYaw = side * 0.62 * tuck;
+  p.chestYaw = -side * 0.5 * tuck;
+  p.abduct = side * 0.22 * tuck;
+  p.roll = side * 0.85 * Math.max(lean, 0.6 * tuck) * (0.3 + 0.7 * plant);
+  // Arms swing forward to the plant, then lift for balance after the push.
+  p.armUp = 0.28 + 0.34 * reach;
+  p.armFwd = 0.3 * (1 - lean) + 0.55 * reach;
+  p.elbow = 0.3 + 0.25 * reach;
   return p;
 }
 
@@ -135,10 +180,15 @@ export function createJump(root) {
   const L = side("Left"),
     R = side("Right"),
     spine = find("Spine1") ?? find("Spine"),
+    chest = find("Spine2") ?? spine,
     head = find("Head"),
     fingers = ["Index", "Middle", "Ring", "Pinky"].map((name) =>
       [1, 2, 3].map((joint) => find("RightHand" + name + joint)),
     );
+  L.knuckle = find("LeftHandMiddle1");
+  R.knuckle = find("RightHandMiddle1");
+  L.clavicle = find("LeftShoulder");
+  R.clavicle = find("RightShoulder");
   const legBones = [
     L.thigh,
     L.shin,
@@ -151,15 +201,20 @@ export function createJump(root) {
   ].filter(Boolean);
   const bones = [
     ...legBones,
+    hips,
     spine,
+    chest,
     head,
+    L.clavicle,
+    R.clavicle,
     L.arm,
     L.fore,
+    L.hand,
     R.arm,
     R.fore,
     R.hand,
     ...fingers.flat(),
-  ].filter(Boolean);
+  ].filter((b, i, list) => b && list.indexOf(b) === i);
   const rest = restPose(bones, root);
   const len = (b, fallback) => b?.position.length() || fallback;
   const thighLen = len(L.shin, 0.45),
@@ -182,7 +237,11 @@ export function createJump(root) {
     landT = Infinity,
     impact = 0,
     ground = root.position.y,
-    pose = { ...neutral };
+    pose = { ...neutral },
+    vaultPlan = null,
+    vaultT = 0,
+    vaultTimes = null,
+    lastVault = null;
 
   const _q = new Quaternion(),
     _r = new Quaternion(),
@@ -284,7 +343,7 @@ export function createJump(root) {
       const front = s === lead;
       const thigh = front ? p.thigh : p.trailThigh;
       const knee = front ? p.knee : p.trailKnee;
-      turn(s.thigh, Z, dir * 0.05 * p.legs);
+      turn(s.thigh, Z, dir * 0.05 * p.legs + p.abduct);
       turn(s.thigh, X, -thigh);
       turn(s.shin, X, knee);
       const point = p.toes + (front ? 0 : 0.34 * p.split);
@@ -301,6 +360,11 @@ export function createJump(root) {
       turn(s.arm, X, -p.armFwd - swing * p.split);
       turn(s.fore, X, -p.elbow - (s === lead ? -0.17 : 0.24) * p.split);
     }
+    // Last, so the legs and spine above turn with the pelvis as one piece.
+    turn(chest, Y, p.chestYaw);
+    turn(hips, Y, p.hipYaw);
+    turn(hips, X, p.hipPitch);
+    turn(hips, Z, p.roll);
     if (body) {
       const a = (p.thigh + p.trailThigh) / 2,
         k = (p.knee + p.trailKnee) / 2;
@@ -364,6 +428,75 @@ export function createJump(root) {
     turn(s.foot, X, s.slope * (1 - MathUtils.smoothstep(ankle.y, 0.1, 0.2)));
   }
 
+  // Two-bone solve of a -> b -> c to a character-space target, bending
+  // towards `pole`. Keeps c's own orientation in character space.
+  function reach2(a, b, c, target, pole, w) {
+    const keep = parentInBody(c).clone().multiply(c.quaternion);
+    const root0 = inBody(a),
+      mid = inBody(b),
+      end = inBody(c);
+    const upper = mid.distanceTo(root0),
+      lower = end.distanceTo(mid);
+    const axis = target.clone().sub(root0);
+    const d = clamp(
+      axis.length(),
+      Math.abs(upper - lower) + 0.001,
+      upper + lower - 0.001,
+    );
+    axis.normalize();
+    const bendTo = pole.clone().projectOnPlane(axis).normalize();
+    const run = (d * d + upper * upper - lower * lower) / (2 * d);
+    const bend = Math.sqrt(Math.max(0, upper * upper - run * run));
+    aim(
+      a,
+      b,
+      axis.clone().multiplyScalar(run).addScaledVector(bendTo, bend),
+      w,
+    );
+    aim(b, c, target.clone().sub(inBody(b)), w);
+    _q.copy(parentInBody(c)).invert().multiply(keep);
+    c.quaternion.slerp(_q, w);
+  }
+  // A hand planted on a wall top: elbows out and back, palm flat with the
+  // fingers along the run.
+  const _t = new Vector3(),
+    _p = new Vector3();
+  function reachArm(s, world, w, out) {
+    if (!body || !s.arm || !s.fore || !s.hand || w < 0.001) return;
+    // Drop the shoulder towards the plant: the arm alone is too short.
+    turn(s.clavicle, Z, -out * 0.3 * w);
+    turn(s.clavicle, X, -0.12 * w);
+    const target = body.worldToLocal(_t.copy(world));
+    reach2(s.arm, s.fore, s.hand, target, new Vector3(out * 0.8, 0.1, -1), w);
+    if (s.knuckle) aim(s.hand, s.knuckle, new Vector3(out * 0.3, -0.35, 1), w);
+  }
+  // A foot tucked to the side of the hips and above `floor` (world y).
+  const _h = new Vector3();
+  function tuckLeg(s, w, side, lead, floor) {
+    if (!body || !s.thigh || !s.shin || !s.foot || w < 0.001) return;
+    const hip = inBody(s.thigh);
+    hips.getWorldPosition(_h);
+    const hipLocal = body.worldToLocal(_h.clone());
+    // Character space: +X left, +Z forward. Feet swing out to `side`.
+    const target = new Vector3(
+      hip.x * 0.4 + side * (lead ? 0.3 : 0.2),
+      0,
+      hip.z + (lead ? 0.16 : -0.02),
+    );
+    // The ankle sits ~0.1 m above the sole and the toes hang below it.
+    _t.set(0, floor + (lead ? 0.22 : 0.19), 0);
+    const floorLocal = body.worldToLocal(_t.add(_h.setY(0))).y;
+    target.y = Math.max(hipLocal.y - (lead ? 0.36 : 0.42), floorLocal);
+    reach2(
+      s.thigh,
+      s.shin,
+      s.foot,
+      target,
+      new Vector3(side * 0.5, 0.25, 1),
+      w,
+    );
+  }
+
   function placeShadow() {
     if (!shadow) return;
     const h = Math.max(0, root.position.y - ground);
@@ -387,6 +520,24 @@ export function createJump(root) {
     request() {
       buffer = BUFFER;
     },
+    vault(plan) {
+      vaultPlan = lastVault = plan;
+      vaultT = 0;
+      vaultTimes = { ...contact(plan), plant: plan.plant ?? 1 };
+      buffer = coyote = 0;
+      jumped = false;
+      waveTime = Infinity;
+      // The knees swing towards the side of whichever leg is leading.
+      lead =
+        L.shin && R.shin && inBody(R.shin).z > inBody(L.shin).z + 0.03 ? R : L;
+    },
+    get vaulting() {
+      return !!vaultPlan;
+    },
+    /** The plan of the vault in progress, or the last one once it lands. */
+    get lastVault() {
+      return lastVault;
+    },
     get airborne() {
       return !grounded;
     },
@@ -401,6 +552,7 @@ export function createJump(root) {
       written.clear();
       L.support = R.support = null;
       L.slope = R.slope = 0;
+      vaultPlan = null;
       grounded = true;
       vy = buffer = coyote = 0;
       jumped = false;
@@ -418,7 +570,64 @@ export function createJump(root) {
       const pos = root.position;
       buffer = Math.max(0, buffer - dt);
 
-      if (grounded) {
+      let vaultTarget = null;
+      if (vaultPlan) {
+        vaultT += dt;
+        const v = vaultPlan.at(vaultT);
+        pos.x = v.x;
+        pos.z = v.z;
+        // Square up to the line of travel during the run-up.
+        const face = Math.atan2(vaultPlan.dx, vaultPlan.dz),
+          turnBy = Math.atan2(
+            Math.sin(face - root.rotation.y),
+            Math.cos(face - root.rotation.y),
+          );
+        root.rotation.y += turnBy * (1 - Math.exp(-14 * dt));
+        if (v.phase === "run") {
+          pos.y = groundY;
+          grounded = true;
+          // Gather for the take-off over the last few strides.
+          const k = MathUtils.smoothstep(
+            vaultT,
+            vaultPlan.tTake - 0.16,
+            vaultPlan.tTake,
+          );
+          vaultTarget = {
+            ...neutral,
+            legs: 0.35 * k,
+            thigh: 0.25 * k,
+            trailThigh: 0.1 * k,
+            knee: 0.55 * k,
+            trailKnee: 0.45 * k,
+            spine: 0.18 * k,
+            drop: 1,
+            armFwd: 0.3 * k,
+          };
+        } else if (v.phase === "air") {
+          pos.y = v.y;
+          grounded = false;
+          vy = v.vy;
+          vaultTarget = vaultPose(
+            v.air,
+            vaultPlan.flight,
+            vaultTimes,
+            lead === L ? 1 : -1,
+          );
+        } else {
+          // Touchdown: hand over to the landing squash and the run.
+          pos.y = vaultPlan.yl;
+          const landing = vaultPlan.vy - vaultPlan.g * vaultPlan.flight;
+          impact = clamp(-landing / JUMP_SPEED, 0.3, 0.95);
+          vaultPlan = null;
+          grounded = true;
+          vy = 0;
+          landT = 0;
+        }
+      }
+
+      if (vaultTarget) {
+        // Skip the kerb and jump logic: the plan owns the body.
+      } else if (grounded) {
         if (pos.y - groundY > STEP_DOWN) {
           // Stepped off a kerb: fall without a jump.
           grounded = false;
@@ -427,7 +636,7 @@ export function createJump(root) {
           jumped = false;
         } else pos.y = groundY;
       }
-      const canJump = grounded || (!jumped && coyote > 0);
+      const canJump = !vaultTarget && (grounded || (!jumped && coyote > 0));
       if (buffer > 0 && canJump) {
         grounded = false;
         jumped = true;
@@ -439,7 +648,7 @@ export function createJump(root) {
         buffer = coyote = 0;
         landT = Infinity;
       }
-      if (!grounded) {
+      if (!grounded && !vaultTarget) {
         coyote = Math.max(0, coyote - dt);
         pos.y += vy * dt - 0.5 * GRAVITY * dt * dt;
         vy -= GRAVITY * dt;
@@ -456,14 +665,46 @@ export function createJump(root) {
 
       // Target pose, eased so phase changes never pop.
       let target = neutral;
-      if (jumped) target = airPose(clamp(vy / JUMP_SPEED, -1.2, 1));
+      if (vaultTarget) target = vaultTarget;
+      else if (jumped) target = airPose(clamp(vy / JUMP_SPEED, -1.2, 1));
       else if (grounded && landT < LAND_TIME) target = landPose(landT, impact);
-      const ease = 1 - Math.exp(-(grounded ? 40 : vy < 0 ? 38 : 25) * dt);
+      const ease =
+        1 -
+        Math.exp(-(vaultTarget ? 30 : grounded ? 40 : vy < 0 ? 38 : 25) * dt);
       for (const k of KEYS) pose[k] = lerp(pose[k], target[k], ease);
       if (pose.legs < 1e-4 && grounded && landT >= LAND_TIME)
         Object.assign(pose, neutral);
 
       applyPose(pose);
+      if (vaultPlan && vaultTarget && !grounded) {
+        const a = vaultT - vaultPlan.tTake,
+          { touch, release } = vaultTimes;
+        root.updateMatrixWorld(true);
+        // Feet: tucked to the side and held above the top while the body
+        // passes over it.
+        const { folded, unfold } = vaultTimes;
+        const fold =
+          MathUtils.smoothstep(a, -0.05, folded) *
+          (1 - MathUtils.smoothstep(a, unfold, vaultPlan.flight * 0.95));
+        const side = lead === L ? 1 : -1;
+        tuckLeg(lead, fold, side, true, vaultPlan.top);
+        tuckLeg(lead === L ? R : L, fold, side, false, vaultPlan.top);
+        // The hand on the low side reaches for the top, stays planted while
+        // the body passes over it, then pushes off.
+        const w =
+          vaultTimes.plant *
+          MathUtils.smoothstep(a, touch - 0.14, touch) *
+          (1 - MathUtils.smoothstep(a, release, release + 0.1));
+        const h = vaultPlan.hands.find((h) => h.s === -side);
+        // Under the dropped shoulder: a little wider than the line.
+        _p.set(
+          h.x + vaultPlan.dz * h.s * 0.1,
+          h.y + 0.035,
+          h.z - vaultPlan.dx * h.s * 0.1,
+        );
+        root.updateMatrixWorld(true);
+        reachArm(side > 0 ? R : L, _p, w, -side);
+      }
       if (waveTime < 2.29) {
         waveTime += dt;
         if (waveRelease < 1 || !grounded || distance > 0.0001)

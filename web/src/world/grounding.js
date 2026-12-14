@@ -208,6 +208,29 @@ export function furnitureHeight(x, z, radius, feet) {
   return top;
 }
 
+// Parkour (player/vault.js): the top of a low obstacle a runner can vault
+// under a disc at (x, z). Benches, crates and the seawall qualify; anything
+// that rises above VAULT_TOP (pillars, poles, shop frames) returns Infinity,
+// and open ground returns 0.
+export const VAULT_TOP = 1.35;
+export function ledgeTop(x, z, radius = 0.3) {
+  let top = 0;
+  near(solidGrid, x, z, radius, (index) => {
+    const s = solids[index];
+    const hit = s.box
+      ? overlaps(s.box, x, z, radius)
+      : (x - s.x) ** 2 + (z - s.z) ** 2 < (radius + s.r) ** 2;
+    if (!hit) return false;
+    if (!s.box || s.y1 > VAULT_TOP || s.y0 > 0.5) {
+      top = Infinity;
+      return true;
+    }
+    top = Math.max(top, s.y1);
+    return false;
+  });
+  return top;
+}
+
 // Read-only views for debugging, the minimap or tests.
 export const groundSurfaces = surfaces;
 export const streetSolids = solids;
