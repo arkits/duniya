@@ -47,12 +47,15 @@ const scene = new T.Scene();
 const trees = [];
 await world(scene, architecture(), {
   plantTrees(sites) {
+    // The outer courtyards share the market's tree meshes.
+    const market = sites.filter(
+      ({ x, z }) => Math.abs(x - 72) < 10 && Math.abs(z) < 168,
+    );
+    if (market.length !== 23) throw Error("Market tree anchors changed");
     for (const { x, z, size } of sites)
       trees.push([-100 * z, 100 * x, size / 8.6]);
   },
 });
-// Three per side on four blocks, less the open shopfront at spawn.
-if (trees.length !== 23) throw Error("Market tree anchors changed");
 console.log("Fort streets", fitJunctions(scene, posts));
 addFortLeaves(scene);
 const sites = {

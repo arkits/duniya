@@ -1,5 +1,6 @@
 import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
+import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
@@ -253,6 +254,12 @@ export async function world(
     );
   function ground(x, y, z, w, d, mat) {
     const m = new T.Mesh(new T.PlaneGeometry(w, d), mat);
+    if (mat === art?.pavement) {
+      // Stone repeats every four metres, including on the long outer walks.
+      const uv = m.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(i, (uv.getX(i) * w) / 56, (uv.getY(i) * d) / 68);
+    }
     m.position.set(x, y, z);
     m.rotation.x = -pi / 2;
     m.receiveShadow = true;
@@ -262,11 +269,14 @@ export async function world(
   tar.repeat.set(36, 78);
   repair.repeat.set(40, 87);
   repair.wrapS = repair.wrapT = T.MirroredRepeatWrapping;
+  // Carry land out into the haze under all three rows of background
+  // buildings. The western face meets the sea below its waterline.
+  put(cube, masonry, 0x83796a, 587, -1.54, 0, 1200, 3, 2400);
   ground(
-    108,
+    109.5,
     0,
     0,
-    248,
+    245,
     540,
     project(
       new T.MeshStandardMaterial({
@@ -375,8 +385,13 @@ export async function world(
       }
   const paint = 0xede5ce;
   for (const x of roads) {
-    for (const s of [-1, 1])
-      box(x + s * 7.46, 0.011, 0, 0.1, 0.018, 522, paint);
+    for (const s of [-1, 1]) {
+      const edge = x + s * 7.46;
+      if (edge < 0 || edge > 216) box(edge, 0.011, 0, 0.1, 0.018, 520, paint);
+      else
+        for (let z = -210; z <= 210; z += 84)
+          box(edge, 0.011, z, 0.1, 0.018, 68, paint);
+    }
     for (let z = -258; z < 260; z += 6) {
       if (Math.abs(z % 84) < 10 || Math.abs(z % 84) > 74) continue;
       for (const l of [-3.75, 3.75])
@@ -386,12 +401,30 @@ export async function world(
     }
     for (let z = -252; z <= 252; z += 84)
       for (const s of [-1, 1])
-        for (let l = -6; l <= 6; l++)
-          box(x + l, 0.012, z + s * 9, 0.52, 0.015, 2.35, paint);
+        if (Math.abs(z + s * 9) < 260)
+          for (let l = -6; l <= 6; l++)
+            box(x + l, 0.012, z + s * 9, 0.52, 0.015, 2.35, paint);
   }
+  for (const z of [-259.46, 259.46])
+    box(108, 0.011, z, 230.92, 0.018, 0.1, paint);
   for (let z = -252; z <= 252; z += 84)
     for (let x = 10; x < 216; x += 5)
       if (x % 72 > 9 && x % 72 < 63) box(x, 0.012, z, 2.7, 0.015, 0.125, paint);
+  function faceAt(a, b, r) {
+    return (u, v, t, w, h, d, c, m) =>
+      put(
+        m ? plane : cube,
+        m || masonry,
+        c,
+        a + Math.sin(r) * t + Math.cos(r) * u,
+        v,
+        b + Math.cos(r) * t - Math.sin(r) * u,
+        w,
+        h,
+        d,
+        r,
+      );
+  }
   for (let i = 0; i < 3; i++)
     for (let j = -3; j < 3; j++) {
       const x = i * 72 + 36,
@@ -482,19 +515,7 @@ export async function world(
             [l === 0, pi],
             [l === 4, 0],
           ]) {
-            const face = (u, v, t, w, h, d, c, m) =>
-              put(
-                m ? plane : cube,
-                m || masonry,
-                c,
-                a + Math.sin(r) * t + Math.cos(r) * u,
-                v,
-                b + Math.cos(r) * t - Math.sin(r) * u,
-                w,
-                h,
-                d,
-                r,
-              );
+            const face = faceAt(a, b, r);
             if (valid && !(i === 0 && r === -pi / 2))
               frontage.push({
                 ...{ a, b, yaw: r, height, levels, style, i, j, k, l },
@@ -643,6 +664,32 @@ export async function world(
           }
         }
     }
+  blocks.push(...outerBlocks);
+  for (const [x, z, w, d] of pavements) {
+    box(x, 0.054, z, w, 0.11, d, 0xb4a898);
+    if (art) ground(x, 0.11, z, w, d, art.pavement);
+  }
+  for (const [x, z, w, d] of kerbs) {
+    const alongX = w > d;
+    for (let k = 0; k < Math.max(w, d); k++)
+      box(
+        x + (alongX ? k + 0.5 - w / 2 : 0),
+        0.1,
+        z + (alongX ? 0 : k + 0.5 - d / 2),
+        alongX ? 1 : w,
+        0.2,
+        alongX ? d : 1,
+        kerbPaint(k, x + z * 3),
+      );
+  }
+  const gardenTrees = perimeter({
+    box,
+    faceAt,
+    shopfront,
+    surfaces,
+    art,
+    frontage,
+  });
   const highrise = new T.MeshStandardMaterial({ map: tower, color: 0xc3c3bc });
   // Scattered lit rooms appear at dusk. Use the instanced building origin
   // to keep the occupied windows different from tower to tower.
@@ -712,13 +759,13 @@ export async function world(
     box(x, n * 34 + 1.8, z, w * 0.65, 3.35, w * 0.68, 0x94938e);
   }
   for (let i = 0; i < 66; i++) {
-    const x = rand() * 314 + 12,
-      z = i % 2 ? -(275 + rand() * 110) : 275 + rand() * 110,
+    const site = Math.floor(i / 2);
+    const x = (site % 11) * 30 + 8 + rand() * 7,
+      z = (i % 2 ? -1 : 1) * (299 + Math.floor(site / 11) * 36 + rand() * 11),
       h = rand() * 88 + 25;
     if (z < -255 && x < 180)
       put(cube, highrise, 0xffffff, x, 11, z, 21, 22, 21);
     else towerBlock(x, z, Math.ceil(h / 34), 21);
-    box(x, -3, z, 25, 6, 25, 0x82796c);
   }
   for (let i = -3; i < 3; i++) {
     towerBlock(35, i * 84 + 47, i !== -3 && i % 2 ? 2 : 1, 9);
@@ -897,7 +944,7 @@ export async function world(
   }
   if (art) {
     const trees = marketStreet({ box, beam, put, base, plane, posts, art });
-    await plantTrees(trees, put);
+    await plantTrees(trees.concat(gardenTrees), put);
     streetDress({
       put,
       beam,

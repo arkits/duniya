@@ -1,5 +1,6 @@
 import {walls} from "./coast.js";
 import { shopAt } from "./shop-layout.js";
+import { pavements, kerbs } from "./fort-perimeter.js";
 // Walkable heights and low street furniture, derived from the geometry in world.js.
 // No three.js or DOM needed for groundHeight / solidAt, so the module is usable in
 // tests and in traffic/walker logic. world.js stays the visual source of truth;
@@ -83,6 +84,9 @@ for (let i = 0; i < 3; i++)
         }
       }
   }
+
+for (const slab of pavements) rect(...slab, 0.109, "sidewalk");
+for (const strip of kerbs) rect(...strip, 0.2, "curb");
 
 // Promenade deck (top 0.131) with 1 cm grout lines (top 0.1395) every metre; the
 // lines are treated as the deck top so feet never dip into them.

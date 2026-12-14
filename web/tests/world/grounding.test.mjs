@@ -34,6 +34,7 @@ const scene = new T.Scene();
 await world(scene);
 
 const low = []; // world-space AABBs of every box/pole that reaches below head height
+const land = [];
 const box3 = new T.Box3(),
   matrix = new T.Matrix4();
 scene.traverse((mesh) => {
@@ -47,6 +48,7 @@ scene.traverse((mesh) => {
   for (let i = 0; i < mesh.count; i++) {
     mesh.getMatrixAt(i, matrix);
     box3.copy(mesh.geometry.boundingBox).applyMatrix4(matrix);
+    if (box3.min.y < -1.55 && box3.max.y >= -0.1) land.push(box3.clone());
     if (box3.min.y < 1.7 && box3.max.y > 0.03)
       low.push({ kind, min: box3.min.clone(), max: box3.max.clone() });
   }
@@ -71,6 +73,44 @@ test("the scene has the expected low geometry to check against", () => {
   assert.ok(low.length > 1000, "found " + low.length);
   assert.ok(streetSolids.some((s) => s.kind === "crate"));
   assert.ok(streetSolids.some((s) => s.kind === "bench"));
+});
+
+test("the inland skyline stands on continuous land up to the seawall", () => {
+  for (let x = -13; x <= 350; x += 3)
+    for (let z = -390; z <= 390; z += 3) {
+      if (x < 228 && Math.abs(z) < 264) continue;
+      assert.ok(
+        land.some(
+          ({ min, max }) =>
+            min.x <= x && x <= max.x && min.z <= z && z <= max.z,
+        ),
+        `missing land at ${x},${z}`,
+      );
+    }
+  assert.ok(
+    !land.some((bounds) => bounds.containsPoint(new T.Vector3(-20, -1, 262))),
+  );
+});
+
+test("outer roads end at walkable pavements backed by walls or shops", () => {
+  const walls = low.filter(({ min, max }) => min.y < 0.5 && max.y > 0.5);
+  function check(x, z, dx, dz) {
+    assert.equal(surfaceKind(x - dx, z - dz), "road");
+    assert.equal(surfaceKind(x, z), "curb");
+    assert.equal(surfaceKind(x + 2 * dx, z + 2 * dz), "sidewalk");
+    assert.ok(!canMove({ x: x + 4 * dx, z: z + 4 * dz }, 0.2));
+    const a = x + 4.25 * dx,
+      b = z + 4.25 * dz;
+    assert.ok(
+      walls.some(
+        ({ min, max }) => min.x <= a && a <= max.x && min.z <= b && b <= max.z,
+      ),
+      `exposed edge at ${a},${b}`,
+    );
+  }
+  for (let z = -258; z <= 258; z += 3) check(224, z, 1, 0);
+  for (const s of [-1, 1])
+    for (let x = -6; x <= 222; x += 3) check(x, s * 260, 0, s);
 });
 
 test("rideable scooters have room to pull away beside their shops", () => {

@@ -1299,7 +1299,7 @@ function hud(pos) {
   c.fillStyle = "#323a39";
   c.fillRect(-1130, -410, 279, 820);
   c.fillStyle = "#22282b";
-  c.fillRect(-13, -266, 247, 532);
+  c.fillRect(-13, -600, 613, 1200);
   c.fillStyle = "#818a8f";
   for (const x of roads) c.fillRect(x - 7, -259, 14, 518);
   for (let z = -252; z <= 252; z += 84) c.fillRect(-7, z - 7, 230, 14);

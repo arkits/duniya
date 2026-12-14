@@ -4,7 +4,8 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 // One planar reflection shared by all the shallow patches in the road.
 export function wetAsphalt(scene) {
   const shader = Reflector.ReflectorShader;
-  const sheet = new Reflector(new T.PlaneGeometry(246, 528), {
+  // Stop at the seawall so puddles cannot float above the harbour.
+  const sheet = new Reflector(new T.PlaneGeometry(241, 528), {
     textureWidth: 640,
     textureHeight: 360,
     multisample: 0,
@@ -49,7 +50,7 @@ export function wetAsphalt(scene) {
     },
   });
   sheet.rotation.x = -Math.PI / 2;
-  sheet.position.set(108, 0.023, 0);
+  sheet.position.set(107.5, 0.023, 0);
   sheet.material.transparent = true;
   sheet.material.depthWrite = false;
   sheet.renderOrder = -2;
