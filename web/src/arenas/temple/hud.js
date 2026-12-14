@@ -4,10 +4,10 @@
 // right), an equipped-weapon slot under the wallet, and hit / victory flashes.
 const CSS = `
 #temple-hud { position: fixed; inset: 0; pointer-events: none; z-index: 2;
-  font: 600 14px "Arial Narrow", "Helvetica Neue", Arial, sans-serif; color: #f4ece0; }
+  font: 600 14px var(--ui-font); color: #f4ece0; }
 #temple-hud .boss { position: absolute; top: 4.2%; left: 50%; transform: translateX(-50%);
   width: min(46vw, 880px); text-align: center; }
-#temple-hud .boss h2 { margin: 0 0 0.45em; font: 700 clamp(15px, 1.45vw, 27px)/1 "Trajan Pro", "Cinzel", Georgia, serif;
+#temple-hud .boss h2 { margin: 0 0 0.45em; font: 700 clamp(15px, 1.45vw, 27px)/1 var(--ui-font);
   letter-spacing: 0.04em; text-transform: uppercase; text-shadow: 0 2px 4px #000, 0 0 12px #000a; }
 #temple-hud .frame { position: relative; height: clamp(14px, 1.25vw, 22px); margin: 0 3.2%;
   background: linear-gradient(#1b1210, #0b0706); border: 2px solid #8d8173;
@@ -37,7 +37,7 @@ const CSS = `
 #temple-hud .hp b { color: #74d96a; } #temple-hud .hp span { background: linear-gradient(#a8f08e, #3fa53a); }
 #temple-hud .st b { color: #e8c552; } #temple-hud .st span { background: linear-gradient(#ffe17a, #c4951d); }
 #temple-hud .st .bar { height: 7px; width: 82%; flex: none; }
-#temple-hud .prompt { position: absolute; right: 3%; bottom: 16%; font: 700 clamp(14px, 1.3vw, 24px)/1 "Arial Narrow", Arial, sans-serif;
+#temple-hud .prompt { position: absolute; right: 3%; bottom: 16%; font: 700 clamp(14px, 1.3vw, 24px)/1 var(--ui-font);
   letter-spacing: 0.03em; text-shadow: 0 1px 3px #000; transition: opacity 0.15s; }
 #temple-hud .prompt kbd { display: inline-block; border: 1.5px solid #fffc; border-radius: 3px; padding: 0.08em 0.32em;
   margin-right: 0.35em; font: inherit; color: inherit; background: #121110a8; min-width: 0; box-shadow: none; }
@@ -51,9 +51,9 @@ const CSS = `
 #temple-hud .flash { position: absolute; inset: 0; opacity: 0; transition: opacity 0.45s;
   background: radial-gradient(ellipse at center, transparent 45%, #b00a04aa); }
 #temple-hud .banner { position: absolute; top: 40%; left: 0; right: 0; text-align: center; opacity: 0; transition: opacity 0.8s;
-  font: 700 clamp(28px, 3.4vw, 60px)/1.1 "Trajan Pro", "Cinzel", Georgia, serif; letter-spacing: 0.08em;
+  font: 700 clamp(28px, 3.4vw, 60px)/1.1 var(--ui-font); letter-spacing: 0.08em;
   text-shadow: 0 0 20px #000, 0 2px 4px #000; }
-#temple-hud .banner small { display: block; font: 600 clamp(12px, 1vw, 18px) Arial; letter-spacing: 0.3em; color: #ffcf8a; margin-top: 0.6em; }
+#temple-hud .banner small { display: block; font: 600 clamp(12px, 1vw, 18px) var(--ui-font); letter-spacing: 0.3em; color: #ffcf8a; margin-top: 0.6em; }
 body.temple-arena #place { display: none; }
 `;
 

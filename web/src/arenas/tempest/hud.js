@@ -2,9 +2,9 @@
 // exit. Reuses the game's #objective and #wallet; hides #keys and #place
 // while the fight is on and restores them afterwards.
 const CSS = `
-#tempest-hud{position:absolute;inset:0;pointer-events:none;font-family:"Arial Narrow","Helvetica Neue",Arial,sans-serif;color:#fff;text-transform:uppercase}
+#tempest-hud{position:absolute;inset:0;pointer-events:none;font-family:var(--ui-font);color:#fff;text-transform:uppercase}
 #tempest-hud .boss{position:absolute;top:3.1%;left:50%;transform:translateX(-50%);width:46vw;text-align:center}
-#tempest-hud .name{font:bold clamp(13px,1.32vw,25px)/1 "Arial Narrow",Arial,sans-serif;letter-spacing:.06em;text-shadow:0 0 6px #000,0 1px 2px #000;margin-bottom:.45vw}
+#tempest-hud .name{font:bold clamp(13px,1.32vw,25px)/1 var(--ui-font);letter-spacing:.06em;text-shadow:0 0 6px #000,0 1px 2px #000;margin-bottom:.45vw}
 #tempest-hud .frame{position:relative;height:1.55vw;margin:0 1.2vw;
  background:linear-gradient(#5d646b,#1d2125 45%,#3c4248);
  clip-path:polygon(0 50%,2.2% 0,97.8% 0,100% 50%,97.8% 100%,2.2% 100%);
@@ -34,16 +34,16 @@ const CSS = `
 #tempest-hud .bar svg{width:1.05vw;height:1.05vw}
 #tempest-hud .bar span{position:relative;display:block;height:.62vw;background:#0b0f12cc;border:1px solid #ffffff30}
 #tempest-hud .bar span i{position:absolute;inset:0;width:100%}
-#tempest-hud .prompt{position:absolute;right:2.6%;bottom:5.2%;padding:.75em 1.1em;font:bold clamp(13px,1.2vw,22px)/1 "Arial Narrow",Arial,sans-serif;
+#tempest-hud .prompt{position:absolute;right:2.6%;bottom:5.2%;padding:.75em 1.1em;font:bold clamp(13px,1.2vw,22px)/1 var(--ui-font);
  background:#0c0f11d9;border:1px solid #c8d0d455;letter-spacing:.03em;text-shadow:0 1px 2px #000}
-#tempest-hud .warn{position:absolute;top:15%;left:50%;transform:translateX(-50%);font:bold clamp(14px,1.4vw,26px)/1 "Arial Narrow",Arial,sans-serif;
+#tempest-hud .warn{position:absolute;top:15%;left:50%;transform:translateX(-50%);font:bold clamp(14px,1.4vw,26px)/1 var(--ui-font);
  letter-spacing:.12em;color:#bfe9ff;text-shadow:0 0 12px #2aa7ff,0 0 3px #000;opacity:0;transition:opacity .2s}
 #tempest-hud .warn.on{opacity:1;animation:tempest-pulse .5s infinite alternate}
 #tempest-hud .hurt{position:absolute;inset:0;box-shadow:inset 0 0 14vw #c3150fcc;opacity:0;transition:opacity .5s}
-#tempest-hud .banner{position:absolute;top:42%;left:0;right:0;text-align:center;font:bold clamp(26px,3vw,56px)/1 Georgia,serif;letter-spacing:.18em;
+#tempest-hud .banner{position:absolute;top:42%;left:0;right:0;text-align:center;font:bold clamp(26px,3vw,56px)/1 var(--ui-font);letter-spacing:.18em;
  text-shadow:0 0 20px #000,0 0 6px #000;opacity:0;transition:opacity 1s}
 #tempest-hud .banner.on{opacity:1}
-#tempest-hud .banner small{display:block;margin-top:.6em;font:bold clamp(11px,1vw,18px) Arial;letter-spacing:.3em;color:#bcd}
+#tempest-hud .banner small{display:block;margin-top:.6em;font:bold clamp(11px,1vw,18px) var(--ui-font);letter-spacing:.3em;color:#bcd}
 @keyframes tempest-pulse{to{opacity:.45}}
 `;
 

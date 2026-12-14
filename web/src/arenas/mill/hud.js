@@ -7,7 +7,7 @@ const CSS = /* css */ `
 body.mill-arena #keys, body.mill-arena #place { display: none; }
 body.mill-arena #wallet { right: calc(2.6% + 5.2vw); }
 #mill-hud { position: fixed; inset: 0; pointer-events: none; z-index: 2;
-  font: bold 15px/1.1 "Arial Narrow", "Helvetica Neue", Arial, sans-serif; color: #f4ede0;
+  font: bold 15px/1.1 var(--ui-font); color: #f4ede0;
   text-shadow: 0 1px 3px #000; text-transform: uppercase; }
 #mill-hud .boss { position: absolute; top: 3.2%; left: 50%; transform: translateX(-50%); width: 42vw; text-align: center; }
 #mill-hud .boss .name { font-size: clamp(14px, 1.45vw, 26px); letter-spacing: 0.02em; margin-bottom: 0.45em; font-weight: 600; }
@@ -36,7 +36,7 @@ body.mill-arena #wallet { right: calc(2.6% + 5.2vw); }
 #mill-hud .vitals { position: absolute; left: calc(clamp(135px, 13vw, 191px) + 46px); bottom: 34px; width: 16vw; }
 #mill-hud .vitals div { position: relative; display: flex; align-items: center; gap: 0.6vw; margin-top: 0.5vw; }
 #mill-hud .vitals em { flex: none; width: 1.35vw; height: 1.35vw; border-radius: 50%; display: grid; place-content: center;
-  font: bold 0.8vw Arial; font-style: normal; border: 1px solid #c8a16099; background: #0d0c0bcc; }
+  font: bold 0.8vw var(--ui-font); font-style: normal; border: 1px solid #c8a16099; background: #0d0c0bcc; }
 #mill-hud .vitals .bar { flex: 1; margin: 0; height: 0.62vw; border-color: #6e624f; clip-path: polygon(0 0, 100% 0, 97% 100%, 0 100%); }
 #mill-hud .vitals .bar::before, #mill-hud .vitals .bar::after { display: none; }
 #mill-hud .vitals .st .fill { background: linear-gradient(#a9d6ff, #3c8fe0); }
@@ -54,7 +54,7 @@ body.mill-arena #wallet { right: calc(2.6% + 5.2vw); }
 #mill-hud .wheel { position: absolute; right: 2.4vw; bottom: 4.2%; width: 9.5vw; aspect-ratio: 1; }
 #mill-hud .wheel span { position: absolute; width: 38%; aspect-ratio: 1; border-radius: 50%; display: grid; place-content: center;
   background: radial-gradient(circle at 40% 35%, #34302bee, #0d0c0bee); border: 2px solid #a88b5a; box-shadow: 0 2px 8px #000c;
-  font: bold 0.75vw Arial; text-align: center; }
+  font: bold 0.75vw var(--ui-font); text-align: center; }
 #mill-hud .wheel span svg { width: 2.1vw; height: 2.1vw; margin: auto; display: block; }
 #mill-hud .wheel span small { display: block; margin: 0; letter-spacing: 0; color: #f4e7c6; font-size: 0.62vw; }
 #mill-hud .wheel .n { left: 31%; top: 0; } #mill-hud .wheel .s { left: 31%; bottom: 0; }
@@ -280,7 +280,7 @@ export function createHUD({ bossName }) {
     c.restore();
     // north tick
     c.fillStyle = "#e8e2d4";
-    c.font = "bold 22px Arial";
+    c.font = '700 24px "Rajdhani", sans-serif';
     c.textAlign = "center";
     const nx = S / 2 + Math.sin(cameraYaw) * 104,
       ny = S / 2 - Math.cos(cameraYaw) * 104;

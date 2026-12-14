@@ -9,9 +9,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;500&family=Rozha+One&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Rozha+One&display=swap"
     />
     <style>
+      :root {
+        /* Default face for every piece of UI text. */
+        --ui-font: "Rajdhani", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+      }
       * {
         box-sizing: border-box;
       }
@@ -20,9 +24,7 @@
         background: #152329;
         color: white;
         overflow: hidden;
-        font:
-          600 14px Arial,
-          sans-serif;
+        font: 600 15px var(--ui-font);
         user-select: none;
       }
       canvas {
@@ -109,7 +111,7 @@
         margin-right: 5px;
         color: #1e2427;
         background: #fffef4;
-        font: bold 12px Arial;
+        font: 700 13px var(--ui-font);
         text-shadow: none;
         box-shadow: 0 2px 4px #0005;
       }
@@ -117,7 +119,7 @@
         position: absolute;
         right: 38px;
         bottom: 80px;
-        font: bold italic 46px Arial;
+        font: 700 50px var(--ui-font);
       }
       #speed span {
         font-size: 15px;
@@ -134,7 +136,7 @@
         z-index: 10;
         overflow: hidden;
         color: #f4ead5;
-        font-family: "Martian Mono", ui-monospace, monospace;
+        font-family: var(--ui-font);
         background:
           radial-gradient(120% 60% at 72% 108%, #ff9d3a55, transparent 60%),
           radial-gradient(80% 50% at 15% 0%, #2c4b5a, transparent 70%),
@@ -229,8 +231,8 @@
         gap: 12px;
         margin: 0 0 6px;
         color: var(--peeli);
-        font-size: 11px;
-        font-weight: 500;
+        font-size: 14px;
+        font-weight: 600;
         letter-spacing: 0.32em;
         text-transform: uppercase;
       }
@@ -263,9 +265,9 @@
         margin: 18px 0 0 4px;
         max-width: 30ch;
         color: #f4ead5b3;
-        font-size: 12px;
-        line-height: 1.7;
-        font-weight: 300;
+        font-size: 16px;
+        line-height: 1.5;
+        font-weight: 500;
         animation: rise 1s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
       @keyframes rise {
@@ -301,7 +303,8 @@
         justify-content: space-between;
         margin: 0;
         color: #8a8a8a;
-        font-size: 9px;
+        font-size: 12px;
+        font-weight: 600;
         letter-spacing: 0.24em;
       }
       #load .meter-label b {
@@ -338,7 +341,8 @@
         margin: 0;
         min-height: 1.5em;
         color: #e9dfc9;
-        font-size: 11px;
+        font-size: 14px;
+        font-weight: 500;
         letter-spacing: 0.04em;
       }
       #load #load-stage::after {
@@ -434,21 +438,18 @@
         bottom: 27px;
       }
       #place strong {
-        font: italic bold 17px Georgia;
+        font: 700 20px var(--ui-font);
+        letter-spacing: 0.01em;
       }
       #place small {
-        font-size: 9px;
+        font-size: 11px;
         margin-bottom: 2px;
       }
       #objective,
       #wallet,
       #enter {
         position: absolute;
-        font:
-          bold clamp(14px, 1.36vw, 24px)/1.15 "Arial Narrow",
-          "Helvetica Neue",
-          Arial,
-          sans-serif;
+        font: 700 clamp(15px, 1.46vw, 26px) / 1.15 var(--ui-font);
         text-transform: uppercase;
         text-shadow: 0 1px 3px #000;
         letter-spacing: 0.02em;
@@ -496,7 +497,8 @@
         display: inline-block;
         margin-right: 1.15em;
         vertical-align: middle;
-        font: 500 11px "Martian Mono", ui-monospace, monospace;
+        font: 600 12px var(--ui-font);
+        letter-spacing: 0.04em;
         color: #ffdb8e;
         white-space: nowrap;
       }
@@ -540,7 +542,7 @@
         font: inherit;
       }
       #keys {
-        font-size: 11px;
+        font-size: 13px;
         bottom: 25px;
         gap: 14px;
         opacity: 0.86;
@@ -551,7 +553,7 @@
         right: 7px;
         opacity: 0.7;
         background: none;
-        font-size: 9px;
+        font-size: 11px;
       }
       #speed {
         bottom: 12%;
@@ -606,7 +608,7 @@
         display: none;
       }
       #speed span {
-        font: 600 12px Arial;
+        font: 700 13px var(--ui-font);
         letter-spacing: 0.1em;
       }
       #speed .damage {

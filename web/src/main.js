@@ -100,7 +100,8 @@ const [
     .map((n) =>
       track(
         loader.loadAsync(
-          `/${n}.glb` + (n === "kabir" ? "?v=5" : n === "motorbike" ? "?v=2" : ""),
+          `/${n}.glb` +
+            (n === "kabir" ? "?v=6" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )
@@ -1036,7 +1037,7 @@ function hud(pos) {
   c.arc(x, y, 22, 0, pi * 2);
   c.fill();
   c.fillStyle = "white";
-  c.font = "bold 27px Arial";
+  c.font = '700 30px "Rajdhani", sans-serif';
   c.textAlign = "center";
   c.fillText("N", x, y + 10);
 }

@@ -296,15 +296,15 @@ const CSS = `
 #fares .sub{margin-top:4px;font-size:13px;color:#fffe}
 #fares .sub b{color:#fff}
 #fares .row{display:flex;gap:22px;margin-top:10px;align-items:end}
-#fares .row div{font:bold italic 24px Arial}
-#fares .row span{display:block;font:600 10px Arial;letter-spacing:2.4px;color:#ffdb8e;margin-bottom:2px}
+#fares .row div{font:700 26px var(--ui-font)}
+#fares .row span{display:block;font:600 11px var(--ui-font);letter-spacing:2.4px;color:#ffdb8e;margin-bottom:2px}
 #fares .bar{height:3px;width:170px;margin-top:9px;border-radius:2px;background:#fff3;overflow:hidden}
 #fares .bar i{display:block;height:100%;background:var(--c)}
 #fares .hint{margin-top:9px;font-size:12px;color:#fffb}
 #fares .hint kbd{min-width:20px;padding:2px 5px;font-size:11px}
 #fares-toast{position:absolute;top:16%;left:50%;text-shadow:0 1px 3px #000b,0 2px 14px #0009;transform:translate(-50%,10px);text-align:center;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap}
 #fares-toast.on{opacity:1;transform:translate(-50%,0)}
-#fares-toast b{display:block;font:bold italic 42px Arial;color:#ffdb8e}
+#fares-toast b{display:block;font:700 46px var(--ui-font);color:#ffdb8e}
 #fares-toast span{font-size:13px;letter-spacing:.4px}
 @media (max-width:800px){#fares{top:22px;left:24px}#fares .goal{font-size:19px}}
 `;
