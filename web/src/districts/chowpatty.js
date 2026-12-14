@@ -10,6 +10,7 @@
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
 import * as T from "three";
+import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
 import { deckHeight } from "./sealink.js";
 import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.js";
@@ -2092,60 +2093,7 @@ export async function createChowpatty(scene) {
     for (const m of [roof, skirt, deck, pole])
       ((m.castShadow = true), (m.receiveShadow = true));
     rot.add(roof, skirt, deck, pole, finial);
-    const horseGeo = compound([
-      [new RoundedBoxGeometry(0.32, 0.4, 1.0, 2, 0.12), 0xffffff, mtx(0, 0, 0)],
-      [
-        new RoundedBoxGeometry(0.22, 0.6, 0.26, 2, 0.08),
-        0xffffff,
-        mtx(0, 0.32, 0.42, 0.5),
-      ],
-      [
-        new RoundedBoxGeometry(0.2, 0.22, 0.42, 2, 0.08),
-        0xffffff,
-        mtx(0, 0.6, 0.62),
-      ],
-      [new T.BoxGeometry(0.36, 0.06, 0.4), 0xb71c1c, mtx(0, 0.22, 0)],
-      [new T.BoxGeometry(0.06, 0.36, 0.3), 0x3a2a1a, mtx(0, 0.5, 0.3, 0.5)],
-      [
-        new T.CylinderGeometry(0.04, 0.035, 0.5),
-        0xffffff,
-        mtx(-0.1, -0.38, 0.35, -0.5),
-      ],
-      [
-        new T.CylinderGeometry(0.04, 0.035, 0.5),
-        0xffffff,
-        mtx(0.1, -0.38, 0.35, -0.5),
-      ],
-      [
-        new T.CylinderGeometry(0.04, 0.035, 0.5),
-        0xffffff,
-        mtx(-0.1, -0.38, -0.35, 0.5),
-      ],
-      [
-        new T.CylinderGeometry(0.04, 0.035, 0.5),
-        0xffffff,
-        mtx(0.1, -0.38, -0.35, 0.5),
-      ],
-      [new T.CylinderGeometry(0.025, 0.025, 3.0), 0xd4af37, mtx(0, 0.4, 0)],
-    ]);
-    const horseMesh = new T.InstancedMesh(
-      horseGeo,
-      std({ vertexColors: true, roughness: 0.4, metalness: 0.1 }),
-      12,
-    );
-    horseMesh.castShadow = true;
-    horseMesh.frustumCulled = false;
-    const horses = [];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * pi * 2,
-        rr = R * (i % 2 ? 0.62 : 0.85);
-      horseMesh.setColorAt(
-        i,
-        new T.Color([0xfaf6ee, 0xf3e2b8, 0xe8eef8][i % 3]),
-      );
-      horses.push({ a, rr, ph: i * 0.9 });
-    }
-    rot.add(horseMesh);
+    const updateHorses = createCarouselHorses(rot, R);
     const cl = [];
     for (let i = 0; i < 48; i++) {
       const a = (i / 48) * pi * 2;
@@ -2169,7 +2117,7 @@ export async function createChowpatty(scene) {
     }
     rot.add(bulbMesh(cl), glowPoints(cl));
     root.add(rot);
-    spin.push({ obj: rot, axis: "y", rate: 0.45, horses, horseMesh });
+    spin.push({ obj: rot, axis: "y", rate: -0.45, updateHorses });
     lightSpots.push(new V(x, gy + 3, z));
   }
 
@@ -2776,18 +2724,7 @@ export async function createChowpatty(scene) {
         continue;
       }
       s.obj.rotation.y += s.rate * dt;
-      s.horses.forEach(({ a, rr, ph }, i) => {
-        dummy.position.set(
-          Math.cos(a) * rr,
-          1.15 + 0.22 * Math.sin(time * 2.2 + ph),
-          Math.sin(a) * rr,
-        );
-        dummy.rotation.set(0.08 * Math.cos(time * 2.2 + ph), -a, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        s.horseMesh.setMatrixAt(i, dummy.matrix);
-      });
-      s.horseMesh.instanceMatrix.needsUpdate = true;
+      s.updateHorses(time);
     }
     for (const { g, ph } of floaters) {
       g.position.y = SEA_Y - 0.2 + Math.sin(time * 1.1 + ph) * 0.12;

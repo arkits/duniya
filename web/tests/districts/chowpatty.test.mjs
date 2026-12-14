@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Box3 } from "three";
+import { Box3, Group, Matrix4, Vector3 } from "three";
+import { createCarouselHorses } from "../../src/districts/chowpatty-horses.js";
 import { createVendorModels } from "../../src/districts/chowpatty-vendors.js";
 import {
   BOUNDS,
@@ -45,6 +46,37 @@ test("each menu has its own display and repeated carts share buffers", () => {
       if (stall.stockZ != null)
         assert.equal(beachClear(-16.33, stall.stockZ, 0.1), false, kind);
     }
+  }
+});
+
+test("carousel horses stay on their poles and clear the deck as they bob", () => {
+  const ride = new Group();
+  const update = createCarouselHorses(ride, layout.carousel.r);
+  const poles = ride.children.find(
+    (m) => m.geometry.type === "CylinderGeometry",
+  );
+  const mounts = ride.children.filter((m) => m !== poles);
+  const matrix = new Matrix4();
+  const anchors = Array.from({ length: poles.count }, (_, i) => {
+    poles.getMatrixAt(i, matrix);
+    return new Vector3().setFromMatrixPosition(matrix).setY(0);
+  });
+  assert.equal(anchors.length, 12);
+  for (const mesh of mounts) mesh.geometry.computeBoundingBox();
+  for (let frame = 0; frame < 32; frame++) {
+    update(frame * 0.1);
+    const remaining = new Set(anchors);
+    for (const mesh of mounts) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        const center = new Vector3().setFromMatrixPosition(matrix).setY(0);
+        const anchor = anchors.find((p) => p.distanceTo(center) < 1e-5);
+        assert.ok(remaining.delete(anchor), "one horse per pole");
+        const bounds = mesh.geometry.boundingBox.clone().applyMatrix4(matrix);
+        assert.ok(bounds.min.y > 0.16 && bounds.max.y < 3.4);
+      }
+    }
+    assert.equal(remaining.size, 0);
   }
 });
 
