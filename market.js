@@ -142,6 +142,8 @@ export function marketStreet({ box, beam, put, base, plane, posts, art }) {
         }
       }
       for (const dz of [22, 47, 69]) {
+        // Keep the shopfronts in view at the Fort start point.
+        if (j === 0 && s === 1 && dz === 22) continue;
         const z = start + dz + (s < 0 ? -3 : 0),
           size = 6.8 + rand() * 3;
         posts.push([x, z]);

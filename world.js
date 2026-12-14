@@ -2,6 +2,7 @@ import { walls } from "./coast.js";
 import { marketMaterials, marketStreet } from "./market.js";
 import { shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
+import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "./atmosphere.js";
 import * as T from "three";
 const V = T.Vector3,
@@ -12,6 +13,18 @@ const rand = () =>
 export const blocks = [],
   roads = [0, 72, 144, 216];
 export const posts = [];
+// One entry per street-facing lot wall, for the signage and clutter layout.
+export const frontage = [];
+// Kerb stones alternate black and yellow; the paint is chipped and faded
+// unevenly from one stone to the next.
+const kerbYellow = [0xe9b244, 0xd9a945, 0xc9a75e, 0xe0ba5a, 0xb7a47d, 0xa59a86];
+const kerbBlack = [0x292829, 0x343230, 0x45423d, 0x2e2d2c];
+function kerbPaint(k, salt) {
+  const h = Math.abs(Math.imul(k * 92821 + salt, 2654435761)) >>> 24;
+  return k % 2
+    ? kerbBlack[h % kerbBlack.length]
+    : kerbYellow[h % kerbYellow.length];
+}
 export function canMove({ x, z }, r) {
   return (
     x > -12.7 + r &&
@@ -137,7 +150,7 @@ export async function world(scene, architecturePromise) {
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor=clamp(.36+roughnessFactor*.57+.2*grit,.4,.93);`,
+          roughnessFactor=clamp(.55+roughnessFactor*.4+.2*grit-.12*trench*step(.55,h1),.5,.96);`,
         );
       };
     }
@@ -222,27 +235,44 @@ export async function world(scene, architecturePromise) {
       grain,
       `
       float grit=texture2D(detail,coord*.74).r;
+      float fine=texture2D(detail,coord*2.3).r;
       float patchiness=texture2D(detail,coord*.046).r;
       float lane=min(abs(mod(metric.x+36.,72.)-36.),abs(mod(metric.z+42.,84.)-42.));
       vec3 scarsRGB=texture2D(scars,coord*.161).rgb;
       float debris=smoothstep(4.4,7.69,lane);
-      float repaired=smoothstep(.14,.37,patchiness+.16*grit);
-      vec3 exposed=mix(scarsRGB.rgb,scarsRGB.bgr,.38)*(.43+.24*debris);
-      diffuseColor.rgb=mix(diffuseColor.rgb,exposed,.47+.39*repaired+.14*debris);
-      diffuseColor.rgb*=clamp(.46+3.05*scarsRGB.g,.36,1.34);
+      // Bitumen base: mostly the asphalt photo with a little sun-bleached dust.
+      vec3 exposed=mix(scarsRGB.rgb,scarsRGB.bgr,.38)*(.5+.2*debris);
+      diffuseColor.rgb=mix(diffuseColor.rgb,exposed,.22+.12*debris);
+      diffuseColor.rgb*=.8+.32*grit+.12*fine;
+      diffuseColor.rgb*=.86+.3*patchiness;
+      // Large resurfaced areas with crisp cut edges, lighter where older.
+      float blob=patchiness+.05*grit+.03*fine;
+      float worn=smoothstep(.47,.475,blob);
+      diffuseColor.rgb*=mix(1.,1.16,worn);
+      float rim=1.-smoothstep(.0,.006,abs(blob-.4725));
+      // Rectangular trench repairs, cut and resealed in a different batch.
+      vec2 cellSize=vec2(2.9,4.1);
+      vec2 cell=floor(coord/cellSize);
+      vec2 local=fract(coord/cellSize);
+      float h1=texture2D(detail,(cell+.5)*.0731).r;
+      float h2=texture2D(detail,(cell+.5)*.1193+.37).g;
+      float h3=texture2D(detail,(cell.yx+.5)*.0917+.61).b;
+      vec2 centre=.5+(vec2(h2,h3)-.5)*.32;
+      vec2 extent=vec2(.16+.22*h3,.14+.26*h2);
+      vec2 q=abs(local-centre)/extent;
+      float box=max(q.x,q.y)+.05*(grit-.5)+.04*(fine-.5);
+      float trench=step(.38,fract(h1*7.31))*(1.-step(1.,box));
+      float tone=h1>.55?.6:1.32;
+      diffuseColor.rgb*=mix(1.,tone,trench);
+      float seal=step(.38,fract(h1*7.31))*(1.-smoothstep(.0,.035,abs(box-1.)));
+      diffuseColor.rgb*=1.-.55*max(seal,rim*.8);
+      // Polished wheel paths and oil drips down the centre of each lane.
       float track=smoothstep(.14,.64,abs(mod(lane+.14,1.86)-.93));
-      diffuseColor.rgb*=clamp(.31+grit*1.62+patchiness*.92,.43,1.3);
-      vec2 repair=coord*vec2(.36,.22)+.032*grit+.06*texture2D(detail,coord*.26).rg;
-      vec2 seam=abs(fract(repair)-.5);
-      float joint=smoothstep(.490,.5,max(seam.x,seam.y));
-      float batch=texture2D(detail,(floor(repair)+.5)*.123).r;
-      diffuseColor.rgb*=mix(.69,1.,track)*mix(1.,.58+batch, smoothstep(.15,.33,patchiness));
-      diffuseColor.rgb*=1.-joint*.57*smoothstep(.14,.38,patchiness);
-      
-      diffuseColor.rgb*=.61+.39*smoothstep(.0,.79,abs(lane-8.));
+      diffuseColor.rgb*=mix(.82,1.,track);
+      diffuseColor.rgb*=.66+.34*smoothstep(.0,.79,abs(lane-8.));
       // Dust gathers in the channels at the edge of the road.
       diffuseColor.rgb+=vec3(.052,.035,.016)*debris*grit;
-      diffuseColor.rgb*=vec3(1.19,1.12,1.015);
+      diffuseColor.rgb*=vec3(1.,.95,.88);
     `,
     ),
   );
@@ -333,7 +363,7 @@ export async function world(scene, architecturePromise) {
             0.29,
             0.2,
             1,
-            k % 2 ? 0x292829 : 0xe9b244,
+            kerbPaint(k, x + z * 3),
           );
         for (let k = -28; k < 28; k++)
           box(
@@ -343,7 +373,7 @@ export async function world(scene, architecturePromise) {
             1,
             0.2,
             0.29,
-            k % 2 ? 0x292829 : 0xe9b244,
+            kerbPaint(k, x + z * 3),
           );
       }
       for (let k = 0; k < 4; k++)
@@ -420,6 +450,12 @@ export async function world(scene, architecturePromise) {
                 d,
                 r,
               );
+            if (valid && !(i === 0 && r === -pi / 2))
+              frontage.push({
+                ...{ a, b, yaw: r, height, levels, style, i, j, k, l },
+                imported,
+                heritage: heritage && r === pi / 2,
+              });
             if (!valid) {
               for (let n = 1; n < levels; n++)
                 face(
@@ -507,20 +543,22 @@ export async function world(scene, architecturePromise) {
               if (
                 art &&
                 !(heritage && r === pi / 2 && l < 2) &&
-                ((r === pi / 2 && i === 0) || (r === -pi / 2 && i === 1)) &&
-                (shop === 0 || shop === 1)
+                ((r === pi / 2 && i < 2) || (r === -pi / 2 && i > 0)) &&
+                shop !== 2
               ) {
                 const roll = new T.Quaternion().setFromEuler(
                   new T.Euler(0.235, r, 0, "YXZ"),
                 );
                 for (let strip = 0; strip < 18; strip++) {
                   const dx = u + (strip - 8.5) * 0.32;
+                  // Faded canvas stripes; some shops use a plain sheet.
+                  const plain = (l + k + j) % 4 === 1;
                   const fabric =
-                    strip % 2 === 0
+                    strip % 2 === 0 && !plain
                       ? 0xe0cb9f
-                      : shop === 0
-                        ? 0x9f3e30
-                        : 0x4a705c;
+                      : [0x9f3e30, 0x4a705c, 0xb5482a, 0x2e5a85][
+                          (shop + l + j + 4) % 4
+                        ];
                   put(
                     cube,
                     masonry,
@@ -812,7 +850,10 @@ export async function world(scene, architecturePromise) {
         box(-12, 0.77 + u * 0.14, b, 0.065, 0.112, 2, 0x834529);
     }
   }
-  if (art) marketStreet({ box, beam, put, base, plane, posts, art });
+  if (art) {
+    marketStreet({ box, beam, put, base, plane, posts, art });
+    streetDress({ put, beam, base, plane, posts, art, frontage });
+  }
   for (const { geo, mat, items } of groups.values()) {
     // Split high-count batches spatially so the shadow and reflection
     // cameras can skip detail belonging to distant blocks.

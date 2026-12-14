@@ -12,9 +12,15 @@ export function finishVehicles(renderer, scene, models) {
   target.dispose();
   pmrem.dispose();
   fitCoachwork(models, reflection);
+  const lacquered = new Map();
   for (const model of models)
     model.scene.traverse((o) => {
       if (!o.isMesh) return;
+      if (CLEARCOAT[o.material.name]) {
+        if (!lacquered.has(o.material))
+          lacquered.set(o.material, lacquer(o.material, reflection));
+        o.material = lacquered.get(o.material);
+      }
       const m = o.material;
       if (
         o.name === "Body" ||
@@ -53,9 +59,9 @@ export function finishVehicles(renderer, scene, models) {
       }
       if (m.name === "PremierPaint" || m.name === "OmniPaint") {
         m.envMap = reflection;
-        m.envMapIntensity = 1.24;
-        m.roughness = 0.29;
-        m.metalness = 0.24;
+        m.envMapIntensity = 1.1;
+        m.roughness = 0.36;
+        m.metalness = 0.12;
         if (m.map) m.map.anisotropy = 8;
       }
       if (["43545a", "24262a", "e6a21a", "a9aaab"].includes(m.name)) {
@@ -72,6 +78,22 @@ export function finishVehicles(renderer, scene, models) {
       }
       if (m.name === "24262a") m.metalness = 0.42;
     });
+}
+// Enamel paints get a clear lacquer layer: sharp street reflections over a
+// softer, grimier base coat. [clearcoat, clearcoat roughness]
+const CLEARCOAT = {
+  PremierPaint: [1, 0.07],
+  OmniPaint: [0.9, 0.09],
+  "24262a": [1, 0.06],
+  e6a21a: [0.85, 0.1],
+};
+function lacquer(source, reflection) {
+  const m = new T.MeshPhysicalMaterial();
+  T.MeshStandardMaterial.prototype.copy.call(m, source);
+  m.defines = { STANDARD: "", PHYSICAL: "" };
+  [m.clearcoat, m.clearcoatRoughness] = CLEARCOAT[source.name];
+  m.envMap = reflection;
+  return m;
 }
 // Object-space grime sticks to the shell while the car moves. Film on the
 // lower sills and a finer mist higher up also break up specular highlights.
