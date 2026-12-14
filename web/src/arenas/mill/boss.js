@@ -42,7 +42,7 @@ vec3 relief(vec3 n, vec3 p, float h) {
 }
 `;
 
-function lavaMaterial(base, { scale, width, glow, uniforms }) {
+function lavaMaterial(base, { scale, width, glow, uniforms, skin = false }) {
   const m = new T.MeshStandardMaterial({
     color: base,
     roughness: 0.53,
@@ -78,6 +78,14 @@ crack = max(crack, (1.0 - smoothstep(0.0, ${(width * 0.5).toFixed(3)}, fine)) * 
 crack *= smoothstep(0.35, 0.6, vnoise(bp*0.55 + 2.0));
 // the face stays mostly dark: fissures concentrate on chest, arms and legs
 crack *= mix(1.0, 0.08, smoothstep(5.3, 5.9, vBind.y) * (1.0 - smoothstep(.6,1.3,abs(vBind.x))));
+${
+  skin
+    ? `// At fingertip scale a single vein can eclipse the whole digit.
+float hand = max(smoothstep(3.52,3.82,abs(vBind.x)),
+                 smoothstep(1.32,1.69,abs(vBind.x)) * (1.0-smoothstep(2.86,3.26,vBind.y)));
+crack *= 1.0 - .64 * hand;`
+    : ""
+}
 float grain = vnoise(vBind*12.0)*0.65 + vnoise(vBind*43.0)*0.35;
 float crust = smoothstep(.015,.093,edge) * smoothstep(.003,.045,fine);
 diffuseColor.rgb *= (.45 + 1.04*grain) * mix(.38,1.,crust);
@@ -100,7 +108,7 @@ float flick = 0.75 + 0.25*sin(pulse*2.0 + vBind.y*3.0 + warp*6.0);
 totalEmissiveRadiance = vec3(1.0,0.105,0.011) * crack * crack * ${glow.toFixed(2)} * heat * flick;`,
       );
   };
-  m.customProgramCacheKey = () => "mill-lava-" + scale + width + glow;
+  m.customProgramCacheKey = () => "mill-lava-" + scale + width + glow + skin;
   return m;
 }
 
@@ -154,6 +162,39 @@ roughnessFactor += pat*0.18 + etch*0.22;`,
   return m;
 }
 
+// Lengthwise striations follow each lock's tube UVs. Mipmaps keep the
+// fine strands from sparkling when the camera pulls back.
+function maneMaterial() {
+  const width = 64,
+    height = 128;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = x / width,
+        a = (y / height) * Math.PI * 2 + 0.112 * Math.sin(t * 5);
+      const fine = Math.sin(21 * a + 1.9 * Math.sin(4 * a + t * 3.5));
+      const broad = Math.sin(8 * a + 0.8 * Math.cos(t * 7 + 3 * a));
+      const value = Math.round(162 + 49 * fine + 42 * broad);
+      const i = (y * width + x) * 4;
+      data.set([value, value, value, 255], i);
+    }
+  }
+  const fibre = new T.DataTexture(data, width, height);
+  fibre.wrapT = T.RepeatWrapping;
+  fibre.generateMipmaps = true;
+  fibre.magFilter = T.LinearFilter;
+  fibre.minFilter = T.LinearMipmapLinearFilter;
+  fibre.anisotropy = 4;
+  fibre.needsUpdate = true;
+  return new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.65,
+    map: fibre,
+    bumpMap: fibre,
+    bumpScale: 0.024,
+  });
+}
+
 export async function loadBoss(
   url,
   loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
@@ -164,6 +205,7 @@ export async function loadBoss(
   const maceUniforms = { heat: { value: 0.35 }, pulse: uniforms.pulse };
   const mats = {
     Skin: lavaMaterial(0x48494b, {
+      skin: true,
       scale: 1.05,
       width: 0.039,
       glow: 3.05,
@@ -177,6 +219,7 @@ export async function loadBoss(
     }),
     Gilt: wornMaterial(true),
     Hide: wornMaterial(false),
+    Mane: maneMaterial(),
     Hair: new T.MeshStandardMaterial({
       color: 0x2a1f17,
       roughness: 0.85,
@@ -207,6 +250,20 @@ export async function loadBoss(
     // relief sculpt, and the off-hand blade moves to the upper pair.
     if (["Bronze", "Horn", "Eyes", "Steel"].includes(name)) o.visible = false;
     else if (mats[name]) o.material = mats[name];
+    if (name === "Hair") {
+      // The new flowing mane replaces the rigid shoulder fringe. Preserve
+      // the GLB's tail and fetlocks, whose triangles follow their own bones.
+      const { skinIndex } = o.geometry.attributes;
+      const keep = o.skeleton.bones.map((b) =>
+        ["shinL", "shinR", "tail3"].includes(b.name),
+      );
+      const indices = o.geometry.index.array,
+        retained = [];
+      for (let i = 0; i < indices.length; i += 3)
+        if (keep[skinIndex.getX(indices[i])])
+          retained.push(indices[i], indices[i + 1], indices[i + 2]);
+      o.geometry.setIndex(retained);
+    }
     if (name === "Wood") {
       const { skinIndex } = o.geometry.attributes;
       const grip = o.skeleton.bones.findIndex((b) => b.name === "handR");
@@ -217,7 +274,7 @@ export async function loadBoss(
       );
     }
   });
-  const animateArms = sculptAsura(root, mats);
+  const animateSculpt = sculptAsura(root, mats);
 
   const mixer = new T.AnimationMixer(root);
   const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
@@ -305,7 +362,7 @@ export async function loadBoss(
     },
     update(dt, t, { state, timer, impactIn, hit }) {
       mixer.update(dt);
-      animateArms(dt, t, state, impactIn);
+      animateSculpt(dt, t, state, impactIn);
       uniforms.pulse.value = t;
       // fissures flare while winding up and when struck
       const flare = state === "stagger" ? 0.5 : 1;

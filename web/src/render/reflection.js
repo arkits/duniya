@@ -1,4 +1,4 @@
-import { Plane } from "three";
+import { Plane, Matrix4, Vector4 } from "three";
 
 const plane = new Plane();
 
@@ -28,4 +28,106 @@ export function clipHorizontalReflection(reflector, height, cam, main) {
   p[10] = -1 - z * scale;
   p[14] = -w * scale;
   cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+}
+
+// Project the current virtual eye into the previous reflection. Its offset
+// from a road texel, scaled by the difference in reciprocal depths, gives
+// the parallax of the surface seen behind that texel.
+export function reflectionParallax() {
+  const origin = new Vector4();
+  const inverseDepth = new Vector4();
+  const inverse = new Matrix4();
+  return {
+    origin,
+    inverseDepth,
+    store(view) {
+      // Reflector changes the near plane after computing the texture matrix.
+      // Use the full oblique inverse, including its x/y terms.
+      const p = inverse.copy(view.projectionMatrix).invert().elements;
+      const z = view.reversedDepth ? 1 : 2;
+      inverseDepth.set(
+        2 * p[3],
+        2 * p[7],
+        z * p[11],
+        p[15] - p[3] - p[7] - (z - 1) * p[11],
+      );
+      origin.set(0, 0, 0, 0);
+    },
+    update(view, camera, height) {
+      const { x, y, z } = camera.position;
+      origin
+        .set(x, 2 * height - y, z, 1)
+        .applyMatrix4(view.matrixWorldInverse)
+        .applyMatrix4(view.projectionMatrix);
+      origin.x = (origin.x + origin.w) * 0.5;
+      origin.y = (origin.y + origin.w) * 0.5;
+    },
+  };
+}
+
+// A planar reflection may reuse its last render while the view it was taken
+// from still predicts the current one to within a texel or so. The lookup is
+// projective from the stored texture matrix, so a pure rotation stays exact
+// away from the frame edges; translation shifts nearby reflected objects by
+// parallax. Both are measured in reflection texels, and age caps how stale
+// moving traffic may become.
+export function reflectionCache({
+  height,
+  maxAge = 66,
+  budget = 1.5,
+  translationBudget = budget,
+  depth = 6,
+} = {}) {
+  const position = [0, 0, 0],
+    orientation = [0, 0, 0, 1];
+  let time = -Infinity,
+    fov = 0,
+    aspect = 0;
+  return {
+    error(cam) {
+      const focal = height / (2 * Math.tan((cam.fov * Math.PI) / 360));
+      const { x, y, z } = cam.position,
+        q = cam.quaternion;
+      const moved = Math.hypot(
+        x - position[0],
+        y - position[1],
+        z - position[2],
+      );
+      const dot = Math.min(
+        1,
+        Math.abs(
+          q.x * orientation[0] +
+            q.y * orientation[1] +
+            q.z * orientation[2] +
+            q.w * orientation[3],
+        ),
+      );
+      // Edges drift by the turn angle; budget a few texels of clamped rim.
+      const turn = (2 * Math.acos(dot) * focal) / 3;
+      const zoom = (Math.abs(cam.fov - fov) * Math.PI * focal) / 180;
+      return (
+        (moved * focal * budget) / (depth * translationBudget) + turn + zoom
+      );
+    },
+    stale(cam, now) {
+      return (
+        now - time >= maxAge ||
+        cam.aspect !== aspect ||
+        this.error(cam) > budget
+      );
+    },
+    store(cam, now) {
+      time = now;
+      position[0] = cam.position.x;
+      position[1] = cam.position.y;
+      position[2] = cam.position.z;
+      const q = cam.quaternion;
+      orientation[0] = q.x;
+      orientation[1] = q.y;
+      orientation[2] = q.z;
+      orientation[3] = q.w;
+      fov = cam.fov;
+      aspect = cam.aspect;
+    },
+  };
 }

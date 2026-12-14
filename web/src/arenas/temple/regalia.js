@@ -1,5 +1,5 @@
 import * as T from "three";
-import { ball, batch, mesh, patch, ring, sweep } from "./sculpt.js";
+import { ball, batch, hairSheen, mesh, patch, ring, sweep } from "./sculpt.js";
 import { rng } from "./layout.js";
 
 const { sin, cos, PI, abs, exp, pow } = Math;
@@ -68,6 +68,7 @@ function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
   const horn = new T.MeshStandardMaterial({ color: 0x30232a, roughness: 0.32 });
   const tresses = hair.clone();
   wind(tresses, uniforms, 1.76, 0.103);
+  hairSheen(tresses, 0x765d63);
   ball(head, hair, 0, 1.727, -0.042, 0.11, 0.132, 0.098);
   // The gold band wraps all the way around the head. The pierced crown
   // follows the brow in a curved arc with the centre jewel standing proud.
@@ -131,25 +132,33 @@ function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
     }
     // Curling locks, flyaways and two narrow strands falling over the collar.
     for (let i = 0; i < 38; i++) {
-      const w = rand(),
-        length = 0.59 + rand() * 0.48,
-        angle = rand() * 6.28;
-      const locks = Array.from({ length: 13 }, (_, k) => {
-        const t = k / 12;
+      const w = (i + rand()) / 38,
+        length = 0.68 + rand() * 0.31,
+        angle = 5.2 * w + s * 0.5 + rand() * 1.65;
+      const locks = Array.from({ length: 23 }, (_, k) => {
+        const t = k / 22;
+        // Lift the outer locks past the ears, then let the ends trail down.
+        // Adjacent locks share a curl and fan apart as they leave the crown.
+        const wave = sin(t * 11 + angle);
         const x =
-          0.065 + 0.025 * w + 0.043 * sin(t * 16 + angle) * t + 0.39 * w * t;
+          0.055 +
+          0.027 * w +
+          0.061 * (1 - w ** 3) * wave * t +
+          0.414 * w * (t + 0.32 * sin(t * PI));
         return [
           s * x,
-          1.805 - t * length * (1 - 0.68 * w * w) + 0.021 * sin(13 * t + angle),
-          -0.025 - 0.115 * t - 0.115 * sin(angle) * t,
+          1.78 -
+            t * length * (1 - 0.79 * w ** 3) +
+            0.048 * sin(11 * t + angle) * w * w,
+          -0.025 - 0.152 * t - 0.063 * sin(angle * 3 + t * 10) * t,
         ];
       });
       sweep(
         head,
         tresses,
         locks,
-        (t) => (0.006 + 0.029 * (1 - w)) * (1 - t * t),
-        32,
+        (t) => (0.009 + 0.022 * (1 - w)) * (1 - t ** 1.62),
+        36,
         6,
       );
     }

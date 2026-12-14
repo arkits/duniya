@@ -21,24 +21,29 @@ def bake_hair(sheet):
         f = x + wave + 0.85 * np.sin(x * 0.24 + t * 6)
         grain = np.interp(f % 64, np.arange(65), rng.uniform(-1, 1, 65))
         value = (
-            25 + 3 * j + 16 * grain + 4 * np.cos(2.45 * f) + 3 * np.sin(f * 0.6)
+            21 + 2 * j + 23 * grain + 7 * np.cos(2.45 * f) + 4 * np.sin(f * 0.6)
         ) * (0.55 + 0.48 * np.sin(t * pi) ** 0.65)
         value += 7 * np.cos(2 * pi * (u + 0.07 * t))
         value += (
-            15
-            * np.exp(-(((t - 0.39 - 0.05 * np.sin(f * 0.26 + j)) / 0.14) ** 2))
-            * (0.7 + 0.45 * grain)
+            12
+            * np.exp(
+                -(((t - 0.27 - j * 0.09 - 0.05 * np.sin(f * 0.26 + j)) / 0.13) ** 2)
+            )
+            * (0.6 + 0.8 * grain)
         )
-        value = np.maximum(8, value)
+        value = np.maximum(6, value)
         sheet[1000:1256, 940 + 64 * j : 1004 + 64 * j, :3] = value[..., None] * [
-            1 / 255,
-            0.88 / 255,
-            0.79 / 255,
+            0.87 / 255,
+            0.89 / 255,
+            0.91 / 255,
         ]
 
 
 def lock_brush(centre, rng):
-    def tuft(path, width, depth, steps=10, segments=6, bind=None):
+    # Keep the distribution of fine fibres independent from guide placement.
+    jitter = random.Random(129).uniform
+
+    def tuft(path, width, depth, steps=10, segments=6, bind=None, wisps=0):
         # Catmull-Rom centreline with an elliptical section. Transport the
         # width axis along the centreline so a curl never flips inside out.
         pts = list(map(Vector, path))
@@ -75,15 +80,18 @@ def lock_brush(centre, rng):
             frames.append((p, across, up, radial))
         patch = rng.randrange(4)
 
+        def taper(t):
+            return (0.07 + 0.93 * smooth(t, 0, 0.22)) * (
+                1 - 0.987 * smooth(t, 0.69 if width < 1.5 else 0.43, 1)
+            )
+
         def section(u, t):
             p, w, n, radial = frames[round(t * steps)]
-            radius = (0.04 + 0.96 * smooth(t, 0, 0.29)) * (
-                1 - 0.987 * smooth(t, 0.38, 1)
-            )
+            radius = taper(t)
             a = TAU * u
             point = p + radius * (w * (width * sin(a)) + n * (depth * cos(a)))
             norm = (w * (sin(a) * depth / width) + n * cos(a)).normalized()
-            norm = norm.lerp(radial, 0.51 if width > 2 else 0.73).normalized()
+            norm = norm.lerp(radial, 0.64 if width > 2 else 0.78).normalized()
             strands.normals.append(xyz(norm).normalized())
             return (
                 point,
@@ -92,6 +100,32 @@ def lock_brush(centre, rng):
             )
 
         strands.grid(segments, steps, section)
+
+        # Narrow, outward facing strips follow the transported frames. Let
+        # them cross their parent lock, lift clear, then return at the tip.
+        # The solid core remains opaque even when the strips turn edge-on.
+        for i in range(wisps):
+            lateral = jitter(-0.92, 0.92)
+            height = jitter(1.0, 5.5)
+            phase = jitter(0, TAU)
+            thickness = jitter(0.18, 0.50)
+            column = 946 + patch * 64 + jitter(0, 48)
+
+            def fibre(u, t):
+                p, w, n, radial = frames[round(t * steps)]
+                roll = lateral + 0.39 * sin(t * TAU + phase)
+                crest = taper(t)
+                offset = width * roll * crest + (2 * u - 1) * thickness * (
+                    0.06 + sin(pi * t) ** 0.55
+                )
+                rise = depth * cos(roll) * crest + height * sin(pi * t) * sin(
+                    5 * t + phase
+                )
+                pos = p + w * offset + n * rise
+                strands.normals.append(xyz(radial).normalized())
+                return pos, (column + 2 * u, 1004 + 246 * t), "Head"
+
+            strands.grid(1, steps, fibre)
 
     return tuft
 
@@ -136,7 +170,7 @@ def hairstyle():
                     if k == 6:
                         h += uniform(-2, 4) - 6 * rear
                     points.append(at(s * az, e, h))
-                tuft(points, uniform(6.3, 9.1), uniform(2.4, 4.7), 9, 5)
+                tuft(points, uniform(6.3, 9.1), uniform(2.4, 4.7), 8, 4)
 
     # Crown whorl. Splay outwards from behind the part, turning into
     # the shorter back layers. Keep the two halves at different heights.
@@ -152,7 +186,7 @@ def hairstyle():
             p = at(a + 0.39 * (1 - t) + 0.09 * sin(TAU * t), e, h)
             p.x += 13 * (1 - t)
             points.append(p)
-        tuft(points, uniform(7, 12), uniform(3.4, 6.1), 10)
+        tuft(points, uniform(7, 12), uniform(3.4, 5.1), 9, 5, wisps=1)
 
     # A long S wave across the forehead and a shorter return on the part side.
     # Guides are in head space, growing from inside the roots. Split off
@@ -160,7 +194,7 @@ def hairstyle():
     def sweep(a, b, count, spread):
         for i in range(count):
             f = (i + uniform(-0.27, 0.27)) / (count - 1)
-            lift = uniform(-5, 5)
+            lift = uniform(-2.5, 2.5)
             phase = uniform(0, TAU)
             guide = []
             for k, (v, w) in enumerate(zip(a, b)):
@@ -173,12 +207,12 @@ def hairstyle():
                         spread * sin(t * 5 + phase),
                     )
                 )
-                p.z -= 13 * sin(pi * t) * sin(pi * f)
-                p.y += 6 * sin(pi * t) * sin(pi * f) + 3 * sin(pi * t) * cos(10 * f)
+                p.z -= 4 * sin(pi * t) * sin(pi * f)
+                p.y += 12 * sin(pi * t) * sin(pi * f) + 2 * sin(pi * t) * cos(10 * f)
                 if k == 0:
-                    p.y -= 6
+                    p.z -= 7
                 guide.append(p)
-            tuft(guide, uniform(6.3, 10.5), uniform(3.8, 6.5), 15)
+            tuft(guide, uniform(7.3, 11.5), uniform(4.3, 6.5), 18, 5, wisps=2)
             if i % 2 == 0:
                 second = []
                 for k, p in enumerate(guide):
@@ -190,14 +224,14 @@ def hairstyle():
                         (2 * cos(phase), 2 * sin(phase), 4 * sin(t * 6 + phase))
                     )
                     second.append(q)
-                tuft(second, uniform(1.4, 2.8), 1.3, 12, 4)
+                tuft(second, uniform(1.1, 2.1), 1.1, 12, 3)
 
     sweep(
         [
             (8, 1708, 77),
-            (-4, 1720, 92),
-            (-16, 1730, 102),
-            (-34, 1729, 99),
+            (2, 1725, 84),
+            (-14, 1734, 92),
+            (-34, 1730, 94),
             (-49, 1717, 89),
             (-59, 1702, 68),
             (-71, 1695, 46),
@@ -214,12 +248,12 @@ def hairstyle():
             (-74, 1712, -58),
         ],
         20,
-        5,
+        3,
     )
     sweep(
         [
             (14, 1712, 77),
-            (30, 1719, 90),
+            (30, 1722, 85),
             (48, 1712, 82),
             (57, 1699, 74),
             (65, 1689, 61),
@@ -236,7 +270,7 @@ def hairstyle():
             (73, 1695, -53),
         ],
         13,
-        4,
+        3,
     )
 
     # Follow the ridge backwards and turn into the longer wave. The part
@@ -248,9 +282,9 @@ def hairstyle():
         guide = [
             (x - 6, 1706 + 36 * f, z - 10),
             (x + 2, 1728 + 24 * f, z + 1),
-            (x + 7, 1746 + 15 * f, z - 8),
-            (x + 2, 1758 + 7 * f, z - 23),
-            (x - 14, 1759 + 5 * f, z - 39),
+            (x + 4, 1744 + 15 * f, z - 9),
+            (x - 1, 1754 + 7 * f, z - 25),
+            (x - 14, 1759 + 5 * f, z - 41),
             (x - 38, 1752 - 3 * f, z - 58),
             (x - 54, 1746 - 13 * f, z - 74),
         ]
@@ -262,6 +296,7 @@ def hairstyle():
             uniform(3.8, 5.5),
             12,
             5,
+            wisps=2,
         )
 
     # Overlap the roots of the shorter return along the part.
@@ -287,15 +322,15 @@ def hairstyle():
     # back out of the main sweep. Keep flyaways grouped at the same roots.
     for guide in [
         [
-            (10, 1704, 86),
-            (-11, 1718, 103),
-            (-31, 1721, 102),
+            (8, 1713, 76),
+            (-11, 1723, 99),
+            (-31, 1724, 104),
             (-43, 1710, 99),
             (-46, 1691, 95),
             (-54, 1676, 83),
         ],
         [
-            (35, 1700, 73),
+            (34, 1712, 69),
             (43, 1711, 90),
             (51, 1706, 89),
             (54, 1690, 86),
@@ -318,9 +353,9 @@ def hairstyle():
             (-86, 1718, 28),
         ],
         [
-            (-10, 1711, 86),
-            (-26, 1716, 98),
-            (-38, 1711, 96),
+            (-10, 1714, 76),
+            (-26, 1718, 99),
+            (-38, 1713, 100),
             (-41, 1696, 96),
             (-44, 1684, 95),
             (-51, 1677, 86),
@@ -344,22 +379,29 @@ def hairstyle():
             (33, 1731, 39),
             (51, 1737, 48),
             (69, 1725, 44),
-            (76, 1709, 39),
-            (82, 1707, 25),
+            (73, 1716, 39),
+            (78, 1709, 25),
         ],
     ]:
         for j in range(4):
-            offset = Vector((uniform(-3, 3), uniform(-2, 2), uniform(-3, 3)))
+            offset = Vector((uniform(-2, 2), uniform(-1, 1), uniform(-2, 2)))
             points = [
                 Vector(p)
                 + offset
-                + Vector((uniform(-1, 1), uniform(-1, 1), uniform(-1, 1)))
+                + Vector(
+                    (
+                        uniform(-1, 1),
+                        uniform(-1, 1),
+                        uniform(-1, 1) - 9 * smooth(p[2], 62, 99),
+                    )
+                )
                 for p in guide
             ]
             tuft(
                 points,
-                2 if j == 0 else uniform(0.38, 0.96),
-                1.2 if j == 0 else 0.45,
-                12,
-                4,
+                1.32 if j == 0 else uniform(0.32, 0.73),
+                1.0 if j == 0 else 0.4,
+                14,
+                3,
+                wisps=1 if j == 0 else 0,
             )

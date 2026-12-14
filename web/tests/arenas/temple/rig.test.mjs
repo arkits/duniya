@@ -35,6 +35,30 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   const boss = await createBoss(loader, BOSS, maps);
   const camera = new T.Vector3(-1, 1.4, 7);
   const target = new T.Vector3(SPAWN.x, 0, SPAWN.z);
+  const lowerArms = [];
+  boss.root.traverse((m) => {
+    if (m.name === "ArmSkin") lowerArms.push(m);
+  });
+  assert.equal(lowerArms.length, 2);
+  function checkElbows() {
+    for (const arm of lowerArms) {
+      const { position: p, skinWeight: w } = arm.geometry.attributes;
+      const elbow = position(arm.skeleton.bones[1]);
+      let samples = 0;
+      for (let i = 0; i < p.count; i++) {
+        if (w.getX(i) < 0.28 || w.getX(i) > 0.72) continue;
+        const vertex = arm.localToWorld(
+          arm.getVertexPosition(i, new T.Vector3()),
+        );
+        assert.ok(
+          vertex.distanceTo(elbow) < 0.085 * BOSS.scale,
+          "both links meet at the elbow",
+        );
+        samples++;
+      }
+      assert.ok(samples > 0, "shared elbow rings");
+    }
+  }
   let t = 0;
   const advance = (seconds) => {
     for (let i = 0; i < Math.round(seconds * 60); i++) {
@@ -52,6 +76,7 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   };
   boss.reset();
   advance(0.7);
+  checkElbows();
   const tip = boss.sockets.trident_tip;
   assert.ok(Math.abs(position(tip).y - HALL.water) < 0.15);
   const a = position(boss.sockets["orb_u.L"]),
@@ -59,9 +84,11 @@ test("Taraka lifts and strikes the water on the combat clock", async () => {
   assert.ok(a.distanceTo(b) > 3 && a.y > 4 && b.y > 4);
   boss.telegraph();
   advance(RULES.telegraph);
+  checkElbows();
   assert.ok(position(tip).y > 1.5);
   boss.slam();
   advance(RULES.impactDelay);
+  checkElbows();
   assert.ok(position(tip).y < HALL.water);
   boss.die();
   advance(1);

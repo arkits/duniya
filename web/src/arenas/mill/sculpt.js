@@ -34,7 +34,7 @@ function sculptor(root, mats) {
     names.set(name, bones.length);
     bones.push(bone);
     inverses.push(bind.invert());
-    return { bone, rest: bone.quaternion.clone() };
+    return { bone, rest: bone.quaternion.clone(), index: names.get(name) };
   }
 
   function add(material, bone, g, color = 0xffffff) {
@@ -51,7 +51,7 @@ function sculptor(root, mats) {
       weights[i * 4] = 1;
       tint.toArray(colors, i * 3);
     }
-    g.deleteAttribute("uv");
+    if (material !== "Mane") g.deleteAttribute("uv");
     g.setAttribute("skinIndex", new T.BufferAttribute(joints, 4));
     g.setAttribute("skinWeight", new T.BufferAttribute(weights, 4));
     g.setAttribute("color", new T.BufferAttribute(colors, 3));
@@ -98,6 +98,60 @@ function sculptor(root, mats) {
     g.computeVertexNormals();
     add(mat, bone, g, color);
     return g;
+  }
+
+  // Continuous muscle profiles in bind space. Each row describes a centre,
+  // two radii and progress along the joint chain (1.5 = halfway from the
+  // second bone to the third). Keep both sides of each bend on one surface.
+  function limb(side, chain, axis, rows) {
+    const joints = chain.map((name) => names.get(name));
+    const centres = new T.CatmullRomCurve3(
+      rows.map(([x, y, z]) => V([x * side, y, z])),
+    );
+    const across = V(axis).cross(front).normalize();
+    const out = across.clone().cross(V(axis)).normalize();
+    const vertices = [],
+      faces = [];
+    const sides = 20,
+      rings = 2 * (rows.length - 1) + 1;
+    const p = new T.Vector3(),
+      c = new T.Vector3();
+    for (let i = 0; i < rings; i++) {
+      centres.getPoint(i / (rings - 1), c);
+      const a = rows[Math.floor(i / 2)],
+        b = rows[Math.ceil(i / 2)];
+      const width = (a[3] + b[3]) / 2,
+        depth = (a[4] + b[4]) / 2;
+      for (let j = 0; j < sides; j++) {
+        const angle = (2 * Math.PI * j) / sides;
+        const ridge =
+          1 +
+          0.037 * Math.cos(3 * angle + i * 0.094) +
+          0.019 * Math.sin(5 * angle);
+        p.copy(c)
+          .addScaledVector(across, width * ridge * Math.cos(angle))
+          .addScaledVector(out, depth * ridge * Math.sin(angle));
+        vertices.push(p.x, p.y, p.z);
+        if (i === 0) continue;
+        const v = i * sides + j,
+          w = i * sides + ((j + 1) % sides);
+        faces.push(v - sides, v, w - sides, w - sides, v, w);
+      }
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    g.setIndex(faces);
+    g.computeVertexNormals();
+    add("Skin", chain[0], g);
+    const { skinIndex, skinWeight } = g.attributes;
+    for (let i = 0; i < rings; i++) {
+      const u = (rows[Math.floor(i / 2)][5] + rows[Math.ceil(i / 2)][5]) / 2;
+      const k = Math.min(Math.floor(u), chain.length - 2);
+      for (let j = i * sides; j < (i + 1) * sides; j++) {
+        skinIndex.setXY(j, joints[k], joints[k + 1]);
+        skinWeight.setXY(j, 1 - (u - k), u - k);
+      }
+    }
   }
 
   function ring(bone, p, axis, radius, width, color) {
@@ -164,7 +218,7 @@ function sculptor(root, mats) {
       root.add(mesh);
     }
   }
-  return { joint, add, oval, sweep, ring, cuff, finish };
+  return { joint, add, oval, sweep, ring, cuff, limb, finish };
 }
 
 // Contour rows pass from the nasal ridge out to the temple, tracing the
@@ -448,68 +502,6 @@ function visage({ add, oval, sweep, ring }) {
         color.getZ(i) * brightness,
       );
     }
-    // Jagged crown and jaw locks, arranged in layered fans.
-    for (let i = 0; i < 49; i++) {
-      const dx = (i % 17) * 0.049,
-        z = 1.11 - (0.89 * i) / 49 + 0.172 * Math.sin(i * 5),
-        top = 7.941 - 0.94 * dx + 0.318 * Math.sin(i * 7.145 + s * 0.8);
-      sweep(
-        "Hide",
-        bone,
-        [
-          [s * dx * 0.67, 6.83, z],
-          [s * (dx + 0.064 * Math.sin(i)), 7.18, z - 0.14],
-          [s * (dx * 1.65 + 0.114 * Math.sin(i)), top - 0.16, z - 0.46],
-          [s * (dx * 1.91 + 0.225), top, z - 0.71],
-          [s * (dx * 2.32 + 0.109), top + 0.21 - 0.409 * dx, z - 1.02],
-        ],
-        [0.082, 0.068, 0.048, 0.022, 0.002],
-        [0x635348, 0x392b23, 0x55443a, 0x826c57][i % 4],
-        5,
-      );
-      if (i >= 17) continue;
-      const x = 0.05 + dx * 0.54;
-      sweep(
-        "Hide",
-        bone,
-        [
-          [s * x, 5.28, 1.89],
-          [s * (x + 0.04), 5.07, 1.83],
-          [s * (x - 0.02), 4.76 + x + 0.06 * Math.sin(i * 3), 1.67],
-        ],
-        [0.08, 0.068, 0.003],
-        i % 2 ? 0x302324 : 0x49332c,
-        6,
-      );
-    }
-    // Fine, windswept perimeter hairs break the broad silhouette without
-    // alpha sorting or a separate hair pass.
-    for (let i = 0; i < 55; i++) {
-      const u = (i + 0.5) / 55;
-      const dx = 0.83 * u,
-        curl = 0.164 * Math.sin(i * 3.213 + s),
-        height = 8.18 - u * 0.732 + 0.19 * Math.sin(i * 31.56);
-      const z = 1.01 - 0.324 * Math.cos(i * 5.3);
-      sweep(
-        "Hide",
-        bone,
-        [
-          [s * dx, 6.768, z],
-          [s * (dx + 0.06), 7.265, z - 0.184],
-          [s * (1.325 * dx + curl), height - 0.23, z - 0.393],
-          [s * (2.02 * dx + curl + 0.057), height - 0.195 * u, z - 0.574],
-          [
-            s * (2.194 * dx + curl + 0.144),
-            height + 0.197 - 0.516 * u,
-            z - 0.652,
-          ],
-        ],
-        [0.041, 0.035, 0.018, 0.012, 0.001],
-        i % 3 ? 0x534137 : 0x897159,
-        3,
-        9,
-      );
-    }
   }
   for (let i = 0; i < 3; i++) {
     const y = 6.28 - i * 0.086,
@@ -528,25 +520,162 @@ function visage({ add, oval, sweep, ring }) {
   }
 }
 
-function harness({ oval, sweep, ring, cuff, add }) {
+// Group loose flyaways around a darker core. Root vertices follow the
+// skull, while the tips trail the head through the attack and recovery.
+function mane({ joint, sweep }) {
+  const tips = joint("maneTips", "head", [0, 6.62, 0.75]);
+  function lock(path, radius, seed, tint) {
+    for (let strand = 0; strand < 4; strand++) {
+      const core = strand === 0;
+      const size = radius * (core ? 1 : 0.116 + 0.079 * strand);
+      const phase = seed + strand * 2.094;
+      const line = core
+        ? path
+        : path.map(([x, y, z], i) => {
+            const t = i / (path.length - 1);
+            const r = radius * (0.72 + (strand === 2 ? 1.82 : 0.65) * t);
+            return [
+              x + r * Math.sin(phase + 3.4 * t),
+              y + r * Math.cos(phase + 4.6 * t),
+              z + r * Math.cos(phase + 2.3 * t),
+            ];
+          });
+      const sides = core ? 6 : 3,
+        steps = core ? 15 : 11;
+      const g = sweep(
+        "Mane",
+        "head",
+        line,
+        [0.79 * size, size, 0.83 * size, 0.57 * size, 0.251 * size, 0.002],
+        tint,
+        sides,
+        steps,
+      );
+      const { color, skinIndex, skinWeight } = g.attributes;
+      const shade = [0.96, 1.42, 2.93, 2.01][strand];
+      for (let v = 0; v < color.count; v++) {
+        const t = Math.floor(v / (sides + 1)) / steps;
+        const weight = t * t * (core ? 0.78 : 1);
+        skinIndex.setY(v, tips.index);
+        skinWeight.setXY(v, 1 - weight, weight);
+        const light = shade * (0.71 + 0.89 * t);
+        color.setXYZ(
+          v,
+          color.getX(v) * light,
+          color.getY(v) * light,
+          color.getZ(v) * light,
+        );
+      }
+    }
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 30; i++) {
+      const u = ((i % 10) + 0.36) / 10,
+        layer = Math.floor(i / 10);
+      const wave = 0.197 * Math.sin(i * 4.31 + s);
+      const x = 0.82 * u,
+        z = 1.381 - 0.361 * layer - 0.258 * u;
+      const y = 8.109 - 0.534 * u + 0.248 * Math.cos(i * 7.83 + s);
+      const flare = 1.94 * x + 0.136 * layer;
+      const drift = 0.238 * (1 - u);
+      lock(
+        [
+          [s * x * 0.66, 6.635, z],
+          [s * (x * 0.839 + wave * 0.31), 7.098, z - 0.046],
+          [s * (x * 1.11 + wave) + drift * 0.43, y - 0.538, z - 0.195],
+          [
+            s * (flare * 0.729 + 0.102 - wave * 0.42) + drift,
+            y - 0.22,
+            z - 0.398,
+          ],
+          [s * (flare + 0.18 - wave * 0.44) + drift, y - 0.179 * u, z - 0.627],
+          [s * (flare + 0.201 + wave) + drift, y + 0.16 - 0.395 * u, z - 0.938],
+        ],
+        0.124 - 0.015 * layer,
+        i,
+        [0x79685a, 0x4c3d35, 0x937c68, 0x685343][i % 4],
+      );
+    }
+    for (let i = 0; i < 24; i++) {
+      const u = i / 24,
+        wave = Math.sin(i * 5.175 + s);
+      const start = 0.64 + 0.23 * u,
+        x = 1.079 + 0.857 * u + 0.109 * wave;
+      const z = 1.459 - 2.23 * u;
+      const end = 4.425 + 1.207 * u + 0.32 * Math.sin(i * 2.33);
+      lock(
+        [
+          [s * start, 6.609, z * 0.542 + 0.289],
+          [s * (0.919 + 0.159 * u), 6.244, z],
+          [s * (x * 0.874 + 0.142 * wave), 5.878, z + 0.066],
+          [s * x, 5.573 + 0.123 * wave, z - 0.074],
+          [s * (x - 0.069 + 0.106 * wave), end + 0.319, z - 0.242],
+          [s * (x + 0.082 * wave), end, z - 0.392],
+        ],
+        0.163,
+        i * 2.9,
+        [0x473628, 0x655144, 0x382825][i % 3],
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = 0.021 + 0.04 * i,
+        wave = 0.071 * Math.cos(i * 1.577 + s);
+      lock(
+        [
+          [s * x, 5.358, 1.858 - 0.247 * x],
+          [s * (x + 0.073), 5.176, 1.914 - 0.256 * x],
+          [s * (x + 0.025 + wave), 4.933 + 0.227 * x, 1.813],
+          [s * (x + 0.078 + wave), 4.671 + 0.492 * x + wave, 1.665],
+        ],
+        0.078,
+        i,
+        i % 2 ? 0x493329 : 0x674e3f,
+      );
+    }
+  }
+  const turn = new T.Quaternion(),
+    angles = new T.Euler();
+  let tilt = 0;
+  return (dt, t, state, impactIn) => {
+    const poised = state === "slam" && impactIn > 0;
+    tilt = T.MathUtils.damp(tilt, poised ? -0.21 : 0, 5, dt);
+    tips.bone.quaternion
+      .copy(tips.rest)
+      .multiply(
+        turn.setFromEuler(
+          angles.set(
+            tilt + 0.038 * Math.sin(t * 2.91),
+            0,
+            0.054 * Math.cos(t * 3.27),
+          ),
+        ),
+      );
+  };
+}
+
+function harness({ limb, oval, sweep, ring, cuff, add }) {
   for (const s of [-1, 1]) {
     const side = s > 0 ? "L" : "R";
     const arm = "upperarm" + side;
-    oval(
-      "Skin",
-      arm,
-      [1.26 * s, 5.31, 0.02],
-      [0.862, 0.791, 0.806],
-      0xffffff,
-      0.4 * s,
-    );
-    oval(
-      "Skin",
-      arm,
-      [s * 1.56, 4.79, 0.26],
-      [0.504, 0.674, 0.476],
-      0xffffff,
-      0.41 * s,
+    limb(
+      s,
+      ["clavicle" + side, arm, "forearm" + side, "hand" + side],
+      [s * 0.31, -1, 0.06],
+      [
+        [0.933, 5.965, -0.073, 0.19, 0.19, 0],
+        [1.119, 5.817, -0.05, 0.63, 0.62, 0.28],
+        [1.316, 5.539, 0.024, 0.814, 0.81, 0.71],
+        [1.396, 5.25, 0.066, 0.813, 0.789, 0.95],
+        [1.484, 4.965, 0.112, 0.698, 0.663, 1],
+        [1.547, 4.636, 0.132, 0.585, 0.59, 1],
+        [1.615, 4.464, 0.076, 0.528, 0.525, 1.17],
+        [1.65, 4.25, 0.032, 0.449, 0.463, 1.55],
+        [1.689, 4.081, 0.068, 0.479, 0.466, 1.89],
+        [1.779, 3.721, 0.206, 0.423, 0.4, 2],
+        [1.862, 3.325, 0.335, 0.344, 0.32, 2.12],
+        [1.91, 3.125, 0.44, 0.33, 0.298, 2.71],
+        [1.948, 2.95, 0.532, 0.264, 0.204, 3],
+      ],
     );
     oval(
       "Skin",
@@ -565,20 +694,23 @@ function harness({ oval, sweep, ring, cuff, add }) {
         0xffffff,
         0.16 * s,
       );
-    oval(
-      "Skin",
-      "thigh" + side,
-      [s * 0.856, 2.31, 0.287],
-      [0.488, 0.748, 0.445],
-      0xffffff,
-      0.25 * s,
-    );
-    oval(
-      "Skin",
-      "thigh" + side,
-      [s * 0.818, 1.69, 0.424],
-      [0.362, 0.396, 0.312],
-      0xffffff,
+    limb(
+      s,
+      ["hips", "thigh" + side, "shin" + side],
+      [0.09 * s, -1, 0.03],
+      [
+        [0.548, 3.276, -0.015, 0.352, 0.39, 0],
+        [0.65, 3.02, 0.059, 0.519, 0.583, 0.52],
+        [0.718, 2.727, 0.124, 0.59, 0.62, 0.88],
+        [0.784, 2.459, 0.185, 0.599, 0.602, 1],
+        [0.81, 2.182, 0.223, 0.551, 0.558, 1],
+        [0.827, 1.936, 0.262, 0.479, 0.492, 1.08],
+        [0.811, 1.697, 0.308, 0.44, 0.439, 1.43],
+        [0.796, 1.535, 0.226, 0.431, 0.427, 1.76],
+        [0.8, 1.313, 0.11, 0.454, 0.448, 1.97],
+        [0.815, 1.104, 0.075, 0.405, 0.406, 2],
+        [0.83, 0.871, 0.02, 0.343, 0.321, 2],
+      ],
     );
     // Vastus medialis and the long outer head frame a recessed patella.
     sweep(
@@ -614,6 +746,30 @@ function harness({ oval, sweep, ring, cuff, add }) {
       [0.234, 0.281, 0.16],
       0xffffff,
     );
+    // Shaggy fetlocks fan over the front seam of the split hoof.
+    for (let i = 0; i < 21; i++) {
+      const a = (i - 10) * 0.164;
+      const curl = 0.079 * Math.sin(i * 2.431 + s);
+      const at = (r, y, offset) => [
+        s * (0.83 + Math.sin(a + offset) * r),
+        y,
+        0.01 + Math.cos(a + offset) * r,
+      ];
+      sweep(
+        "Mane",
+        "shin" + side,
+        [
+          at(0.347, 0.882, 0),
+          at(0.413, 0.71, curl),
+          at(0.476, 0.549, curl * 1.7),
+          at(0.522, 0.347 + curl, curl),
+        ],
+        [0.057, 0.089, 0.071, 0.003],
+        i % 3 ? 0x4b3c30 : 0x735f4c,
+        5,
+        8,
+      );
+    }
     // Two weight-bearing toes flare onto the floor under the fetlock.
     for (const toe of [-1, 1]) {
       const hoof = new T.CylinderGeometry(0.162, 0.236, 0.53, 9)
@@ -649,20 +805,31 @@ function harness({ oval, sweep, ring, cuff, add }) {
     const hand = "hand" + side;
     // The lower left palm hangs open, the right fingers curl around the grip.
     for (let i = 0; i < 4; i++) {
-      const x = s * (1.749 + 0.148 * i);
-      const y = 2.75 + 0.038 * Math.abs(i - 1.5);
+      const x = s * (1.703 + 0.171 * i);
+      const y = 2.717 + 0.044 * Math.abs(i - 1.28);
       const end =
-        s > 0 ? [x - 0.17, y - 0.52, 0.756] : [x + 0.051, y - 0.14, 0.543];
+        s > 0
+          ? [
+              x - 0.185 + 0.026 * i,
+              y - 0.48 + 0.065 * Math.abs(i - 1),
+              0.61 - 0.059 * i,
+            ]
+          : [x + 0.051, y - 0.14, 0.543];
       sweep(
         "Skin",
         hand,
         [
-          [x, 3.014, 0.64],
+          [x, 3.133, 0.481],
+          [x, 2.963, 0.733],
           [x, y, 0.83],
-          [x, y - (s > 0 ? 0.303 : 0.101), 0.775],
+          [
+            x + (i - 1.5) * 0.042,
+            y - (s > 0 ? 0.275 - 0.012 * i : 0.101),
+            0.819 - 0.041 * i,
+          ],
           end,
         ],
-        [0.101, 0.123, 0.096, 0.049],
+        [0.073, 0.092, 0.115, 0.093, 0.061],
         0xffffff,
       );
       sweep(
@@ -671,7 +838,7 @@ function harness({ oval, sweep, ring, cuff, add }) {
         [
           end,
           [end[0] - 0.045 * s, end[1] - 0.078, end[2] - 0.046],
-          [end[0] - 0.081 * s, end[1] - 0.084, end[2] - 0.12],
+          [end[0] - 0.135 * s, end[1] - 0.064, end[2] - 0.168],
         ],
         [0.061, 0.045, 0.002],
         0x3f3028,
@@ -683,9 +850,10 @@ function harness({ oval, sweep, ring, cuff, add }) {
       [
         [s * 1.803, 3.115, 0.53],
         [s * 1.589, 2.971, 0.705],
-        [s * 1.52, 2.72, 0.747],
+        [s * (s > 0 ? 1.429 : 1.52), 2.776, 0.763],
+        [s * (s > 0 ? 1.473 : 1.55), 2.663, 0.69],
       ],
-      [0.171, 0.135, 0.046],
+      [0.171, 0.154, 0.119, 0.051],
       0xffffff,
     );
     const collar = [
@@ -779,7 +947,7 @@ function harness({ oval, sweep, ring, cuff, add }) {
 }
 // The second pair opens high behind the original arms. Motion is layered
 // on the chest so recoil, slumps and the death clip carry all four arms.
-function secondaryArms({ joint, oval, sweep, cuff, add }) {
+function secondaryArms({ limb, joint, oval, sweep, cuff, add }) {
   const pair = [];
   for (const s of [-1, 1]) {
     const side = s > 0 ? "L" : "R",
@@ -791,40 +959,23 @@ function secondaryArms({ joint, oval, sweep, cuff, add }) {
     const shoulder = joint(arm, "chest", socket),
       wrist = joint(fore, arm, elbow);
     pair.push({ s, shoulder, wrist });
-    oval(
-      "Skin",
-      arm,
-      [s * 1.375, 5.785, -0.526],
-      [0.815, 0.626, 0.676],
-      0xffffff,
-      -s * 0.13,
-    );
-    sweep(
-      "Skin",
-      arm,
-      [socket, [s * 1.9, 5.735, -0.639], elbow],
-      [0.497, 0.527, 0.444, 0.33],
-      0xffffff,
-      14,
-      14,
-    );
-    oval(
-      "Skin",
-      arm,
-      [s * 2.083, 5.72, -0.291],
-      [0.674, 0.401, 0.379],
-      0xffffff,
-      -s * 0.09,
-    );
-    oval("Skin", fore, elbow, [0.409, 0.39, 0.401]);
-    sweep(
-      "Skin",
-      fore,
-      [elbow, [s * 3.063, 5.45, -0.226], hand],
-      [0.357, 0.439, 0.343, 0.214],
-      0xffffff,
-      14,
-      12,
+    limb(
+      s,
+      ["chest", arm, fore],
+      [s, -0.103, 0.064],
+      [
+        [0.447, 5.679, -0.329, 0.267, 0.31, 0],
+        [0.967, 5.86, -0.465, 0.58, 0.691, 0.21],
+        [1.389, 5.88, -0.47, 0.695, 0.745, 0.72],
+        [1.791, 5.78, -0.393, 0.61, 0.664, 1],
+        [2.098, 5.725, -0.36, 0.524, 0.551, 1],
+        [2.41, 5.624, -0.402, 0.425, 0.448, 1.16],
+        [2.59, 5.607, -0.41, 0.367, 0.363, 1.5],
+        [2.87, 5.5, -0.33, 0.425, 0.437, 1.91],
+        [3.1, 5.45, -0.18, 0.426, 0.439, 2],
+        [3.62, 5.29, 0.15, 0.288, 0.28, 2],
+        [3.87, 5.231, 0.313, 0.17, 0.18, 2],
+      ],
     );
     cuff(
       fore,
@@ -881,23 +1032,34 @@ function secondaryArms({ joint, oval, sweep, cuff, add }) {
       gold,
     );
     for (let k = 0; k < 4; k++) {
-      const y = 0.201 - 0.127 * k;
-      oval(
+      const y = 0.213 - 0.143 * k;
+      const x = 0.29 * y;
+      const reach = 0.244 - 0.02 * Math.abs(k - 1);
+      sweep(
         "Skin",
         fore,
-        at(y * 0.32, y, 0.197),
-        [0.199, 0.082, 0.131],
+        [
+          at(x + 0.052, y, -0.113),
+          at(x + reach, y - 0.022, 0.037),
+          at(x + reach * 0.797, y - 0.033, 0.218),
+          at(x + 0.019, y + 0.013, 0.301),
+          at(x - 0.105, y + 0.009, 0.232),
+        ],
+        [0.087, 0.091, 0.098, 0.08, 0.053],
         0xffffff,
-        -s * 0.209,
       );
     }
-    oval(
+    sweep(
       "Skin",
       fore,
-      at(-0.17, 0.068, 0.217),
-      [0.112, 0.221, 0.112],
+      [
+        at(-0.173, -0.111, 0.033),
+        at(-0.226, 0.083, 0.19),
+        at(-0.121, 0.195, 0.277),
+        at(0.019, 0.127, 0.337),
+      ],
+      [0.143, 0.121, 0.094, 0.064],
       0xffffff,
-      s * 0.565,
     );
   }
   const turn = new T.Quaternion(),
@@ -941,7 +1103,11 @@ export function sculptAsura(root, mats) {
   const model = sculptor(root, mats);
   visage(model);
   harness(model);
-  const animate = secondaryArms(model);
+  const arms = secondaryArms(model);
+  const hair = mane(model);
   model.finish();
-  return animate;
+  return (dt, t, state, impactIn) => {
+    arms(dt, t, state, impactIn);
+    hair(dt, t, state, impactIn);
+  };
 }

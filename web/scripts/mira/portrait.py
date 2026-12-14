@@ -112,6 +112,6 @@ def paint_face(sheet):
         + 67 * ramp((d - 190) / 51)
     )
     edge += 44 * line(d - 241, 13) + 104 * ramp((d - 336) / 90) - 63 * line(d - 304, 38)
-    roots = ramp((edge - y + 5 * noise + 19) / 44)
+    roots = ramp((edge - y + 3 * noise + 1.7 * np.sin(x * 2.4 + y * 0.28) + 19) / 39)
     rgb += ([0.088, 0.064, 0.054] - rgb) * roots[..., None]
     sheet[2:710, 1586:2400, :3] = rgb

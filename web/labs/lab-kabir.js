@@ -4,6 +4,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createBlink } from "../src/player/kabir.js";
+import { createHeadMotion } from "../src/player/expression.js";
 import { dressPlayer } from "../src/player/wardrobe.js";
 
 /**
@@ -211,6 +212,7 @@ const root = kabir.scene;
 // Same garment shaders and body scale as the game (skip with ?raw).
 if (!P.has("raw")) dressPlayer(root);
 const blink = createBlink(root);
+const expression = P.has("expression") ? createHeadMotion(root) : null;
 let tris = 0;
 const mats = new Set();
 root.traverse((o) => {
@@ -287,8 +289,14 @@ renderer.setAnimationLoop(() => {
   // keep walking/running in place for inspection
   const hips = root.getObjectByName("Hips");
   if (hips && freeze === null && anim !== "idle") hips.position.z = 0;
-  blink(freeze ?? clock.elapsedTime);
+  if (expression)
+    expression.apply(
+      freeze ?? clock.elapsedTime,
+      Number(action?.getClip().name === "run"),
+    );
+  else blink(freeze ?? clock.elapsedTime);
   renderer.render(scene, camera);
+  expression?.restore();
 });
 window.__kabir = {
   ready: true,

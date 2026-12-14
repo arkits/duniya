@@ -73,6 +73,14 @@ test("Vritra's support hand stays on the trident throughout the storm cycle", as
   play("idle", 1);
   play("slam", CONFIG.waveTelegraph - 0.35);
   const raised = b.tridentTip();
+  // At full extension, the shaft and support hand must clear the chest.
+  const chest = b.root.getObjectByName("Cuirass");
+  const support = chest.worldToLocal(position(grips[1]));
+  assert.ok(support.z > 2.45, "hand in front of the breastplate");
+  const upper = b.root.children.find(
+    (m) => m.isSkinnedMesh && m.skeleton.bones.includes(wrist),
+  ).skeleton.bones[0];
+  assert.ok(upper.scale.y > 2.8, "support elbow keeps its reach");
   play("slam", 0.4);
   assert.ok(raised.y - b.tridentTip().y > 7);
   play("defeated", 4);

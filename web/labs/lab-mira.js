@@ -9,6 +9,7 @@ import { retargetClip } from "../src/player/retarget.js";
 import { dressPlayer } from "../src/player/wardrobe.js";
 import { createBraid } from "../src/player/gait.js";
 import { createBlink } from "../src/player/kabir.js";
+import { createHeadMotion } from "../src/player/expression.js";
 
 const params = new URLSearchParams(location.search);
 const renderer = new T.WebGLRenderer({
@@ -69,6 +70,7 @@ const clips = Object.fromEntries(
 );
 dressPlayer(body);
 const blink = createBlink(body);
+const expression = params.has("expression") ? createHeadMotion(body) : null;
 const braid = createBraid(body);
 let tris = 0;
 const mats = new Set();
@@ -178,7 +180,8 @@ renderer.setAnimationLoop(() => {
   clock.update();
   const dt = clock.getDelta();
   if (!paused) mixer.update(dt);
-  blink(mixer.time);
+  if (expression) expression.apply(mixer.time, Number(current === "run"));
+  else blink(mixer.time);
   const moving = current === "walk" || current === "run";
   braid(
     moving ? mixer.time / clips[current].duration : 0,
@@ -187,5 +190,6 @@ renderer.setAnimationLoop(() => {
   );
   controls.update();
   renderer.render(scene, camera);
+  expression?.restore();
   if (++frames === 3) window.__ready = true;
 });

@@ -74,7 +74,9 @@ def bake_skin(sheet):
         - 52 * line(d - 304, 39)
     )
     fade = 24 + 55 * smooth((d - 175) / 82)
-    roots = smooth((hairline - y + 14 + 5 * pores) / fade)
+    roots = smooth(
+        (hairline - y + 15 + 2.8 * pores + 1.2 * np.sin(2.6 * x + y * 0.35)) / fade
+    )
     tint([0.098, 0.073, 0.062], roots * (0.96 + 0.045 * pores))
     sheet[2:710, 1586:2400, :3] = diffuse
     bake_eyes(sheet, radius=1.12)

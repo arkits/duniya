@@ -77,12 +77,16 @@ function strands(shader) {
       void lightHair(IncidentLight light, vec3 p, vec3 n, vec3 v, vec3 coat,
           PhysicalMaterial surface, inout ReflectedLight result) {
         RE_Direct_Physical(light, p, n, v, coat, surface, result);
-        // A broad highlight perpendicular to the lock, following its
-        // tangent during head turns and the braid's animated swing.
-        float h = dot(normalize(vBitangent),normalize(light.direction + v));
-        float lobe = pow(saturate(1. - h*h), 10.);
-        result.directSpecular += light.color * lobe * saturate(.22 + dot(light.direction,n)) *
-          (.0016 + .14 * surface.diffuseColor);
+        // Offset the narrow cuticle glint from the broad, warm reflection
+        // inside the fibre. V follows growth even when the braid swings.
+        vec3 halfway = normalize(light.direction + v);
+        float h = dot(normalize(vBitangent),halfway);
+        float grain = saturate(surface.diffuseColor.r * 35.);
+        float offset = (.08 + .09 * grain) * saturate(dot(n,halfway));
+        float primary = pow(saturate(1. - (h - offset)*(h - offset)), 48.);
+        float secondary = pow(saturate(1. - (h + offset)*(h + offset)), 12.);
+        result.directSpecular += light.color * saturate(.20 + dot(light.direction,n)) *
+          (primary * (.002 + .019 * grain) + secondary * .18 * surface.diffuseColor);
       }
       #undef RE_Direct
       #define RE_Direct lightHair
@@ -101,7 +105,7 @@ function strands(shader) {
       vec3 grain = texture2D(map,hairUV).rgb;
       vec2 fineUV = vec2(596. + 236. * fract(uvPx.x / 63.),uvPx.y) / texels;
       vec3 fine = textureGrad(map,fineUV,dFdx(vMapUv)*vec2(3.75,1.),dFdy(vMapUv)*vec2(3.75,1.)).rgb;
-      diffuseColor.rgb *= mix(grain * .62 + fine * .38,vec3(.011,.009,.008),fade);
+      diffuseColor.rgb *= mix(grain * .63 + fine * .37,vec3(.009,.008,.007),fade);
     `,
     )
     .replace(

@@ -1,5 +1,14 @@
 import * as T from "three";
-import { ball, batch, mesh, patch, ring, sweep } from "./sculpt.js";
+import {
+  armSkin,
+  bendArm,
+  ball,
+  batch,
+  mesh,
+  patch,
+  ring,
+  sweep,
+} from "./sculpt.js";
 
 const { sin, cos, PI } = Math;
 const V = T.Vector3;
@@ -202,26 +211,14 @@ function lowerArms(model, skin, metals, sockets) {
   model.add(g);
   g.scale.setScalar(0.69);
   sockets.trident_tip = tip;
-  const up = new V(0, 1, 0);
   const chains = [-1, 1].map((s) => {
     const upper = new T.Group(),
       lower = new T.Group(),
       palm = new T.Group();
     model.add(upper, lower, palm);
-    for (const [part, r] of [
-      [upper, 0.052],
-      [lower, 0.042],
-    ]) {
-      const geo = patch(20, 22, (u, v) => {
-        const a = u * 2 * PI,
-          w = r * (0.74 + 0.39 * sin(PI * v) - 0.19 * v);
-        return [w * sin(a), 0.319 * (1 - v), w * cos(a)];
-      });
-      mesh(part, skin, geo);
-      ball(part, skin, 0, 0.319, 0, r * 0.8, r * 0.8, r * 0.8);
-    }
+    armSkin(model, skin, upper, lower, 0.05, 0.319, 0.319);
     cuff(lower, metals, new V(0, 0.15, 0), new V(0, 0.288, 0), 0.05);
-    cuff(upper, metals, new V(0, 0.093, 0), new V(0, 0.156, 0), 0.061);
+    cuff(upper, metals, new V(0, 0.163, 0), new V(0, 0.226, 0), 0.058);
     fingers(palm, skin, s, s < 0);
     return { s, upper, lower, palm };
   });
@@ -229,12 +226,6 @@ function lowerArms(model, skin, metals, sockets) {
     elbow = new V(),
     dir = new V(),
     bend = new V();
-  function segment(part, a, b) {
-    part.position.copy(a);
-    dir.subVectors(b, a);
-    part.scale.y = dir.length() / 0.319;
-    part.quaternion.setFromUnitVectors(up, dir.normalize());
-  }
   const joint = model.getObjectByName("chest_fx");
   return (t, lift, slam, fall) => {
     model.worldToLocal(joint.getWorldPosition(shoulder));
@@ -271,8 +262,7 @@ function lowerArms(model, skin, metals, sockets) {
         .projectOnPlane(dir)
         .normalize();
       elbow.copy(shoulder).lerp(p, 0.5).addScaledVector(bend, h);
-      segment(upper, elbow, shoulder);
-      segment(lower, elbow, p);
+      bendArm(upper, lower, shoulder, elbow, p, 0.319);
       shoulder.x -= s * 0.148;
     }
   };

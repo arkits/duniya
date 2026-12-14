@@ -20,7 +20,9 @@
 //   as moving, which tightens the clip and takes ~92% of the current frame.
 // - The current frame is resampled with a jitter-aware Gaussian, so pixels
 //   that drop their history do not wobble with the jitter.
-// - Catmull-Rom history sampling (high quality) keeps motion sharp.
+// - Keys-cubic history sampling (high quality): Catmull-Rom when still,
+//   sharper lobes in proportion to the fractional reprojection offset so
+//   slow pans do not soften through repeated resampling.
 import * as T from "three";
 import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
 import { createTemporalState } from "./taa-state.js";
@@ -43,19 +45,21 @@ vec3 clipBox(vec3 h,vec3 lo,vec3 hi){
 }
 
 #ifdef BICUBIC
-// Five-tap Catmull-Rom (corner taps dropped), from bilinear fetches.
-vec3 historyAt(vec2 uv){
-  vec2 pos=uv/pixel,c=floor(pos-.5)+.5,f=pos-c;
-  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
-  vec2 w12=w1+w2,t0=(c-1.)*pixel,t3=(c+2.)*pixel,t12=(c+w2/w12)*pixel;
-  float a=w12.x*w0.y,b=w0.x*w12.y,m=w12.x*w12.y,r=w3.x*w12.y,s=w12.x*w3.y;
-  vec3 h=texture2D(history,vec2(t12.x,t0.y)).rgb*a+texture2D(history,vec2(t0.x,t12.y)).rgb*b
+// Five-tap Keys cubic (corner taps dropped), from bilinear fetches. a=-.5
+// is Catmull-Rom; more negative a deepens the negative lobes, undoing the
+// low-pass a fractional-pixel resample adds each frame in motion.
+vec3 historyAt(vec2 uv,float a){
+  vec2 pos=uv/pixel,c=floor(pos-.5)+.5,f=pos-c,g=1.-f;
+  vec2 w0=a*f*g*g,w3=a*g*f*f,w12=1.-w0-w3,w2=g*g*((a+2.)*g-(a+3.))+1.;
+  vec2 t0=(c-1.)*pixel,t3=(c+2.)*pixel,t12=(c+w2/w12)*pixel;
+  float a0=w12.x*w0.y,b=w0.x*w12.y,m=w12.x*w12.y,r=w3.x*w12.y,s=w12.x*w3.y;
+  vec3 h=texture2D(history,vec2(t12.x,t0.y)).rgb*a0+texture2D(history,vec2(t0.x,t12.y)).rgb*b
     +texture2D(history,t12).rgb*m+texture2D(history,vec2(t3.x,t12.y)).rgb*r
     +texture2D(history,vec2(t12.x,t3.y)).rgb*s;
-  return max(h/(a+b+m+r+s),0.);
+  return max(h/(a0+b+m+r+s),0.);
 }
 #else
-vec3 historyAt(vec2 uv){return texture2D(history,uv).rgb;}
+vec3 historyAt(vec2 uv,float a){return texture2D(history,uv).rgb;}
 #endif
 
 void main(){
@@ -92,9 +96,16 @@ void main(){
   // A wins unless it clearly fails: on a road seen from a moving car the
   // depth under a fixed screen point barely changes, so B would also pass.
   bool useB=eA>.03&&eB<eA*.5;
-  vec3 hist=useB?hB.rgb:historyAt(puv);
   float err=useB?eB:eA;
-  float motion=useB?0.:length((puv-v)/pixel);
+  vec2 mv=useB?vec2(0.):(puv-v)/pixel;
+  float motion=length(mv);
+  // Subpixel-aware reconstruction: a resample at fractional offset f blurs
+  // by ~f(1-f) per axis and the blur compounds through the feedback loop.
+  // Sharpen the history kernel in proportion, once there is real motion;
+  // integer and zero offsets keep plain Catmull-Rom (thin static edges).
+  vec2 fr=fract(puv/pixel-.5);fr=fr*(1.-fr)*4.;
+  float a=-.5-.5*max(fr.x,fr.y)*smoothstep(.02,.25,motion);
+  vec3 hist=useB?hB.rgb:historyAt(puv,a);
 
   float conf=1.-smoothstep(.03,.15,err);
   // Independent motion across a nearly constant-depth surface (traffic,
@@ -113,7 +124,9 @@ void main(){
   // (resampling blur) and when the history is doubtful. Moving objects take
   // almost all of the current frame, which is already resampled to the
   // unjittered centre: sharp, and no trail of last frame's position.
-  float alpha=mix(.08,.2,clamp(motion/6.,0.,1.));
+  // The ramp saturates by 2px: slow pans are where the compounding
+  // resample blur shows most.
+  float alpha=mix(.08,.2,clamp(motion*.5,0.,1.));
   alpha=mix(.78,alpha,conf);
   float changed=abs(luma(cur)-luma(hist))-.65*sig.x;
   alpha=max(alpha,max(.6*smoothstep(.035,.18,changed),.92*moving));

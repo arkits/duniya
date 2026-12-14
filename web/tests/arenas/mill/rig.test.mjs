@@ -27,6 +27,37 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
   // attached bind mode used by the skinned meshes.
   boss.root.position.set(24000, 0, -1);
   const sculpt = boss.root.getObjectByName("Asura_Skin");
+  const mane = boss.root.getObjectByName("Asura_Mane");
+  const tips = boss.root.getObjectByName("maneTips");
+  assert.equal(tips.parent.name, "head");
+  // A rigid splice easily passes a hand-position check. Require vertices
+  // that actually span each bend, with a normalized pair of influences.
+  const blends = new Set();
+  for (const mesh of [sculpt, mane]) {
+    const { skinIndex, skinWeight } = mesh.geometry.attributes;
+    const names = mesh.skeleton.bones.map((b) => b.name);
+    for (let i = 0; i < skinIndex.count; i++) {
+      const x = skinWeight.getX(i),
+        y = skinWeight.getY(i);
+      assert.ok(x >= 0 && y >= 0 && Math.abs(x + y - 1) < 1e-6);
+      if (x > 0.15 && y > 0.15) {
+        blends.add(names[skinIndex.getX(i)] + "/" + names[skinIndex.getY(i)]);
+      }
+    }
+  }
+  assert.ok(blends.has("head/maneTips"));
+  for (const s of ["L", "R"]) {
+    for (const joint of [
+      "chest/crestArm" + s,
+      "crestArm" + s + "/crestForearm" + s,
+      "clavicle" + s + "/upperarm" + s,
+      "upperarm" + s + "/forearm" + s,
+      "forearm" + s + "/hand" + s,
+      "hips/thigh" + s,
+      "thigh" + s + "/shin" + s,
+    ])
+      assert.ok(blends.has(joint), joint);
+  }
   const { skinIndex, position } = sculpt.geometry.attributes;
   const arms = ["L", "R"].map((side) => {
     const arm = boss.root.getObjectByName("crestArm" + side);
@@ -71,8 +102,12 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
     return points;
   }
   const idle = pose("idle", 45);
+  const restingHair = tips.quaternion.clone();
   assert.ok(idle[0].x > 3.5 && idle[1].x < -3.5);
   const raised = pose("slam", 55, 0.65);
+  assert.ok(tips.quaternion.angleTo(restingHair) > 0.1);
+  pose("slam", 60, 0);
+  assert.ok(tips.quaternion.angleTo(restingHair) < 0.12);
   const fallen = pose("dead", 180);
   const reset = pose("idle", 120);
   for (const i of [0, 1]) {

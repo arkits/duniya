@@ -179,3 +179,14 @@ test("resolve shader drops history on independent motion", () => {
   assert.match(TAA_GLSL, /\.92\*moving/);
   assert.match(TAA_GLSL, /mix\(\.75,1\.25,conf\)\*\(1\.-\.4\*moving\)/);
 });
+
+test("history kernel sharpens only with subpixel motion", () => {
+  // Keys cubic with a=-.5 (Catmull-Rom) when still; deeper lobes scale with
+  // the fractional reprojection offset once the pixel moves.
+  assert.match(TAA_GLSL, /vec3 historyAt\(vec2 uv,float a\)/);
+  assert.match(TAA_GLSL, /fract\(puv\/pixel-\.5\)/);
+  assert.match(
+    TAA_GLSL,
+    /float a=-\.5-\.5\*max\(fr\.x,fr\.y\)\*smoothstep\(\.02,\.25,motion\)/,
+  );
+});

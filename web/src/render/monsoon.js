@@ -1,6 +1,10 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { clipHorizontalReflection } from "./reflection.js";
+import {
+  clipHorizontalReflection,
+  reflectionCache,
+  reflectionParallax,
+} from "./reflection.js";
 
 // One planar reflection shared by all the shallow patches in the road.
 export function wetAsphalt(scene, camera) {
@@ -23,6 +27,9 @@ export function wetAsphalt(scene, camera) {
  varying vec3 worldPoint;
  varying vec4 vUv;
  uniform sampler2D tDiffuse;
+ uniform sampler2D mirrorDepth;
+ uniform vec4 inverseDepth;
+ uniform vec4 mirrorOrigin;
  float hash(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){
  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -45,6 +52,11 @@ export function wetAsphalt(scene, camera) {
  float wet=smoothstep(.565,.657,depth);
  if(wet<.01) discard;
  vec2 uv=vUv.xy/vUv.w;
+ // Trace the new eye ray through the road into the cached depth image.
+ // Clamp to the plane at contact and to infinity for sky pixels.
+ float invZ=dot(inverseDepth,vec4(uv,texture2D(mirrorDepth,uv).x,1.));
+ float parallax=clamp(1.-vUv.w*invZ,0.,1.);
+ uv+=(uv*mirrorOrigin.w-mirrorOrigin.xy)*parallax/max(.1,vUv.w-mirrorOrigin.w);
  float pool=smoothstep(.64,.68,depth);
  uv.y+=((noise(p*14.)-.5)*.013+(grain-.5)*.006)*(1.-.7*pool);
  vec3 reflected=texture2D(tDiffuse,uv).rgb;
@@ -60,31 +72,28 @@ export function wetAsphalt(scene, camera) {
   sheet.material.transparent = true;
   sheet.material.depthWrite = false;
   sheet.renderOrder = -2;
-  // The texture matrix stays paired with its reflection, so a parked camera
-  // can reuse the previous view while traffic updates at a lower cadence.
-  // Refresh immediately on a pan, zoom, teleport or appreciable translation.
+  // Depth reprojection handles small translations between traffic updates.
+  // Limit reuse across large disocclusions and turns at the image edges.
+  const target = sheet.getRenderTarget();
+  target.depthTexture = new T.DepthTexture(target.width, target.height);
+  const offset = reflectionParallax();
+  Object.assign(sheet.material.uniforms, {
+    mirrorDepth: { value: target.depthTexture },
+    inverseDepth: { value: offset.inverseDepth },
+    mirrorOrigin: { value: offset.origin },
+  });
   const reflect = sheet.onBeforeRender;
-  const lastPosition = new T.Vector3();
-  const lastOrientation = new T.Quaternion();
-  let lastTime = -Infinity,
-    lastFov = 0,
-    lastAspect = 0;
+  const cache = reflectionCache({ height: 360, translationBudget: 9 });
   sheet.onBeforeRender = function (renderer, world, cam, ...args) {
     const now = performance.now();
-    if (
-      now - lastTime < 66 &&
-      cam.position.distanceToSquared(lastPosition) < 0.24 ** 2 &&
-      Math.abs(cam.quaternion.dot(lastOrientation)) > 0.99988 &&
-      Math.abs(cam.fov - lastFov) < 0.7 &&
-      cam.aspect === lastAspect
-    )
+    const view = sheet.getReflectionCamera(cam);
+    if (!cache.stale(cam, now)) {
+      offset.update(view, cam, sheet.position.y);
       return;
+    }
     reflect.call(this, renderer, world, cam, ...args);
-    lastTime = now;
-    lastPosition.copy(cam.position);
-    lastOrientation.copy(cam.quaternion);
-    lastFov = cam.fov;
-    lastAspect = cam.aspect;
+    offset.store(view);
+    cache.store(cam, now);
   };
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, world, cam, ...rest) {

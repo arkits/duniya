@@ -2,6 +2,7 @@ import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { dressPlayer } from "./wardrobe.js";
+import { createExpression } from "./expression.js";
 import { ridingHelmet } from "./helmet.js";
 import { BACKPACK } from "./rider-gear.js";
 
@@ -279,6 +280,18 @@ export function mountRider(model, pose = "bike") {
   }
   rider.name = "Rider";
   rider.add(body);
+  const expression = createExpression(body);
+  let elapsed = 0;
+  rider.userData.updateFace = (dt, speed, steer) => {
+    elapsed += dt;
+    // Follow the steering with the eyes while keeping the helmet aligned.
+    expression(
+      elapsed,
+      T.MathUtils.smoothstep(Math.abs(speed), 5, 27) * 0.62,
+      1,
+      T.MathUtils.clamp(steer * 2, -1, 1),
+    );
+  };
   if (helmet) {
     const helmetPos = at(bone("Head")).add(new V(0, 0.083, 0.033));
     helmet.position.copy(helmetPos);

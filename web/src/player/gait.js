@@ -1,10 +1,14 @@
 import { MathUtils } from "three";
-import { createBlink } from "./kabir.js";
+import { createHeadMotion } from "./expression.js";
 
 // The two Xbot stride clips begin on the same foot but run at different
 // rates. Sample both at one distance-based phase, including during fades.
 export function createGait(body, mixer, [idle, walk, run]) {
-  const blink = createBlink(body);
+  const face = createHeadMotion(body);
+  let effort = 0,
+    focus = 0,
+    turn = 0,
+    turnHeading = body.parent.rotation.y;
   const braid = createBraid(body);
   let phase = 0,
     move = 0,
@@ -14,7 +18,7 @@ export function createGait(body, mixer, [idle, walk, run]) {
     action.paused = true;
     action.play();
   }
-  return (dt, distance, airborne) => {
+  return (dt, distance, airborne, focused = false) => {
     const speed = dt > 0 ? distance / dt : 0;
     const stride = MathUtils.lerp(
       1.48,
@@ -39,8 +43,26 @@ export function createGait(body, mixer, [idle, walk, run]) {
     run.setEffectiveWeight(move * sprint);
     for (const action of [walk, run])
       action.time = phase * action.getClip().duration;
+    face.restore();
     mixer.update(dt);
-    blink(mixer.time);
+    effort = MathUtils.damp(effort, sprint, sprint > effort ? 3.4 : 0.76, dt);
+    const facing = body.parent.rotation.y;
+    const delta = facing - turnHeading;
+    turnHeading = facing;
+    const rate = dt > 0 ? Math.atan2(Math.sin(delta), Math.cos(delta)) / dt : 0;
+    turn = MathUtils.damp(
+      turn,
+      move * MathUtils.clamp(rate / 5, -1, 1),
+      16,
+      dt,
+    );
+    focus = MathUtils.damp(
+      focus,
+      focused || airborne ? 1 : move * 0.68,
+      15,
+      dt,
+    );
+    face.apply(mixer.time, effort, focus, turn);
     braid(phase, move, sprint);
   };
 }

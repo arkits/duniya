@@ -6,6 +6,10 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { retargetClip } from "../../src/player/retarget.js";
 import { createGait } from "../../src/player/gait.js";
+import {
+  createExpression,
+  createHeadMotion,
+} from "../../src/player/expression.js";
 import { createJump } from "../../src/player/jump.js";
 import { createBlink } from "../../src/player/kabir.js";
 import { fallRig } from "../../src/physics/ragdoll.js";
@@ -75,6 +79,105 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " keeps a glance from accumulating over a held pose", () => {
+    const body = clone(model.scene);
+    const head = body.getObjectByName("Head");
+    const face = createHeadMotion(body);
+    const pose = head.quaternion.clone();
+    face.apply(5.63);
+    const look = head.quaternion.clone();
+    assert.ok(look.angleTo(pose) > 0.05);
+    for (let i = 0; i < 120; i++) {
+      face.restore();
+      assert.ok(head.quaternion.equals(pose));
+      face.apply(5.63);
+      assert.ok(head.quaternion.equals(look));
+    }
+  });
+  test(
+    name + " looks before turning, and keeps the lids closed through a blink",
+    () => {
+      const a = clone(model.scene),
+        b = clone(model.scene);
+      const animate = createExpression(a);
+      createExpression(b);
+      const part = name === "kabir" ? "Kabir_Skin" : "Mira_Skin";
+      const face = a.getObjectByName(part),
+        other = b.getObjectByName(part);
+      const rate = name === "kabir" ? 1 : 0.937;
+      const weight = (key) =>
+        face.morphTargetInfluences[face.morphTargetDictionary[key]];
+      assert.equal(face.geometry, other.geometry);
+      assert.notEqual(
+        face.geometry,
+        model.scene.getObjectByName(part).geometry,
+      );
+      const { position, normal } = face.geometry.morphAttributes;
+      assert.equal(normal.length, position.length);
+      for (const attr of [...position, ...normal])
+        assert.ok(attr.array.every(Number.isFinite));
+      for (const key of ["gazeX", "gazeY"]) {
+        const delta = position[face.morphTargetDictionary[key]];
+        const sides = new Set();
+        const { position: p, uv } = face.geometry.attributes;
+        for (let i = 0; i < delta.count; i++) {
+          if (!delta.getX(i) && !delta.getY(i)) continue;
+          assert.ok(Math.abs(uv.getX(i) * 2048 - 1404) < 72);
+          assert.ok(Math.abs(uv.getY(i) * 1536 - 830) < 72);
+          sides.add(Math.sign(p.getX(i)));
+        }
+        assert.equal(sides.size, 2);
+      }
+      assert.equal(Math.abs(animate(4.95 / rate).yaw), 0);
+      const lead = weight("gazeX");
+      assert.ok(Math.abs(lead) > 0.8);
+      const turn = animate(5.35 / rate).yaw;
+      assert.ok(Math.abs(turn) > 0.12 && Math.sign(turn) === Math.sign(lead));
+      assert.ok(Math.abs(weight("gazeX")) < Math.abs(lead) * 0.5);
+      assert.equal(Math.abs(animate(5.35 / rate, 0, 1).yaw), 0);
+      animate(2.24 / rate, 1, 1, 0.9);
+      assert.equal(weight("blink"), 1);
+      assert.equal(Math.abs(weight("gazeX")), 0);
+      assert.equal(Math.abs(weight("gazeY")), 0);
+      assert.ok(other.morphTargetInfluences.every((w) => w === 0));
+    },
+  );
+  test(
+    name + " relaxes after a sprint and looks into a turn while riding",
+    () => {
+      const { root, advance } = player(model);
+      const part = name === "kabir" ? "Kabir_Skin" : "Mira_Skin";
+      const face = root.getObjectByName(part);
+      const weight = (key) =>
+        face.morphTargetInfluences[face.morphTargetDictionary[key]];
+      advance(6, 90);
+      assert.ok(weight("brow") > 0.68 && weight("breath") > 0.2);
+      if (name === "kabir") {
+        const hair = root.getObjectByName("Kabir_Hair");
+        const key = hair.morphTargetDictionary.breath;
+        assert.equal(hair.morphTargetInfluences[key], weight("breath"));
+        assert.ok(
+          hair.geometry.morphAttributes.position[key].array.some(
+            (x) => x < -0.002,
+          ),
+        );
+      }
+      advance(0, 5);
+      assert.ok(weight("brow") > 0.5);
+      advance(0, 250);
+      assert.ok(weight("brow") < 0.1 && weight("breath") < 0.16);
+      const rider = mountRider(model);
+      const mounted = rider.getObjectByName(part);
+      const head = rider.getObjectByName("Head");
+      const original = head.quaternion.clone();
+      const gaze = mounted.morphTargetDictionary.gazeX;
+      rider.userData.updateFace(1 / 60, 7, 0.35);
+      assert.ok(mounted.morphTargetInfluences[gaze] > 0.4);
+      rider.userData.updateFace(1 / 60, 7, -0.35);
+      assert.ok(mounted.morphTargetInfluences[gaze] < -0.4);
+      assert.ok(head.quaternion.equals(original));
+    },
+  );
   test(name + " holds both sidearms and restores the walking pose", () => {
     const { root, advance, pos } = player(model);
     root.rotation.y = Math.PI;
@@ -343,11 +446,13 @@ for (const name of ["kabir", "mira"]) {
         authored,
       );
       assert.equal(
-        get(a, "Hair").geometry,
-        model.scene.getObjectByName(prefix + "Hair").geometry,
+        get(a, "Hair").geometry.attributes.position,
+        model.scene.getObjectByName(prefix + "Hair").geometry.attributes
+          .position,
       );
       const jacket = get(a, "Cloth").geometry.attributes.position.array.slice();
       const b = player(model);
+      assert.equal(get(a, "Hair").geometry, get(b, "Hair").geometry);
       assert.deepEqual(
         get(b, "Cloth").geometry.attributes.position.array,
         jacket,

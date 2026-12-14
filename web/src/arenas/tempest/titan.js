@@ -2,7 +2,17 @@
 // The four original arm chains drive the pose. A fifth chain closes on the
 // long staff, so the two grips stay registered even at the bottom of a slam.
 import * as T from "three";
-import { mesh, ball, batch, ring, patch, sweep } from "../temple/sculpt.js";
+import {
+  armSkin,
+  bendArm,
+  hairSheen,
+  mesh,
+  ball,
+  batch,
+  ring,
+  patch,
+  sweep,
+} from "../temple/sculpt.js";
 import { glowTexture } from "../temple/textures.js";
 import { rng } from "./noise.js";
 import { relief } from "./materials.js";
@@ -55,6 +65,7 @@ function headpiece(parent, m, maps, U) {
   hair.color.set(0x777981);
   hair.emissive.set(0x75848f);
   wind(hair, U, 0.39);
+  hairSheen(hair, 0x50697b);
   const horn = relief(maps.hide, 0.12, 0.43, 0.36);
   horn.color.set(0x847684);
   const face = relief(maps.visage, 0.68, 0.03, 0.55);
@@ -158,16 +169,17 @@ function headpiece(parent, m, maps, U) {
     ring(parent, m.gold, s * 1.32, 0.54, 0.73, 0.235, 0.046, true);
     // Layered swept-back mane. Vary the curl and taper per lock.
     for (let i = 0; i < 43; i++) {
-      const h = rnd() * 2.26 + 0.07,
-        len = 1.77 + 1.71 * rnd(),
-        drop = (rnd() - 0.61) * 2,
-        phase = rnd() * 6.28;
-      const line = Array.from({ length: 8 }, (_, k) => {
-        const t = k / 7;
+      const tier = (i + rnd()) / 43;
+      const h = tier * 2.12 + 0.07,
+        len = 1.86 + 1.17 * rnd() + 0.33 * sin(tier * PI),
+        drop = 0.92 * tier - 0.47 + 0.94 * (rnd() - 0.5),
+        phase = tier * 9 + rnd() * 1.7 + s;
+      const line = Array.from({ length: 14 }, (_, k) => {
+        const t = k / 13;
         return [
           s * (0.6 + len * t),
-          h + drop * t + 0.197 * sin(phase + 11 * t),
-          0.1 + 0.39 * cos(phase) - 1.3 * t,
+          h + drop * t + (0.16 + 0.13 * t) * sin(phase + 11 * t),
+          0.1 + 0.45 * cos(phase + t * 3.1) - 1.3 * t,
         ];
       });
       locks(line, 0.075 + 0.185 * rnd());
@@ -187,15 +199,16 @@ function headpiece(parent, m, maps, U) {
     }
     for (let i = 0; i < 24; i++) {
       const x = 0.03 + rnd() * 1.15,
-        len = 1.48 + rnd() * 0.91 - x * 0.82;
+        len = 2.39 + rnd() * 0.93 - x * 1.46;
       locks(
         [
           [s * x, -0.19 + 0.51 * x, 1.24 - 0.4 * x * x],
-          [s * (x + 0.11), -0.62, 1.53 - 0.27 * x],
-          [s * (x - 0.09), -len * 0.73, 1.59 - 0.32 * x],
-          [s * (x * 0.74 + 0.11), -len, 1.35 + rnd() * 0.37],
+          [s * (x + 0.14), -0.62, 1.61 - 0.27 * x],
+          [s * (x - 0.06), -len * 0.62, 2.02 - 0.32 * x],
+          [s * (x * 0.77 + 0.17), -len * 0.81, 2.25 - 0.24 * x],
+          [s * (x * 0.48 + 0.06), -len, 2.37 + rnd() * 0.32],
         ],
-        0.116 + rnd() * 0.139,
+        0.145 + rnd() * 0.137,
       );
     }
     for (let i = 0; i < 9; i++)
@@ -328,58 +341,45 @@ function body(parent, m, maps, U) {
   return chest;
 }
 
-function segment(parent, m, lower, r) {
-  const g = group(parent, lower ? "Vambrace" : "Biceps");
-  ball(g, m.skin, 0, 0.51, 0, r * 0.84, 0.595, r * 0.84);
-  ball(g, m.skin, 0, 0.31, 0, r, 0.407, r * 0.97);
-  ball(
+function armChain(parent, m, r) {
+  const arm = group(parent, "Biceps");
+  const g = group(parent, "Vambrace");
+  armSkin(parent, m.skin, arm, g, 0.941, 3.25, 1);
+  // Tapered hammered bronze with a flared wrist and a chased diamond
+  // lattice. Build in arm space so the cuff follows the animated elbow.
+  const radius = (t) => r * (1.1 - 0.32 * t + 0.067 * cos(2 * PI * t));
+  const shell = (a, t, raise = 0) => {
+    const width = radius(t) + raise;
+    return [sin(a) * width, 0.445 + 0.469 * t, cos(a) * width];
+  };
+  mesh(
     g,
-    m.skin,
-    0,
-    lower ? 0.36 : 0.525,
-    r * 0.5,
-    0.63 * r,
-    lower ? 0.247 : 0.404,
-    0.578 * r,
+    m.metal,
+    patch(40, 14, (u, v) => shell(2 * PI * u, 1 - v)),
   );
-  ball(g, m.skin, 0, 0.96, 0, r * 0.68, 0.222, r * 0.67);
-  if (lower) {
-    // Tapered hammered bronze with a flared wrist and a chased diamond
-    // lattice. Build in arm space so the cuff follows the animated elbow.
-    const radius = (t) => r * (1.1 - 0.32 * t + 0.067 * cos(2 * PI * t));
-    const shell = (a, t, raise = 0) => {
-      const width = radius(t) + raise;
-      return [sin(a) * width, 0.445 + 0.469 * t, cos(a) * width];
-    };
-    mesh(
-      g,
-      m.metal,
-      patch(40, 14, (u, v) => shell(2 * PI * u, 1 - v)),
-    );
-    for (const t of [0, 0.075, 0.89, 1]) {
-      ring(g, m.gold, 0, 0.445 + 0.469 * t, 0, radius(t), 0.049).scale.y = 0.39;
+  for (const t of [0, 0.075, 0.89, 1]) {
+    ring(g, m.gold, 0, 0.445 + 0.469 * t, 0, radius(t), 0.049).scale.y = 0.39;
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (2 * PI * i) / 10;
+    for (const side of [-1, 1]) {
+      const ridge = patch(1, 10, (u, v) => {
+        const offset = ((1 - 2 * abs(0.5 - v)) * PI) / 10;
+        return shell(
+          a + side * offset + (u - 0.5) * 0.039,
+          0.85 - v * 0.724,
+          0.021,
+        );
+      });
+      mesh(g, m.gold, ridge);
     }
-    for (let i = 0; i < 10; i++) {
-      const a = (2 * PI * i) / 10;
-      for (const side of [-1, 1]) {
-        const ridge = patch(1, 10, (u, v) => {
-          const offset = ((1 - 2 * abs(0.5 - v)) * PI) / 10;
-          return shell(
-            a + side * offset + (u - 0.5) * 0.039,
-            0.85 - v * 0.724,
-            0.021,
-          );
-        });
-        mesh(g, m.gold, ridge);
-      }
-      const rivet = new T.OctahedronGeometry(0.113)
-        .scale(0.9, 0.34, 0.61)
-        .rotateY(a);
-      mesh(g, m.gold, rivet, ...shell(a, 0.5, 0.039));
-    }
+    const rivet = new T.OctahedronGeometry(0.113)
+      .scale(0.9, 0.34, 0.61)
+      .rotateY(a);
+    mesh(g, m.gold, rivet, ...shell(a, 0.5, 0.039));
   }
   batch(g);
-  return g;
+  return { arm, fore: g };
 }
 
 function grip(parent, m, y = 0) {
@@ -493,8 +493,7 @@ export function sculptTitan(root, maps, U, chargeSkin) {
         upper,
         summon,
         id,
-        arm: segment(root, m, false, 0.943),
-        fore: segment(root, m, true, 0.793),
+        ...armChain(root, m, 0.793),
       });
     }
   }
@@ -507,20 +506,13 @@ export function sculptTitan(root, maps, U, chargeSkin) {
   grip(trident, m);
   const second = grip(trident, m, -8.7);
   second.rotation.z = PI;
-  const aid = segment(root, m, false, 0.92),
-    wrist = segment(root, m, true, 0.81);
+  const { arm: aid, fore: wrist } = armChain(root, m, 0.81);
   wrist.name = "SupportWrist";
   const bones = {};
   root.traverse((o) => {
     if (o.isBone) bones[o.name] = o;
   });
   const p = (name) => root.worldToLocal(bones[name].getWorldPosition(new V()));
-  const link = (obj, a, b) => {
-    const axis = b.clone().sub(a);
-    obj.position.copy(a);
-    obj.scale.y = axis.length();
-    obj.quaternion.setFromUnitVectors(up, axis.normalize());
-  };
   const seeds = arms.filter((a) => a.upper).map((a) => a.summon.spark);
   return {
     trident,
@@ -569,6 +561,14 @@ export function sculptTitan(root, maps, U, chargeSkin) {
           shoulder.y += 0.87;
           elbow.add(new V(-0.32, 1.03, 0.18));
           hand.add(new V(-1.94, 1.37, 0.26));
+          // In the raised pose the original single-grip animation takes
+          // the shaft behind the chest. Carry it forward with both arms.
+          const sternum = new V(0, 4.8, 2.1)
+            .applyQuaternion(trunk.quaternion)
+            .add(hip);
+          const reach = Math.max(0, sternum.z + 1.04 - hand.z);
+          hand.z += reach;
+          elbow.z += 0.52 * reach;
           trident.position.copy(hand);
           const lift = T.MathUtils.clamp((hand.y - 3.24) * 0.135, -0.21, 0.8);
           trident.rotation.set(
@@ -582,12 +582,13 @@ export function sculptTitan(root, maps, U, chargeSkin) {
             .applyQuaternion(trident.quaternion)
             .add(hand);
           const a = p("arm_DL").add(new V(0.42, 1.07, 0.98));
-          const b = a
-            .clone()
-            .lerp(other, 0.55)
-            .add(new V(1.34, 0.11, -0.03));
-          link(aid, a, b);
-          link(wrist, b, other);
+          const line = other.clone().sub(a);
+          const bend = new V(1, -0.48, 0.67).projectOnPlane(line).normalize();
+          const height = Math.sqrt(
+            Math.max(0.24, 3.37 ** 2 - 0.25 * line.lengthSq()),
+          );
+          const b = a.clone().lerp(other, 0.5).addScaledVector(bend, height);
+          bendArm(aid, wrist, a, b, other, 1);
         } else {
           shoulder.y += 0.52;
           elbow.add(new V(1.18, 2.09, -0.4));
@@ -596,8 +597,7 @@ export function sculptTitan(root, maps, U, chargeSkin) {
           spear.rotation.z =
             -0.49 + 0.085 * sin(U.time.value * 2.54) + 0.075 * (hand.y - 2.79);
         }
-        link(arm, shoulder, elbow);
-        link(fore, elbow, hand);
+        bendArm(arm, fore, shoulder, elbow, hand, 1);
       }
     },
   };

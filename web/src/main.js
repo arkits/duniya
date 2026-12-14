@@ -156,7 +156,7 @@ const [
       track(
         loader.loadAsync(
           `/${n}.glb` +
-            (n === "kabir" ? "?v=8" : n === "motorbike" ? "?v=2" : ""),
+            (n === "kabir" ? "?v=9" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )
@@ -352,7 +352,7 @@ let alternate;
 async function changePlayer() {
   if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
-    const model = await loader.loadAsync("/mira.glb?v=3");
+    const model = await loader.loadAsync("/mira.glb?v=4");
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
@@ -1732,7 +1732,12 @@ function frame(now) {
           Math.cos(yaw + pi - player.root.rotation.y),
         ) *
         (1 - Math.exp(-12 * dt));
-    player.update(dt, distance, jump.airborne);
+    player.update(
+      dt,
+      distance,
+      jump.airborne,
+      firstPerson.on || sidearms.equipped || !!currentArena,
+    );
     jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
     // Run on out of a vault with the speed it carried.
     if (vault && !jump.vaulting)
@@ -1804,6 +1809,10 @@ function frame(now) {
     speed,
     foot: active ? null : { root: player.root },
   });
+  if (active?.userData.bike || active?.userData.auto)
+    active
+      .getObjectByName("Rider")
+      ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
   if (active?.userData.bike) {
     rideTime += dt;
     const st = active.userData.physics ?? {};

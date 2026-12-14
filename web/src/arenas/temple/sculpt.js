@@ -42,6 +42,127 @@ export function patch(cols, rows, point, projection) {
   return g;
 }
 
+// A single skin spans both links. Blend through the crook of the arm so a
+// flexed elbow can't separate or expose the open ends of two sleeves.
+export function armSkin(
+  parent,
+  material,
+  upper,
+  lower,
+  radius,
+  length,
+  linkLength,
+) {
+  const profile = new T.CatmullRomCurve3(
+    [
+      [0, -0.18],
+      [0.8, -0.09],
+      [1.1, 0.11],
+      [1.03, 0.26],
+      [0.93, 0.39],
+      [1.01, 0.57],
+      [0.86, 0.78],
+      [0.72, 0.94],
+      [0.76, 1.04],
+      [0.87, 1.23],
+      [0.79, 1.42],
+      [0.58, 1.78],
+      [0.51, 1.96],
+      [0, 2.07],
+    ].map(([x, y]) => new T.Vector3(x, y, 0)),
+  );
+  const geometry = patch(24, 52, (u, v) => {
+    const { x: width, y: t } = profile.getPoint(1 - v);
+    const a = u * Math.PI * 2;
+    // Separate deltoid and biceps lobes, taper into the elbow and wrist.
+    const bulge = (center, span) => Math.exp(-(((t - center) / span) ** 2));
+    const muscle =
+      0.19 * bulge(0.55, 0.23) -
+      0.12 * bulge(0.95, 0.12) +
+      0.08 * bulge(1.24, 0.19);
+    return [
+      radius * width * Math.sin(a),
+      t * length,
+      radius * width * (0.96 * Math.cos(a) + muscle),
+    ];
+  });
+  const p = geometry.attributes.position;
+  const indices = new T.Uint16BufferAttribute(new Uint16Array(p.count * 4), 4);
+  const weights = new T.Float32BufferAttribute(
+    new Float32Array(p.count * 4),
+    4,
+  );
+  for (let i = 0; i < p.count; i++) {
+    const w = T.MathUtils.smoothstep(p.getY(i) / length, 0.77, 1.23);
+    indices.setXY(i, 0, 1);
+    weights.setXY(i, 1 - w, w);
+  }
+  geometry.setAttribute("skinIndex", indices);
+  geometry.setAttribute("skinWeight", weights);
+  const skin = new T.SkinnedMesh(geometry, material);
+  skin.name = "ArmSkin";
+  const inverse = [0, 1].map((i) =>
+    new T.Matrix4()
+      .makeScale(1, linkLength / length, 1)
+      .setPosition(0, -i * linkLength, 0),
+  );
+  skin.bind(new T.Skeleton([upper, lower], inverse), new T.Matrix4());
+  skin.castShadow = skin.receiveShadow = true;
+  skin.frustumCulled = false;
+  parent.add(skin);
+}
+
+const axis = new T.Vector3(),
+  fore = new T.Vector3(),
+  up = new T.Vector3(0, 1, 0);
+// Transport the upper arm's roll through the bend. Aligning each link to
+// world up separately can twist the skin 180 degrees as the wrist drops.
+export function bendArm(upper, lower, shoulder, elbow, wrist, linkLength) {
+  axis.subVectors(elbow, shoulder);
+  fore.subVectors(wrist, elbow);
+  upper.position.copy(shoulder);
+  lower.position.copy(elbow);
+  upper.scale.y = axis.length() / linkLength;
+  lower.scale.y = fore.length() / linkLength;
+  upper.quaternion.setFromUnitVectors(up, axis.normalize());
+  lower.quaternion
+    .setFromUnitVectors(axis, fore.normalize())
+    .multiply(upper.quaternion);
+}
+
+// Sweep UVs run from root to tip and once around each lock. Break up the
+// specular band with fine fibres, fading the ridges below pixel resolution.
+export function hairSheen(material, tint) {
+  const wind = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + "-hair";
+  material.onBeforeCompile = (shader, renderer) => {
+    wind(shader, renderer);
+    shader.uniforms.hairTint = { value: new T.Color(tint) };
+    shader.vertexShader =
+      "varying vec2 vLock;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n vLock=uv;",
+      );
+    shader.fragmentShader =
+      "varying vec2 vLock; uniform vec3 hairTint;\n" +
+      shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `
+      #include <emissivemap_fragment>
+      float phase=vLock.y*43.982+1.15*sin(vLock.x*12.);
+      float fibres=.5+.5*sin(phase)*(1.-smoothstep(.5,3.,fwidth(phase)));
+      float grazing=1.-abs(dot(normalize(vViewPosition),normal));
+      float gloss=.22+.78*grazing*grazing;
+      float shine=gloss*(.4+.6*fibres)*(.33+.67*sin(3.14*vLock.x));
+      totalEmissiveRadiance+=hairTint*shine;
+      roughnessFactor=clamp(roughnessFactor+.19*(.5-fibres),.24,.54);
+      `,
+      );
+  };
+}
+
 export function sweep(parent, mat, points, radius, segments = 32, sides = 10) {
   const curve = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)));
   const g = new T.TubeGeometry(curve, segments, 1, sides, false);

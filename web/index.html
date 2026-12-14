@@ -628,6 +628,32 @@
         gap: 14px;
         opacity: 0.86;
       }
+      /* Stack the district and hints beside the map when a single row
+         would place the controls over the district name. */
+      @media (800px < width <= 1400px) {
+        #place {
+          bottom: 59px;
+        }
+        #keys {
+          left: calc(clamp(135px, 13vw, 191px) + 52px);
+          flex-wrap: wrap;
+          gap: 6px 12px;
+          white-space: nowrap;
+        }
+      }
+      @media (800px < width <= 1120px) {
+        #place {
+          bottom: 86px;
+        }
+        #keys {
+          font-size: 12px;
+        }
+        #keys:has(> :nth-child(10)) {
+          display: grid;
+          grid-template-columns: repeat(5, max-content);
+          column-gap: 2.2vw;
+        }
+      }
       #credits {
         top: auto;
         bottom: 3px;
