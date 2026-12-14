@@ -807,16 +807,17 @@ onblur = () => {
   drag = false;
 };
 renderer.domElement.addEventListener("wheel", (e) => {
-  if (active || firstPerson.on || e.ctrlKey || !e.deltaY) return;
+  if (e.ctrlKey || !e.deltaY) return;
   const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
-  chase.zoomBy((-e.deltaY * unit) / 500);
+  if (firstPerson.on) firstPerson.zoomBy((-e.deltaY * unit) / 500);
+  else if (!active) chase.zoomBy((-e.deltaY * unit) / 500);
 });
 onpointerdown = () => (drag = true);
 onpointerup = () => (drag = false);
 onpointermove = (e) => {
   if (drag) {
-    yaw -= e.movementX * 0.005;
-    pitch = clampPitch(pitch + e.movementY * 0.004);
+    yaw -= e.movementX * 0.005 * firstPerson.lookScale;
+    pitch = clampPitch(pitch + e.movementY * 0.004 * firstPerson.lookScale);
     lookTime = 1.2;
   }
 };
@@ -888,7 +889,7 @@ function hud(pos) {
           ]
         : []),
       ["Drag", "Look"],
-      ...(!active && !firstPerson.on ? [["Wheel", "Zoom"]] : []),
+      ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
       ...(!currentArena
         ? [["V", firstPerson.on ? "Third person" : "First person"]]
         : []),

@@ -11,6 +11,7 @@ import * as T from "three";
 
 const DURATION = 0.5; // seconds for a full move in or out
 const FP_FOV = 72; // vertical; the chase camera's ~50 feels zoomed in first person
+const ZOOM_FOV = 18; // fully zoomed in with the mouse wheel
 const ray = new T.Raycaster(),
   down = new T.Vector3();
 
@@ -72,7 +73,10 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 export function createFirstPerson(camera) {
   let on = false,
-    blend = 0;
+    blend = 0,
+    zoom = 0, // 0 = FP_FOV, 1 = ZOOM_FOV; eased toward desiredZoom
+    desiredZoom = 0;
+  const fpFov = () => FP_FOV + (ZOOM_FOV - FP_FOV) * zoom;
   const hidden = [],
     chasePos = new T.Vector3(),
     chaseQ = new T.Quaternion(),
@@ -133,10 +137,13 @@ export function createFirstPerson(camera) {
       1,
     );
     const t = ease(blend);
+    if (!on || !enabled) desiredZoom = 0;
+    zoom = T.MathUtils.damp(zoom, desiredZoom, 10, dt);
+    if (Math.abs(zoom - desiredZoom) < 1e-4) zoom = desiredZoom;
     camera.zoom =
       1 +
       (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) /
-        Math.tan(T.MathUtils.degToRad(FP_FOV / 2)) -
+        Math.tan(T.MathUtils.degToRad(fpFov() / 2)) -
         1) *
         t;
     camera.updateProjectionMatrix();
@@ -173,7 +180,16 @@ export function createFirstPerson(camera) {
     update,
     toggle() {
       on = !on;
+      if (!on) desiredZoom = 0;
       return on;
+    },
+    /** Mouse-wheel zoom while in first person; amount > 0 zooms in. */
+    zoomBy(amount) {
+      if (on) desiredZoom = T.MathUtils.clamp(desiredZoom + amount, 0, 1);
+    },
+    /** Mouse-look scale: slower aim while zoomed in, so the view stays steady. */
+    get lookScale() {
+      return 1 + (fpFov() / FP_FOV - 1) * ease(blend);
     },
     get on() {
       return on;
