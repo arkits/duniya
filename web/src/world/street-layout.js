@@ -202,6 +202,38 @@ export function cableSpans(avenues, blocksZ) {
   return spans;
 }
 
+// Match each shop scooter to a space along its kerb. Vehicles cannot
+// drive on the pavement. Face with left-hand traffic and keep the junctions,
+// starting taxi's departure lane and room to steer out of each bay clear.
+export function parkedScooters(frontage, cars) {
+  const slots = [];
+  for (const c of layoutFrontage(frontage).clutter) {
+    if (c.kind !== "scooter") continue;
+    const nx = Math.round(Math.sin(c.yaw)),
+      nz = Math.round(Math.cos(c.yaw));
+    const block = nx ? 84 : 72;
+    const along = nx ? c.z : c.x;
+    const start = Math.floor(along / block) * block;
+    const yaw = Math.atan2(-nz, nx);
+    const occupied = (x, z) =>
+      cars.some(
+        ({ position: p, userData: u }) =>
+          Math.hypot(x - p.x, z - p.z) < 3.25 + u.half,
+      ) || slots.some((p) => Math.hypot(x - p.x, z - p.z) < 3.8);
+    for (let i = 0; i < block * 2; i++) {
+      const at = along + (i % 2 ? 1 : -1) * Math.ceil(i / 2);
+      if (at < start + 13 || at > start + block - 13) continue;
+      const x = nx ? Math.round(c.x / 72) * 72 - nx * 6.8 : at;
+      const z = nz ? Math.round(c.z / 84) * 84 - nz * 6.8 : at;
+      if (Math.abs(x - 78.55) < 1 && z > -60 && z < 28) continue;
+      if (occupied(x, z)) continue;
+      slots.push({ x, z, yaw, seed: c.seed });
+      break;
+    }
+  }
+  return slots;
+}
+
 // Two-wheelers parked nose-out on the kerb edge of the pavement, in the gaps
 // between the lamp posts, trees and carts of the market avenues.
 export const BIKE_KERB = 8.62;

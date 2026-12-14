@@ -121,19 +121,48 @@ function backpack() {
   return g;
 }
 
-export function mountRider(model, textiles, auto = false) {
+// Contact points in the forward-facing character rig, before its half turn
+// into vehicle space. Left/right limbs mirror the first coordinate.
+const ridingPoses = {
+  bike: {
+    seat: [0, 0.896, -0.182],
+    lean: 0.36,
+    neck: -0.28,
+    foot: [0.211, 0.406, -0.129],
+    wrist: [0.289, 1.078, 0.283],
+  },
+  scooter: {
+    seat: [0, 0.896, -0.171],
+    lean: 0.225,
+    neck: -0.17,
+    foot: [0.126, 0.337, 0.036],
+    wrist: [0.289, 1.012, 0.232],
+  },
+  auto: {
+    seat: [0, 1.049, 0.24],
+    lean: 0.13,
+    neck: -0.09,
+    foot: [0.195, 0.66, 0.63],
+    wrist: [0.24, 1.19, 0.66],
+  },
+};
+
+export function mountRider(model, textiles, pose = "bike") {
+  const contacts = ridingPoses[pose];
+  const auto = pose === "auto",
+    scooter = pose === "scooter";
+  const arms = [];
   const body = clone(model.scene);
   dressPlayer(body, textiles);
   const bone = (n) => body.getObjectByName(n);
   const x = new V(1, 0, 0);
   const hips = bone("Hips");
-  body.position.copy(
-    new V(0, auto ? 1.049 : 0.896, auto ? 0.24 : -0.182).sub(at(hips)),
-  );
-  rotate(bone("Spine"), new Q().setFromAxisAngle(x, auto ? 0.13 : 0.36));
-  rotate(bone("Neck"), new Q().setFromAxisAngle(x, auto ? -0.09 : -0.28));
+  body.position.copy(new V(...contacts.seat).sub(at(hips)));
+  rotate(bone("Spine"), new Q().setFromAxisAngle(x, contacts.lean));
+  rotate(bone("Neck"), new Q().setFromAxisAngle(x, contacts.neck));
   for (const side of [-1, 1]) {
     const get = (n) => bone((side === 1 ? "Left" : "Right") + n);
+    const mirrored = ([x, y, z]) => new V(side * x, y, z);
     const boot = get("Foot"),
       hand = get("Hand");
     const footQ = boot.getWorldQuaternion(new Q());
@@ -141,28 +170,100 @@ export function mountRider(model, textiles, auto = false) {
       get("UpLeg"),
       get("Leg"),
       boot,
-      auto
-        ? new V(side * 0.195, 0.66, 0.63)
-        : new V(side * 0.211, 0.406, -0.129),
+      mirrored(contacts.foot),
       new V(side * 0.235, 0, 1),
     );
     rotate(boot, footQ.multiply(boot.getWorldQuaternion(new Q()).invert()));
-    limb(
-      get("Arm"),
-      get("ForeArm"),
-      hand,
-      auto ? new V(side * 0.24, 1.19, 0.66) : new V(side * 0.289, 1.078, 0.283),
-      new V(side * 0.55, -1, -0.33),
-    );
+    const wrist = mirrored(contacts.wrist);
+    const bend = new V(side * 0.55, -1, -0.33);
+    const arm = get("Arm"),
+      elbow = get("ForeArm");
+    limb(arm, elbow, hand, wrist, bend.clone());
     const finger = get("HandMiddle1");
-    if (!auto && finger) aim(hand, finger, new V(side * 0.289, 1.04, 0.393));
+    if (!auto && finger)
+      aim(
+        hand,
+        finger,
+        new V(side * 0.289, scooter ? 0.97 : 1.04, scooter ? 0.34 : 0.393),
+      );
+    if (scooter) {
+      // Curl the fingers down over the grips and back under the levers.
+      for (const f of ["Index", "Middle", "Ring", "Pinky"]) {
+        const [base, mid, tip] = [1, 2, 3].map((i) => get("Hand" + f + i));
+        if (!tip) continue;
+        aim(base, mid, at(base).add(new V(0, -1, 0.32)));
+        aim(mid, tip, at(mid).add(new V(0, -0.6, -1)));
+      }
+      const facing = new Q().setFromAxisAngle(new V(0, 1, 0), Math.PI);
+      arms.push({
+        arm,
+        elbow,
+        hand,
+        bend,
+        upperRest: arm.quaternion.clone(),
+        lowerRest: elbow.quaternion.clone(),
+        wrist: wrist.applyQuaternion(facing),
+        grip: facing.multiply(hand.getWorldQuaternion(new Q())),
+      });
+    }
   }
   const rider = new T.Group();
+  const helmet = auto ? null : ridingHelmet();
+  if (scooter) {
+    // The controls rotate with the fork. Keep both palms attached while
+    // the elbows bend independently, including at full steering lock.
+    const spine = bone("Spine"),
+      head = bone("Head");
+    const rest = spine.quaternion.clone();
+    const parent = spine.parent.getWorldQuaternion(new Q()).normalize();
+    const inverse = parent.clone().invert();
+    rider.userData.followFork = (fork) => {
+      // Bring the outside shoulder forward on tight turns. Apply the bend
+      // in the original rider frame so vehicle heading and lean cancel out.
+      const turn = fork.rotation.y;
+      const twist = new Q().setFromEuler(
+        new T.Euler(0.52 * Math.abs(turn), 0.55 * turn, 0, "YXZ"),
+      );
+      spine.quaternion
+        .copy(inverse)
+        .multiply(twist)
+        .multiply(parent)
+        .multiply(rest);
+      helmet.quaternion.copy(twist);
+      helmet.position
+        .set(0, 0.083, 0.033)
+        .applyQuaternion(twist)
+        .add(rider.worldToLocal(at(head)));
+      const facing = rider.getWorldQuaternion(new Q());
+      const steering = fork.getWorldQuaternion(new Q());
+      for (const {
+        arm,
+        elbow,
+        hand,
+        bend,
+        wrist,
+        grip,
+        upperRest,
+        lowerRest,
+      } of arms) {
+        // Start from the fitted pose each time to avoid accumulating error
+        // on rigs with non-uniform scale.
+        arm.quaternion.copy(upperRest);
+        elbow.quaternion.copy(lowerRest);
+        const target = fork.localToWorld(wrist.clone().sub(fork.position));
+        limb(arm, elbow, hand, target, bend.clone().applyQuaternion(facing));
+        hand.quaternion
+          .copy(elbow.getWorldQuaternion(new Q()).invert())
+          .multiply(steering)
+          .multiply(grip)
+          .normalize();
+      }
+    };
+  }
   rider.name = "Rider";
   rider.add(body);
   if (!auto) {
     const helmetPos = at(bone("Head")).add(new V(0, 0.083, 0.033));
-    const helmet = ridingHelmet();
     helmet.position.copy(helmetPos);
     const pack = backpack();
     // Rest the pack on the upper back, tilted with the riding lean, then let

@@ -9,6 +9,9 @@ import { createGait } from "../../src/player/gait.js";
 import { createJump } from "../../src/player/jump.js";
 import { createBlink } from "../../src/player/kabir.js";
 import { fallRig } from "../../src/physics/ragdoll.js";
+import { scooterModel } from "../../src/world/scooter.js";
+import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
+import { specFor, SPECS } from "../../src/vehicles/physics.js";
 import { mountRider } from "../../src/player/rider.js";
 import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.js";
 
@@ -71,11 +74,55 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " keeps hold of the scooter while steering and braking", () => {
+    const { scene } = scooterModel(null, textures[0]);
+    const rider = mountRider(model, textures, "scooter");
+    const animate = animateVehicle(scene);
+    const front = scene.getObjectByName("WheelFront");
+    const rear = scene.getObjectByName("WheelRear");
+    const fork = scene.getObjectByName("Fork");
+    const stand = scene.getObjectByName("Stand");
+    const lamp = scene.getObjectByName("TailLamp");
+    assert.equal(specFor(scene), SPECS.scooter);
+    assert.equal(
+      front.position.distanceTo(rear.position),
+      SPECS.scooter.wheelbase,
+    );
+    assert.ok(fork.position.equals(front.position));
+    scene.add(rider);
+    scene.position.set(5, 0, -7);
+    scene.rotation.set(0, 1.4, 0.15, "YXZ");
+    for (const steer of [-0.63, 0, 0.63]) {
+      scene.userData.physics = { steer };
+      for (let i = 0; i < 10; i++) animate(0.05, true);
+      assert.equal(stand.visible, false);
+      assert.ok(lamp.material.emissiveIntensity > 1);
+      for (const [side, sign] of [
+        ["Left", -1],
+        ["Right", 1],
+      ]) {
+        const hand = rider
+          .getObjectByName(side + "Hand")
+          .getWorldPosition(new T.Vector3());
+        const grip = fork.localToWorld(
+          new T.Vector3(sign * 0.289, 1.012, -0.232).sub(fork.position),
+        );
+        assert.ok(
+          hand.distanceTo(grip) < 0.02,
+          side + " wrist slipped off the bars",
+        );
+      }
+    }
+    assert.ok(front.rotation.x !== 0 && rear.rotation.x === front.rotation.x);
+    rider.removeFromParent();
+    animate(0.05, false);
+    assert.ok(stand.visible && lamp.material.emissiveIntensity < 1);
+  });
   test(
     name + " can use both riding positions without sharing a skeleton",
     () => {
       const bike = mountRider(model, textures),
-        auto = mountRider(model, textures, true);
+        auto = mountRider(model, textures, "auto");
       const hips = (r) => r.getObjectByName("Hips");
       assert.notEqual(hips(bike), hips(auto));
       assert.ok(hips(auto).getWorldPosition(new T.Vector3()).y > 1);

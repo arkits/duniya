@@ -27,12 +27,10 @@ export function massOf(o) {
   const radius = u.bike ? 0.413 : 0.935;
   let mass;
   if (u.parkedBus || half > 3) mass = 11500;
-  else if (u.bike)
-    mass = 230; // bike + rider
-  else if ((u.height ?? 0) > 2.4)
-    mass = 2600; // tempo
-  else if (half < 0.9)
-    mass = 420; // auto rickshaw + driver
+  else if (u.scooter) mass = 175; // step-through + rider
+  else if (u.bike) mass = 230; // bike + rider
+  else if ((u.height ?? 0) > 2.4) mass = 2600; // tempo
+  else if (half < 0.9) mass = 420; // auto rickshaw + driver
   else mass = 1150; // Premier, Omni, kaali-peeli
   const length = 2 * (half + radius),
     width = 2 * radius;

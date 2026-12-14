@@ -70,7 +70,18 @@ export function scooterMap() {
   return map;
 }
 
-export function parkedScooter() {
+export const scooterPaint = [0x519396, 0xe5d4af, 0xa82f22, 0x284964, 0x667861];
+
+// In static scenes the whole scooter batches by finish. The playable
+// version keeps each wheel, the steering assembly, lamp and stand separate.
+export function parkedScooter(moving = false) {
+  const front = [],
+    rear = [],
+    stand = [],
+    lamp = [],
+    fork = [],
+    nacelle = [];
+  let part = null;
   const enamel = [],
     trim = [],
     matte = [];
@@ -85,6 +96,10 @@ export function parkedScooter() {
     for (let i = 0; i < colors.count; i++)
       colors.setXYZ(i, tint.r, tint.g, tint.b);
     g.setAttribute("color", colors);
+    if (moving && part) {
+      (part === fork && c === paint ? nacelle : part).push(g);
+      return;
+    }
     const group =
       print || [tyre, rubber, leather].includes(c)
         ? matte
@@ -165,6 +180,7 @@ export function parkedScooter() {
 
   // Balloons on pressed rims with a polished bead, drum and five studs.
   for (const end of sides) {
+    part = end > 0 ? front : rear;
     const x = end * halfWheelbase;
     add(new T.TorusGeometry(174, 48, 8, 28).scale(1, 1, 1.08), tyre, x, axle);
     add(
@@ -196,6 +212,7 @@ export function parkedScooter() {
     }
   }
 
+  part = null;
   // Underfloor spine, floor runners and two-legged centre stand.
   form(
     paint,
@@ -212,8 +229,10 @@ export function parkedScooter() {
     for (const z of [57, 111, 163])
       rod(rubber, [-149, 238, s * z], [280, 238, s * z], 7);
     rod(chrome, [-228, 219, s * 190], [303, 219, s * 190], 7);
+    part = stand;
     rod(rubber, [-78, 192, 102 * s], [-137, 10, 148 * s], 13);
     box(tyre, -139, 8, 148 * s, 66, 16, 37);
+    part = null;
     rod(alloy, [-590, 222, s * 61], [-215, 211, s * 61], 29);
   }
 
@@ -318,7 +337,9 @@ export function parkedScooter() {
   }
   rod(chrome, [-859, 786, -119], [-859, 786, 119], 11);
   box(rubber, -802, 610, 0, 64, 95, 177);
+  part = lamp;
   oval(red, -841, 614, 0, 35, 47, 82);
+  part = null;
   box(rubber, -857, 451, 0, 25, 156, 212);
   const plate = new T.PlaneGeometry(194, 125).rotateY(-PI / 2);
   add(plate, 0xffffff, -872, 454, 0, (_x, y, z) => [
@@ -354,6 +375,7 @@ export function parkedScooter() {
     }
     oval(chrome, 433, 741, 162 * s, 24, 56, 33);
     oval(amber, 448, 741, 162 * s, 19, 49, 27);
+    part = fork;
     rod(alloy, [580, 222, s * 67], [428, 649, s * 67], 19);
     rod(chrome, [580, 222, s * 67], [527, 366, s * 67], 26);
     add(
@@ -363,6 +385,7 @@ export function parkedScooter() {
       222,
       s * 70,
     );
+    part = null;
   }
   form(
     paint,
@@ -379,6 +402,7 @@ export function parkedScooter() {
   );
   box(rubber, 492, 633, 0, 10, 121, 64);
   for (let i = 0; i < 6; i++) box(chrome, 498, 587 + i * 18, 0, 8, 6, 59);
+  part = fork;
   // The fender clears the full tyre, with a longer trailing skirt.
   form(
     paint,
@@ -438,9 +462,88 @@ export function parkedScooter() {
     geometry.name = name;
     return geometry;
   }
-  return {
+  const body = {
     enamel: merge(enamel, "Scooter body"),
     trim: merge(trim, "Scooter trim"),
     matte: merge(matte, "Scooter wheels and upholstery"),
   };
+  if (!moving) return body;
+  return {
+    ...body,
+    front: merge(front, "WheelFront"),
+    rear: merge(rear, "WheelRear"),
+    fork: merge(fork, "Steering hardware"),
+    nacelle: merge(nacelle, "Steering paint"),
+    stand: merge(stand, "Stand"),
+    lamp: merge(lamp, "TailLamp"),
+  };
+}
+
+// Convert the model's +X nose to the vehicle system's -Z. Wheel spin and
+// fork rotation happen about the axles, never about the centre of the body.
+export function scooterModel(reflection, upholstery = scooterMap()) {
+  const parts = parkedScooter(true);
+  const scene = new T.Group();
+  Object.assign(scene.userData, {
+    bike: true,
+    scooter: true,
+    half: 0.48,
+    halfWidth: 0.37,
+    height: 1.78,
+  });
+  const enamel = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.29,
+    metalness: 0.25,
+    envMap: reflection,
+  });
+  const trim = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.35,
+    metalness: 0.46,
+    envMap: reflection,
+  });
+  const matte = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.78,
+    map: upholstery,
+  });
+  const lamp = new T.MeshStandardMaterial({
+    vertexColors: true,
+    name: "a71512",
+  });
+  const mesh = (geo, material, parent = scene) => {
+    const m = new T.Mesh(geo.rotateY(PI / 2), material);
+    m.name = geo.name;
+    parent.add(m);
+    return m;
+  };
+  mesh(parts.enamel, enamel);
+  mesh(parts.trim, trim);
+  mesh(parts.matte, matte);
+  mesh(parts.stand, trim);
+  mesh(parts.lamp, lamp);
+  const fork = new T.Group();
+  fork.name = "Fork";
+  scene.add(fork);
+  mesh(parts.fork, trim, fork);
+  mesh(parts.nacelle, enamel, fork);
+  const radius = axle / 1000;
+  const wheel = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.56,
+    metalness: 0.17,
+  });
+  for (const [geo, offset] of [
+    [parts.front, wheelOffsets[1]],
+    [parts.rear, wheelOffsets[0]],
+  ]) {
+    const m = mesh(geo, wheel);
+    m.position.set(0, radius, -offset);
+    geo.translate(0, -radius, offset);
+  }
+  fork.position.set(0, radius, -wheelOffsets[1]);
+  for (const m of fork.children)
+    m.geometry.translate(0, -radius, wheelOffsets[1]);
+  return { scene };
 }

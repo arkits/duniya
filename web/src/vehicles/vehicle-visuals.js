@@ -150,6 +150,11 @@ export function animateVehicle(root) {
   const wheels = [],
     lights = [];
   const fork = root.getObjectByName("Fork");
+  const stand = root.userData.scooter && root.getObjectByName("Stand");
+  const wheelbase = fork ? -2 * fork.position.z : 2.4;
+  const axis = root.userData.scooter
+    ? new T.Vector3(0, 0.755, 0.203).normalize()
+    : steeringAxis;
   let forkAngle = 0;
   if (fork) fork.rotation.order = "YZX";
   root.traverse((o) => {
@@ -173,10 +178,11 @@ export function animateVehicle(root) {
     last.copy(root.position);
     heading = root.rotation.y;
     if (!root.visible) return;
+
     const angle =
       Math.abs(distance) > 0.001
         ? T.MathUtils.clamp(
-            Math.atan(((fork ? 1.35 : 2.4) * Math.sin(turn)) / distance),
+            Math.atan((wheelbase * Math.sin(turn)) / distance),
             -0.55,
             0.55,
           )
@@ -184,7 +190,12 @@ export function animateVehicle(root) {
     const steer = root.userData.physics?.steer ?? angle;
     if (fork) {
       forkAngle = T.MathUtils.damp(forkAngle, steer, 13, dt);
-      fork.quaternion.setFromAxisAngle(steeringAxis, forkAngle);
+      fork.quaternion.setFromAxisAngle(axis, forkAngle);
+      if (stand) {
+        const rider = root.getObjectByName("Rider");
+        stand.visible = !rider && Math.abs(distance) < 0.001;
+        rider?.userData.followFork?.(fork);
+      }
     }
     for (const wheel of wheels) {
       wheel.rotation.x -= distance / wheel.position.y;

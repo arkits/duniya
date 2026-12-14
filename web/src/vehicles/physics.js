@@ -75,6 +75,24 @@ export const SPECS = {
     grip: 0.91,
     slipRecovery: 9,
   },
+  scooter: {
+    accel: 5.6,
+    top: 23,
+    reverseAccel: 1.45,
+    reverseTop: 1.8,
+    brake: 7.5,
+    hardBrake: 9.4,
+    engineBrake: 1.2,
+    rolling: 0.23,
+    aero: 0.0026,
+    wheelbase: 1.16,
+    maxSteer: 0.63,
+    steerSpeed: 6,
+    steerRate: 3.25,
+    steerReturn: 5,
+    grip: 0.83,
+    slipRecovery: 8,
+  },
   rickshaw: {
     accel: 5.4,
     top: 19.5, // ~70 km/h
@@ -96,11 +114,13 @@ export const SPECS = {
 };
 
 export const specFor = (car) =>
-  car.userData?.bike
-    ? SPECS.bike
-    : (car.userData?.half ?? 1.19) < 0.9
-      ? SPECS.rickshaw
-      : SPECS.taxi;
+  car.userData?.scooter
+    ? SPECS.scooter
+    : car.userData?.bike
+      ? SPECS.bike
+      : (car.userData?.half ?? 1.19) < 0.9
+        ? SPECS.rickshaw
+        : SPECS.taxi;
 
 const has = (keys, ...codes) => codes.some((c) => keys.has(c));
 const toward = (v, target, step) =>

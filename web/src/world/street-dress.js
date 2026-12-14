@@ -1,5 +1,10 @@
 import * as T from "three";
-import { parkedScooter, scooterMap, wheelOffsets } from "./scooter.js";
+import {
+  parkedScooter,
+  scooterMap,
+  scooterPaint,
+  wheelOffsets,
+} from "./scooter.js";
 import {
   ADS,
   BLADES,
@@ -449,13 +454,13 @@ export function streetDress({
     );
   }
   const palette = [0x8e2a22, 0x2a4f7c, 0xb38f2c, 0x35603e, 0xb9b5aa];
-  const scooter = parkedScooter();
+  const scooter = staticBikes && parkedScooter();
   const finish = (roughness, metalness) =>
     new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
   const enamel = finish(0.29, 0.25),
     brightwork = finish(0.31, 0.55),
     upholstery = finish(0.78, 0.02);
-  upholstery.map = scooterMap();
+  if (scooter) upholstery.map = scooterMap();
   for (const c of clutter) {
     const s = Math.sin(c.yaw),
       k = Math.cos(c.yaw);
@@ -579,9 +584,8 @@ export function streetDress({
         break;
       }
       case "scooter": {
-        const tint = [0x519396, 0xe5d4af, 0xa82f22, 0x284964, 0x667861][
-          c.seed % 5
-        ];
+        if (!scooter) break;
+        const tint = scooterPaint[c.seed % scooterPaint.length];
         const place = (geo, mat, color) =>
           put(geo, mat, color, c.x, 0.11, c.z, 1, 1, 1, c.yaw);
         place(scooter.enamel, enamel, tint);

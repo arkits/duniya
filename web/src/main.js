@@ -47,9 +47,14 @@ import {
 import { dressPatrol } from "./vehicles/bridge-livery.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
-import { parkedBikes, BIKE_KERB } from "./world/street-layout.js";
+import { scooterModel, scooterPaint } from "./world/scooter.js";
+import {
+  parkedBikes,
+  parkedScooters,
+  BIKE_KERB,
+} from "./world/street-layout.js";
 import { repair } from "./vehicles/damage.js";
-import { drive } from "./vehicles/physics.js";
+import { drive, specFor } from "./vehicles/physics.js";
 import { createPhysics } from "./physics/solver.js";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
 import { stage, track, finishLoading } from "./loading.js";
@@ -60,6 +65,7 @@ import { clone } from "three/addons/utils/SkeletonUtils.js";
 import {
   world,
   blocks,
+  frontage,
   roads,
   canMove,
   shadow,
@@ -396,6 +402,9 @@ function clearFootpath(x, z, radius = 0.28) {
   return canMove({ x, z }, radius) && !solidAt(x, z, radius);
 }
 const visuals = new Map();
+const scooter = scooterModel(
+  bike.scene.getObjectByName("Enamel").material.envMap,
+);
 const bikeStart = { x: -240, z: 4.48, yaw: pi / 2 };
 let fleetIndex = 0,
   smallIndex = 0,
@@ -469,7 +478,12 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
     }
   });
   root.add(
-    shadow(motorcycle ? 1.28 : 2.93, motorcycle ? 3.38 : small ? 4.45 : 6.35),
+    root.userData.scooter
+      ? shadow(1.05, 2.38)
+      : shadow(
+          motorcycle ? 1.28 : 2.93,
+          motorcycle ? 3.38 : small ? 4.45 : 6.35,
+        ),
   );
   for (const wheel of root.children.filter((o) => o.name.startsWith("Wheel"))) {
     const contact = shadow(0.58, 0.85);
@@ -477,7 +491,7 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
     contact.position.z = wheel.position.z;
     root.add(contact);
   }
-  root.userData.half = small ? 0.65 : 1.19;
+  root.userData.half ??= small ? 0.65 : 1.19;
   root.position.set(x, 0.015, z);
   root.rotation.y = angle;
   scene.add(root);
@@ -536,10 +550,14 @@ const motorcycle = vehicle(
 cars.push(motorcycle);
 const riders = new Map();
 function attachRider(car) {
-  const auto = !!car.userData.auto;
-  const key = player.root.name + (auto ? "Auto" : "Bike");
+  const pose = car.userData.scooter
+    ? "scooter"
+    : car.userData.auto
+      ? "auto"
+      : "bike";
+  const key = player.root.name + pose;
   if (!riders.has(key))
-    riders.set(key, mountRider(player.model, textiles, auto));
+    riders.set(key, mountRider(player.model, textiles, pose));
   car.add(riders.get(key));
 }
 function dismount() {
@@ -560,6 +578,18 @@ coach.traverse((o) => {
 coach.add(shadow(3.94, 13));
 scene.add(coach);
 cars.push(coach);
+const scooterFinishes = scooterPaint.map((tint) => {
+  const paint = scooter.scene.getObjectByName("Scooter body").material.clone();
+  paint.color.setHex(tint);
+  return paint;
+});
+for (const { x, z, yaw, seed } of parkedScooters(frontage, cars)) {
+  const car = vehicle(x, z, yaw, true, scooter);
+  const paint = scooterFinishes[seed % scooterFinishes.length];
+  car.getObjectByName("Scooter body").material = paint;
+  car.getObjectByName("Steering paint").material = paint;
+  cars.push(car);
+}
 let throughIndex = 0;
 function throughVehicle(x, z, angle, small) {
   if (small && (x < -7 || smallIndex++ % 3 !== 1))
@@ -1182,7 +1212,9 @@ function hud(pos) {
             ? "Pull off the rider"
             : "Steal vehicle"
           : nearest.userData.bike
-            ? "Ride motorcycle"
+            ? nearest.userData.scooter
+              ? "Ride scooter"
+              : "Ride motorcycle"
             : nearest.userData.auto
               ? "Drive auto-rickshaw"
               : "Enter vehicle")
@@ -1303,7 +1335,8 @@ function frame(now) {
     settle(active);
     if (active?.userData.bike) {
       const lateral =
-        (speed * speed * Math.tan(active.userData.physics.steer)) / 1.35;
+        (speed * speed * Math.tan(active.userData.physics.steer)) /
+        specFor(active).wheelbase;
       active.rotation.z = T.MathUtils.damp(
         active.rotation.z,
         Math.atan(lateral / 9.81) * 0.47,
