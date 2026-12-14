@@ -43,7 +43,16 @@ const { waterfront } = await import("../../web/src/world/coast.js");
 const { groundHeight, solidAt } = await import("../../web/src/world/grounding.js");
 
 const scene = new T.Scene();
-await world(scene, architecture());
+// Fort uses native Nanite trees. Capture the planting sites before batching.
+const trees = [];
+await world(scene, architecture(), {
+  plantTrees(sites) {
+    for (const { x, z, size } of sites)
+      trees.push([-100 * z, 100 * x, size / 8.6]);
+  },
+});
+// Three per side on four blocks, less the open shopfront at spawn.
+if (trees.length !== 23) throw Error("Market tree anchors changed");
 console.log("Fort streets", fitJunctions(scene, posts));
 addFortLeaves(scene);
 const sites = {
@@ -183,49 +192,6 @@ for (const [type, name] of [
   scene.add(template);
 }
 scene.updateMatrixWorld(true);
-// Each market tree used three intersecting image planes. Keep the original
-// anchor and the size of the first plane for the native Nanite instance.
-const trees = new Map();
-const treeKey = (x, z) => x.toFixed(2) + ":" + z.toFixed(2);
-scene.traverse((o) => {
-  if (!o.isInstancedMesh || sources.get(o.material.map?.image) !== "/tree.png")
-    return;
-  const transform = new T.Matrix4();
-  for (let i = 0; i < o.count; i++) {
-    o.getMatrixAt(i, transform);
-    const m = transform.elements,
-      key = treeKey(m[12], m[14]);
-    if (!trees.has(key))
-      trees.set(key, [-100 * m[14], 100 * m[12], Math.hypot(m[0], m[2]) / 8.6]);
-  }
-  o.visible = false;
-});
-if (trees.size !== 24) throw Error("Market tree anchors changed");
-// The cylinder batches also contain utility poles. Only omit the matching trunks.
-scene.traverse((o) => {
-  if (
-    !o.isInstancedMesh ||
-    o.geometry.type !== "CylinderGeometry" ||
-    !o.instanceColor
-  )
-    return;
-  const transform = new T.Matrix4(),
-    rgb = new T.Color();
-  let n = 0;
-  for (let i = 0; i < o.count; i++) {
-    o.getMatrixAt(i, transform);
-    o.getColorAt(i, rgb);
-    const m = transform.elements;
-    if (rgb.getHex() === 0x534434 && trees.has(treeKey(m[12], m[14]))) continue;
-    if (n !== i) {
-      o.setMatrixAt(n, transform);
-      o.setColorAt(n, rgb);
-    }
-    n++;
-  }
-  o.count = n;
-  if (!n) o.visible = false;
-});
 dressFort(scene, sources);
 scene.updateMatrixWorld(true);
 const meshes = [];
@@ -331,7 +297,7 @@ function finish(o) {
   if (m.isMeshBasicMaterial && !m.map && o.isInstancedMesh) return 7;
   if (o.name.startsWith("gateway-") || m === sites.sealink.materials.concrete)
     return 8;
-  if (path === "/frond.png" || path === "/tree.png") return 9;
+  if (path === "/frond.png" || path === "/sprays.png") return 9;
   return 0;
 }
 const chunks = [];
@@ -360,8 +326,8 @@ const instance = new T.Matrix4(),
 const tint = new T.Color(),
   color = new T.Color();
 ints(...detail);
-ints(trees.size);
-for (const data of trees.values()) floats(...data);
+ints(trees.length);
+for (const data of trees) floats(...data);
 ints(layout.lights.length);
 for (const [x, y, z, r, red, green, blue] of layout.lights) {
   floats(-z * 100, x * 100, y * 100, r * 100, red, green, blue);

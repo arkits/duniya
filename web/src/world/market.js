@@ -1,16 +1,15 @@
 import * as T from "three";
+import { treeGeometry, treeMaterials } from "./trees.js";
 const V = T.Vector3,
   pi = Math.PI;
 export async function marketMaterials(loader, atlas) {
-  const [fort, market, stone, tree, poster] = await Promise.all(
-    ["fort.jpg", "market.jpg", "stone.jpg", "tree.png", "poster.jpg"].map(
-      async (f) => {
-        const t = await loader.loadAsync("/" + f);
-        t.colorSpace = T.SRGBColorSpace;
-        t.anisotropy = 8;
-        return t;
-      },
-    ),
+  const [fort, market, stone, poster] = await Promise.all(
+    ["fort.jpg", "market.jpg", "stone.jpg", "poster.jpg"].map(async (f) => {
+      const t = await loader.loadAsync("/" + f);
+      t.colorSpace = T.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    }),
   );
   stone.wrapS = stone.wrapT = T.RepeatWrapping;
   stone.repeat.set(14, 17);
@@ -22,21 +21,29 @@ export async function marketMaterials(loader, atlas) {
       bumpMap: stone,
       bumpScale: 0.024,
     }),
-    tree: new T.MeshStandardMaterial({
-      map: tree,
-      alphaTest: 0.42,
-      side: T.DoubleSide,
-      roughness: 1,
-    }),
     posters: Array.from({ length: 4 }, (_, i) =>
       atlas(poster, (i % 2) * 0.5, (i >> 1) * 0.5, 0.5, 0.5),
     ),
   };
 }
+
+// Reuse one pair of meshes per species on the narrower market pavements.
+export async function plantMarketTrees(sites, put) {
+  const mat = await treeMaterials();
+  const models = new Map();
+  for (const { x, z, kind, size, yaw, height } of sites) {
+    if (!models.has(kind))
+      models.set(kind, treeGeometry(kind, 4513 + models.size * 712));
+    const width = size / (kind === "rain" ? 12.8 : 11.5);
+    for (const [part, geometry] of Object.entries(models.get(kind)))
+      put(geometry, mat[part], 0xffffff, x, 0.11, z, width, height, width, yaw);
+  }
+}
+
 export function marketStreet({ box, beam, put, base, plane, posts, art }) {
+  const trees = [];
   const fruit = new T.IcosahedronGeometry(0.5, 1),
     wheel = new T.TorusGeometry(0.294, 0.026, 6, 24),
-    foliage = new T.PlaneGeometry(),
     segment = new T.CylinderGeometry(0.024, 1, 0.39, 2, 1, true, 0, pi / 6);
   let seed = 788;
   const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
@@ -146,21 +153,17 @@ export function marketStreet({ box, beam, put, base, plane, posts, art }) {
         if (j === 0 && s === 1 && dz === 22) continue;
         const z = start + dz + (s < 0 ? -3 : 0),
           size = 6.8 + rand() * 3;
-        posts.push([x, z]);
-        beam(new V(x, 0.08, z), new V(x, size * 0.52, z), 0.33, 0x534434);
-        for (let k = 0; k < 3; k++)
-          put(
-            foliage,
-            art.tree,
-            0xd7c9a8,
-            x,
-            2 + size * 0.46,
-            z,
-            size,
-            size * 0.92,
-            1,
-            (k * pi) / 3 + rand() * 0.24,
-          );
+        posts.push([x, z, 0.2]);
+        trees.push({
+          x,
+          z,
+          size,
+          kind: ["rain", "badam", "gulmohar", "copperpod"][
+            Math.floor(rand() * 4)
+          ],
+          yaw: rand() * pi * 2,
+          height: 1.04 + rand() * 0.18,
+        });
       }
       for (const dz of [17, 29, 42, 55, 64]) {
         const z = start + dz,
@@ -235,4 +238,5 @@ export function marketStreet({ box, beam, put, base, plane, posts, art }) {
         }
       }
     }
+  return trees;
 }

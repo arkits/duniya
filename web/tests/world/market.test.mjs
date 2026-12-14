@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { marketStreet } from "../../src/world/market.js";
+import { marketStreet, plantMarketTrees } from "../../src/world/market.js";
 import { readFileSync } from "node:fs";
 
 test("market props leave both pavement walking lanes and outer driving lanes open", () => {
@@ -35,6 +35,31 @@ test("market props leave both pavement walking lanes and outer driving lanes ope
     }
   }
 });
+test("Fort shares one trunk and crown per species across its planting sites", async () => {
+  const noop = () => {};
+  const posts = [];
+  const sites = marketStreet({
+    put: noop,
+    box: noop,
+    beam: noop,
+    posts,
+    art: { posters: [] },
+  });
+  assert.equal(sites.length, 23);
+  assert.equal(new Set(sites.map(({ kind }) => kind)).size, 4);
+  const parts = new Set();
+  const placements = [];
+  await plantMarketTrees(sites, (geo, mat, color, x, y, z) => {
+    parts.add(geo);
+    placements.push([x, z]);
+  });
+  assert.equal(parts.size, 8);
+  for (const { x, z } of sites) {
+    assert.ok(posts.some(([a, b]) => a === x && b === z));
+    assert.equal(placements.filter(([a, b]) => a === x && b === z).length, 2);
+  }
+});
+
 test("the Blender bus has four wheels and a route sign material", () => {
   const bin = readFileSync(new URL("../../public/best.glb", import.meta.url));
   const model = JSON.parse(bin.toString("utf8", 20, 20 + bin.readUInt32LE(12)));

@@ -1,5 +1,9 @@
 DUNIYA  /  MODEL CREDITS
 
+Bark Brown 01 by Rob Tuytel, Poly Haven (CC0)
+https://polyhaven.com/a/bark_brown_01
+bark.jpg uses the 1K diffuse scan.
+
 The following models were downloaded from Sketchfab under Creative Commons Attribution 4.0.
 https://creativecommons.org/licenses/by/4.0/
 The artists retain rights in their original work. Adaptations for Duniya are described below.

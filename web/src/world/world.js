@@ -1,6 +1,6 @@
 import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
-import { marketMaterials, marketStreet } from "./market.js";
+import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
 import { streetDress } from "./street-dress.js";
@@ -104,7 +104,11 @@ export function shadow(w, d) {
   s.position.y = 0.033;
   return s;
 }
-export async function world(scene, architecturePromise, { staticBikes = true } = {}) {
+export async function world(
+  scene,
+  architecturePromise,
+  { staticBikes = true, plantTrees = plantMarketTrees } = {},
+) {
   const shopsPromise = shops(new T.TextureLoader());
   const loader = new T.TextureLoader();
   const [wall, tar, tower, concrete, leaf, grain, palmBark, dusk, repair] =
@@ -892,19 +896,22 @@ export async function world(scene, architecturePromise, { staticBikes = true } =
     }
   }
   if (art) {
-    marketStreet({ box, beam, put, base, plane, posts, art });
+    const trees = marketStreet({ box, beam, put, base, plane, posts, art });
+    await plantTrees(trees, put);
     streetDress({ put, beam, base, plane, posts, art, frontage, staticBikes });
   }
   for (const { geo, mat, items } of groups.values()) {
-    // Split high-count batches spatially so the shadow and reflection
-    // cameras can skip detail belonging to distant blocks.
+    // Split dense batches (including the few, detailed trees) so shadow
+    // and reflection cameras can skip geometry on distant blocks.
+    const split =
+      items.length >= 420 ||
+      geo.attributes.position.count * items.length > 24000;
     const cells = new Map();
     for (const item of items) {
       const e = item[0].elements;
-      const key =
-        items.length < 420
-          ? 0
-          : Math.floor((e[12] + 10) / 84) + 20 * Math.floor(e[14] / 84);
+      const key = !split
+        ? 0
+        : Math.floor((e[12] + 10) / 84) + 20 * Math.floor(e[14] / 84);
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(item);
     }

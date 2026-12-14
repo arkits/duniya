@@ -11,6 +11,7 @@ import {
   PONTOON_Y,
   SPAWN,
   PEOPLE,
+  TREES,
 } from "../../src/districts/gateway.js";
 
 const scene = new T.Scene();
@@ -91,6 +92,21 @@ test("people anchors are walkable and spread over the plaza and jetty", () => {
   }
   assert.ok(PEOPLE.some((p) => height(p.x, p.z) === PONTOON_Y), "someone on the jetty");
   assert.ok(PEOPLE.some((p) => p.x < -97), "someone at the sea wall");
+});
+
+test("plaza trees stay in their planters and clear of pedestrians and the Taj", () => {
+  const crowns = g.root.children.filter((o) => o.name.endsWith("-foliage"));
+  assert.equal(crowns.length, TREES.length);
+  assert.equal(new Set(crowns.map((o) => o.name)).size, 4);
+  for (const [x, z, kind] of TREES) {
+    const crown = crowns.find((o) => o.position.x === x && o.position.z === z);
+    assert.equal(crown.name, kind + "-foliage");
+    assert.ok(crown.castShadow && crown.material.alphaTest > 0);
+    assert.ok(!clear(x, z) && clear(x + 1.8, z, 0.3));
+    const bounds = new T.Box3().setFromObject(crown, true);
+    assert.ok(bounds.min.y > PLAZA + 2.2);
+    if (z < -184) assert.ok(bounds.max.x < -48.2);
+  }
 });
 
 test("geometry stays inside the region and within a frame budget", () => {

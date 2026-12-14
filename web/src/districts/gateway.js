@@ -16,6 +16,7 @@
 // Everything static is merged into one mesh per material; repeated props
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
+import { treeGeometry, treeMaterials } from "../world/trees.js";
 import { createPigeons } from "./pigeons.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { JEEP, JEEP_RECT, POSTS, policeJeep } from "./gateway-police.js";
@@ -118,13 +119,14 @@ for (const [x, z, yaw, n] of BARRIERS) {
   if (Math.abs(yaw) < 0.1) solidRects.push([x - 0.3, x + 0.3, z, z + len]);
   else solidRects.push([x, x + len, z - 0.3, z + 0.3]);
 }
+// x, z, species, horizontal scale. Reserve the widest crowns for the plaza.
 export const TREES = [
-  [-53, -196],
-  [-53, -213],
-  [-53, -230],
-  [-20, -40],
-  [-20, -60],
-  [-40, -146],
+  [-53, -196, "badam", 0.96],
+  [-53, -213, "gulmohar", 0.89],
+  [-53, -230, "copperpod", 0.95],
+  [-20, -40, "rain", 1.06],
+  [-20, -60, "gulmohar", 1],
+  [-40, -146, "badam", 0.9],
 ];
 for (const [x, z] of TREES) solidCircles.push([x, z, 1.35]);
 export const BENCHES = [
@@ -559,8 +561,8 @@ function materials(tx) {
     rubber: S({ color: 0x141414, roughness: 0.9 }),
     orange: S({ color: 0xe2571e, roughness: 0.6 }),
     vcol: S({ vertexColors: true, roughness: 0.75, side: T.DoubleSide }),
-    leaf: S({ vertexColors: true, roughness: 0.85, flatShading: true }),
-    bark: S({ color: 0x5c4a3a, roughness: 0.95 }),
+    pigeon: S({ vertexColors: true, roughness: 0.85, flatShading: true }),
+    soil: S({ map: rep(tx.basalt, 1.3), color: 0x77442b, roughness: 1 }),
     paint: S({ color: 0xffffff, roughness: 0.6 }),
   };
   // The camera's local shadow map cannot cover the full 200 m promenade.
@@ -1597,36 +1599,41 @@ function pigeonTemplates() {
   return { body: body.geometry(), wing };
 }
 
-function treeTemplates() {
-  const leaf = new Batch({ world: false, colors: true }),
-    bark = new Batch({ world: false });
-  bark.add(new T.CylinderGeometry(0.16, 0.26, 3.4, 8), M(0, 1.7, 0));
-  for (const [a, l] of [
-    [0, 1.6],
-    [2.1, 1.4],
-    [4.2, 1.5],
-  ])
-    bark.add(new T.CylinderGeometry(0.07, 0.12, l, 6), M(Math.cos(a) * 0.45, 3.5, Math.sin(a) * 0.45, -a, 1, 1, 1, 0, 0.6));
-  let s = 7;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 7; i++) {
-    const g = new T.IcosahedronGeometry(1, 1);
-    const p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) * (0.85 + r() * 0.3), p.getY(k) * (0.8 + r() * 0.3), p.getZ(k) * (0.85 + r() * 0.3));
-    const a = (i / 7) * 2 * PI,
-      d = i ? 1.3 : 0;
-    leaf.add(g, M(Math.cos(a) * d, 4.6 + (i ? r() * 0.8 : 1.0), Math.sin(a) * d, 0, 1.5, 1.1, 1.5), {
-      color: [0x3f5a2a, 0x4b6a2e, 0x35502a, 0x55753a][i % 4],
-    });
+// Basalt beds with a projecting sandstone seat, recessed soil and root space.
+function planters(B) {
+  const ring = (profile) =>
+    new T.LatheGeometry(
+      profile.map(([r, y]) => new T.Vector2(r, y)),
+      48,
+    );
+  const wall = ring([
+    [1.3, 0],
+    [1.3, 0.08],
+    [1.26, 0.11],
+    [1.26, 0.38],
+    [1.3, 0.4],
+  ]);
+  const seat = ring([
+    [1.26, 0.38],
+    [1.33, 0.38],
+    [1.35, 0.4],
+    [1.35, 0.48],
+    [1.32, 0.51],
+    [1.04, 0.51],
+    [1.01, 0.48],
+    [1.01, 0.32],
+  ]);
+  const soil = new T.CircleGeometry(1.035, 48).rotateX(-PI / 2);
+  for (const [x, z] of TREES) {
+    B.basalt.add(wall, M(x, PLAZA, z));
+    B.trim.add(seat, M(x, PLAZA, z));
+    B.soil.add(soil, M(x, PLAZA + 0.36, z));
   }
-  // Planter.
-  bark.add(new T.CylinderGeometry(1.25, 1.3, 0.5, 16), M(0, 0.25, 0));
-  return { leaf: leaf.geometry(), bark: bark.geometry() };
 }
 
 // ───────────────────────────────── assembly ─────────────────────────────────
 export async function createGateway(scene) {
-  const tx = await textures();
+  const [tx, treeMat] = await Promise.all([textures(), treeMaterials()]);
   const mat = materials(tx);
   const root = new T.Group();
   root.name = "gateway";
@@ -1648,6 +1655,7 @@ export async function createGateway(scene) {
   buildGateway(B);
   buildTaj(B);
   buildWaterfront(B, inst);
+  planters(B);
 
   // Benches.
   for (const [x, z, yaw] of BENCHES) {
@@ -1765,13 +1773,17 @@ export async function createGateway(scene) {
         ms.push(Math.abs(yaw) < 0.1 ? M(x, PLAZA, z + i * 2.3) : M(x + i * 2.3, PLAZA, z, yaw));
     inst("steel", g, ms);
   }
-  // Trees in planters.
-  {
-    const t = treeTemplates();
-    const ms = TREES.map(([x, z], i) => M(x, PLAZA, z, i * 1.7, 1 + (i % 3) * 0.08, 1 + (i % 2) * 0.12, 1 + (i % 3) * 0.08));
-    inst("bark", t.bark, ms);
-    inst("leaf", t.leaf, ms);
-  }
+  TREES.forEach(([x, z, kind, scale], i) => {
+    const tree = treeGeometry(kind, 2197 + 331 * i);
+    const m = M(x, PLAZA + 0.36, z, i * 1.7, scale, 1, scale);
+    for (const [part, geometry] of Object.entries(tree)) {
+      const mesh = new T.Mesh(geometry, treeMat[part]);
+      mesh.name = kind + "-" + part;
+      mesh.applyMatrix4(m);
+      mesh.castShadow = mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+  });
 
   // Boats: ferries along the jetty and off the sea wall, dinghies further out.
   const boats = [
@@ -1887,9 +1899,22 @@ export async function createGateway(scene) {
     const k = rnd();
     return k < 0.12 ? 0xf2efe9 : k < 0.3 ? 0x5a4a44 : k < 0.45 ? 0x9a9aa0 : 0xffffff;
   });
-  const pigeonBody = inst("leaf", pg.body, birds.map(() => new T.Matrix4()), { shadow: true, colors: pigeonColors });
-  pigeonBody.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-  const wingMat = new T.MeshStandardMaterial({ color: 0x999fab, side: T.DoubleSide, roughness: 0.85, vertexColors: true });
+  const pigeonBody = inst(
+    "pigeon",
+    pg.body,
+    birds.map(() => new T.Matrix4()),
+    { shadow: true, colors: pigeonColors },
+  );
+  pigeonBody.material = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.8,
+  });
+  const wingMat = new T.MeshStandardMaterial({
+    color: 0x999fab,
+    side: T.DoubleSide,
+    roughness: 0.85,
+    vertexColors: true,
+  });
   const wings = new T.InstancedMesh(pg.wing, wingMat, birds.length * 2);
   wings.name = "Pigeon wings";
   wings.castShadow = true;
