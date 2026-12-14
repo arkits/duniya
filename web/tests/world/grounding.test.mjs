@@ -23,7 +23,9 @@ globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => noop }),
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
-const { world, canMove, blocks, posts, propHeight } = await import("../../src/world/world.js");
+const { streetDress } = await import("../../src/world/street-dress.js");
+const { world, canMove, blocks, posts, propHeight, frontage } =
+  await import("../../src/world/world.js");
 const scene = new T.Scene();
 await world(scene);
 
@@ -65,6 +67,47 @@ test("the scene has the expected low geometry to check against", () => {
   assert.ok(low.length > 1000, "found " + low.length);
   assert.ok(streetSolids.some((s) => s.kind === "crate"));
   assert.ok(streetSolids.some((s) => s.kind === "bench"));
+});
+
+test("parked scooters rest on both tyres and the stand, clear of shop crates", () => {
+  const point = new T.Vector3();
+  let scooters = 0;
+  // The headless world builds the frontages without the optional street art.
+  streetDress({
+    frontage,
+    posts: [],
+    art: { posters: [] },
+    staticBikes: false,
+    beam() {},
+    put(geometry, _material, _color, x, y, z, w, h, d, yaw) {
+      if (!geometry?.name.startsWith("Scooter ")) return;
+      const positions = geometry.attributes.position;
+      const transform = new T.Matrix4()
+        .makeRotationY(yaw)
+        .scale(new T.Vector3(w, h, d))
+        .setPosition(x, y, z);
+      const contacts = new Set();
+      for (let j = 0; j < positions.count; j++) {
+        point.fromBufferAttribute(positions, j).applyMatrix4(transform);
+        if (point.y < 0.12) {
+          assert.equal(surfaceKind(point.x, point.z, 0), "sidewalk");
+          const gap = point.y - groundHeight(point.x, point.z, 0);
+          assert.ok(gap >= -0.001, `buried at ${x},${z}`);
+          if (gap < 0.002) {
+            const u = positions.getX(j);
+            contacts.add(u < -0.4 ? "rear" : u > 0.4 ? "front" : "stand");
+          }
+        }
+        if (solidAt(point.x, point.z, 0, point.y, 0.001))
+          assert.fail(`scooter clips furniture at ${point.toArray()}`);
+      }
+      if (geometry.name === "Scooter wheels and upholstery") {
+        assert.deepEqual(contacts, new Set(["rear", "front", "stand"]));
+        scooters++;
+      }
+    },
+  });
+  assert.ok(scooters > 0);
 });
 
 test("every steppable box top is covered by groundHeight", () => {

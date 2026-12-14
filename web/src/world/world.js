@@ -898,7 +898,17 @@ export async function world(
   if (art) {
     const trees = marketStreet({ box, beam, put, base, plane, posts, art });
     await plantTrees(trees, put);
-    streetDress({ put, beam, base, plane, posts, art, frontage, staticBikes });
+    streetDress({
+      put,
+      beam,
+      base,
+      plane,
+      shade,
+      posts,
+      art,
+      frontage,
+      staticBikes,
+    });
   }
   for (const { geo, mat, items } of groups.values()) {
     // Split dense batches (including the few, detailed trees) so shadow

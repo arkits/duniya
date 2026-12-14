@@ -1,4 +1,5 @@
 import * as T from "three";
+import { parkedScooter, scooterMap, wheelOffsets } from "./scooter.js";
 import {
   ADS,
   BLADES,
@@ -278,7 +279,17 @@ export function parkedMotorbike() {
   return { frame: mergeGeometries(frame), panels: mergeGeometries(panels) };
 }
 
-export function streetDress({ put, beam, base, plane, posts, art, frontage, staticBikes=true }) {
+export function streetDress({
+  put,
+  beam,
+  base,
+  plane,
+  shade,
+  posts,
+  art,
+  frontage,
+  staticBikes = true,
+}) {
   const { blades, boards, hoardings, clutter } = layoutFrontage(frontage);
   const signs = signMaterials();
   const cube = new T.BoxGeometry(),
@@ -438,6 +449,13 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage, stat
     );
   }
   const palette = [0x8e2a22, 0x2a4f7c, 0xb38f2c, 0x35603e, 0xb9b5aa];
+  const scooter = parkedScooter();
+  const finish = (roughness, metalness) =>
+    new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
+  const enamel = finish(0.29, 0.25),
+    brightwork = finish(0.31, 0.55),
+    upholstery = finish(0.78, 0.02);
+  upholstery.map = scooterMap();
   for (const c of clutter) {
     const s = Math.sin(c.yaw),
       k = Math.cos(c.yaw);
@@ -560,51 +578,49 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage, stat
         }
         break;
       }
-      case "bicycle":
       case "scooter": {
-        // Parked parallel to the wall.
-        const bike = c.kind === "bicycle";
-        for (const u of [-0.61, -0.3, 0, 0.3, 0.61]) solid(u, bike ? 0.13 : 0.22, 1.05);
+        const tint = [0x519396, 0xe5d4af, 0xa82f22, 0x284964, 0x667861][
+          c.seed % 5
+        ];
+        const place = (geo, mat, color) =>
+          put(geo, mat, color, c.x, 0.11, c.z, 1, 1, 1, c.yaw);
+        place(scooter.enamel, enamel, tint);
+        place(scooter.trim, brightwork, 0xffffff);
+        place(scooter.matte, upholstery, 0xffffff);
+        // A soft contact patch under the wheels and stand in shaded streets.
+        const flat = new T.Quaternion().setFromEuler(
+          new T.Euler(-pi / 2, c.yaw, 0, "YXZ"),
+        );
+        put(plane, shade, 0xffffff, c.x, 0.114, c.z, 1.97, 0.7, 1, flat);
+        for (const offset of wheelOffsets) {
+          const [x, z] = at(offset, 0);
+          put(plane, shade, 0xffffff, x, 0.115, z, 0.47, 0.26, 1, flat);
+        }
+        // Seat, step-through and steering column have different jump clearances.
+        solid(-0.639, 0.235, 0.91);
+        solid(-0.292, 0.24, 0.91);
+        solid(0.053, 0.19, 0.35);
+        solid(0.364, 0.233, 1.17);
+        solid(0.65, 0.175, 0.62);
+        break;
+      }
+      case "bicycle": {
+        for (const u of [-0.61, -0.3, 0, 0.3, 0.61]) solid(u, 0.13, 1.05);
         for (const end of [-0.52, 0.52]) {
           const [x, z] = at(end, 0);
-          put(
-            tyre,
-            base,
-            0x1a1a1a,
-            x,
-            bike ? 0.33 : 0.25,
-            z,
-            bike ? 1 : 0.78,
-            bike ? 1 : 0.78,
-            bike ? 1 : 1.9,
-            c.yaw,
-          );
+          put(tyre, base, 0x1a1a1a, x, 0.33, z, 1, 1, 1, c.yaw);
         }
-        if (bike) {
-          const p = (u, y) => {
-            const [x, z] = at(u, 0);
-            return new V(x, y, z);
-          };
-          beam(p(-0.52, 0.33), p(0, 0.33), 0.03, 0x22452f);
-          beam(p(0, 0.33), p(-0.12, 0.8), 0.03, 0x22452f);
-          beam(p(-0.12, 0.75), p(0.42, 0.78), 0.03, 0x22452f);
-          beam(p(0.52, 0.33), p(0.42, 0.95), 0.03, 0x22452f);
-          beam(p(-0.52, 0.33), p(-0.12, 0.78), 0.025, 0x22452f);
-          const [x, z] = at(-0.14, 0);
-          put(cube, base, 0x111111, x, 0.86, z, 0.22, 0.05, 0.1, c.yaw);
-        } else {
-          const [x, z] = at(0, 0);
-          const shell = [0x8a8f94, 0xc0bdb6, 0x8c1f1f, 0x1f3e66, 0x232323][
-            c.seed % 5
-          ];
-          put(sack, steel, shell, x, 0.47, z, 1.05, 0.5, 0.42, c.yaw);
-          const [fx, fz] = at(0.5, 0);
-          put(cube, steel, shell, fx, 0.62, fz, 0.18, 0.78, 0.36, c.yaw);
-          const [sx, sz] = at(-0.15, 0);
-          put(cube, base, 0x161514, sx, 0.75, sz, 0.62, 0.09, 0.3, c.yaw);
-          const [hx, hz] = at(0.55, 0);
-          put(cube, base, 0x1c1c1c, hx, 1.03, hz, 0.06, 0.04, 0.68, c.yaw);
-        }
+        const p = (u, y) => {
+          const [x, z] = at(u, 0);
+          return new V(x, y, z);
+        };
+        beam(p(-0.52, 0.33), p(0, 0.33), 0.03, 0x22452f);
+        beam(p(0, 0.33), p(-0.12, 0.8), 0.03, 0x22452f);
+        beam(p(-0.12, 0.75), p(0.42, 0.78), 0.03, 0x22452f);
+        beam(p(0.52, 0.33), p(0.42, 0.95), 0.03, 0x22452f);
+        beam(p(-0.52, 0.33), p(-0.12, 0.78), 0.025, 0x22452f);
+        const [x, z] = at(-0.14, 0);
+        put(cube, base, 0x111111, x, 0.86, z, 0.22, 0.05, 0.1, c.yaw);
         break;
       }
     }

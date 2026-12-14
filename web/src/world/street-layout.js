@@ -161,13 +161,16 @@ export function layoutFrontage(frontage) {
         "scooter",
       ][Math.floor(hash(f.j, f.l * 3 + s, f.i + f.k) * 10)];
       const u = -4.6 + s * 4.6 + (r - 0.36) * 1.6;
-      const depth = kind === "scooter" || kind === "bicycle" ? 0.55 : 0.36;
+      // The scooter's wide engine cover needs clearance from the crates.
+      // Keep it close to parallel so the front wheel stays on the pavement.
+      const depth =
+        kind === "scooter" ? 0.57 : kind === "bicycle" ? 0.55 : 0.36;
       const [x, z] = toWorld(f, u, 6.58 + depth);
       clutter.push({
         kind,
         x,
         z,
-        yaw: f.yaw + (r - 0.36) * 0.6,
+        yaw: f.yaw + (r - 0.36) * (kind === "scooter" ? 0.12 : 0.6),
         seed: Math.floor(r * 1000),
         radius: kind === "scooter" || kind === "bicycle" ? 0 : 0.3,
       });
