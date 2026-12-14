@@ -500,16 +500,34 @@
         color: #ffdb8e;
         white-space: nowrap;
       }
-      /* Context prompt chip: key glyph + action on a rounded dark chip. */
+      /* Context prompt chip: key glyph + action on a rounded dark chip,
+         pinned above the vehicle it acts on (main.js sets the transform). */
       #enter {
-        bottom: 19%;
-        right: 16%;
+        left: 0;
+        top: 0;
+        white-space: nowrap;
+        will-change: transform;
+        transition: opacity 0.15s;
         font-size: clamp(12px, 1.05vw, 19px);
         letter-spacing: 0.04em;
         padding: 0.42em 0.9em 0.42em 0.5em;
         border-radius: 4px;
         background: #0e0e0dad;
         box-shadow: 0 0 0 1px #ffffff1f;
+      }
+      /* Tail pointing down at the vehicle. */
+      #enter::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 100%;
+        margin-left: -0.45em;
+        border: 0.45em solid transparent;
+        border-top-color: #0e0e0dad;
+        border-bottom: 0;
+      }
+      #enter.off {
+        opacity: 0;
       }
       #enter kbd,
       #keys kbd {
@@ -611,10 +629,6 @@
         }
         #speed {
           bottom: 165px;
-        }
-        #enter {
-          right: 25%;
-          bottom: 22%;
         }
       }
     </style>

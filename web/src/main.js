@@ -813,6 +813,54 @@ const axis = (a, b) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
 const map = $("map").getContext("2d");
 let lastHint = "";
+// Pin the interaction chip just above the vehicle's roof (or handlebars) in
+// screen space, so it reads as attached to that vehicle in the world.
+const promptBox = new T.Box3(),
+  promptMesh = new T.Box3(),
+  promptAt = new T.Vector3();
+function pinPrompt(el, car) {
+  if (car.userData.promptHeight === undefined) {
+    // Visible solid meshes only: skips hidden roof racks and shadow decals.
+    promptBox.makeEmpty();
+    car.updateMatrixWorld(true);
+    car.traverseVisible((o) => {
+      if (!o.isMesh || o.material.transparent) return;
+      o.geometry.computeBoundingBox();
+      promptBox.union(
+        promptMesh.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld),
+      );
+    });
+    car.userData.promptHeight = promptBox.max.y - car.position.y;
+  }
+  camera.updateMatrixWorld();
+  promptAt
+    .copy(car.position)
+    .setY(car.position.y + car.userData.promptHeight + 0.15)
+    .project(camera);
+  // Roof above the top of the frame (vehicle right beside the camera): fall
+  // back to its body centre so the chip stays over the visible part.
+  if (promptAt.y > 0.92 && promptAt.z <= 1)
+    promptAt
+      .copy(car.position)
+      .setY(car.position.y + car.userData.promptHeight * 0.5)
+      .project(camera);
+  const behind = promptAt.z > 1;
+  el.classList.toggle("off", behind);
+  if (behind) return;
+  const w = el.offsetWidth,
+    h = el.offsetHeight,
+    x = T.MathUtils.clamp(
+      ((promptAt.x + 1) / 2) * innerWidth,
+      w / 2 + 12,
+      innerWidth - w / 2 - 12,
+    ),
+    y = T.MathUtils.clamp(
+      ((1 - promptAt.y) / 2) * innerHeight,
+      h + 18,
+      innerHeight - 60,
+    );
+  el.style.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - h - 8)}px)`;
+}
 function hud(pos) {
   const hint = active ? "Exit" : nearest ? "Drive" : "";
   if (lastHint !== hint || !$("keys").innerHTML) {
@@ -883,6 +931,7 @@ function hud(pos) {
             : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
+  if (prompt) pinPrompt($("enter"), nearest);
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
   if ($("cash").textContent !== cash) $("cash").textContent = cash;
   if (active)
