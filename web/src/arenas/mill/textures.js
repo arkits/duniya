@@ -99,8 +99,11 @@ function crackPaths(ctx, r, n, count, len, width, color) {
       x += Math.cos(a) * 9;
       y += Math.sin(a) * 9;
       ctx.lineTo(x, y);
-      if (r() < 0.08) {
-        // branch
+      if (r() < 0.075) {
+        // Hairline fracture branching off the primary rupture.
+        const b = a + (r() > 0.5 ? 1 : -1) * (0.35 + r() * 0.5);
+        ctx.lineTo(x + Math.cos(b) * 12, y + Math.sin(b) * 12);
+        ctx.lineTo(x + Math.cos(b - 0.3) * 19, y + Math.sin(b - 0.3) * 19);
         ctx.moveTo(x, y);
       }
     }
@@ -116,22 +119,32 @@ export function concrete() {
     stain = fbm(n, 13, 3, 4),
     r = rand(14);
   const col = paint(n, (x, y, i) => {
-    const s = Math.max(0, stain[i] - 0.52) * 3;
-    const v = 92 + (big[i] - 0.5) * 60 + (fine[i] - 0.5) * 34 - s * 40;
-    // expansion joint at the tile edge
-    const joint = Math.min(x, y, n - 1 - x, n - 1 - y) < 3 ? 0.45 : 1;
-    return [v * joint * 1.0, v * joint * 0.98, v * joint * 0.94];
+    const s = Math.max(0, stain[i] - 0.48) * 3;
+    const v =
+      93 +
+      (big[i] - 0.5) * 71 +
+      (fine[i] - 0.5) * 65 -
+      s * 29 +
+      (r() - 0.5) * 31;
+    // Spalled concrete wears away at the expansion seams. Vary their
+    // width with the same aggregate that controls the wet highlights.
+    const edge = Math.min(x, y, n - 1 - x, n - 1 - y);
+    const joint = edge < 1 + 17 * Math.max(0, fine[i] - 0.45) ? 0.29 : 1;
+    return [
+      v * joint,
+      (v * 0.98 - 5 * s) * joint,
+      (v * 0.932 - 12 * s) * joint,
+    ];
   });
   const ctx = col.getContext("2d");
-  crackPaths(ctx, r, n, 14, 30, 2.2, "rgba(20,19,18,0.75)");
-  for (let k = 0; k < 900; k++) {
+  crackPaths(ctx, r, n, 21, 45, 3.5, "rgba(20,19,18,0.75)");
+  for (let k = 0; k < 12500; k++) {
     // aggregate speckle
-    const g = 60 + r() * 90;
-    ctx.fillStyle = `rgba(${g},${g},${g * 0.95},0.5)`;
-    ctx.fillRect(r() * n, r() * n, 1 + r() * 3, 1 + r() * 3);
+    ctx.fillStyle = r() > 0.58 ? "rgba(182,175,159,.52)" : "rgba(18,15,14,.63)";
+    ctx.fillRect(r() * n, r() * n, 1 + r() * 4, 1 + r() * 3);
   }
   const rough = paint(n, (x, y, i) => {
-    const v = 175 + (fine[i] - 0.5) * 70 - Math.max(0, stain[i] - 0.5) * 120;
+    const v = 186 + (fine[i] - 0.5) * 129 - Math.max(0, stain[i] - 0.5) * 231;
     return [v, v, v];
   });
   const bump = canvas(n);

@@ -64,7 +64,9 @@ float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  float rim=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
  vec3 blue=vec3(.32,.72,1.13);
  totalEmissiveRadiance+=blue*(vein*pulse*(.29+.84*charge)+rim*(.091+.15*charge)+hit*(.12+.48*vein+.45*rim));
- totalEmissiveRadiance+=flash*vec3(.15,.18,.25);
+ // Keep a lightning strike strongest along the exposed contour. A flat
+ // emissive wash used to turn every arm pale against the textured torso.
+ totalEmissiveRadiance+=flash*blue*(.012+.11*rim+.095*vein);
 }`,
       );
   };
@@ -169,7 +171,7 @@ export async function createBoss(
       }
       pose();
       chestMaterial.emissiveIntensity =
-        0.29 + 0.95 * U.hit.value + 0.22 * U.charge.value;
+        0.17 + 0.95 * U.hit.value + 0.22 * U.charge.value;
       U.hit.value = Math.max(0, U.hit.value - dt * 4);
       if (target && current !== "defeated") {
         // turn slowly to keep facing the player

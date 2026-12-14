@@ -12,6 +12,7 @@
 import * as T from "three";
 import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
+import { kerbScatter, stallCrates } from "./chowpatty-detail.js";
 import { cookingSteam, steamSource } from "./chowpatty-steam.js";
 import { CAUSEWAYS, WALL_FACE, deckHeight } from "./sealink.js";
 import { armourWashGLSL } from "./tetrapod.js";
@@ -470,7 +471,7 @@ export async function createChowpatty(scene) {
     );
     uniforms.poolCol.value.push(
       l
-        ? new V(l[4], l[5], l[6]).multiplyScalar(l[1] < 3 ? 1.04 : 1.5)
+        ? new V(l[4], l[5], l[6]).multiplyScalar(l[1] < 3 ? 1.04 : 1.86)
         : new V(),
     );
   }
@@ -658,8 +659,8 @@ export async function createChowpatty(scene) {
               float big=texture2D(map,p*.031+.37).g;
               float mid=texture2D(map,p*.083).r;
               // Keep noisy grains subordinate to the ripples and footfalls.
-              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.28,.16),.32);
-              diffuseColor.rgb*=vec3(.95,1.07,1.24)*(.96+.43*big*mid);
+              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.49,.32,.175),.52);
+              diffuseColor.rgb*=vec3(.99,1.04,1.08)*(.96+.43*big*mid);
               float berm=1.-smoothstep(.15,.45,abs(vWorld.x+21.23));
               diffuseColor.rgb*=1.-.51*berm;
               // trampled darker band near the promenade
@@ -675,7 +676,7 @@ export async function createChowpatty(scene) {
               foot=fpFade>0.?footprints(p)*fpFade:vec3(0.);
               // dusk: the warm albedo reads greyer and darker under the sky
               float lum=dot(diffuseColor.rgb,vec3(.3,.55,.15));
-              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(lum)*vec3(.94,.97,1.13),.31*night)*(1.-.16*night);
+              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(lum)*vec3(.96,.98,1.07),.17*night)*(1.-.09*night);
               // damp band: darker, cooler, smoother for ~9 m above the waterline
               float sx=mix(-35.,-58.+2.6*sin(p.y*.043+.6)+1.4*sin(p.y*.11+2.1),min(smoothstep(10.,48.,p.y),1.-smoothstep(203.,241.,p.y)));
               float damp=1.-smoothstep(1.,9.5+2.*fbm3(p*.21),vWorld.x-sx);
@@ -684,7 +685,9 @@ export async function createChowpatty(scene) {
               float swash=${SEA_Y.toFixed(2)}+.12+.115*sin(time*.91+p.y*.13+sin(p.y*.259))+.033*sin(time*1.1+p.y*1.12);
               wet=1.-smoothstep(swash-.02,swash+.55,vWorld.y);
               foot*=1.-max(wet,damp*.8);
-              diffuseColor.rgb*=1.+.59*clamp(foot.x,-1.,.5);
+              // The edge facing the lamps catches a lip of light. Shallow
+              // creases survive ambient fill even between two pools of light.
+              diffuseColor.rgb*=1.+.87*clamp(foot.x,-.86,.35);
               float sheen=1.-smoothstep(swash-.02,swash+.12,vWorld.y);
               diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.5,.47),wet);
               diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.9),sheen*.5);
@@ -699,7 +702,7 @@ export async function createChowpatty(scene) {
             `#include <normal_fragment_maps>
             {
               normal=normalize(mix(normal,nonPerturbedNormal,.88*wet)+
-                (viewMatrix*vec4(-foot.y*.026+wind*.13*(1.-dampR),0.,-foot.z*.026,0.)).xyz);
+                (viewMatrix*vec4(-foot.y*.049+wind*.13*(1.-dampR),0.,-foot.z*.049,0.)).xyz);
             }`,
           )
           .replace(
@@ -727,11 +730,11 @@ export async function createChowpatty(scene) {
                 float r=hh(id+angle),side=mod(stepId,2.)*2.-1.;
                 float x=(lane+.5)*1.35+.27*sin(stepId*.24+lane*9.)+side*.105;
                 vec2 q=vec2(t.x-x,(fract(t.y/stepLength+hh(vec2(lane,5.)))-.5)*stepLength);
-                if(abs(q.x)>.23||r<.27)continue;
+                if(abs(q.x)>.27||r<.16)continue;
                 q.x-=q.y*(.14*side+.34*r-.17);
-                vec3 h=pit(q-vec2(0.,.055),vec2(.062,.089))+
-                  .92*pit(q+vec2(0.,.077),vec2(.051,.055));
-                acc+=vec3(h.x,across*h.y+along*h.z)*(.51+.49*r);
+                vec3 h=pit(q-vec2(.005*side,.055),vec2(.073,.097))+
+                  .92*pit(q+vec2(.008*side,.082),vec2(.06,.066));
+                acc+=vec3(h.x,across*h.y+along*h.z)*(.72+.36*r);
               }
               return acc;
             }
@@ -744,6 +747,13 @@ export async function createChowpatty(scene) {
     mesh.receiveShadow = true;
     mesh.name = "chowpatty-sand";
     root.add(mesh);
+    const scatter = new T.Mesh(
+      kerbScatter(KERB_X, sandY, BOUNDS.z0, BOUNDS.z1),
+      glowy(std({ vertexColors: true, side: T.DoubleSide, roughness: 0.93 })),
+    );
+    scatter.name = "chowpatty-windrows";
+    scatter.receiveShadow = true;
+    root.add(scatter);
   }
 
   // ------------------------------------------------------------ promenade paving + kerb
@@ -1295,6 +1305,7 @@ export async function createChowpatty(scene) {
         0x333333,
       );
     }
+    stallCrates(s, plazaY(-15.62), box);
     // cart body: chassis, painted box with panels, steel counter
     box(-15.1, y0 + 0.58, z, 1.62, 0.06, W - 0.3, 0x2a2a2a, M.dark);
     box(-15.1, y0 + 0.831, z, 1.5, 0.462, W - 0.4, s.body, M.paint, 0, RBOX);

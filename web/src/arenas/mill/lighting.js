@@ -5,10 +5,10 @@
 import * as T from "three";
 
 export const MILL_LIGHT = {
-  fog: { color: 0x687480, density: 0.016 },
+  fog: { color: 0x626e78, density: 0.014 },
   exposure: 1.05,
-  sun: { color: 0xe0edff, intensity: 3.1, offset: [12, 48, -15] },
-  hemi: { sky: 0xc3d4e6, ground: 0x877364, intensity: 1.55 },
+  sun: { color: 0xe0edff, intensity: 3.6, offset: [10, 48, -19] },
+  hemi: { sky: 0xc3d4e6, ground: 0x877364, intensity: 1.39 },
   environmentIntensity: 0.67,
   evening: 0.44,
 };
@@ -25,8 +25,8 @@ export function createLighting(ctx, arenaGroup, cfg = MILL_LIGHT) {
   scene.add(hemi);
   // Broad, unshadowed window light catches the front of the face under
   // the horns. Keep both ends within the group so travel hides it.
-  const windowLight = new T.DirectionalLight(0xffead4, 1.56);
-  windowLight.position.set(-12, 10, 16);
+  const windowLight = new T.DirectionalLight(0xfff6e9, 1.83);
+  windowLight.position.set(-12, 17, 13);
   arenaGroup.add(windowLight, windowLight.target);
   let env = null,
     saved = null;

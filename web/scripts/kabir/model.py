@@ -300,6 +300,8 @@ def export(paint=None):
         filepath=str(WEB / "public" / (rig.name.lower() + ".glb")),
         export_format="GLB",
         export_animations=False,
-        export_morph_normal=False,
+        # The closed lid faces forward as it rolls over the eye. Retain
+        # those normals instead of stretching the dark socket over it.
+        export_morph_normal=True,
         export_image_format="AUTO",
     )

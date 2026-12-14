@@ -6,16 +6,25 @@
 import * as T from "three";
 import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
 
-const SETTINGS = {
-  low: { samples: 6, blur: false },
-  high: { samples: 10, blur: true },
+// contact: extra short-range taps that ground feet, props and kerbs (the
+// wide disc alone is too coarse to darken a thin gap under an object).
+export const AO_PRESETS = {
+  low: { samples: 6, contact: 0, blur: false },
+  high: { samples: 10, contact: 4, blur: true },
 };
 
 export function createAO(
   renderer,
-  { quality = "high", radius = 1.1, intensity = 2.6, fade = 70 } = {},
+  {
+    quality = "high",
+    radius = 1.1,
+    intensity = 2.6,
+    fade = 70,
+    contactRadius = 0.28,
+    contactIntensity = 1.6,
+  } = {},
 ) {
-  const q = SETTINGS[quality] ?? SETTINGS.high;
+  const q = AO_PRESETS[quality] ?? AO_PRESETS.high;
   const rgTarget = () =>
     target({ format: T.RGFormat, minFilter: T.NearestFilter });
   const raw = rgTarget(),
@@ -30,16 +39,19 @@ export function createAO(
     radius: { value: radius },
     intensity: { value: intensity },
     fade: { value: fade },
+    contactRadius: { value: contactRadius },
+    contactIntensity: { value: contactIntensity },
   };
 
   const sample = fullscreen(
     { depth, projInv, proj, fullPixel, ...settings },
     `${VIEW_POS_GLSL}
 #define SAMPLES ${q.samples}
+#define CONTACT ${q.contact}
 uniform sampler2D depth;
 uniform mat4 proj;
 uniform vec2 fullPixel;
-uniform float radius,intensity,fade;
+uniform float radius,intensity,fade,contactRadius,contactIntensity;
 // Reconstruct on the ray through the exact texel we read. Half-resolution
 // UVs can land between full-resolution pixels, making a sloped wall look
 // corrugated when neighbouring depths round in different directions.
@@ -87,6 +99,26 @@ void main(){
     sum+=f*f*f*max(vn-.15*sqrt(vv)-.001*z,0.)/(.01+vv);
   }
   float ao=max(0.,1.-sum*intensity*2.4*radius*s/float(SAMPLES));
+#if CONTACT>0
+  // Contact shading: a small disc (at least ~2 texels so it never collapses
+  // onto the centre pixel) catches the narrow crease where an object meets
+  // the ground. Same horizon falloff and self-shadow bias as the wide term,
+  // faded out with distance where the disc is sub-pixel anyway.
+  vec2 cdisc=max(contactRadius*vec2(proj[0][0],proj[1][1])*.5/z/fullPixel,vec2(2.));
+  float cr=max(contactRadius,4.*z*fullPixel.y/proj[1][1]);
+  float cr2=cr*cr,csum=0.;
+  for(int i=0;i<CONTACT;i++){
+    float a=(float(i)+.5)/float(CONTACT);
+    float ang=a*6.2831853+spin*1.618+.7853982;
+    ivec2 offset=ivec2(round(vec2(cos(ang),sin(ang))*cdisc*sqrt(a)));
+    vec3 w=P(clamp(pixel+offset,ivec2(0),last))-p;
+    float vv=dot(w,w),vn=dot(w,n);
+    float f=max(cr2-vv,0.)/cr2;
+    csum+=f*f*max(vn-.2*sqrt(vv)-.0015*z,0.)/(.002+vv);
+  }
+  float contact=max(0.,1.-csum*contactIntensity*cr/float(CONTACT));
+  ao*=mix(contact,1.,smoothstep(fade*.25,fade*.45,z));
+#endif
   ao=mix(ao,1.,smoothstep(fade*.55,fade,z));
   gl_FragColor=vec4(ao,z,0.,1.);
 }`,

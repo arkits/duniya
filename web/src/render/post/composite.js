@@ -40,6 +40,29 @@ export function sunScreen(
   return out;
 }
 
+/**
+ * Pure mirror of the shader's aoTint(): RGB multiplier for scene-linear
+ * colour `c` given ambient visibility `a` (1 = open).
+ * @param {number} a @param {number[]} c @param {number} strength
+ */
+export function aoTint(a, c, strength = 1) {
+  const smooth = (x, lo, hi) => T.MathUtils.smoothstep(x, lo, hi);
+  const l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const k =
+    strength *
+    (1 - 0.45 * smooth(l, 0.6, 3)) *
+    T.MathUtils.lerp(0.6, 1, smooth(l, 0.006, 0.08));
+  const peak = Math.max(c[0], c[1], c[2], 1e-4);
+  return c.map((ch) => {
+    const albedo = (0.6 * ch) / peak;
+    const A = 2.0404 * albedo - 0.3324,
+      B = -4.7951 * albedo + 0.6417,
+      C = 2.7552 * albedo + 0.6903;
+    const m = Math.max(a, ((a * A + B) * a + C) * a);
+    return 1 + (m - 1) * k;
+  });
+}
+
 export function createComposite(renderer) {
   const u = {
     source: { value: null },
@@ -84,6 +107,23 @@ uniform vec3 sunDir,hazeColor,hazeSun,wb,lift,gamma,gain,shadowTint,highlightTin
 uniform vec4 haze;
 uniform float shafts,aerialDepth,debugView,camY,hazeOpacity,bloomMix,bloomLevels,exposure,contrast,saturation,aoStrength,vignette,aspect;
 
+float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+// Applied occlusion as an RGB multiplier. Multi-bounce (Jimenez et al.
+// 2016, GTAO) with the pixel's own chroma standing in for albedo: creases
+// keep some light bounced off their walls and pick up a little of the
+// surface's colour instead of going grey-black. Very dark pixels (dark skin,
+// asphalt, night shade) are already low: occluding them at full strength
+// crushes form into a flat silhouette, so strength eases there, and on
+// bright sunlit pixels where direct light dominates the ambient term.
+vec3 aoTint(float a,vec3 c,float strength){
+  float l=luma(c);
+  float k=strength*(1.-.45*smoothstep(.6,3.,l))*mix(.6,1.,smoothstep(.006,.08,l));
+  vec3 albedo=.6*c/max(max(c.r,max(c.g,c.b)),1e-4);
+  vec3 A=2.0404*albedo-.3324,B=-4.7951*albedo+.6417,C=2.7552*albedo+.6903;
+  vec3 m=max(vec3(a),((a*A+B)*a+C)*a);
+  return mix(vec3(1.),m,k);
+}
+
 // Bilateral upsample of the half-res AO (r) using its stored distance (g).
 float occlusion(vec2 uv,float z){
   vec2 base=(floor(uv/aoPixel-.5)+.5)*aoPixel;
@@ -121,7 +161,6 @@ vec3 aces(vec3 color){
   return clamp(color,0.,1.);
 }
 vec3 toSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
-float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){
   vec3 c=texture2D(source,v).rgb;
   float d=texture2D(depth,v).r;
@@ -132,9 +171,8 @@ void main(){
   // Ambient occlusion: full in shade, eased on very bright (sunlit) pixels.
   if(!sky&&z<70.){
     float a=occlusion(v,z);
-    float lit=smoothstep(.6,3.,luma(c));
-    c*=mix(1.,a,aoStrength*(1.-.45*lit));
     if(debugView>.5){gl_FragColor=vec4(vec3(a),1.);return;}
+    c*=aoTint(a,c,aoStrength);
   }
   // Aerial perspective: exponential height fog, warm toward the sun.
   vec3 dir=normalize((camWorld*vec4(vp,0.)).xyz);

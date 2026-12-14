@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Group, Matrix4, Vector3 } from "three";
 import { createCarouselHorses } from "../../src/districts/chowpatty-horses.js";
+import {
+  kerbScatter,
+  stallCrates,
+} from "../../src/districts/chowpatty-detail.js";
 import { createVendorModels } from "../../src/districts/chowpatty-vendors.js";
 import {
   BOUNDS,
@@ -15,6 +19,7 @@ import {
   beachClear,
   beachHeight,
   layout,
+  sandY,
   shoreX,
 } from "../../src/districts/chowpatty.js";
 
@@ -46,6 +51,36 @@ test("each menu has its own display and repeated carts share buffers", () => {
       if (stall.stockZ != null)
         assert.equal(beachClear(-16.33, stall.stockZ, 0.1), false, kind);
     }
+  }
+});
+
+test("stall stock stays below wheeled counters and outside the through lane", () => {
+  for (const s of layout.stalls) {
+    const floor = beachHeight(-15.62, s.z);
+    let parts = 0;
+    stallCrates(s, floor, (x, y, z, w, h, d) => {
+      assert.ok(x - w / 2 >= -15.95 && x + w / 2 <= -14.25);
+      assert.ok(Math.abs(z - s.z) + d / 2 < s.W / 2 - 0.25);
+      assert.ok(y - h / 2 >= floor - 1e-6 && y + h / 2 < floor + 0.55);
+      parts++;
+    });
+    assert.equal(parts > 0, s.seed <= 0.5);
+  }
+});
+
+test("windrows follow the sand in a single bounded strip", () => {
+  const g = kerbScatter(KERB_X, sandY, BOUNDS.z0, BOUNDS.z1);
+  const { position, color, normal } = g.attributes;
+  assert.ok(position.count > 0 && position.count < 40000);
+  assert.equal(position.count, color.count);
+  assert.ok(normal.array.every(Number.isFinite));
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i);
+    const lift = position.getY(i) - sandY(x, z);
+    assert.ok(z >= BOUNDS.z0 && z <= BOUNDS.z1);
+    assert.ok(x < KERB_X - 0.14 && x > KERB_X - 2.1);
+    assert.ok(lift >= -0.02 && lift < 0.2);
   }
 });
 

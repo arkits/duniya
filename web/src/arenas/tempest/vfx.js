@@ -271,8 +271,10 @@ attribute vec4 ps;attribute vec2 pa;varying vec2 vUv;varying float vA;varying fl
 void main(){
  vec4 mv=modelViewMatrix*vec4(ps.xyz,1.);
  float c=cos(pa.y),s=sin(pa.y);
- mv.xy+=mat2(c,s,-s,c)*position.xy*ps.w;
- vUv=position.xy+.5;vA=pa.x;vH=ps.y;vP=ps.xyz;
+ vec2 offset=mat2(c,s,-s,c)*position.xy*ps.w;
+ mv.xy+=offset;
+ // Fade the upper edge of the spray even when its centre is still at sea level.
+ vUv=position.xy+.5;vA=pa.x;vH=ps.y+offset.y;vP=ps.xyz;
  // sprites near the lens read as flat discs: fade them out
  vNear=smoothstep(ps.w*.6,ps.w*2.5+2.,-mv.z);
  gl_Position=projectionMatrix*mv;
@@ -282,7 +284,9 @@ uniform sampler2D map;uniform float flash;uniform vec3 lampA,bossPos;
 varying vec2 vUv;varying float vA;varying float vH;varying vec3 vP;varying float vNear;
 void main(){
  vec4 spray=texture2D(map,vUv);
- float a=(spray.a*.23+spray.r*2.55)*vA*vNear;
+ float a=(spray.a*.19+spray.r*2.37)*vA*vNear;
+ // Wide gusts in front of the camera break into a thin veil above the crest.
+ a*=1.-.84*smoothstep(.7,3.,vH);
  if(a<.004)discard;
  // spray picks up the titan's electric glow and the nearest sodium lamp
  vec3 c=vec3(.36,.4,.43)*(.8+.05*vH)+vec3(.9,1.,1.15)*flash*1.5;

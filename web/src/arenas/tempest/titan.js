@@ -213,7 +213,8 @@ function headpiece(parent, m, maps, U) {
 }
 
 function body(parent, m, maps, U) {
-  const chest = relief(maps.torso, 0.29, 0.07, 0.51);
+  const chest = relief(maps.torso, 0.17, 0.09, 0.41);
+  chest.color.setRGB(0.87, 0.77, 0.8);
   // Lathe the torso with a variable shoulder span and a projected front.
   const width = new T.CatmullRomCurve3(
     [
@@ -267,7 +268,7 @@ function body(parent, m, maps, U) {
       const plate = mesh(
         parent,
         m.metal,
-        new T.BoxGeometry(0.56, 0.64, 0.19),
+        new T.CylinderGeometry(0.36, 0.37, 0.17, 6).rotateX(PI / 2),
         s * (0.49 + t * 1.15),
         4.83 + t * 1.58,
         2.01 - 0.7 * t * t,
@@ -282,6 +283,16 @@ function body(parent, m, maps, U) {
         plate.position.z + 0.11,
         0.075,
       );
+      ring(
+        parent,
+        m.gold,
+        plate.position.x,
+        plate.position.y,
+        plate.position.z + 0.094,
+        0.16,
+        0.026,
+        true,
+      ).rotation.y = plate.rotation.y;
     }
   }
   batch(parent);
@@ -321,26 +332,50 @@ function segment(parent, m, lower, r) {
   const g = group(parent, lower ? "Vambrace" : "Biceps");
   ball(g, m.skin, 0, 0.51, 0, r * 0.84, 0.595, r * 0.84);
   ball(g, m.skin, 0, 0.31, 0, r, 0.407, r * 0.97);
-  ball(g, m.skin, 0, 0.525, r * 0.5, 0.63 * r, 0.404, 0.578 * r);
+  ball(
+    g,
+    m.skin,
+    0,
+    lower ? 0.36 : 0.525,
+    r * 0.5,
+    0.63 * r,
+    lower ? 0.247 : 0.404,
+    0.578 * r,
+  );
   ball(g, m.skin, 0, 0.96, 0, r * 0.68, 0.222, r * 0.67);
   if (lower) {
+    // Tapered hammered bronze with a flared wrist and a chased diamond
+    // lattice. Build in arm space so the cuff follows the animated elbow.
+    const radius = (t) => r * (1.1 - 0.32 * t + 0.067 * cos(2 * PI * t));
+    const shell = (a, t, raise = 0) => {
+      const width = radius(t) + raise;
+      return [sin(a) * width, 0.445 + 0.469 * t, cos(a) * width];
+    };
     mesh(
       g,
       m.metal,
-      new T.CylinderGeometry(0.67 * r, 1.03 * r, 0.426, 28),
-      0,
-      0.697,
+      patch(40, 14, (u, v) => shell(2 * PI * u, 1 - v)),
     );
-    for (const t of [0, 0.1, 0.91, 1]) {
-      ring(
-        g,
-        m.gold,
-        0,
-        0.485 + 0.422 * t,
-        0,
-        r * (1.034 - 0.353 * t),
-        0.049,
-      ).scale.y = 0.46;
+    for (const t of [0, 0.075, 0.89, 1]) {
+      ring(g, m.gold, 0, 0.445 + 0.469 * t, 0, radius(t), 0.049).scale.y = 0.39;
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = (2 * PI * i) / 10;
+      for (const side of [-1, 1]) {
+        const ridge = patch(1, 10, (u, v) => {
+          const offset = ((1 - 2 * abs(0.5 - v)) * PI) / 10;
+          return shell(
+            a + side * offset + (u - 0.5) * 0.039,
+            0.85 - v * 0.724,
+            0.021,
+          );
+        });
+        mesh(g, m.gold, ridge);
+      }
+      const rivet = new T.OctahedronGeometry(0.113)
+        .scale(0.9, 0.34, 0.61)
+        .rotateY(a);
+      mesh(g, m.gold, rivet, ...shell(a, 0.5, 0.039));
     }
   }
   batch(g);

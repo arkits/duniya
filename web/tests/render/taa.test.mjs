@@ -171,3 +171,11 @@ test("resolve shader writes depth to history alpha and guards history", () => {
   // GLSL ES 1.0-compatible: no texelFetch or integer textures.
   assert.doesNotMatch(TAA_GLSL, /texelFetch|textureSize/);
 });
+
+test("resolve shader drops history on independent motion", () => {
+  // Constant-depth motion passes the depth tests; history outside the
+  // current colour range must switch to a near-full current-frame blend.
+  assert.match(TAA_GLSL, /float moving=smoothstep\(/);
+  assert.match(TAA_GLSL, /\.92\*moving/);
+  assert.match(TAA_GLSL, /mix\(\.75,1\.25,conf\)\*\(1\.-\.4\*moving\)/);
+});

@@ -125,6 +125,53 @@ function relief(scale, x, y, z, ry) {
   return g;
 }
 
+// The pieces are merged in hall coordinates. Use that common space so the
+// mineral band and the damp patches continue across every stone joint.
+function patina(material, stone) {
+  material.onBeforeCompile = (s) => {
+    s.uniforms.grit = { value: stone };
+    s.vertexShader =
+      "varying vec3 hallPoint;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nhallPoint=position;",
+      );
+    s.fragmentShader =
+      "varying vec3 hallPoint; uniform sampler2D grit;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+        vec2 stoneUV=vec2(hallPoint.x+hallPoint.z*.83,hallPoint.y+hallPoint.z*.24);
+        float mottling=texture2D(grit,stoneUV*.28).g;
+        float streak=texture2D(grit,stoneUV*vec2(1.55,.13)).r;
+        float height=hallPoint.y-${HALL.water}+clamp(mottling-.14,-.16,.25)+.11*streak;
+        float wet=1.-smoothstep(.025,.58,height);
+        float moss=1.-smoothstep(.14,1.27,height+streak);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.46,.61,.39),moss)*(.84+min(.57,mottling*1.9));
+        diffuseColor.rgb+=vec3(.055,.046,.032)*(1.-smoothstep(.0,.065,abs(height-.23)));
+        diffuseColor.rgb*=mix(1.,.56,wet);
+      `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.28+min(streak,.29),wet);
+      `,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+        // Warm light baked around the low offering shelves and their lintels.
+        vec3 delta=vec3(abs(hallPoint.x)-11.3, hallPoint.y-1.67,mod(hallPoint.z+1.5,6.)-3.);
+        float falloff=max(0.,1.-dot(delta,delta)*.094);
+        float shelf=1.-smoothstep(.6,1.6,min(abs(hallPoint.z-7.5),max(-16.5-hallPoint.z,hallPoint.z+4.5)));
+        totalEmissiveRadiance+=vec3(2.4,.87,.32)*shelf*falloff*falloff*diffuseColor.rgb;
+      `,
+        );
+  };
+}
+
 export async function buildHall(maps) {
   const group = new T.Group();
   group.name = "temple-hall";
@@ -145,6 +192,7 @@ export async function buildHall(maps) {
     roughness: 0.78,
     color: 0xc8c2bb,
   });
+  for (const material of [stone, rock, carved]) patina(material, maps.stone);
   const dark = new T.MeshStandardMaterial({ color: 0x0c0907, roughness: 1 });
   const iron = new T.MeshStandardMaterial({
     color: 0x2b2724,
@@ -224,6 +272,18 @@ export async function buildHall(maps) {
       }
       column.computeVertexNormals();
       fluted.push(column.translate(px, 0, pz));
+      // A turned lotus collar. Each petal catches a separate torch highlight.
+      for (let i = 0; i < 18; i++) {
+        const a = (i * Math.PI) / 9;
+        S.push(
+          new T.SphereGeometry(1, 7, 5)
+            .scale(0.097, 0.177, 0.061)
+            .rotateX(0.24)
+            .translate(0, 4.5, 0.61)
+            .rotateY(a)
+            .translate(px, 0, pz),
+        );
+      }
       for (const [y, r] of [
         [1.17, 0.718],
         [2.72, 0.708],
@@ -258,6 +318,30 @@ export async function buildHall(maps) {
           ox = Math.sin(ry),
           oz = Math.cos(ry);
         panel(1.03, 1.035, px + ox * 0.658, 2.03, pz + oz * 0.658, ry);
+        for (const sign of [-1, 1]) {
+          S.push(
+            box(
+              0.071,
+              1.2,
+              0.083,
+              px + ox * 0.66 + oz * 0.565 * sign,
+              2.03,
+              pz + oz * 0.66 - ox * 0.565 * sign,
+              ry,
+            ),
+          );
+          S.push(
+            box(
+              1.09,
+              0.066,
+              0.083,
+              px + ox * 0.66,
+              2.03 + sign * 0.565,
+              pz + oz * 0.66,
+              ry,
+            ),
+          );
+        }
         for (const a of [-0.48, -0.16, 0.16, 0.48])
           panel(
             0.31,
@@ -357,6 +441,7 @@ export async function buildHall(maps) {
   S.push(box(4.8, 0.8, 1.0, 0, 5.0, front - 0.3));
 
   // Shrine doorways in the side walls.
+  const shrineFires = [];
   for (const sh of SHRINES) {
     const f = sh.facing, // +1 on the left wall (faces +x)
       wx = sh.x + f * 0.2,
@@ -382,6 +467,50 @@ export async function buildHall(maps) {
     S.push(relief(1.45, wx + f * 0.12, base + 0.3, sh.z, (f * Math.PI) / 2));
     // Pedestal under the figure.
     S.push(along(0, 0.3, base + 0.18, 1.5, 0.36, 0.5));
+    // A recessed ogee arch above a pair of fluted door jambs.
+    const arch = new T.Shape();
+    arch.moveTo(-1.16, 0);
+    arch.bezierCurveTo(-1.16, 0.76, -0.45, 0.91, 0, 1.33);
+    arch.bezierCurveTo(0.45, 0.91, 1.16, 0.76, 1.16, 0);
+    arch.lineTo(0.91, 0);
+    arch.bezierCurveTo(0.91, 0.54, 0.32, 0.71, 0, 1);
+    arch.bezierCurveTo(-0.32, 0.71, -0.91, 0.54, -0.91, 0);
+    S.push(
+      new T.ExtrudeGeometry(arch, {
+        depth: 0.18,
+        bevelSize: 0.028,
+        bevelThickness: 0.04,
+        bevelSegments: 1,
+        curveSegments: 10,
+      })
+        .rotateY((f * Math.PI) / 2)
+        .translate(wx + f * 0.68, base + 2.62, sh.z),
+    );
+    for (const side of [-1, 1]) {
+      for (const u of [1.14, 1.36, 1.58])
+        S.push(
+          new T.CylinderGeometry(0.086, 0.109, 2.83, 10).translate(
+            wx + f * 0.71,
+            base + 1.78,
+            sh.z + side * u,
+          ),
+        );
+      for (const h of [0.45, 2.62, 3.38])
+        S.push(along(side * 1.35, 0.49, base + h, 0.74, 0.13, 0.8));
+      for (const u of [0.49, 0.85, 1.21]) {
+        const x = wx + f * 1.24,
+          z = sh.z + u * side;
+        const y = base + 0.24;
+        I.push(
+          new T.CylinderGeometry(0.118, 0.064, 0.097, 10).translate(
+            x,
+            y + 0.048,
+            z,
+          ),
+        );
+        shrineFires.push({ x, y: y + 0.11, z, size: u === 0.85 ? 0.34 : 0.2 });
+      }
+    }
   }
 
   // Sanctum at the back: tall frame, deep recess, a large relief and steps.
@@ -640,10 +769,6 @@ export async function buildHall(maps) {
       z: t.z,
     })),
     braziers,
-    shrineFires: SHRINES.map((s) => ({
-      x: s.x + s.facing * 1.6,
-      y: PLATFORM + 0.25,
-      z: s.z + 0.95,
-    })),
+    shrineFires,
   };
 }

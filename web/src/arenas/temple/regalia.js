@@ -64,8 +64,8 @@ function wind(mat, uniforms, start, strength) {
 }
 
 function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
-  const hair = new T.MeshStandardMaterial({ color: 0x17121d, roughness: 0.36 });
-  const horn = new T.MeshStandardMaterial({ color: 0x271c22, roughness: 0.42 });
+  const hair = new T.MeshStandardMaterial({ color: 0x221520, roughness: 0.3 });
+  const horn = new T.MeshStandardMaterial({ color: 0x30232a, roughness: 0.32 });
   const tresses = hair.clone();
   wind(tresses, uniforms, 1.76, 0.103);
   ball(head, hair, 0, 1.727, -0.042, 0.11, 0.132, 0.098);
@@ -137,11 +137,11 @@ function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
       const locks = Array.from({ length: 13 }, (_, k) => {
         const t = k / 12;
         const x =
-          0.065 + 0.025 * w + 0.03 * sin(t * 16 + angle) * t + 0.307 * w * t;
+          0.065 + 0.025 * w + 0.043 * sin(t * 16 + angle) * t + 0.39 * w * t;
         return [
           s * x,
           1.805 - t * length * (1 - 0.68 * w * w) + 0.021 * sin(13 * t + angle),
-          -0.025 - 0.19 * t - 0.075 * sin(angle) * t,
+          -0.025 - 0.115 * t - 0.115 * sin(angle) * t,
         ];
       });
       sweep(
@@ -335,9 +335,9 @@ export function dressMatriarch(bind, maps, metals, uniforms) {
     bumpMap: maps.regalia,
     bumpScale: 0.001,
     emissiveMap: maps.regalia,
-    emissive: 0x77635e,
-    roughness: 0.48,
-    metalness: 0.12,
+    emissive: 0x59443b,
+    roughness: 0.37,
+    metalness: 0.27,
     side: T.DoubleSide,
     alphaTest: 0.35,
   });

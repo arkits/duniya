@@ -305,11 +305,12 @@ export function setupAtmosphere(
       SUN: { value: direction },
     });
   const dayFog = new T.Color(0xe3d4c1),
-    duskFog = new T.Color(0x715d70);
+    duskFog = new T.Color(0x645c66);
   const daySun = new T.Color(0xffe0b6),
     duskSun = new T.Color(0xb5cfff);
   const dayBounce = bounce.color.clone(),
-    duskBounce = new T.Color(0xd8def6);
+    // The promenade lamps face out over the sand, opposite the blue sky.
+    duskBounce = new T.Color(0xffc58c);
   const shoreSun = new T.Vector3(60, 32, 19),
     linkSun = new T.Vector3(-45, 30, 54),
     fortSun = new T.Vector3(-6, 35, -61);
@@ -333,7 +334,7 @@ export function setupAtmosphere(
     scene.environmentIntensity = 0.6 - 0.32 * night;
     fill.intensity = 0.44 - 0.24 * night;
     bounce.color.copy(dayBounce).lerp(duskBounce, night);
-    bounce.intensity = 0.62 + 0.16 * night;
+    bounce.intensity = 0.62 + 0.72 * night;
     sun.color.copy(daySun).lerp(duskSun, night);
     sun.intensity = 4.75 - 4.3 * night;
     sun.userData.offset

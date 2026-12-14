@@ -494,15 +494,26 @@ void main(){
   });
 }
 
-function tetrapodGeometry() {
+function tetrapodGeometry(close) {
   const legs = [
     [0, 1, 0],
     [0.943, -0.333, 0],
     [-0.471, -0.333, 0.816],
     [-0.471, -0.333, -0.816],
   ].map((d) => {
-    const g = new T.CylinderGeometry(0.34, 0.62, 1.5, 10, 1);
-    g.translate(0, 0.75, 0);
+    // Keep the chamfer on the exposed end where wet concrete catches light.
+    const g = close
+      ? new T.LatheGeometry(
+          [
+            new T.Vector2(0.62, 0),
+            new T.Vector2(0.354, 1.435),
+            new T.Vector2(0.296, 1.495),
+            new T.Vector2(0.259, 1.5),
+            new T.Vector2(0, 1.5),
+          ],
+          14,
+        )
+      : new T.CylinderGeometry(0.34, 0.62, 1.5, 7).translate(0, 0.75, 0);
     g.applyQuaternion(
       new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -511,7 +522,7 @@ function tetrapodGeometry() {
     );
     return g;
   });
-  const core = new T.IcosahedronGeometry(0.62, 1);
+  const core = new T.IcosahedronGeometry(0.62, close ? 1 : 0);
   core.deleteAttribute("uv");
   for (const l of legs) l.deleteAttribute("uv");
   const g = mergeGeometries(
@@ -519,16 +530,71 @@ function tetrapodGeometry() {
       x.index ? x.toNonIndexed() : x,
     ),
   );
-  // box-projected UVs so the concrete texture shows
+  // Use separate cap coordinates so a circular end never samples one
+  // horizontal row of the concrete texture.
   const p = g.attributes.position,
+    n = g.attributes.normal,
     uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    uv[i * 2] = (p.getX(i) + p.getZ(i)) * 0.4;
-    uv[i * 2 + 1] = p.getY(i) * 0.4;
+    const horizontal = Math.abs(n.getY(i)) > 0.72;
+    uv[i * 2] =
+      (horizontal || Math.abs(n.getX(i)) < 0.72 ? p.getX(i) : p.getZ(i)) * 0.4;
+    uv[i * 2 + 1] = (horizontal ? p.getZ(i) : p.getY(i)) * 0.4;
   }
   g.setAttribute("uv", new T.BufferAttribute(uv, 2));
-  g.computeVertexNormals();
   return g;
+}
+
+function wetConcrete(C, maps) {
+  const mat = new T.MeshStandardMaterial({
+    map: maps.seawall,
+    roughnessMap: C.roughnessMap,
+    normalMap: C.normalMap,
+    normalScale: new T.Vector2(0.36, 0.36),
+    color: 0xe4ded4,
+  });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.aggregate = { value: C.map };
+    s.vertexShader =
+      "varying vec3 surface;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        surface=(instanceMatrix*vec4(position,1.)).xyz;
+      #else
+        surface=position;
+      #endif`,
+      );
+    s.fragmentShader =
+      "uniform sampler2D aggregate; varying vec3 surface;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>
+        vec2 q=vec2(surface.x*.57+surface.z,surface.y+surface.x*.76);
+        float stone=texture2D(aggregate,q*.46).g;
+        float stain=texture2D(aggregate,q*vec2(.91,.21)).r;
+        float wash=1.-smoothstep(-.24,.91,surface.y+.92*stain);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.79,.78,.72)*stone,.39)*(1.-.28*wash);
+      `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.16+stain,.52+.43*wash);
+      `,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+        vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
+        float sheen=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),4.);
+        totalEmissiveRadiance+=vec3(.11,.15,.2)*sheen*max(0.,worldNormal.y)+.14*diffuseColor.rgb;
+      `,
+        );
+  };
+  return mat;
 }
 
 function lampGeometry(height, reach) {
@@ -626,16 +692,7 @@ export function createEnvironment({ origin, maps }) {
   road.receiveShadow = true;
   group.add(road);
   const C = concreteMaps();
-  const concrete = new T.MeshStandardMaterial({
-    map: maps.seawall,
-    emissiveMap: maps.seawall,
-    emissive: 0x9b8f82,
-    roughnessMap: C.roughnessMap,
-    normalMap: C.normalMap,
-    roughness: 1,
-    color: 0xeee1cf,
-    normalScale: new T.Vector2(0.58, 0.58),
-  });
+  const concrete = wetConcrete(C, maps);
   const kerb = new T.Mesh(
     sweep(
       [
@@ -746,14 +803,23 @@ export function createEnvironment({ origin, maps }) {
 
   // Tetrapods.
   const tp = tetrapods();
-  const tetra = new T.InstancedMesh(tetrapodGeometry(), concrete, tp.length);
-  tp.forEach((t, i) => {
-    q.setFromEuler(e.set(...t.rot));
-    m.compose(v.set(t.x, t.y, t.z), q, s.setScalar(t.scale));
-    tetra.setMatrixAt(i, m);
-  });
-  tetra.castShadow = tetra.receiveShadow = true;
-  group.add(tetra);
+  // Concentrate the chamfers and shadows near the breaches and fight.
+  for (const close of [true, false]) {
+    const row = tp.filter((t) => Math.abs(t.z) < 74 === close);
+    const tetra = new T.InstancedMesh(
+      tetrapodGeometry(close),
+      concrete,
+      row.length,
+    );
+    row.forEach((t, i) => {
+      q.setFromEuler(e.set(...t.rot));
+      m.compose(v.set(t.x, t.y, t.z), q, s.setScalar(t.scale));
+      tetra.setMatrixAt(i, m);
+    });
+    tetra.castShadow = close;
+    tetra.receiveShadow = true;
+    group.add(tetra);
+  }
 
   // Debris: broken slabs on the promenade.
   const db = debris();

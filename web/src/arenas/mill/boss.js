@@ -4,7 +4,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { sculptAsura } from "./sculpt.js";
+import { sculptAsura, THIGH_SPLAY } from "./sculpt.js";
 
 // 3D cellular cracks evaluated on the bind-pose position so they stay glued
 // to the skin while it animates.
@@ -30,6 +30,15 @@ float vnoise(vec3 p){
   float n=mix(mix(mix(hash3(i).x,hash3(i+vec3(1,0,0)).x,f.x),mix(hash3(i+vec3(0,1,0)).x,hash3(i+vec3(1,1,0)).x,f.x),f.y),
               mix(mix(hash3(i+vec3(0,0,1)).x,hash3(i+vec3(1,0,1)).x,f.x),mix(hash3(i+vec3(0,1,1)).x,hash3(i+vec3(1,1,1)).x,f.x),f.y),f.z);
   return n;
+}
+// Screen-space surface gradient of the bind-space height. The derivative
+// spans a larger patch at a distance so the pores fade before they alias.
+vec3 relief(vec3 n, vec3 p, float h) {
+  vec3 dx=dFdx(p), dy=dFdy(p);
+  vec3 a=cross(dy,n), b=cross(n,dx);
+  float det=dot(dx,a);
+  vec3 gradient=dFdx(h)*a + dFdy(h)*b;
+  return normalize(n - gradient * sign(det) / max(abs(det),.000065));
 }
 `;
 
@@ -69,32 +78,40 @@ crack = max(crack, (1.0 - smoothstep(0.0, ${(width * 0.5).toFixed(3)}, fine)) * 
 crack *= smoothstep(0.35, 0.6, vnoise(bp*0.55 + 2.0));
 // the face stays mostly dark: fissures concentrate on chest, arms and legs
 crack *= mix(1.0, 0.08, smoothstep(5.3, 5.9, vBind.y) * (1.0 - smoothstep(.6,1.3,abs(vBind.x))));
-float grain = vnoise(vBind*14.0)*0.5 + vnoise(vBind*41.0)*0.5;
-diffuseColor.rgb *= 0.35 + 1.32*grain;
+float grain = vnoise(vBind*12.0)*0.65 + vnoise(vBind*43.0)*0.35;
+float crust = smoothstep(.015,.093,edge) * smoothstep(.003,.045,fine);
+diffuseColor.rgb *= (.45 + 1.04*grain) * mix(.38,1.,crust);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05,0.02,0.01), crack*0.8);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+normal=relief(normal,-vViewPosition,.012*grain+.004*crust);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.9, crack) - grain*0.12;`,
+roughnessFactor = mix(roughnessFactor, 0.86, crack) - grain*.22;`,
       )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float flick = 0.75 + 0.25*sin(pulse*2.0 + vBind.y*3.0 + warp*6.0);
-totalEmissiveRadiance = vec3(1.0,0.155,0.014) * crack * ${glow.toFixed(2)} * heat * flick;`,
+totalEmissiveRadiance = vec3(1.0,0.105,0.011) * crack * crack * ${glow.toFixed(2)} * heat * flick;`,
       );
   };
   m.customProgramCacheKey = () => "mill-lava-" + scale + width + glow;
   return m;
 }
 
-function patinaMaterial() {
+// The same weathering field runs over the bronze, horn and facial planes,
+// with different roughness and relief amplitudes for each finish.
+function wornMaterial(metal) {
   const m = new T.MeshStandardMaterial({
-    color: 0xfff7ec,
+    color: metal ? 0xfff7ec : 0xffffff,
     vertexColors: true,
-    metalness: 0.72,
-    roughness: 0.34,
+    metalness: metal ? 0.72 : 0.035,
+    roughness: metal ? 0.3 : 0.36,
   });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
@@ -111,17 +128,29 @@ function patinaMaterial() {
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-float pat = vnoise(vBind*6.0)*0.6 + vnoise(vBind*23.0)*0.4;
-float etch = 1.0 - smoothstep(0.0, 0.05, cellEdge(vBind*9.0));
-diffuseColor.rgb *= mix(1.0, 0.35, smoothstep(0.55, 0.8, pat)) * (1.0 - etch*0.5);`,
+float pat = vnoise(vBind*8.0)*0.52 + vnoise(vBind*39.0)*0.48;
+float etch = 1.0 - smoothstep(0.0, .105, cellEdge(vBind*11.0));
+diffuseColor.rgb *= mix(1.27, 0.47, smoothstep(0.28, 0.77, pat)) * (1.0 - etch*0.38);
+// Firelight reflected under the eye socket.
+${
+  metal
+    ? ""
+    : `float socket=length((abs(vBind)-vec3(.367,6.45,1.4))*vec3(1.,1.25,1.));
+totalEmissiveRadiance+=vec3(.46,.044,.006)*(1.-smoothstep(.04,.226,socket));`
+}`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+normal=relief(normal,-vViewPosition,(pat-.47*etch)*${metal ? ".0032" : ".0059"});`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-roughnessFactor += pat*0.25 + etch*0.3;`,
+roughnessFactor += pat*0.18 + etch*0.22;`,
       );
   };
-  m.customProgramCacheKey = () => "mill-bronze";
+  m.customProgramCacheKey = () => (metal ? "mill-bronze" : "mill-hide");
   return m;
 }
 
@@ -134,10 +163,10 @@ export async function loadBoss(
   const uniforms = { heat: { value: 1 }, pulse: { value: 0 } };
   const maceUniforms = { heat: { value: 0.35 }, pulse: uniforms.pulse };
   const mats = {
-    Skin: lavaMaterial(0x55545a, {
+    Skin: lavaMaterial(0x48494b, {
       scale: 1.05,
-      width: 0.036,
-      glow: 3.45,
+      width: 0.039,
+      glow: 3.05,
       uniforms,
     }),
     Iron: lavaMaterial(0x665550, {
@@ -146,8 +175,8 @@ export async function loadBoss(
       glow: 6,
       uniforms: maceUniforms,
     }),
-    Gilt: patinaMaterial(),
-    Hide: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.52 }),
+    Gilt: wornMaterial(true),
+    Hide: wornMaterial(false),
     Hair: new T.MeshStandardMaterial({
       color: 0x2a1f17,
       roughness: 0.85,
@@ -158,7 +187,7 @@ export async function loadBoss(
       roughness: 0.95,
       side: T.DoubleSide,
     }),
-    Eyes: new T.MeshBasicMaterial({ color: new T.Color(8, 0.47, 0.01) }),
+    Eyes: new T.MeshBasicMaterial({ color: new T.Color(7, 0.185, 0.008) }),
     Steel: new T.MeshStandardMaterial({
       color: 0x807d7b,
       metalness: 0.68,
@@ -193,21 +222,34 @@ export async function loadBoss(
   const mixer = new T.AnimationMixer(root);
   const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
   const actions = {};
+  // Shift the idle weight over one leg and relax the leading wrist.
+  // Keep this upper-body adjustment local to the idle clip.
+  const stance = {
+    "spine.quaternion": [0.062, -0.077, 0.099],
+    "chest.quaternion": [0.033, 0, 0.023],
+    "head.quaternion": [0.098, 0, 0.036],
+    "handR.quaternion": [0.072, 0, -0.276],
+  };
   for (const [name, clip] of Object.entries(clips)) {
     // Widen the narrow planted stance at the thighs. Apply to every
     // source key once, before the mixer interpolates or cross-fades it.
     for (const track of clip.tracks) {
+      // The exporter deduplicates constant scale channels across joints.
+      // Copy this channel before tailoring the head-to-shoulder ratio.
+      if (track.name === "head.scale")
+        track.values = track.values.map((x) => x * 0.823);
       const side =
         track.name === "thighL.quaternion"
           ? 1
           : track.name === "thighR.quaternion"
             ? -1
             : 0;
-      if (!side) continue;
-      const spread = new T.Quaternion().setFromAxisAngle(
-        new T.Vector3(0, 0, 1),
-        side * 0.144,
-      );
+      const offset = side
+        ? [0, 0, side * THIGH_SPLAY]
+        : name === "Idle" && stance[track.name];
+      if (!offset) continue;
+      track.values = track.values.slice();
+      const spread = new T.Quaternion().setFromEuler(new T.Euler(...offset));
       const q = new T.Quaternion();
       for (let i = 0; i < track.values.length; i += 4)
         q.fromArray(track.values, i)

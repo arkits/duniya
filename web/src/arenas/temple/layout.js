@@ -60,7 +60,7 @@ export const BRAZIERS = [
 ];
 
 // Shrine doorways cut into the side walls, each with a seated deity relief.
-export const SHRINES = [-16.5, -4.5, 7.5].flatMap((z) => [
+export const SHRINES = [-16.5, -10.5, -4.5, 7.5].flatMap((z) => [
   { x: -HALL.halfWidth, z, facing: 1 },
   { x: HALL.halfWidth, z, facing: -1 },
 ]);

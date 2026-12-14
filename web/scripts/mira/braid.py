@@ -102,16 +102,27 @@ def hairstyle():
     # Asymmetric wisps curl across the temples and tuck behind each ear.
     for side in (-1, 1):
         for j in range(6):
-            x = side * (1.6 * j - 4)
+            x = side * (1.22 * j - 2.6)
+            # Split a pair of loose lengths from the swept hairline. Let
+            # one curl end at the eyebrow and the other fall to the jaw.
+            fall = j < (3 if side > 0 else 1)
+            spread = 4 * sin(j * 4 + side)
             path = [
-                swept(0.68 * side, 0.14, 5),
-                swept(0.77 * side, 0.058, 9),
-                Vector((side * 54 + x, 1705, 79 - j)),
-                Vector((side * 63 + x, 1686, 68 - j)),
-                Vector((side * 68 + x, 1662, 53 - j)),
-                Vector((side * 66 + x, 1631 + side * 8 + j * 5, 51 - j)),
+                swept(0.54 * side, 0.14, 5),
+                swept(0.58 * side, 0.058, 9),
+                Vector((side * 45 + x, 1707 + side * 4, 86 + spread)),
+                Vector((side * (53 + spread * 0.4) + x, 1686, 83 + spread)),
+                Vector((side * (61 + spread * 0.6) + x, 1663, 76 + spread)),
+                Vector((side * 68 + x, 1632 if fall else 1640 + j * 4, 74 - j)),
             ]
-            tuft(path, 0.9 if j < 4 else 0.49, 0.61, 12, 4)
+            if fall:
+                path.extend(
+                    [
+                        Vector((side * (64 + j) + x, 1607, 77 + spread * 0.4)),
+                        Vector((side * 69 + x, 1562 + side * 8 + j * 11, 63 - j)),
+                    ]
+                )
+            tuft(path, 0.81 if j in (1, 3) else 0.36, 0.45, 17 if fall else 11, 4)
     start = len(strands.verts)
     braid(tuft)
     # Leave the tie planted. Displace all three ropes and their bands

@@ -4,7 +4,7 @@ import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { AWNING_STRIPS, AWNING_WALL, awningAt, shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
-import { roadWear } from "./road-wear.js";
+import { ironCover, roadWear } from "./road-wear.js";
 import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "../render/atmosphere.js";
 import { createCableMesh } from "../districts/sealink-cables.js";
@@ -364,26 +364,24 @@ export async function world(
   );
   // Road service covers, rainwater gratings and chipped steel edging.
   const cover = new T.CylinderGeometry(0.5, 0.5, 1, 40);
+  const iron = ironCover();
   for (const avenue of roads)
     for (let j = -3; j < 3; j++)
       for (const side of [-1, 1]) {
         const x = avenue + side * 4.84,
           z = j * 84 + (side > 0 ? 27.4 : 54.9);
-        put(cover, masonry, 0x302e28, x, 0.009, z, 0.79, 0.021, 0.79);
-        put(cover, masonry, 0x746c62, x, 0.02, z, 0.716, 0.009, 0.716);
-        put(cover, masonry, 0x46443f, x, 0.025, z, 0.654, 0.006, 0.654);
-        for (let i = -5; i <= 5; i++)
-          put(
-            cube,
-            masonry,
-            0x666159,
-            x,
-            0.026,
-            z + i * 0.052,
-            2 * Math.sqrt(0.094 - i * i * 0.002704),
-            0.004,
-            0.014,
-          );
+        put(
+          cover,
+          iron,
+          0xffffff,
+          x,
+          0.009,
+          z,
+          0.79,
+          0.021,
+          0.79,
+          0.27 * j + 0.42 * side,
+        );
         for (const t of [16.1, 32, 48.3, 65]) {
           const a = avenue + side * 7.58,
             b = j * 84 + t;

@@ -117,7 +117,7 @@ function floorMaterial(maps, mask) {
     color: 0xffffff,
     roughness: 1,
     metalness: 0,
-    bumpScale: 1.2,
+    bumpScale: 2.16,
   });
   m.onBeforeCompile = (s) => {
     s.uniforms.floorMask = { value: mask };
@@ -144,7 +144,12 @@ vec3 hallMask;`,
         "#include <map_fragment>",
         `#include <map_fragment>
 hallMask = texture2D(floorMask, (vHall - hallMin) / hallSize).rgb;
-float wet = smoothstep(0.08, 0.87, hallMask.r + (diffuseColor.g-.11)*2.0);
+// Detail at a different angle and period breaks the four-metre repeat.
+// Scuffs poke up out of the broken meniscus, exposing dry aggregate.
+vec3 scuffs=texture2D(map,mat2(.351,.273,-.273,.351)*vHall).rgb;
+float wet = smoothstep(.24, .734, hallMask.r + (.105-diffuseColor.g)*3.7 + (.105-scuffs.g)*4.4);
+float grit=smoothstep(.071,.129,scuffs.g);
+diffuseColor.rgb*=mix(.459,1.078,grit);
 // The galleries shield the outer bays. Modulate the pool of skylight
 // with local soot and damp patches, leaving broken glints in the centre.
 diffuseColor.rgb *= mix(1.0, .26, smoothstep(7.5, 14.2, abs(vHall.x)));
@@ -156,12 +161,12 @@ diffuseColor.rgb *= mix(0.49, 0.26, wet);`,
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor * 0.74, .066, wet);`,
+roughnessFactor = mix(roughnessFactor * 0.75, .044 + .106*grit, wet);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wet*.91));`,
+normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wet*(.971-.183*grit)));`,
       );
   };
   return m;
@@ -515,7 +520,7 @@ export function buildHall() {
     if (broken) {
       // torn ends hanging into the hall
       for (const side of [-1, 1]) {
-        const x0 = side * 10.5;
+        const x0 = (side * 2 * W) / 3;
         steel.beam(
           V(x0, H.wallHeight, z),
           V(
@@ -601,7 +606,8 @@ export function buildHall() {
     const z0 = bayList[i],
       z1 = bayList[i + 1];
     for (const side of [-1, 1]) {
-      const reach = W * ROOF_LEFT * (0.6 + r() * 0.9);
+      const reach =
+        W * ROOF_LEFT * (0.6 + r() * 0.9) * (BROKEN_TRUSSES.has(z0) ? 1 : 1.63);
       const strips = 3;
       for (let k = 0; k < strips; k++) {
         if (r() < 0.22) continue;
@@ -629,6 +635,37 @@ export function buildHall() {
 
   // ---- machinery
   const iron = new Batch(1.5);
+  // Broken line shafts, still resting in the bearings of the upper
+  // gallery, give the long open bays a second layer of silhouettes.
+  for (const side of [-1, 1]) {
+    const x = side * (G.inner + 0.563);
+    for (let i = 1; i < bayList.length; i += 2) {
+      const z = bayList[i] - H.bay * 0.5;
+      iron.add(
+        new T.CylinderGeometry(0.109, 0.109, H.bay, 10)
+          .rotateX(Math.PI / 2)
+          .translate(x, 5.44, z),
+      );
+      for (const dz of [-2.44, -0.67, 0.06, 2.44]) {
+        const radius = Math.abs(dz) > 2 ? 0.248 : 0.599;
+        iron.add(
+          new T.CylinderGeometry(radius, radius, 0.271, 16)
+            .rotateX(Math.PI / 2)
+            .translate(x, 5.44, z + dz),
+        );
+        if (radius < 0.3)
+          iron.beam(V(x, 5.44, z + dz), V(x, 8.23, z + dz), 0.104);
+        else
+          iron.add(
+            new T.TorusGeometry(radius, 0.054, 5, 20).translate(
+              x,
+              5.44,
+              z + dz + 0.14,
+            ),
+          );
+      }
+    }
+  }
   for (const m of MACHINES) {
     if (m.kind === "flywheel") {
       const wheel = new T.TorusGeometry(m.r, 0.16, 8, 40).rotateY(Math.PI / 2);
@@ -696,6 +733,34 @@ export function buildHall() {
         iron.box(m.x, 0.4, m.z + (s * m.length) / 3, m.r * 2, 0.8, 0.4);
     }
   }
+  // Narrow shards of roof sheet and splintered timber, collected around
+  // column bases and collapsed bays. All sit below the walkable step.
+  const scraps = rand(427);
+  for (const site of [...columns(), ...RUBBLE, ...FIRES]) {
+    for (let i = 0; i < 13; i++) {
+      const angle = scraps() * Math.PI * 2;
+      const d = (site.size ?? site.r ?? 1.31) * (0.57 + scraps() * 1.16);
+      const length = 0.14 + scraps() ** 3 * (site.size ? 0.67 : 1.86);
+      const x = site.x + Math.cos(angle) * d,
+        z = site.z + Math.sin(angle) * d;
+      const turn = new T.Quaternion().setFromEuler(
+        new T.Euler(
+          0.045 * scraps(),
+          angle + 0.731 * scraps(),
+          scraps() * 0.061,
+        ),
+      );
+      iron.box(
+        x,
+        0.02 + scraps() * 0.022,
+        z,
+        length,
+        0.033,
+        0.042 + scraps() * 0.145,
+        turn,
+      );
+    }
+  }
   group.add(iron.mesh(rustMat));
 
   // ---- barrels: rust-streaked paint
@@ -740,6 +805,16 @@ export function buildHall() {
 
   // ---- rubble heaps and scattered debris (instanced chunks)
   const chunkGeo = new T.DodecahedronGeometry(1, 0);
+  // Fracture the regular polyhedron while keeping shared corners welded.
+  const corner = chunkGeo.attributes.position;
+  for (let i = 0; i < corner.count; i++) {
+    const x = corner.getX(i),
+      y = corner.getY(i),
+      z = corner.getZ(i);
+    const scale = 0.91 + 0.22 * Math.sin(x * 41 + y * 61 - z * 17);
+    corner.setXYZ(i, x * scale, y * scale, z * scale);
+  }
+  chunkGeo.computeVertexNormals();
   const chunkMat = new T.MeshStandardMaterial({
     map: concrete.map,
     color: 0x9a948c,
@@ -789,7 +864,7 @@ export function buildHall() {
     m4.compose(
       V(x, y, z),
       q,
-      V(s * (0.8 + r() * 0.6), s * (0.5 + r() * 0.4), s),
+      V(s * (0.63 + r() * 0.92), s * (0.37 + r() * 0.51), s),
     );
     rubble.setMatrixAt(i, m4);
     rubble.setColorAt(

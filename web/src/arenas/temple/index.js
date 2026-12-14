@@ -5,6 +5,7 @@
 // map, HUD overlay and the player's axe. enter() swaps the city's sun, sky,
 // fog and lights out and exit() restores them exactly.
 import * as T from "three";
+import { blendGrades, GRADES } from "../../render/post/grades.js";
 import { buildHall } from "./environment.js";
 import { loadTextures, glowTexture } from "./textures.js";
 import { createWater } from "./water.js";
@@ -43,6 +44,26 @@ import {
 
 const ORIGIN = { x: 20000, z: 0 };
 const BOSS_NAME = "Asuri Taraka, the Blood-Moon Matriarch";
+
+// Keep the skylight neutral against the amber lamps, without inheriting the
+// promenade's purple evening lift or outdoor atmospheric scattering.
+export const templeGrade = blendGrades(
+  { temple: 1 },
+  {
+    temple: {
+      ...GRADES.night,
+      exposure: 0.04,
+      contrast: 1.045,
+      saturation: 0.84,
+      whiteTemp: 6450,
+      tint: 0,
+      shadowTint: 0x292f31,
+      highlightTint: 0xffe4c9,
+      haze: { ...GRADES.night.haze, opacity: 0 },
+      bloom: 0.082,
+    },
+  },
+);
 
 /** Small warm environment map so gold, steel and wet stone have something to reflect. */
 function templeEnvironment(renderer) {
@@ -99,16 +120,18 @@ export default {
     const fires = [
       ...hall.torches.map((p) => ({ ...p, size: 0.5 })),
       ...hall.braziers.map((p) => ({ ...p, size: 1.08 })),
-      ...hall.shrineFires.map((p) => ({ ...p, size: 0.42 })),
+      ...hall.shrineFires,
     ];
     const flames = createFlames(fires, maps.fire);
     const embers = createEmbers([...hall.torches, ...hall.braziers], 12);
     const haloMap = glowTexture();
-    const halos = fires.map((f) => {
-      const sprite = haze(group, haloMap, 0xff8633, 3.5 * f.size, 0.15);
-      sprite.position.set(f.x, f.y + 0.34 * f.size, f.z);
-      return sprite;
-    });
+    const halos = fires
+      .filter((f) => f.size > 0.3)
+      .map((f) => {
+        const sprite = haze(group, haloMap, 0xff8633, 3.5 * f.size, 0.15);
+        sprite.position.set(f.x, f.y + 0.34 * f.size, f.z);
+        return sprite;
+      });
     const wakes = [...boss.feet, boss.sockets.trident_tip].map((socket) => {
       const wake = createWake();
       group.add(wake.mesh);
@@ -130,6 +153,7 @@ export default {
       HALL.water + 0.25,
       (HALL.front + HALL.back) / 2,
     );
+    mist.mesh.material.uniforms.tint.value.setRGB(0.122, 0.068, 0.046);
     group.add(
       flames.mesh,
       embers.mesh,
@@ -142,7 +166,7 @@ export default {
     // Lights: a few flickering fire lights, a cool shaft of daylight, dim fill.
     const fireLights = [
       ...hall.torches.filter((t) => t.z > -9 && t.z < 12),
-      ...hall.braziers.filter((b) => Math.abs(b.z + 4.5) < 0.1),
+      ...hall.braziers.filter((b) => b.z < -10),
       { x: 0.2, y: 1.6, z: -15.2 },
     ].map((p, i) => {
       const l = new T.PointLight(0xffac64, 22, 7, 2);
@@ -170,8 +194,8 @@ export default {
     const bounce = new T.PointLight(0xffefda, 33, 8);
     bounce.position.set(0.6, 3.7, 6.5);
     group.add(bounce, present, present.target, present2, present2.target);
-    const fill = new T.HemisphereLight(0xe9efff, 0xb56758, 0.81);
-    const rim = new T.DirectionalLight(0xffdfce, 1.22);
+    const fill = new T.HemisphereLight(0xe9efff, 0xa49a80, 0.94);
+    const rim = new T.DirectionalLight(0xfff8e3, 1.62);
     rim.position.set(0, 6, -20);
     rim.target.position.set(0, 0, 0);
     group.add(key, key.target, fill, rim, rim.target);
@@ -180,7 +204,7 @@ export default {
     vaultLight.position.set(0, 7.5, -9);
     group.add(vaultLight);
     const envMap = templeEnvironment(renderer);
-    const fog = new T.FogExp2(0x642f32, 0.036);
+    const fog = new T.FogExp2(0x573d38, 0.027);
     const hud = createHud(BOSS_NAME);
     const wielder = createWielder(createAxe(maps));
 
@@ -295,6 +319,7 @@ export default {
         if (saved) return;
         saved = {
           fog: scene.fog,
+          grade: scene.userData.filmGrade,
           background: scene.background,
           environment: scene.environment,
           environmentIntensity: scene.environmentIntensity,
@@ -309,6 +334,7 @@ export default {
             saved.hidden.push(o);
           }
         scene.fog = fog;
+        scene.userData.filmGrade = templeGrade;
         scene.background = new T.Color(0x050302);
         scene.environment = envMap;
         scene.environmentIntensity = 0.72;
@@ -326,6 +352,7 @@ export default {
         if (!saved) return;
         for (const o of saved.hidden) o.visible = true;
         scene.fog = saved.fog;
+        scene.userData.filmGrade = saved.grade;
         scene.background = saved.background;
         scene.environment = saved.environment;
         scene.environmentIntensity = saved.environmentIntensity;

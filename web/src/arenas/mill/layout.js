@@ -95,6 +95,8 @@ export const FIRES = [
 // Standing water. Ellipses (x, z, rx, rz, angle) baked into the floor mask.
 export const PUDDLES = [
   { x: 0, z: 2, rx: 5.5, rz: 3.2, a: 0.2 },
+  { x: 0.7, z: 7.06, rx: 3.63, rz: 1.32, a: -0.38 },
+  { x: -2.3, z: 5.71, rx: 1.64, rz: 0.8, a: 0.07 },
   { x: -4.5, z: 8.5, rx: 3.2, rz: 1.8, a: -0.4 },
   { x: 5.5, z: 10, rx: 2.4, rz: 1.5, a: 0.6 },
   { x: -2, z: -8, rx: 4.5, rz: 2.6, a: 0.1 },

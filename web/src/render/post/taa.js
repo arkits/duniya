@@ -15,6 +15,9 @@
 //   confidence: tighter colour clipping and a faster blend. A clip of the
 //   history to the current 3x3 colour distribution (variance box in YCoCg,
 //   bounded by min/max) catches what depth misses.
+// - Independent motion at constant depth (traffic, limbs) is found without a
+//   velocity buffer: history outside the current 3x3 range marks the pixel
+//   as moving, which tightens the clip and takes ~92% of the current frame.
 // - The current frame is resampled with a jitter-aware Gaussian, so pixels
 //   that drop their history do not wobble with the jitter.
 // - Catmull-Rom history sampling (high quality) keeps motion sharp.
@@ -94,19 +97,26 @@ void main(){
   float motion=useB?0.:length((puv-v)/pixel);
 
   float conf=1.-smoothstep(.03,.15,err);
+  // Independent motion across a nearly constant-depth surface (traffic,
+  // limbs, a crowd) passes both depth tests. Detect it as history lying
+  // outside the current 3x3 colour range: jittered samples of a static
+  // edge span its history, so wires and fine texture keep their history.
   vec3 mu=m1/9.,sig=sqrt(max(m2/9.-mu*mu,0.));
-  float g=mix(.75,1.25,conf);
+  vec3 hy=toYCoCg(hist),out3=max(max(lo,mu-1.5*sig)-hy,hy-min(hi,mu+1.5*sig));
+  float outside=max(out3.x,.75*max(out3.y,out3.z));
+  float moving=smoothstep(.01,.06,outside);
+  // Tighter clip where the history is doubtful or the object moved.
+  float g=mix(.75,1.25,conf)*(1.-.4*moving);
   vec3 h=fromYCoCg(clipBox(toYCoCg(hist),max(lo,mu-g*sig),min(hi,mu+g*sig)));
 
   // Blend weight of the current frame: low when still, higher in motion
-  // (resampling blur) and when the history is doubtful.
+  // (resampling blur) and when the history is doubtful. Moving objects take
+  // almost all of the current frame, which is already resampled to the
+  // unjittered centre: sharp, and no trail of last frame's position.
   float alpha=mix(.08,.2,clamp(motion/6.,0.,1.));
-  // Motion across a nearly constant-depth plane (e.g. traffic and moving
-  // limbs) can pass both depth tests. Respond quickly to a colour change
-  // beyond local jitter noise, while retaining history on static wires.
-  float changed=abs(luma(cur)-luma(hist))-.65*sig.x;
   alpha=mix(.78,alpha,conf);
-  alpha=max(alpha,.6*smoothstep(.035,.18,changed));
+  float changed=abs(luma(cur)-luma(hist))-.65*sig.x;
+  alpha=max(alpha,max(.6*smoothstep(.035,.18,changed),.92*moving));
   if(!useB&&!inside)alpha=1.;
   // Luma weighting keeps bright specks from flickering through the blend.
   float wc=alpha/(1.+luma(cur)),wh=(1.-alpha)/(1.+luma(h));

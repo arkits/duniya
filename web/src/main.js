@@ -156,7 +156,7 @@ const [
       track(
         loader.loadAsync(
           `/${n}.glb` +
-            (n === "kabir" ? "?v=7" : n === "motorbike" ? "?v=2" : ""),
+            (n === "kabir" ? "?v=8" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )
@@ -352,7 +352,7 @@ let alternate;
 async function changePlayer() {
   if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
-    const model = await loader.loadAsync("/mira.glb?v=2");
+    const model = await loader.loadAsync("/mira.glb?v=3");
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }

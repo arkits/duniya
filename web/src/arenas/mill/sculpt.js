@@ -4,6 +4,8 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+export const THIGH_SPLAY = 0.235;
+
 const V = (p) => new T.Vector3(...p);
 const up = V([0, 1, 0]);
 const front = V([0, 0, 1]);
@@ -95,6 +97,7 @@ function sculptor(root, mats) {
     }
     g.computeVertexNormals();
     add(mat, bone, g, color);
+    return g;
   }
 
   function ring(bone, p, axis, radius, width, color) {
@@ -126,6 +129,21 @@ function sculptor(root, mats) {
       );
     }
     const r = (r1 + r2) / 2;
+    // A continuous chased zigzag wraps around the tapered form. Keep
+    // each crest between the raised cuffs so the filigree catches light.
+    const band = [];
+    for (let i = 0; i <= 48; i++) {
+      const theta = (i * Math.PI) / 24;
+      const u = 0.5 + 0.292 * Math.cos(theta * 12);
+      const radius = T.MathUtils.lerp(r1, r2, u);
+      const p = V([
+        Math.cos(theta) * radius,
+        (u - 0.5) * v.length(),
+        Math.sin(theta) * radius,
+      ]);
+      band.push(p.applyQuaternion(q).add(c).toArray());
+    }
+    sweep("Gilt", bone, band, [0.017, 0.017], 0xd5b386, 5, 96);
     for (let i = 0; i < 12; i++) {
       const a = (i * Math.PI) / 6;
       const p = V([Math.cos(a) * r, 0, Math.sin(a) * r])
@@ -149,14 +167,117 @@ function sculptor(root, mats) {
   return { joint, add, oval, sweep, ring, cuff, finish };
 }
 
-function visage({ oval, sweep, ring }) {
+// Contour rows pass from the nasal ridge out to the temple, tracing the
+// change from broad brow to sunken socket and flared cheek. The first and
+// last points tuck back into the skull, so grazing angles also hold up.
+function facePlanes(add) {
+  const rows = [
+    [
+      [0, 7.14, 0.82],
+      [0.18, 7.12, 0.88],
+      [0.34, 7.08, 0.84],
+      [0.56, 6.91, 0.69],
+      [0.72, 6.75, 0.61],
+    ],
+    [
+      [0, 6.86, 1.22],
+      [0.17, 6.91, 1.29],
+      [0.32, 6.94, 1.24],
+      [0.53, 6.85, 1.16],
+      [0.79, 6.69, 0.69],
+    ],
+    [
+      [0, 6.69, 1.39],
+      [0.162, 6.75, 1.403],
+      [0.346, 6.814, 1.38],
+      [0.632, 6.849, 1.219],
+      [0.754, 6.769, 0.864],
+    ],
+    [
+      [0, 6.56, 1.506],
+      [0.18, 6.587, 1.501],
+      [0.408, 6.737, 1.439],
+      [0.61, 6.775, 1.289],
+      [0.75, 6.652, 0.962],
+    ],
+    [
+      [0, 6.447, 1.55],
+      [0.18, 6.511, 1.474],
+      [0.391, 6.541, 1.393],
+      [0.533, 6.603, 1.311],
+      [0.76, 6.514, 0.915],
+    ],
+    [
+      [0, 6.34, 1.635],
+      [0.17, 6.4, 1.474],
+      [0.37, 6.44, 1.259],
+      [0.51, 6.536, 1.208],
+      [0.76, 6.46, 0.925],
+    ],
+    [
+      [0, 6.237, 1.79],
+      [0.183, 6.323, 1.545],
+      [0.321, 6.33, 1.424],
+      [0.539, 6.427, 1.34],
+      [0.714, 6.37, 1.021],
+    ],
+    [
+      [0, 6.112, 1.904],
+      [0.195, 6.22, 1.762],
+      [0.365, 6.236, 1.517],
+      [0.56, 6.353, 1.362],
+      [0.699, 6.32, 1.006],
+    ],
+    [
+      [0, 5.993, 1.977],
+      [0.226, 6.043, 1.902],
+      [0.386, 6.108, 1.606],
+      [0.58, 6.21, 1.327],
+      [0.625, 6.239, 0.982],
+    ],
+    [
+      [0, 5.812, 1.947],
+      [0.24, 5.941, 1.885],
+      [0.454, 5.955, 1.701],
+      [0.503, 6.022, 1.371],
+      [0.606, 6.042, 0.814],
+    ],
+    [
+      [0, 5.747, 1.79],
+      [0.246, 5.689, 1.791],
+      [0.395, 5.646, 1.684],
+      [0.375, 5.713, 1.41],
+      [0.554, 5.817, 0.823],
+    ],
+  ];
+  const columns = 24;
+  const g = new T.PlaneGeometry(1, 1, columns, rows.length - 1);
+  rows.forEach((row, j) => {
+    const curve = new T.CatmullRomCurve3(row.map(V));
+    for (let i = 0; i <= columns; i++) {
+      const u = (i * 2) / columns - 1,
+        p = curve.getPoint(Math.abs(u));
+      g.attributes.position.setXYZ(
+        j * (columns + 1) + i,
+        Math.sign(u) * p.x,
+        p.y,
+        p.z,
+      );
+    }
+  });
+  g.computeVertexNormals();
+  add("Hide", "head", g, 0x736d6a);
+}
+
+function visage({ add, oval, sweep, ring }) {
   // The snout projects over an open, recessed jaw. The brows and eye
   // sockets are separate forms so the snarl still reads from the floor.
   const bone = "head";
+  facePlanes(add);
   oval("Hide", bone, [0, 5.48, 1.81], [0.395, 0.36, 0.235], 0x200e11);
   oval("Hide", bone, [0, 5.24, 1.75], [0.4, 0.15, 0.31], hide);
   oval("Hide", bone, [0, 5.32, 1.99], [0.27, 0.088, 0.081], 0x8b3530);
-  oval("Hide", bone, [0, 5.9, 1.94], [0.48, 0.22, 0.19], 0x44383a);
+  oval("Hide", bone, [0, 5.9, 1.94], [0.438, 0.195, 0.19], 0x443d3b);
   ring(bone, [0, 5.72, 2.14], [0, 0, 1], 0.144, 0.031, gold);
   for (const s of [-1, 1]) {
     oval(
@@ -181,7 +302,7 @@ function visage({ oval, sweep, ring }) {
       "Eyes",
       bone,
       [s * 0.367, 6.452, 1.418],
-      [0.122, 0.059, 0.05],
+      [0.109, 0.049, 0.05],
       0xffffff,
       s * 0.42,
       s * 0.46,
@@ -190,24 +311,24 @@ function visage({ oval, sweep, ring }) {
       "Hide",
       bone,
       [
-        [s * 0.043, 6.47, 1.5],
-        [s * 0.25, 6.6, 1.42],
-        [s * 0.55, 6.78, 1.16],
-        [s * 0.81, 6.8, 0.89],
+        [s * 0.018, 6.61, 1.47],
+        [s * 0.13, 6.742, 1.431],
+        [s * 0.289, 6.872, 1.331],
+        [s * 0.49, 6.98, 1.14],
       ],
-      [0.06, 0.144, 0.152, 0.02],
-      0x746969,
+      [0.014, 0.047, 0.064, 0.012],
+      0x594d44,
       10,
     );
     sweep(
       "Hide",
       bone,
       [
-        [s * 0.13, 6.27, 1.64],
-        [s * 0.42, 6.29, 1.38],
-        [s * 0.65, 6.45, 1.15],
+        [s * 0.26, 6.245, 1.559],
+        [s * 0.446, 6.233, 1.436],
+        [s * 0.645, 6.39, 1.197],
       ],
-      [0.035, 0.096, 0.018],
+      [0.017, 0.048, 0.008],
       hide,
     );
     sweep(
@@ -218,7 +339,7 @@ function visage({ oval, sweep, ring }) {
         [s * 0.31, 5.57, 2.06],
         [s * 0.26, 5.43, 2.09],
       ],
-      [0.074, 0.053, 0.004],
+      [0.062, 0.042, 0.004],
       ivory,
     );
     sweep(
@@ -236,53 +357,117 @@ function visage({ oval, sweep, ring }) {
       oval(
         "Hide",
         bone,
-        [s * (0.046 + 0.081 * k), 5.32, 2.054],
-        [0.04, 0.056, 0.023],
-        ivory,
+        [s * (0.046 + 0.081 * k), 5.327 + 0.008 * k, 2.049 - 0.008 * k],
+        [0.035, 0.038 + 0.006 * k, 0.023],
+        0xbaa180,
       );
+    // Lower lip, flared nostrils, masseter and ears.
+    sweep(
+      "Hide",
+      bone,
+      [
+        [0, 5.267, 2.065],
+        [s * 0.297, 5.268, 2.047],
+        [s * 0.398, 5.445, 1.977],
+        [s * 0.423, 5.657, 1.778],
+      ],
+      [0.039, 0.06, 0.047, 0.012],
+      0x4f3634,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.078, 5.911, 2.127],
+        [s * 0.202, 6.018, 2.113],
+        [s * 0.36, 5.999, 2.06],
+        [s * 0.338, 5.879, 2.078],
+      ],
+      [0.017, 0.046, 0.045, 0.008],
+      0x62514e,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.464, 5.59, 1.654],
+        [s * 0.523, 5.968, 1.59],
+        [s * 0.639, 6.217, 1.188],
+      ],
+      [0.037, 0.125, 0.061],
+      hide,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.51, 6.239, 0.71],
+        [s * 0.924, 6.297, 0.73],
+        [s * 1.377, 6.308, 0.491],
+      ],
+      [0.132, 0.175, 0.009],
+      0x443231,
+    );
+    sweep(
+      "Hide",
+      bone,
+      [
+        [s * 0.632, 6.257, 0.829],
+        [s * 0.906, 6.267, 0.874],
+        [s * 1.231, 6.301, 0.591],
+      ],
+      [0.02, 0.094, 0.004],
+      0x7a413b,
+    );
     // Swept, ringed horn sheaths with a sharply recurved silhouette.
     const profile = [
       [0.45, 6.68, 0.75],
-      [0.92, 6.86, 0.8],
-      [1.48, 6.58, 0.74],
-      [1.69, 6.62, 0.82],
-      [1.64, 7.11, 0.94],
-      [1.47, 7.57, 0.87],
-      [1.53, 7.97, 0.79],
+      [1.019, 7.06, 0.893],
+      [1.62, 6.811, 0.747],
+      [2.066, 6.594, 0.825],
+      [2.136, 6.917, 1.138],
+      [1.919, 7.514, 1.416],
+      [1.739, 8.041, 1.366],
+      [1.826, 8.513, 1.299],
     ];
     const path = profile.map(([x, y, z]) => [s * x, y, z]);
     const radii = Array.from(
       { length: 49 },
-      (_, i) => 0.373 * Math.pow(1 - i / 48, 0.81) * (i % 2 ? 0.86 : 1) + 0.004,
+      (_, i) => 0.393 * Math.pow(1 - i / 48, 0.74) * (i % 2 ? 0.87 : 1) + 0.004,
     );
-    sweep("Hide", bone, path, radii, 0x776859, 14, 48);
-    for (const d of [0, 0.095])
-      ring(
-        bone,
-        [s * (0.76 + d), 6.84, 0.79],
-        [s, 0, 0.04],
-        0.347,
-        0.031,
-        gold,
+    const horn = sweep("Hide", bone, path, radii, 0x957c67, 14, 48);
+    const { color } = horn.attributes;
+    for (let i = 0; i < color.count; i++) {
+      const j = Math.floor(i / 15);
+      const brightness =
+        (j % 2 ? 0.55 : 1.13) * (1 - 0.855 * T.MathUtils.smoothstep(j, 8, 36));
+      color.setXYZ(
+        i,
+        color.getX(i) * brightness,
+        color.getY(i) * brightness,
+        color.getZ(i) * brightness,
       );
+    }
     // Jagged crown and jaw locks, arranged in layered fans.
-    for (let i = 0; i < 12; i++) {
-      const dx = i * 0.052,
-        z = 1.04 - 0.38 * Math.sin(i * 3),
-        top = 7.55 - 0.42 * dx + 0.22 * Math.sin(i * 11 + s * 0.8);
+    for (let i = 0; i < 49; i++) {
+      const dx = (i % 17) * 0.049,
+        z = 1.11 - (0.89 * i) / 49 + 0.172 * Math.sin(i * 5),
+        top = 7.941 - 0.94 * dx + 0.318 * Math.sin(i * 7.145 + s * 0.8);
       sweep(
         "Hide",
         bone,
         [
-          [s * dx, 6.78, z],
-          [s * (dx + 0.05), 7.05, z - 0.14],
-          [s * (dx - 0.025), top, z - 0.28],
-          [s * (dx + 0.24), top + 0.17, z - 0.43],
+          [s * dx * 0.67, 6.83, z],
+          [s * (dx + 0.064 * Math.sin(i)), 7.18, z - 0.14],
+          [s * (dx * 1.65 + 0.114 * Math.sin(i)), top - 0.16, z - 0.46],
+          [s * (dx * 1.91 + 0.225), top, z - 0.71],
+          [s * (dx * 2.32 + 0.109), top + 0.21 - 0.409 * dx, z - 1.02],
         ],
-        [0.1, 0.108, 0.057, 0.002],
-        i % 2 ? 0x6e5746 : 0x432f25,
-        6,
+        [0.082, 0.068, 0.048, 0.022, 0.002],
+        [0x635348, 0x392b23, 0x55443a, 0x826c57][i % 4],
+        5,
       );
+      if (i >= 17) continue;
       const x = 0.05 + dx * 0.54;
       sweep(
         "Hide",
@@ -297,6 +482,34 @@ function visage({ oval, sweep, ring }) {
         6,
       );
     }
+    // Fine, windswept perimeter hairs break the broad silhouette without
+    // alpha sorting or a separate hair pass.
+    for (let i = 0; i < 55; i++) {
+      const u = (i + 0.5) / 55;
+      const dx = 0.83 * u,
+        curl = 0.164 * Math.sin(i * 3.213 + s),
+        height = 8.18 - u * 0.732 + 0.19 * Math.sin(i * 31.56);
+      const z = 1.01 - 0.324 * Math.cos(i * 5.3);
+      sweep(
+        "Hide",
+        bone,
+        [
+          [s * dx, 6.768, z],
+          [s * (dx + 0.06), 7.265, z - 0.184],
+          [s * (1.325 * dx + curl), height - 0.23, z - 0.393],
+          [s * (2.02 * dx + curl + 0.057), height - 0.195 * u, z - 0.574],
+          [
+            s * (2.194 * dx + curl + 0.144),
+            height + 0.197 - 0.516 * u,
+            z - 0.652,
+          ],
+        ],
+        [0.041, 0.035, 0.018, 0.012, 0.001],
+        i % 3 ? 0x534137 : 0x897159,
+        3,
+        9,
+      );
+    }
   }
   for (let i = 0; i < 3; i++) {
     const y = 6.28 - i * 0.086,
@@ -309,13 +522,13 @@ function visage({ oval, sweep, ring }) {
         [0, y, z],
         [0.25, y - 0.04, z - 0.14],
       ],
-      [0.012, 0.06, 0.012],
-      0x766868,
+      [0.009, 0.043, 0.009],
+      0x776d68,
     );
   }
 }
 
-function harness({ oval, sweep, ring, cuff }) {
+function harness({ oval, sweep, ring, cuff, add }) {
   for (const s of [-1, 1]) {
     const side = s > 0 ? "L" : "R";
     const arm = "upperarm" + side;
@@ -323,7 +536,7 @@ function harness({ oval, sweep, ring, cuff }) {
       "Skin",
       arm,
       [1.26 * s, 5.31, 0.02],
-      [0.79, 0.69, 0.73],
+      [0.862, 0.791, 0.806],
       0xffffff,
       0.4 * s,
     );
@@ -331,7 +544,7 @@ function harness({ oval, sweep, ring, cuff }) {
       "Skin",
       arm,
       [s * 1.56, 4.79, 0.26],
-      [0.46, 0.67, 0.44],
+      [0.504, 0.674, 0.476],
       0xffffff,
       0.41 * s,
     );
@@ -339,7 +552,7 @@ function harness({ oval, sweep, ring, cuff }) {
       "Skin",
       "chest",
       [s * 0.621, 5.04, 0.672],
-      [0.67, 0.426, 0.487],
+      [0.718, 0.485, 0.509],
       0xffffff,
       0.24 * s,
     );
@@ -356,7 +569,7 @@ function harness({ oval, sweep, ring, cuff }) {
       "Skin",
       "thigh" + side,
       [s * 0.856, 2.31, 0.287],
-      [0.486, 0.736, 0.404],
+      [0.488, 0.748, 0.445],
       0xffffff,
       0.25 * s,
     );
@@ -367,11 +580,55 @@ function harness({ oval, sweep, ring, cuff }) {
       [0.362, 0.396, 0.312],
       0xffffff,
     );
+    // Vastus medialis and the long outer head frame a recessed patella.
+    sweep(
+      "Skin",
+      "thigh" + side,
+      [
+        [s * 0.598, 2.981, 0.25],
+        [s * 0.541, 2.309, 0.463],
+        [s * 0.567, 1.941, 0.534],
+        [s * 0.679, 1.694, 0.458],
+      ],
+      [0.184, 0.294, 0.225, 0.089],
+      0xffffff,
+      12,
+    );
+    sweep(
+      "Skin",
+      "thigh" + side,
+      [
+        [s * 0.835, 2.89, 0.291],
+        [s * 1.105, 2.47, 0.348],
+        [s * 1.072, 2.071, 0.427],
+        [s * 0.92, 1.742, 0.495],
+      ],
+      [0.176, 0.243, 0.195, 0.109],
+      0xffffff,
+      12,
+    );
+    oval(
+      "Skin",
+      "thigh" + side,
+      [s * 0.811, 1.659, 0.629],
+      [0.234, 0.281, 0.16],
+      0xffffff,
+    );
+    // Two weight-bearing toes flare onto the floor under the fetlock.
+    for (const toe of [-1, 1]) {
+      const hoof = new T.CylinderGeometry(0.162, 0.236, 0.53, 9)
+        .scale(1, 1, 1.82)
+        .rotateY(toe * 0.136)
+        .translate(toe * 0.191, 0, 0)
+        .rotateZ(-s * THIGH_SPLAY)
+        .translate(s * 0.84, 0.144, 0.303);
+      add("Hide", "foot" + side, hoof, 0x56453a);
+    }
     ring(
       arm,
       [s * 1.548, 4.63, 0.077],
       [s * 0.4, -1, 0.08],
-      0.554,
+      0.619,
       0.054,
       gold,
     );
@@ -445,6 +702,43 @@ function harness({ oval, sweep, ring, cuff }) {
       const p = chain.getPointAt(i / 10);
       oval("Gilt", "chest", p.toArray(), [0.082, 0.082, 0.082], gold);
     }
+  }
+  // A raised belt, articulated bosses and frayed leather strips fill the
+  // gap between the belt medallion and the underlying animated loincloth.
+  const belt = new T.CylinderGeometry(1, 1.12, 0.344, 32)
+    .scale(1, 1, 0.878)
+    .translate(0, 3.42, -0.026);
+  add("Hide", "hips", belt, 0x4e3526);
+  for (const y of [3.26, 3.573]) {
+    const edge = new T.TorusGeometry(y > 3.5 ? 1.018 : 1.112, 0.038, 5, 32)
+      .rotateX(Math.PI * 0.5)
+      .scale(1, 1, 0.878)
+      .translate(0, y, -0.026);
+    add("Gilt", "hips", edge, gold);
+  }
+  for (let i = 0; i < 20; i++) {
+    const a = (i * Math.PI) / 10;
+    const p = [1.055 * Math.sin(a), 3.421, 0.933 * Math.cos(a) - 0.026];
+    ring("hips", p, [Math.sin(a), 0, Math.cos(a)], 0.109, 0.025, antique);
+    oval("Gilt", "hips", p, [0.077, 0.077, 0.077], gold);
+  }
+  for (let i = -8; i <= 8; i++) {
+    const x = i * 0.069;
+    const len = 1.508 - 0.85 * Math.abs(x) + 0.294 * Math.cos(i * 5.1);
+    const rag = new T.PlaneGeometry(0.083, len, 2, 6);
+    const p = rag.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const u = (k % 3) - 1,
+        t = Math.floor(k / 3) / 6;
+      p.setXYZ(
+        k,
+        x * (1 - 0.263 * t) + u * 0.043 + 0.062 * t * Math.sin(i * 3.5 + t * 6),
+        3.2 - len * t - 0.046 * u,
+        1.02 + 0.14 * t + 0.041 * Math.sin(i * 3.2 + t * 8) + 0.025 * u * u,
+      );
+    }
+    rag.computeVertexNormals();
+    add("Hide", "hips", rag, i % 2 ? 0x453328 : 0x534238);
   }
   for (const [y, z, r] of [
     [4.44, 1.005, 0.22],

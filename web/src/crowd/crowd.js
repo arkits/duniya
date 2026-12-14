@@ -302,7 +302,9 @@ const GARMENT_COLOR =
   float edge=piece<.5?1.-t:min(min(u,1.-u),1.-t);
   float border=1.-smoothstep(.045,.053,edge);
   border+=1.-smoothstep(.003,.008,abs(edge-.074));
-  float pleat=piece<.5?.88+.12*sin(u*6.283*18.)*smoothstep(.2,.8,t):1.;
+  float phase=u*6.283;
+  float foldAngle=phase*9.+t+.76*sin(phase*3.);
+  float pleat=piece<.5?.92+.16*cos(foldAngle)*smoothstep(.04,.72,t):1.;
   vec2 q=vec2(u*(piece<.5?40.:6.),t*(piece<.5?22.:12.));
   float motif=1.-smoothstep(.13,.21,length(fract(q+seed*5.)-.5));
   if(kind>4.5){
@@ -313,7 +315,14 @@ const GARMENT_COLOR =
   if(edge<.042)c*=.73+.27*smoothstep(.25,.52,abs(sin((piece<.5?u*174.:t*119.)+edge*100.)));
   c=mix(c,mix(gold,c*.45+gold*.3,step(.5,fract(seed*11.))),border*.85);
   c*=pleat;
-  if(piece<.5)c*=1.-.24*pow(abs(cos(u*6.283*13.)),6.)*smoothstep(.09,.25,t);
+  if(piece<.5){
+    // Deep pinches sit between broad folds. Woven gold threads follow the
+    // drape rather than forming a flat band all the way round the ankles.
+    float pinch=1.-smoothstep(.0,.19,.5+.5*cos(foldAngle));
+    c*=1.-.32*pinch*smoothstep(.09,.56,t);
+    float thread=1.-smoothstep(.0015,.004,abs(edge-.027-.009*cos(phase*36.)));
+    c=mix(c,gold*1.22,thread*.69);
+  }
  } else if(piece<1.5){
   // Kameez or kurta hem, with a print for some.
   vec2 q=vec2(u*36.,t*14.);

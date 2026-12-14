@@ -24,11 +24,10 @@ def source():
         ).reshape(a["count"], -1)
 
     for m in doc["meshes"]:
-        if m["name"] in ("Wolf3D_Head", "EyeLeft", "EyeRight"):
+        if m["name"] == "Wolf3D_Head":
             p = m["primitives"][0]
             at = p["attributes"]
-            yield (
-                m["name"],
+            return (
                 read(at["POSITION"]) * 1000,
                 read(at["TEXCOORD_0"]) * 1024,
                 read(p["indices"]).reshape(-1, 3),
@@ -61,7 +60,7 @@ def refine(p, uv, faces):
     return np.vstack([p + 0.24 * delta, mid]), np.vstack([uv, uv[ends].mean(axis=1)]), f
 
 
-def sculpt(p, eye=False):
+def sculpt(p):
     x, y, z = p.T
     d = abs(x)
 
@@ -81,11 +80,10 @@ def sculpt(p, eye=False):
     X = x * (1 + 0.04 * jaw + 0.045 * cheek - 0.057 * lip + 0.186 * nose - 0.043 * ear)
     X += np.sign(x) * (31 - d) * 0.116 * orbit
     Y = 1646 + 0.98 * (y - 1726)
-    if not eye:
-        Y -= 2.61 * falloff(31, 1731, 15, 7)
-        Y -= 0.42 * falloff(32, 1719, 10, 5)
-        # Taper the outside canthus into the temple.
-        Y -= (y - 1725) * 0.55 * falloff(44, 1725, 6, 7)
+    Y -= 2.61 * falloff(31, 1731, 15, 7)
+    Y -= 0.42 * falloff(32, 1719, 10, 5)
+    # Taper the outside canthus into the temple.
+    Y -= (y - 1725) * 0.55 * falloff(44, 1725, 6, 7)
     Y -= 2.3 * nose - 0.75 * chin + 2.25 * falloff(29, 1659, 14, 14)
     Z = z - 19 + 2.8 * cheek - 1.8 * falloff(46, 1668, 16, 22)
     Z += (
@@ -105,6 +103,46 @@ def sculpt(p, eye=False):
     base = np.clip((1510 - Y) / 57, 0, 1) ** 1.45
     X *= 1 + 0.35 * base
     Z += base * (0.76 * np.maximum(0, Z) + 14)
+    # Angular mandible and a broad chin. Take width out of the mouth and
+    # bring the corners down into the plane beneath the moustache.
+    X *= 1 + 0.081 * chin - 0.10 * lip - 0.035 * jaw
+    X += np.sign(x) * 1.65 * falloff(14, 1684, 9, 10)
+    Y -= 1.25 * falloff(22, 1655, 13, 12)
+    Z += 1.9 * chin - 1.5 * nose - 1.2 * falloff(10, 1680, 6, 4)
+    return features(X, Y, Z, False)
+
+
+def features(x, y, z, mira):
+    """Orbital folds, cheek planes and mouth, in unscaled head millimetres."""
+    d = abs(x)
+    front = np.clip((z - 50) / 32, 0, 1)
+
+    def region(cx, cy, w, h):
+        return front * np.exp(-(((d - cx) / w) ** 2) - ((y - cy) / h) ** 2)
+
+    # Lift the outside corner a little, recess the inside corner under
+    # the brow. Leave a small asymmetry in the arch and the lip corners.
+    brow = region(20, 1660, 18, 10)
+    ridge = region(39, 1663, 17, 9)
+    X = x + np.sign(x) * (31 - d) * 0.073 * region(31, 1644, 23, 13)
+    Y = y - (2.25 if mira else 2.8) * brow + (1.2 + np.sign(x) * 0.65) * ridge
+    Y += 0.52 * region(42, 1644, 9, 7)
+    Y -= (y - 1645) * 0.41 * region(44, 1645, 6, 6)
+    # Upper lid has a recessed crease and a convex roll below. A narrower
+    # rim on the lower lid stands out against the tear trough.
+    arch = 1652.4 - 0.022 * (d - 32) ** 2 + (0.9 if mira else 0)
+    Z = z - 1.85 * region(32, arch, 16, 2.15) + 0.95 * region(32, arch - 3, 15, 2.2)
+    Z += (0.72 if mira else 1.65) * brow + 1.2 * ridge
+    trough = 1634 + 0.016 * (d - 30) ** 2
+    Z += 0.52 * region(31, trough + 3.6, 14, 1.9)
+    Z -= (0.48 if mira else 0.8) * region(30, trough, 16, 2.6)
+    Z += 1.58 * region(46, 1622, 17, 12) - 1.72 * region(48, 1593, 15, 23)
+    # Two columns above the lip, a shallow bow and the fold beneath it.
+    mouth = 1581 if mira else 1579
+    Y += 0.66 * region(6, mouth + 4, 4, 5) - 0.39 * region(0, mouth, 4, 4)
+    Y += 0.55 * np.sign(x) * region(24, mouth, 9, 9)
+    Z += 0.68 * region(5, mouth + 11, 3, 6) - 0.52 * region(0, mouth + 12, 3, 6)
+    Z -= 1.45 * region(24, mouth, 6, 5) + 1.15 * region(0, mouth - 15, 17, 4)
     return np.column_stack([X, Y, Z])
 
 
@@ -115,45 +153,62 @@ def binding(x, y, z):
     return weights("Neck", "Head", smooth(y, 1516, 1581 - 48 * smooth(z, 12, 78)))
 
 
-def close_lid(x, y, z):
+def close_lid(x, y, z, mira=False):
     r = abs(x)
-    amount = (
-        smooth(r, 13, 19)
-        * smooth(r, 48, 44)
-        * smooth(abs(y - 1646), 11.9, 6.9)
-        * smooth(z, 73, 81)
-    )
-    crease = 1643.8 + 1.8 * smooth(r, 33, 43)
-    travel = (crease - y) * amount
-    if r >= 42:
+    # Roll the upper lid down over the cornea. Keep the edge loops above
+    # the margin separated so the lid surface never folds flat on itself.
+    crease = 1641.9 + 0.012 * (r - 28) ** 2 + (0.65 if mira else 0)
+    top = 1648.5 + (1.2 if mira else 0) - 0.009 * (r - 33) ** 2
+    low = 1638.6 + 0.009 * (r - 30) ** 2
+    amount = smooth(r, 13, 18) * smooth(r, 49, 45) * smooth(z, 73, 79)
+    amount *= smooth(y, 1634, low) * smooth(y, 1658, top)
+    travel = (crease - min(top, max(low, y))) * amount
+    if not mira and r >= 42:
         travel = np.clip(travel, -1.98, 1.98)
-    return (0, travel, amount * max(0, 91.7 - 0.026 * (r - 30) ** 2 - z))
+    shell = 91.65 + (0.85 if mira else 0) - 0.029 * (r - 30) ** 2
+    return (0, travel, amount * max(0, shell - z))
 
 
-def head(shape=sculpt, lid=close_lid, lashes=None):
-    for name, p, uv, faces in source():
-        start = len(skin.verts)
-        if name == "Wolf3D_Head":
-            p, uv, faces = refine(p, uv, faces)
-            coords = uv * [0.78, 0.67] + [1596, 12]
-        else:
-            # Planar corneal coordinates, shared between both eyes.
-            coords = (p[:, :2] - [np.sign(p[0, 0]) * 31.05, 1724.15]) * [
-                3.14,
-                -3.14,
-            ] + [1756, 830]
-        points = shape(p, name != "Wolf3D_Head")
-        for (x, y, z), (u, v) in zip(points, coords):
-            if name == "Wolf3D_Head" and 1634 < y < 1658 and z > 73:
-                skin.blink[len(skin.verts)] = xyz(lid(x, y, z))
-            skin.verts.append(xyz((x, y, z)))
-            skin.uv.append(((u - 352) / 2048, 1 - v / 1536))
-            skin.bones.append(binding(x, y, z))
-        skin.faces.extend(map(tuple, faces.astype(int) + start))
-        if name == "Wolf3D_Head":
-            cheeks = points[faces]
+def cornea(side, mira):
+    # Concentric rings concentrate the same triangle budget on the visible
+    # cap instead of the rear hemisphere. The surface steepens at the
+    # limbus, with a gentler curve on the sclera behind the canthi.
+    start = len(skin.verts)
+    n = 18
+    for row, radius in enumerate([0, 2.2, 4.5, 5.8, 7, 9, 12, 15, 19]):
+        for k in range(n if row else 1):
+            angle = k * np.pi * 2 / n
+            u, v = radius * np.cos(angle), radius * np.sin(angle)
+            z = 89.85 + (0.84 if mira else 0) - 0.029 * radius**2
+            z -= 0.66 * smooth(radius, 1, 6.4) + side * u * 0.055
+            skin.verts.append(xyz((side * 30.7 + u, 1644.55 + v, z)))
+            skin.uv.append(((1404 + 3.14 * u) / 2048, 1 - (830 - 3.14 * v) / 1536))
+            skin.bones.append({"Head": 1})
+            if not row:
+                continue
+            a = start + 1 + (row - 1) * n
+            i, j = a + k, a + (k + 1) % n
+            if row == 1:
+                skin.faces.append((start, i, j))
+            else:
+                skin.faces.extend(((i - n, i, j), (i - n, j, j - n)))
+
+
+def head(shape=sculpt, lashes=None, mira=False):
+    start = len(skin.verts)
+    p, uv, faces = refine(*source())
+    coords = uv * [0.78, 0.67] + [1596, 12]
+    points = shape(p)
+    for (x, y, z), (u, v) in zip(points, coords):
+        if 1634 < y < 1658 and z > 73 and 12 < abs(x) < 49:
+            skin.blink[len(skin.verts)] = xyz(close_lid(x, y, z, mira))
+        skin.verts.append(xyz((x, y, z)))
+        skin.uv.append(((u - 352) / 2048, 1 - v / 1536))
+        skin.bones.append(binding(x, y, z))
+    skin.faces.extend(map(tuple, faces.astype(int) + start))
     # Lash ribbons along the upper lid, following the same blink as the skin.
     for s, _ in sides:
+        cornea(s, mira)
 
         def lash(u, t, s=s):
             d = 17 + 28 * u
@@ -166,4 +221,4 @@ def head(shape=sculpt, lid=close_lid, lashes=None):
             lashes(s)
         else:
             hair.grid(24, 1, lash)
-    return cheeks
+    return points[faces]

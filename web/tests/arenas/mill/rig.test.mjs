@@ -56,6 +56,16 @@ test("Mahishasura's secondary arms follow the animated chest and settle with the
         hit: 0,
       });
     boss.root.updateMatrixWorld(true);
+    // Constant scale channels can share storage in the compressed GLB.
+    // Resizing the head must not shrink limbs or compound across clips.
+    assert.ok(
+      Math.abs(boss.root.getObjectByName("head").scale.x - 0.823) < 0.001,
+      state,
+    );
+    assert.ok(
+      Math.abs(boss.root.getObjectByName("handR").scale.x - 1) < 0.001,
+      state,
+    );
     const points = arms.map((sample) => sample());
     for (const p of points) assert.ok(p.length() < 11, state);
     return points;

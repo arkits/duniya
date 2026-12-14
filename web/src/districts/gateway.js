@@ -627,7 +627,7 @@ function materials(tx) {
     facade: antiTile(
       S({
         map: rep(tx.facade, 1 / 8.4, 1 / 7.2, 0, -5.64 / 7.2),
-        color: 0xc1b4a3,
+        color: 0xbabbb9,
         roughness: 0.88,
       }),
       0.17,
@@ -686,6 +686,25 @@ function materials(tx) {
           #include <project_vertex>
         `,
         );
+      if (key === "facade") {
+        // The palace atlas has three bays and two storeys. Restrict the
+        // sky tint and curtain colours to dark glazing inside each arch.
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          vec2 bay = vMapUv*vec2(3.,2.);
+          vec2 uvBay=fract(bay);
+          vec2 pane=abs(uvBay-vec2(.5,.52));
+          float glass=(1.-smoothstep(.20,.26,pane.x))*
+            (1.-smoothstep(.2,.29,pane.y+.35*pane.x))*
+            (1.-smoothstep(.028,.074,diffuseColor.r));
+          float curtain=gHash(floor(bay)+floor(masonryP.xz*.025));
+          vec3 tint=mix(vec3(.013,.025,.034),vec3(.096,.057,.029),smoothstep(.72,.92,curtain));
+          diffuseColor.rgb+=glass*tint*(.24+.76*curtain);
+          roughnessFactor=mix(roughnessFactor,.26,glass);
+          diffuseColor.rgb*=mix(1.,.75,smoothstep(.13,.34,uvBay.y)*(1.-smoothstep(.34,.45,uvBay.y)));`,
+        );
+      }
       if (key === "paving") {
         // Twelve courses per tile. Change the local weathering in broad
         // patches, with dampness lingering longest in the porous joints.
@@ -1371,6 +1390,34 @@ function buildTaj(B) {
   ];
   for (const [x0, x1, z0, z1, y0, y1] of masses) {
     B.facade.box(x0, x1, y0, y1, z0, z1);
+    // Give the projected window pattern actual relief on both plaza-facing
+    // walls. Bay centres are in world metres, continuous around the wings.
+    const sills = (lo, hi, frame) => {
+      for (
+        let i = Math.ceil((lo + 1.26) / 2.8 - 0.5);
+        (i + 0.5) * 2.8 < hi - 1.26;
+        i++
+      ) {
+        const u = (i + 0.5) * 2.8;
+        for (let y = y0 + 1; y < y1 - 0.6; y += 3.6) {
+          B.trim.box(
+            u - 1.12,
+            u + 1.12,
+            y - 0.1,
+            y + 0.035,
+            -0.025,
+            0.24,
+            frame,
+          );
+          for (const side of [-1, 1]) {
+            const x = u + side * 0.94;
+            B.trim.box(x - 0.064, x + 0.064, y - 0.32, y - 0.1, 0, 0.16, frame);
+          }
+        }
+      }
+    };
+    sills(z0, z1, M(x0, 0, 0, -PI / 2));
+    sills(x0, x1, M(0, 0, z1));
     // Floor bands and cornices around every mass.
     const ring = (y, h, p, b = B.trim) => {
       b.box(x0 - p, x1 + p, y, y + h, z0 - p, z0 + 0.3);

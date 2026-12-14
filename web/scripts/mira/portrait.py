@@ -4,13 +4,13 @@ from math import pi, sin
 from pathlib import Path
 
 import numpy as np
-from anatomy import head
-from complexion import bake_eyes
-from model import hair, smooth
+from anatomy import close_lid, features, head
+from complexion import bake_eyes, brow_rows, lid_shade
+from model import hair
 from textiles import line, smooth as ramp, swatch
 
 
-def shape(points, eye):
+def shape(points):
     x, y, z = points.T
     d = abs(x)
 
@@ -25,14 +25,14 @@ def shape(points, eye):
     nose = area(0, 1693, 17, 16)
     orbit = area(32, 1725, 23, 16)
     ear = np.clip((d - 68) / 14, 0, 1) * line(y - 1702, 38)
-    X = x * (1.003 - 0.01 * jaw + 0.058 * cheek + 0.065 * lips - 0.095 * ear)
+    X = x * (1.003 - 0.052 * jaw + 0.049 * cheek + 0.022 * lips - 0.055 * ear)
+    X += np.sign(x) * 1.2 * area(13, 1683, 8, 9)
     X += np.sign(x) * (31 - d) * 0.108 * orbit
     Y = 1646 + 0.939 * (y - 1726) + 1.6 * nose + 1.45 * lips + 0.16 * (y - 1656) * lips
-    if not eye:
-        Y -= 1.57 * area(30, 1731, 15, 6)
-        Y += 0.94 * area(43, 1726, 7, 8)
-        Y += 0.23 * area(31, 1718, 14, 5)
-        Y += 1.7 * area(29, 1658, 11, 12)
+    Y -= 1.57 * area(30, 1731, 15, 6)
+    Y += 0.94 * area(43, 1726, 7, 8)
+    Y += 0.23 * area(31, 1718, 14, 5)
+    Y -= 0.53 * area(24, 1658, 12, 12)
     Z = z - 18 + 2.7 * cheek + 1.75 * orbit + 4 * ear
     Z -= 6.8 * area(18, 1750, 36, 17) + 7 * nose + 2.1 * lips
     Z += 2.1 * area(14, 1682, 8, 9) - 2 * area(0, 1675, 25, 9)
@@ -47,27 +47,19 @@ def shape(points, eye):
     # Smooth the nape into the collar instead of flaring out above it.
     nape = np.clip((-Z - 32) / 25, 0, 1) * np.clip((1580 - Y) / 42, 0, 1)
     Z += nape * 11
-    return np.column_stack([X, Y, Z])
+    return features(X, Y, Z, True)
 
 
 def lid(x, y, z):
-    d = abs(x)
-    amount = (
-        smooth(d, 12, 18)
-        * smooth(d, 49, 43)
-        * smooth(abs(y - 1646), 12, 7)
-        * smooth(z, 73, 80)
-    )
-    crease = 1643.8 + 2.8 * smooth(d, 31, 45)
-    return (0, (crease - y) * amount, amount * max(0, 92 - 0.026 * (d - 30) ** 2 - z))
+    return close_lid(x, y, z, mira=True)
 
 
 def lashes(s):
     def edge(u, t):
-        d = 16.3 + 29.3 * u
-        y = 1643.1 + 3.2 * u + 4.85 * sin(pi * u) ** 0.9
-        z = np.interp(d, [16, 22, 28, 34, 40, 46], [88, 91, 92, 91, 88, 83])
-        p = (s * d, y + t * (1.05 * sin(pi * u) + 0.6 * u), z + 1.32 * t)
+        d = 17.5 + 27.8 * u
+        y = 1642.8 + 2.7 * u + 4.28 * sin(pi * u) ** 1.2
+        z = np.interp(d, [16, 22, 28, 34, 40, 46], [88, 91, 92, 91, 89, 84])
+        p = (s * d, y + t * (0.94 * sin(pi * u) + 0.42 * u), z + 1.06 * t)
         return p, (955, 1275), "Head", lid(*p)
 
     hair.grid(26, 2, edge, s < 0)
@@ -76,7 +68,7 @@ def lashes(s):
         def lash(u, t):
             (x, y, z), uv, _, delta = edge(0.15 + j * 0.042 + 0.018 * u, 0.86)
             return (
-                (x + s * t * (1 + j * 0.055), y + 1.2 * t * t, z + 2.7 * t),
+                (x + s * t * (1 + j * 0.055), y + (0.88 + 0.25 * sin(j * 4)) * t, z + 2.5 * t),
                 uv,
                 "Head",
                 delta,
@@ -86,11 +78,11 @@ def lashes(s):
 
 
 def face():
-    head(shape, lid, lashes)
+    head(shape, lashes, mira=True)
 
 
 def paint_face(sheet):
-    bake_eyes(sheet, radius=0.964, lift=1.89)
+    bake_eyes(sheet, radius=1.12, lift=1.0)
     sheet[758:902, 1684:1828, :3] *= 0.82
     pigment = swatch(Path(__file__).with_name("skin.png"))
     j, i = np.mgrid[2:710, 1586:2400]
@@ -98,7 +90,7 @@ def paint_face(sheet):
     y = (j - 12) / 0.67
     d = abs(x)
     h, w = pigment.shape[:2]
-    rows = np.clip(y * h / 1024, 0, h - 1).astype(int)
+    rows = brow_rows(d, y, h)
     cols = np.clip((x + 512) * w / 1024, 0, w - 1).astype(int)
     rgb = pigment[rows, cols] * [0.92, 1.015, 1.09]
     # Warm occlusion below the jaw, muted lip corners and lash roots.
@@ -111,7 +103,7 @@ def paint_face(sheet):
     shade -= 0.21 * line(y - 495, 4) * line(d, 64)
     shade -= 0.115 * line(y - 337, 6) * line(d - 92, 45)
     shade -= 0.18 * line(y - 284, 12) * line(d - 90, 58)
-    rgb *= shade[..., None]
+    rgb *= (shade * lid_shade(d, y))[..., None]
     noise = np.random.default_rng(43).normal(size=y.shape)
     edge = (
         192

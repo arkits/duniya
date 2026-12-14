@@ -100,6 +100,16 @@ const shader = {
       vec3 refl = texture2DProj(tDiffuse, uv).rgb;
       float k = mix(0.34, 0.95, fres);
       vec3 col = deep*2.3 + refl * k * color;
+      if(torchLight>0.){
+        // At steep angles the eye sees the silted slab floor through the
+        // ripples. Reflected light dominates at the far end of the basin.
+        vec2 bed=p+n.xz*.32;
+        float silt=vnoise(bed*2.5)*.6+vnoise(bed*16.)*.4;
+        vec2 mortar=abs(fract(bed/vec2(1.48,1.16))-.5);
+        float slab=1.-smoothstep(.472,.5,max(mortar.x,mortar.y));
+        vec3 floorLight=vec3(.025,.026,.017)*(.39+silt)*(.59+.41*slab);
+        col=mix(floorLight,refl*vec3(.71,.696,.61),mix(.16,.84,fres));
+      }
       // Long broken reflections under each line of lamps. Use the local
       // ripple normal for both the warm highlights and the silver glints.
       vec3 r=reflect(-v,n);

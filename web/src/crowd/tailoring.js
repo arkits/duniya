@@ -159,8 +159,16 @@ function drapeHem(body, gear, attr, pose, female, zone) {
           angle = ((i % 25) * Math.PI) / 12;
         const hip = smooth(t, 0, 0.16);
         const flare = smooth(t, 0.48, 1);
-        const pleat = (0.004 + 0.006 * t) * Math.cos(9 * angle + t);
-        const w = 0.143 + 0.069 * smooth(t, 0, 0.135) + 0.036 * flare;
+        // Vary the spacing of the folds around the tuck. A little
+        // fullness at the hip tapers to the knee before the hem flares.
+        const pleat =
+          (0.004 + 0.009 * t) *
+          Math.cos(9 * angle + t + 0.76 * Math.sin(3 * angle));
+        const w =
+          0.143 +
+          0.069 * smooth(t, 0, 0.135) +
+          0.036 * flare -
+          0.023 * smooth(t, 0.21, 0.49) * (1 - flare);
         const front =
           (female ? 0.195 : 0.175) +
           0.015 * Math.sin(hip * Math.PI) +
@@ -211,7 +219,8 @@ function drapeHem(body, gear, attr, pose, female, zone) {
         angle = (2 * Math.PI * k) / 24,
         cs = Math.cos(angle),
         sn = Math.sin(angle);
-      const fold = Math.cos(9 * angle + t) * 0.008 * t;
+      const fold =
+        Math.cos(9 * angle + t + 0.76 * Math.sin(3 * angle)) * 0.011 * t;
       let x, h, z;
       if (sitting) {
         // A skirt pools over the crossed shins, flat along the ground.
@@ -237,7 +246,9 @@ function drapeHem(body, gear, attr, pose, female, zone) {
           !short && t < 0.17
             ? 0.195 + 0.014 * Math.sin((Math.PI * t) / 0.17)
             : Math.max(female ? 0.2 : 0.177, max + 0.038);
-        const back = Math.min(-0.151, min - 0.047);
+        // Leave room for the raised heel when the rear foot rolls off.
+        const back =
+          Math.min(-0.151, min - 0.047) - 0.036 * smooth(fall, 0.74, 1);
         // A rounded rectangle makes space for the two shins at opposite
         // corners without twisting or inflating the cloth at mid-stride.
         const radius = (1 - 0.49 * leg * Math.sin(2 * angle) ** 2) ** -0.25;

@@ -56,15 +56,15 @@ export const GRADES = Object.freeze({
 
   // Purple-blue dusk with orange lamps: cool shade, warm highlights.
   night: {
-    exposure: -0.08,
-    whiteTemp: 6100,
-    tint: 0.02,
-    contrast: 1.08,
-    saturation: 0.86,
-    lift: [0.013, 0.015, 0.023],
+    exposure: 0.11,
+    whiteTemp: 6500,
+    tint: 0.0,
+    contrast: 1.045,
+    saturation: 0.8,
+    lift: [0.016, 0.016, 0.019],
     gamma: [1.0, 1.0, 1.02],
     gain: [1.01, 1.015, 0.97],
-    shadowTint: 0x2a2346,
+    shadowTint: 0x28283a,
     highlightTint: 0xffb066,
     haze: {
       color: 0x6c5670,
