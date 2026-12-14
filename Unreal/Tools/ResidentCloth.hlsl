@@ -1,0 +1,10 @@
+float3 cloth = AlbedoRGB.rgb;
+float3 tint = float3(Red,Green,Blue);
+float skin = smoothstep(.24,.55,(cloth.r-cloth.b)/(cloth.r+.025));
+float value = dot(cloth,float3(.3,.59,.11));
+float dye = frac(dot(tint,float3(6.2,3.1,4.9)));
+float2 check = smoothstep(.49,.86,cos(float2(UV.x*320,Rest.y*95)));
+float pattern = lerp(1,.92+.23*check.y,step(.32,dye));
+pattern *= lerp(1,1.08-.32*check.x-.29*check.y,step(.65,dye));
+float folds = clamp(lerp(.77,.96,step(.26,dye))+.25*log2(sqrt(value)+.16),.23,.9);
+return lerp(cloth*float3(.85,.75,.66),tint*folds*pattern,saturate(Pose.x)*(1-skin));
