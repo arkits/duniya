@@ -17,6 +17,7 @@
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { JEEP, JEEP_RECT, POSTS, policeJeep } from "./gateway-police.js";
 
 export const SEA = -1.55;
 export const PLAZA = 0.14;
@@ -141,7 +142,7 @@ for (const [x, z, yaw] of BENCHES)
       : [x - 1.1, x + 1.1, z - 0.4, z + 0.4],
   );
 const BOOTH = [-58.6, -55.4, -175.6, -172.4];
-solidRects.push(BOOTH);
+solidRects.push(BOOTH, JEEP_RECT);
 const FLAG = [-98, -175.5];
 solidCircles.push([FLAG[0], FLAG[1], 0.35]);
 
@@ -197,6 +198,9 @@ const rnd = () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 export const PEOPLE = (() => {
   const out = [];
+  // Constables first so the visitors keep their distance.
+  for (const [x, z, fx, fz] of POSTS)
+    out.push({ x, z, yaw: +yawTo(x, z, fx, fz).toFixed(3), role: "police" });
   const tryAdd = (x, z, yaw) => {
     if (!clear(x, z, 0.55)) return;
     if (out.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 1.4)) return;
@@ -452,6 +456,26 @@ function textures() {
   ).then(() => out);
 }
 
+// Sea-air weathering on the Gateway's basalt-yellow stone: rain streaks
+// hanging from every ledge, a damp band above the plinth and blotchy soot.
+const GRIME = `
+float gHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float gNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(gHash(i),gHash(i+vec2(1,0)),f.x),mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),f.x),f.y);}
+vec3 grime(vec3 p,float y){
+ float u=p.x+p.z;
+ // Streaks: thin columns, strongest just under the cornice bands every ~3.6 m.
+ float col=gNoise(vec2(u*3.1,0.))*gNoise(vec2(u*.7,4.));
+ float hang=1.-fract((y+.4)/3.6);
+ float streak=smoothstep(.35,.8,col)*hang*hang;
+ float blot=gNoise(vec2(u*.45,y*.55))*.6+gNoise(vec2(u*1.7,y*1.9))*.4;
+ float damp=1.-smoothstep(.0,1.6,y);
+ float k=1.-.3*streak-.2*smoothstep(.45,.85,blot)-.22*damp;
+ // Soot is cooler than the stone; damp is browner.
+ return vec3(k)*mix(vec3(1.),vec3(.93,.95,1.),streak)*mix(vec3(1.),vec3(.95,.9,.84),damp);
+}
+`;
+
 // Break up visible tiling by modulating with the same map at a much larger scale.
 function antiTile(mat, scale = 0.083, lo = 0.8, hi = 1.14) {
   mat.onBeforeCompile = (s) => {
@@ -556,10 +580,11 @@ function materials(tx) {
           masonryP = (modelMatrix*localPoint).xyz;
           #include <project_vertex>
         `);
-      s.fragmentShader = "varying vec3 masonryP;\n" + s.fragmentShader.replace(
+      s.fragmentShader = "varying vec3 masonryP;\n" + GRIME + s.fragmentShader.replace(
         "#include <color_fragment>", `#include <color_fragment>
         vec3 gp = abs(masonryP-vec3(-80., .59, -160.));
         float y = masonryP.y - .59;
+        ${key === "paving" ? "" : "if (gp.x < 18. && gp.z < 11.5) diffuseColor.rgb *= grime(masonryP, y);"}
         // Deep arch soffit and graduated shadow down the entrance reveal.
         if(gp.x < 17. && gp.z < 10.5) {
           float recess = min(8.94-gp.z,16.08-gp.x);
@@ -1654,6 +1679,13 @@ export async function createGateway(scene) {
     inst("steel", c.glass, ms, { shadow: false });
     inst("vcol", c.canopy, ms);
     inst("vcol", c.goods, ms, { shadow: false });
+  }
+  // Patrol SUV by the sea-wall barricades.
+  {
+    const jeep = policeJeep();
+    jeep.position.set(JEEP[0], PLAZA, JEEP[1]);
+    jeep.rotation.y = JEEP[2];
+    root.add(jeep);
   }
   // Crowd barriers.
   {

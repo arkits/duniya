@@ -131,23 +131,42 @@ test("crowd pose buffers have intact indices, finite positions and grounded feet
     const data = await readFile(
       new URL("./public/crowd/" + id + ".bin", import.meta.url),
     );
-    const n = data.readUInt32LE(0),
-      m = data.readUInt32LE(4);
-    assert.equal(data.byteLength, 8 + 2 * m + n * (8 + 13 * 12));
-    for (let i = 0; i < m; i++) assert.ok(data.readUInt16LE(8 + 2 * i) < n);
-    for (let j = 0; j < 13; j++) {
+    // Layout written by scripts/crowd.mjs (CRW2): see its header comment.
+    const [magic, n, m, F, na, ma] = Array.from({ length: 6 }, (_, i) =>
+      data.readUInt32LE(4 * i),
+    );
+    assert.equal(magic, 0x32575243);
+    assert.equal(F, 15);
+    const pad = (bytes) => Math.ceil(bytes / 4) * 4;
+    let at = 24;
+    const index = at;
+    at += pad(2 * m) + 8 * n + 16 * n;
+    const frames = at;
+    at += F * pad(6 * n);
+    const gIndex = at;
+    at += pad(2 * ma) + 16 * na;
+    const gFrames = at;
+    at += F * pad(6 * na);
+    assert.equal(data.byteLength, at);
+    for (let i = 0; i < m; i++) assert.ok(data.readUInt16LE(index + 2 * i) < n);
+    for (let i = 0; i < ma; i++)
+      assert.ok(data.readUInt16LE(gIndex + 2 * i) < na);
+    for (let j = 0; j < F; j++) {
       let min = Infinity,
         max = 0;
-      const start = 8 + 2 * m + n * (8 + j * 12);
+      const start = frames + j * pad(6 * n);
       for (let i = 0; i < 3 * n; i++) {
-        const v = data.readFloatLE(start + 4 * i);
-        assert.ok(Number.isFinite(v));
+        const v = data.readInt16LE(start + 2 * i) / 2000;
         if (i % 3 === 1) {
           min = Math.min(min, v);
           max = Math.max(max, v);
         }
       }
-      assert.ok(Math.abs(min) < 0.001 && max < 2.1 && max > 0.68);
+      assert.ok(Math.abs(min) < 0.001 && max < 2.1 && max > 0.68, `${id} ${j}`);
+      // Garments stay near the body.
+      const g = gFrames + j * pad(6 * na);
+      for (let i = 0; i < 3 * na; i++)
+        assert.ok(Math.abs(data.readInt16LE(g + 2 * i) / 2000) < 2.2);
     }
   }
 });
