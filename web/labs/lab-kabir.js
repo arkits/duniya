@@ -209,10 +209,6 @@ root.traverse((o) => {
   mats.add(o.material.name);
   if (P.has("nonormal")) o.material.normalMap = null;
   if (P.has("flat")) o.material.map = null;
-  if (o.material.name === "Kabir_Hair") {
-    o.material.alphaToCoverage = true; // softer strand edges with MSAA
-    o.material.side = T.DoubleSide;
-  }
 });
 scene.add(root);
 const box = new T.Box3().setFromObject(root);

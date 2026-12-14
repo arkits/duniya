@@ -98,7 +98,9 @@ const [
   ]
     .map((n) =>
       track(
-        loader.loadAsync("/" + n + (n === "motorbike" ? ".glb?v=2" : ".glb")),
+        loader.loadAsync(
+          "/" + n + (n === "motorbike" || n === "kabir" ? ".glb?v=2" : ".glb"),
+        ),
       ),
     )
     .concat(

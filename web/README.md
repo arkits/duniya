@@ -82,11 +82,14 @@ From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` 
 
 To rebuild the Sketchfab taxis and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.
 
-For the two playable characters and the crowd, place the four source GLBs listed below in `scripts/source/characters/dl`. See [character sources](scripts/source/characters/SOURCES.txt) for their original links.
+Kabir's [editable Blender scene](scripts/kabir/Kabir.blend) contains his T-pose, armature, skin weights, blink shape keys and packed texture. The [character sheet](docs/mocks/Gemini_Generated_Image_9t7nt69t7nt69t7n.jpeg) supplies the proportions and texture projections. To regenerate both the scene and `public/kabir.glb`, run `blender -b -P scripts/kabir.py` from `web/`. This overwrites hand edits to the scene. To keep those edits, export the edited scene as GLB with skinning, shape keys and Y up, without animation clips. The game retargets Xbot at runtime.
+
+Check Kabir in the [portrait](docs/kabir-face.jpg), [front](docs/kabir-front.jpg), [rear](docs/kabir-back.jpg) and [in-game](docs/kabir-gateway.jpg) views. The interactive lab is at `/labs/lab-kabir.html?view=face` on the development server.
+
+For Mira and the crowd, place the three source GLBs listed below in `scripts/source/characters/dl`. See [character sources](scripts/source/characters/SOURCES.txt) for their original links.
 
 | Source GLB | Build command |
 | --- | --- |
-| aa1cb7.glb | `blender -b -P scripts/kabir.py` |
 | 830d8e.glb | `blender -b -P scripts/mira.py` or append `-- --rebake` to regenerate cached maps |
 | a46bc9.glb and acf520.glb | `node scripts/crowd.mjs` |
 

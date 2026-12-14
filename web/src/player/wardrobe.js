@@ -1,8 +1,29 @@
 import * as T from "three";
-import { fitKabir } from "./kabir.js";
 
-// The jacket print is projected in the garment's bind pose. The UVs therefore
-// follow the skinning at the shoulders, elbows and waist during a jump.
+// Kabir ships with his final rig, silhouette, blink shapes and atlas.
+// Add only fine cloth grain in bind space so it stays fixed during animation.
+function fabricDetail(mat, texture) {
+  mat.customProgramCacheKey = () => mat.name;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.weave = { value: texture };
+    shader.vertexShader =
+      "varying vec3 garment;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n garment=position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 garment; uniform sampler2D weave;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+      vec2 coord = (garment.xy + vec2(.61,.37)*garment.z)*3.8;
+      vec3 grain = texture2D(weave,coord).rgb;
+      diffuseColor.rgb *= clamp(.93 + grain.g * .85, .94, 1.18);`,
+      );
+  };
+}
+
 export function dressPlayer(body, [twill, jeans, leather]) {
   let kabir = false;
   body.traverse((o) => {
@@ -10,22 +31,22 @@ export function dressPlayer(body, [twill, jeans, leather]) {
     const mat = o.material;
     if (mat.map) mat.map.anisotropy = 8;
     if (mat.normalMap) mat.normalMap.anisotropy = 4;
+    if (mat.name.startsWith("Kabir_")) {
+      kabir = true;
+      mat.side = T.DoubleSide;
+      if (mat.name === "Kabir_Cloth") fabricDetail(mat, twill);
+      if (mat.name === "Kabir_Leather") fabricDetail(mat, leather);
+      return;
+    }
     if (mat.name.includes("Hair")) {
       mat.side = T.DoubleSide;
       mat.alphaToCoverage = true;
     }
-    if (mat.name.startsWith("Kabir_")) {
-      kabir = true;
-      fitKabir(o, twill, leather);
-    }
-    if (mat.name === "Kabir_Denim" || mat.name === "Fabric") {
-      const cargo = mat.name === "Fabric";
-      if (!cargo) mat.color.setRGB(1.83, 1.71, 1.5);
+    if (mat.name === "Fabric") {
       mat.customProgramCacheKey = () => mat.name;
       mat.onBeforeCompile = (s) => {
         s.uniforms.trousers = { value: jeans };
         s.uniforms.hideGrain = { value: leather };
-        s.uniforms.cargo = { value: cargo };
         s.vertexShader =
           "varying vec3 clothPos;\n" +
           s.vertexShader.replace(
@@ -33,7 +54,7 @@ export function dressPlayer(body, [twill, jeans, leather]) {
             "#include <begin_vertex>\n clothPos=position;",
           );
         s.fragmentShader =
-          "varying vec3 clothPos; uniform sampler2D trousers,hideGrain; uniform bool cargo;\n" +
+          "varying vec3 clothPos; uniform sampler2D trousers,hideGrain;\n" +
           s.fragmentShader.replace(
             "#include <map_fragment>",
             `
@@ -45,8 +66,7 @@ export function dressPlayer(body, [twill, jeans, leather]) {
           float blend=smoothstep(.11,.2,p.y)*(1.-smoothstep(.68,.82,p.y));
           float cotton=clamp(.41+folds.g*11.,.58,1.87);
           diffuseColor.rgb*=mix(1.,cotton,blend*.85);
-          if(!cargo) diffuseColor.rgb+=blend*folds*.19;
-          if(cargo && p.y>1.018 && p.z<-.098){
+          if(p.y>1.018 && p.z<-.098){
             // Mira's sling pouch (its zip is baked): a little coated-canvas grain.
             vec3 hide=texture2D(hideGrain,p.xy*3.7).rgb;
             diffuseColor.rgb*=1.35*(.88+.24*hide.g/max(hide.r+hide.g+hide.b,.05)*3.);

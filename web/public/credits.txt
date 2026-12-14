@@ -45,10 +45,12 @@ https://sketchfab.com/models/acf520f450d14dd799f98a6fede3edf5
 Crowd adaptations under CC BY 4.0. Rescaled, posed and animated, with clothing colour variations.
 https://creativecommons.org/licenses/by/4.0/
 
+Kabir (web) - original Blender model and rig, with texture projections from the Duniya character sheet.
+
 Indian Man by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin
 https://sketchfab.com/models/aa1cb70d9c4f4573a3ff7ae0a5bf82dd
-Kabir — Rescaled and retargeted skeleton, remodelled clothing, accessories and hair, custom baked textures.
+Kabir (original Unreal model) — Rescaled and retargeted skeleton, remodelled clothing, accessories and hair, custom baked textures.
 
 Modern Indian Woman by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin

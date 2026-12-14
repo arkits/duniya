@@ -64,3 +64,21 @@ test("Y-up, feet at 0, ~1.78 m tall (bind-pose bounds)", () => {
   assert.ok(Math.abs(minY) < 0.01, `minY ${minY}`);
   assert.ok(maxY > 1.76 && maxY < 1.81, `maxY ${maxY}`);
 });
+
+test("Kabir exports opaque hair, open eyes and embedded texture data", () => {
+  const hair = json.materials.find((m) => m.name === "Kabir_Hair");
+  assert.equal(hair.alphaMode ?? "OPAQUE", "OPAQUE");
+  for (const name of ["Kabir_Skin", "Kabir_Hair"]) {
+    const mesh = json.meshes.find((m) => m.name === name);
+    const index = mesh.extras.targetNames.indexOf("blink");
+    assert.ok(index >= 0);
+    assert.equal(mesh.weights[index], 0);
+    assert.ok(mesh.primitives[0].targets[index].POSITION != null);
+  }
+  assert.equal(json.images.length, 1);
+  assert.ok(json.images[0].bufferView != null);
+  for (const m of json.materials) {
+    const { index } = m.pbrMetallicRoughness.baseColorTexture;
+    assert.equal(json.textures[index].source, 0);
+  }
+});

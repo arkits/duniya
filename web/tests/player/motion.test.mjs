@@ -162,9 +162,20 @@ for (const name of ["kabir", "mira"]) {
   );
 
   if (name === "kabir")
-    test("Kabir's shared bind geometry is fitted once and the eyelids and lashes blink together", () => {
+    test("Kabir keeps the authored bind geometry and the eyelids and lashes blink together", () => {
+      const authored = model.scene
+        .getObjectByName("Kabir_Cloth")
+        .geometry.attributes.position.array.slice();
       const a = player(model);
       const get = (p, name) => p.root.getObjectByName("Kabir_" + name);
+      assert.deepEqual(
+        get(a, "Cloth").geometry.attributes.position.array,
+        authored,
+      );
+      assert.equal(
+        get(a, "Hair").geometry,
+        model.scene.getObjectByName("Kabir_Hair").geometry,
+      );
       const jacket = get(a, "Cloth").geometry.attributes.position.array.slice();
       const b = player(model);
       assert.deepEqual(

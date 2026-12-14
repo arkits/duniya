@@ -3,7 +3,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { retargetClip } from "../../web/src/player/retarget.js";
 
 const input = (name) =>
-  new URL("../../web/public/" + name + ".glb", import.meta.url);
+  name === "kabir"
+    ? new URL("./source/Kabir.glb", import.meta.url)
+    : new URL("../../web/public/" + name + ".glb", import.meta.url);
 const output = new URL("../Saved/Import/", import.meta.url);
 mkdirSync(output, { recursive: true });
 
@@ -46,6 +48,7 @@ async function rig({ json, bin }) {
   );
 }
 
+// The Unreal materials and ribbon grooming below require the original UVs.
 const original = read("kabir");
 const [src, dst] = await Promise.all([rig(read("Xbot")), rig(original)]);
 const { json, bin } = original;
