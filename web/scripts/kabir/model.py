@@ -185,12 +185,85 @@ skin, hair, cloth, denim, gear = parts = [
     Part(*pair)
     for pair in [
         ("Skin", 0.69),
-        ("Hair", 0.64),
+        ("Hair", 0.76),
         ("Cloth", 0.91),
         ("Denim", 0.87),
         ("Leather", 0.65),
     ]
 ]
+
+
+def bake_profile(sheet):
+    """Unwrap the temple, jaw and throat in their own areas of the atlas."""
+    rng = np.random.default_rng(109)
+
+    def ramp(x, a, b):
+        f = np.clip((x - a) / (b - a), 0, 1)
+        return f * f * (3 - 2 * f)
+
+    def blend(a, b, t):
+        return a + (b - a) * t[..., None]
+
+    y, x = np.mgrid[212:700, -401:402]
+    d = abs(x)
+    # Use the front portrait until the outer orbital rim. Build out the
+    # cheek and the beard independently of the foreshortened front view.
+    front = sheet[y, 2166 + np.clip(x, -135, 135), :3]
+    noise = rng.normal(0, 1, x.shape)
+    stubble = rng.random(x.shape)
+    warm = np.array([0.615, 0.391, 0.286])
+    side = warm * (1 + 0.045 * noise + 0.045 * np.sin(y * 0.061 + x * 0.024))[..., None]
+    beard = ramp(
+        y + noise * 4, 530 - 33 * ramp(d, 111, 195), 602 - 37 * ramp(d, 111, 195)
+    )
+    beard *= 1 - ramp(d, 235, 290)
+    beard = np.maximum(
+        beard,
+        ramp(y, 475, 524)
+        * (1 - ramp(y, 518, 592))
+        * np.exp(-(((d - 174) / 25) ** 2))
+        * 0.52,
+    )
+    beard = np.clip(beard * (0.36 + 0.66 * stubble), 0, 1)
+    side = blend(side, np.array([0.123, 0.086, 0.067]), beard)
+    side *= 1 - 0.24 * ramp(d, 209, 268)[..., None]
+    image = blend(
+        front, side, ramp(d, 98 - 21 * ramp(y, 593, 667), 134 - 48 * ramp(y, 575, 669))
+    )
+    # Treat the scalp under the locks as short dark roots. Feather into
+    # stubble at the temples, leaving a curved opening for the ear.
+    line = 306 - 12 * np.sin(x * 0.036) + 72 * ramp(d, 89, 153) + 58 * ramp(d, 132, 177)
+    line += 51 * np.exp(-(((d - 169) / 18) ** 2)) + 123 * ramp(d, 220, 293)
+    roots = 1 - ramp(y + 3.1 * noise, line - 12, line + 10)
+    root = np.array([0.089, 0.068, 0.06]) * (1 + 0.21 * noise[..., None])
+    sheet[212:700, 1595:2398, :3] = blend(image, root, roots)
+
+    y, x = np.mgrid[755:933, 1700:1840]
+    q, h = (x - 1770) / 48, (842 - y) / 73
+    r = np.hypot(q, h)
+    shade = (
+        1.07
+        + 0.195 * np.exp(-(((r - 0.85) / 0.092) ** 2))
+        - 0.27 * np.exp(-(((r - 0.64) / 0.104) ** 2))
+        - 0.61 * np.exp(-(((q - 0.24) / 0.39) ** 2) - ((h + 0.04) / 0.33) ** 2)
+        + 0.39
+        * np.exp(-(((q + 0.26 - 0.35 * h) / 0.155) ** 2) - ((h - 0.07) / 0.53) ** 2)
+        + 0.23 * np.exp(-(((h - 0.39 - 0.24 * q) / 0.112) ** 2) - (q / 0.52) ** 2)
+        + 0.036 * rng.normal(size=x.shape)
+    )
+    sheet[755:933, 1700:1840, :3] = np.array([0.69, 0.425, 0.299]) * shade[..., None]
+    y, x = np.mgrid[1320:1520, 820:1144]
+    t = (1504 - y) / 165
+    a = abs((x - 982) / 294 * TAU)
+    shade = (
+        0.91
+        - 0.15 * ramp(t, 0.23, 0.61)
+        - 0.48 * ramp(t + 0.115 * np.cos(a), 0.48, 0.75)
+        + 0.06 * np.exp(-(((a - 0.3 - 1.1 * t) / 0.21) ** 2))
+        - 0.13 * np.exp(-(((t - 0.27) / 0.09) ** 2) - (a / 0.3) ** 2)
+        + 0.05 * rng.normal(size=x.shape)
+    )
+    sheet[1320:1520, 820:1144, :3] = warm * shade[..., None]
 
 
 def bake_sheet():
@@ -260,16 +333,14 @@ def bake_sheet():
     sheet[865:1357, 1212:1516, :3] *= 1.22
     sheet[408:850, 1207:1519, :3] *= 1.1
     sheet[390:856, 1135:1590, 2] *= 1.1
-    # Empty margin holds a repeating lock swatch with fine longitudinal striations.
+    # Root-to-tip colour variation and fine, slightly meandering fibres.
     t, x = np.mgrid[0:256, 0:256]
-    grain = np.random.default_rng(17).normal(0, 1, (1, 256))
-    sheen = (
-        30
-        + 7 * grain
-        + 5 * np.cos(x * 0.206 + t * 0.016)
-        + 12 * np.sin(t * pi / 256) ** 3
-    )
-    sheet[1000:1256, 940:1196, :3] = sheen[:, :, None] * np.array([1, 0.87, 0.78]) / 255
+    rng = np.random.default_rng(17)
+    grain = rng.normal(0, 1, (1, 256))
+    strand = x + 1.3 * np.sin(t * 0.032 + x * 0.081)
+    sheen = 27 + 14 * grain + 11 * np.cos(strand * 0.36) + 6 * np.sin(strand * 1.32)
+    sheen = np.maximum(14, sheen) * (0.52 + 0.72 * np.sin(pi * t / 256) ** 0.65)
+    sheet[1000:1256, 940:1196, :3] = sheen[:, :, None] * np.array([1, 0.93, 0.87]) / 255
     # Straighten a strip of leather from the shoulder pad for both sides.
     y0, x0 = np.mgrid[0:224, 0:84]
     sheet[988:1212, 832:916, :3] = sheet[
@@ -279,6 +350,63 @@ def bake_sheet():
         0.79 + 0.39 * np.exp(-(((abs(x0 - 41) - 32) / 1.6) ** 2))
     )[:, :, None]
     sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
+    # Continue each side of the yoke up to its own shoulder seam.
+    # Sampling across the neck of the turnaround would bake skin onto cloth.
+    y, x = np.mgrid[374:507, 466:739]
+    field = sheet[493 + (y % 41), 558 + (x - 466) % 103, :3].copy()
+    sheet[374:485, 466:739, :3] = field[:111] * (
+        1 + 0.16 * np.sin(x[:111, :, None] * 0.055)
+    )
+    sheet[473:475, 466:739, :3] *= 1.24
+    sheet[478:480, 466:739, :3] *= 0.69
+    y, x = np.mgrid[390:507, 1212:1481]
+    field = sheet[798 + (y % 99), 1889 + (x % 85), :3].copy()
+    field *= (
+        0.96
+        + 0.07 * np.sin(x[:, :, None] * 0.16)
+        + 0.032 * np.cos(3 * x[:, :, None] - y[:, :, None])
+    )
+    sheet[390:507, 1212:1481, :3] = field
+    sheet[493:495, 1212:1481, :3] *= 0.72
+
+    # Match the two outer edges under the sleeve with a continuous
+    # olive-to-indigo transition at the shoulder.
+    for s in (-1, 1):
+        y, x = np.mgrid[0:103, 0:123]
+        colour = sheet[790 + y, 1890 + ((x + 3 * y // 7) % 81), :3]
+        back = sheet[388 + y, 602 - s * x, :3]
+        front = sheet[413 + y, 1354 + s * x, :3]
+        shade = np.clip((x - 56) / 60, 0, 1)[..., None]
+        edge = colour * 0.53 + back * 0.47
+        sheet[388 + y, 602 - s * x, :3] = back * (1 - shade) + shade * edge
+        sheet[413 + y, 1354 + s * x, :3] = front * (1 - shade) + shade * edge
+    # Unroll both sleeve panels into a shared swatch. Keep contrast at
+    # the cuff, with a gradual colour change around the shoulder seam.
+    y, x = np.mgrid[400:806, 835:1152]
+    a = (x - 848) * pi / 145 - pi / 2
+    f = (y - 410) / 382
+    fore = sheet[
+        (483 + 196 * f).astype(int), (1508 + 22 * f + 23 * np.sin(a)).astype(int), :3
+    ]
+    rear = sheet[
+        (476 + 216 * f).astype(int), (741 + 46 * f + 19 * np.sin(a)).astype(int), :3
+    ]
+    blend = np.clip(0.5 - 0.89 * np.cos(a), 0, 1)[..., None]
+    pigment = fore * (1 - blend) + rear * blend
+    pigment *= (
+        1 + 0.046 * rng.normal(size=x.shape) + 0.035 * np.sin(3.01 * y + 0.63 * x)
+    )[..., None]
+    sheet[400:806, 835:1152, :3] = pigment
+
+    # Separate the tee from the open jacket. The strap on the original
+    # turnaround crosses the print just below the scoop.
+    y, x = np.mgrid[943:1307, 1530:1642]
+    y = y - 487
+    pigment = sheet[y, 1334 + np.clip(x - 1585, -29, 23), :3].copy()
+    jersey = sheet[843 + np.minimum((y - 456) // 2, 60), 2164 + x - 1585, :3]
+    fade = np.clip((y - 512) / 47, 0, 1)[..., None]
+    sheet[943:1307, 1530:1642, :3] = pigment * fade + jersey * (1 - fade)
+    bake_profile(sheet)
     # Retain only the sampled islands plus a margin for the lower mip levels.
     used = np.zeros((h, w), dtype=bool)
     for part in parts:

@@ -84,7 +84,7 @@ To rebuild the Sketchfab taxis and buildings, download the original GLBs and nam
 
 Kabir's [editable Blender scene](scripts/kabir/Kabir.blend) contains his T-pose, armature, skin weights, blink shape keys and packed texture. The [character sheet](docs/mocks/Gemini_Generated_Image_9t7nt69t7nt69t7n.jpeg) supplies the proportions and texture projections. To regenerate both the scene and `public/kabir.glb`, run `blender -b -P scripts/kabir.py` from `web/`. This overwrites hand edits to the scene. To keep those edits, export the edited scene as GLB with skinning, shape keys and Y up, without animation clips. The game retargets Xbot at runtime.
 
-Check Kabir in the [portrait](docs/kabir-face.jpg), [front](docs/kabir-front.jpg), [rear](docs/kabir-back.jpg) and [in-game](docs/kabir-gateway.jpg) views. The interactive lab is at `/labs/lab-kabir.html?view=face` on the development server.
+Check Kabir in the [portrait](docs/kabir-face.jpg), [front](docs/kabir-front.jpg) and [rear](docs/kabir-back.jpg) views. In-game captures show the [right](docs/kabir-profile.jpg) and [left](docs/kabir-opposite.jpg) profiles in Fort District and the [front at Apollo Bunder](docs/kabir-gateway.jpg). On the development server, open `/labs/lab-kabir.html?view=profile&anim=walk&t=0.25` to check the jaw and collar mid-stride. Switch the view to `opposite`, `nape` or `face` to check the other angles.
 
 For Mira and the crowd, place the three source GLBs listed below in `scripts/source/characters/dl`. See [character sources](scripts/source/characters/SOURCES.txt) for their original links.
 

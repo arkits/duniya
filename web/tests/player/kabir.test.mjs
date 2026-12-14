@@ -14,6 +14,32 @@ function readGlb() {
 }
 const { json, bin } = readGlb();
 
+test("both cheeks have texture coverage from the cheekbone back past the ear", () => {
+  const { attributes } = json.meshes.find((m) => m.name === "Kabir_Skin").primitives[0];
+  function floats(index, components) {
+    const a = json.accessors[index];
+    assert.equal(a.componentType, 5126);
+    const view = json.bufferViews[a.bufferView];
+    const offset = (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const stride = view.byteStride ?? components * 4;
+    return (i, c) => bin.readFloatLE(offset + i * stride + c * 4);
+  }
+  const position = floats(attributes.POSITION, 3);
+  const uv = floats(attributes.TEXCOORD_0, 2);
+  for (const side of [-1, 1]) {
+    const columns = [];
+    for (let i = 0; i < json.accessors[attributes.POSITION].count; i++) {
+      const x = side * position(i, 0), y = position(i, 1), z = position(i, 2);
+      // Exclude the pinna, which has its own island in the lower atlas.
+      if (y > 1.62 && y < 1.64 && x > 0.05 && z > -0.04 && z < 0.066 && uv(i, 1) < 0.43)
+        columns.push(uv(i, 0));
+    }
+    // A frontal projection collapses this entire arc into a narrow streak.
+    const span = Math.max(...columns) - Math.min(...columns);
+    assert.ok(span > 0.05, `side ${side} covers only ${span} of the atlas width`);
+  }
+});
+
 test("file size and no compressed extensions", () => {
   assert.ok(statSync(FILE).size <= 15 * 1024 * 1024);
   const ext = json.extensionsUsed || [];

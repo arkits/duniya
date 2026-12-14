@@ -99,7 +99,7 @@ const [
     .map((n) =>
       track(
         loader.loadAsync(
-          "/" + n + (n === "motorbike" || n === "kabir" ? ".glb?v=2" : ".glb"),
+          `/${n}.glb` + (n === "kabir" ? "?v=3" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )

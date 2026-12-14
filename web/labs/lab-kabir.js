@@ -1,5 +1,5 @@
 // Kabir test bench: loads public/kabir.glb, retargets Xbot idle/walk/run onto it, warm daylight.
-// URL params: ?view=front|back|side|face|q &anim=idle|walk|run|rest &t=<seconds> (freezes the clip at t)
+// URL params: ?view=front|back|side|face|profile|opposite|nape|q &anim=idle|walk|run|rest &t=<seconds> (freezes the clip at t)
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -162,6 +162,18 @@ const VIEWS = {
   face: [
     [0, 1.62, 0.85],
     [0, 1.6, 0],
+  ],
+  profile: [
+    [-0.86, 1.59, 0],
+    [0, 1.59, 0],
+  ],
+  opposite: [
+    [0.86, 1.59, 0],
+    [0, 1.59, 0],
+  ],
+  nape: [
+    [0, 1.59, -0.86],
+    [0, 1.59, 0],
   ],
   facel: [
     [0.55, 1.62, 0.65],

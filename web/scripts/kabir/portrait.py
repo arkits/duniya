@@ -32,8 +32,8 @@ sections = [
     (639, 50, 94, -17, 0),
     (655, 42, 92, 6, 0),
     (670, 31, 86, 18, 0),
-    (678, 21, 77, 25, 0),
-    (681, 2, 62, 39, 0),
+    (678, 21, 77, 15, 0),
+    (681, 2, 62, 19, 0),
 ]
 S = 0.508
 
@@ -154,20 +154,20 @@ def face():
         z += f * (0.54 * relief(x, v, nose) + 0.29 * nose * exp(-((x / 10) ** 2)))
         y = 1646 + (446 - v) * S
         # Raise the angle of the mandible relative to the chin.
-        y += (3 + 13 * (1 - c)) * smooth(v, 580, 681)
-        # Keep the UVs inside the edge of the face when turning the corner.
-        limit = min(138, width / S * 0.982)
-        uvx = 2166 + clamp(x / S, -limit, limit)
-        uvy = max(v, 314 + 70 * smooth(r, 47, 71))
-        if c < 0.45:
-            # Continue the temple into the sideburn and beard, clear of the
-            # ear on the sheet. Leave some width in UV space for the side.
-            uvy = min(618, max(412, uvy))
-            rim = mix(114, 102, smooth(v, 485, 545)) - 21 * smooth(v, 590, 635)
-            ux = mix(abs(uvx - 2166), rim + 16 * c, smooth(c, 0.45, 0.12))
-            uvx = 2166 + ux * (1 if x >= 0 else -1)
-            if c < 0:
-                z = mix(z, z - 9 * (1 - c * c), smooth(v, 530, 675))
+        y += (3 + (13 - 9 * smooth(v, 634, 681)) * (1 - c)) * smooth(v, 580, 681)
+        # Flatten only the central portrait. Past the cheekbones, unwrap
+        # around the head so a profile has its own texels through the nape.
+        b = abs(a)
+        distance = mix(r / S, 105 + 126 * (b - 0.83), smooth(b, 0.76, 0.98))
+        uvx = 1996 + distance * (1 if x >= 0 else -1)
+        uvy = v
+        if c < 0:
+            z -= 9 * (1 - c * c) * smooth(v, 530, 675)
+        # The underside of the chin slopes back into the throat.
+        y += 7 * smooth(b, 0.78, 1.67) * smooth(v, 547, 651)
+        z += f * (
+            2.7 * exp(-(((v - 583) / 22) ** 2)) - 1.8 * exp(-(((v - 614) / 12) ** 2))
+        )
         lid = clamp(1 - ((r - 31.7) / 15.8) ** 2)
         closure = f * lid * smooth(v, 424, 437) * (1 - smooth(v, 456, 467))
         dy = clamp((v - 452) * S, -7.4, 2.2) * closure * (1 - smooth(r, 38, 43))
@@ -192,288 +192,443 @@ def face():
 
         hair.grid(12, 1, lash, flip=s > 0)
 
+        # The pinna is a recessed shell, tipped out from the skull. Shape
+        # its rim, antihelix and bowl in lateral coordinates, not by a front
+        # projection through both surfaces of the ear.
         def ear(u, t, s=s):
             a = u * TAU
-            w = sin(pi * t) ** 0.51
-            x = 69 + 16 * w * sin(a) + 2 * t
-            y = 1598 + 59 * t
-            z = 9 + 18 * w * cos(a) - 4 * t + 4 * sin(2 * a) * w
-            if cos(a) > 0:
-                z -= 5 * exp(-(((x - 77) / 5) ** 2)) * w
+            r = sin(pi * t)
+            h = r * cos(a)
+            q = r * sin(a)
+            y = 1628 + 30 * h + 2.6 * q - 3 * q * q
+            z = 4 - 5 * h + (15 + 3.7 * h) * q - 4 * sin(3 * h) * q * q
+            bowl = exp(-(((q - 0.25) / 0.46) ** 2) - ((h + 0.065) / 0.45) ** 2)
+            ridge = exp(
+                -(((q + 0.23 - 0.37 * h) / 0.22) ** 2) - ((h - 0.14) / 0.47) ** 2
+            )
+            rim = exp(-(((r - 0.85) / 0.121) ** 2))
+            if t <= 0.5:
+                x = (
+                    80
+                    - 6 * q
+                    + 2 * h
+                    + 4 * rim
+                    + 3 * ridge
+                    - 4 * bowl
+                    + 3 * exp(-(((h - 0.46 - 0.27 * q) / 0.11) ** 2) - (q / 0.52) ** 2)
+                )
+            else:
+                x = 64 + 17 * r**5 - 6 * q + 2 * h
+            return (s * x, y, z), (1770 + 48 * q, 842 - 73 * h), "Head"
+
+        skin.grid(32, 24, ear, s < 0)
+
+        # Antihelix branches into two crura inside the upper rim.
+        def cartilage(u, t, s=s):
+            a = TAU * u
+            h = -0.51 + 1.09 * t
+            q = 0.24 - 0.64 * sin(pi * t)
+            r = 2.7 * sin(pi * t) ** 0.52
             return (
-                (s * x, y, z),
-                (2165 + s * (151 + 9 * w * sin(a)), 530 - 97 * t),
+                (
+                    s * (81.6 - 6 * q + r * cos(a)),
+                    1628 + 30 * h,
+                    4 - 5 * h + 15 * q + r * sin(a),
+                ),
+                (1770 + 42 * q, 842 - 73 * h),
                 "Head",
             )
 
-        skin.grid(16, 14, ear, flip=s < 0)
+        skin.grid(6, 14, cartilage, s < 0)
 
-        def helix(u, t, s=s):
-            a = -0.41 + 4.16 * t
-            k = 2.3 * cos(TAU * u)
-            x = 75 + (6 + k) * sin(a) + 1.2 * cos(a)
-            y = 1627 + (24 + k) * cos(a)
-            z = 12 + 4 * sin(TAU * u) + 7 * sin(a) + 4 * cos(a)
-            return (
-                (s * x, y, z),
-                (2166 + s * (156 + 4 * sin(a)), 482 - 40 * cos(a)),
-                "Head",
-            )
-
-        skin.grid(6, 18, helix, s < 0)
-
-    # Sternomastoid ridges and the widening transition into the clavicles.
+    # A sloping shoulder saddle, narrowing below the mandible and rounding
+    # out behind the ears. Move the throat with the neck and keep the base
+    # attached to the chest as the head turns.
     def neck(u, t):
         a = TAU * (u - 0.5)
-        radius = 55 + 43 * (1 - t) ** 4 + 5 * t + 3.5 * cos(4 * a + 2 * t) * sin(pi * t)
-        y = 1411 + 193 * t
-        z = (radius + 8) * cos(a) + mix(-3, -10, t)
-        v = 762 - 93 * t - 8 * (1 - cos(a))
-        return (
-            (radius * sin(a), y, z),
-            (2164 + 77 * sin(a), min(761, v)),
-            weights("Spine2", "Neck", smooth(t, 0, 0.65)),
-        )
+        c = cos(a)
+        y = 1426 + 176 * t
+        flare = (1 - smooth(t, 0.0, 0.54)) ** 1.55
+        radius = 54 + 4 * smooth(t, 0.54, 1) + 36 * flare
+        tendon = exp(-(((abs(a) - (0.28 + 1.22 * t)) / 0.21) ** 2)) * sin(pi * t)
+        x = (radius + 2.2 * tendon + 3 * exp(-(((t - 0.36) / 0.15) ** 2))) * sin(a)
+        z = -8 + (59 + 18 * flare + 3 * tendon) * c
+        z += 4 * exp(-((a / 0.27) ** 2) - ((t - 0.52) / 0.145) ** 2)
+        z -= 8 * smooth(t, 0.38, 0.72) + 6 * smooth(t, 0.68, 1)
+        uv = (982 + 294 * (u - 0.5), 1504 - 165 * t)
+        bone = weights("Spine2", "Neck", smooth(t, 0.26, 0.73))
+        if t > 0.73:
+            bone = weights("Neck", "Head", smooth(t, 0.73, 1))
+        return (x, y, z), uv, bone
 
-    skin.grid(32, 12, neck)
+    skin.grid(48, 18, neck)
 
 
 def hairstyle():
-    rng = random.Random(118)
-    rand = rng.uniform
+    """Comb overlapping locks from a right-hand part. Each UV strip runs
+    along a lock, so individual fibres stay aligned around its bends."""
+    rand = random.Random(847).uniform
+    centroid = Vector((0, 1651, 0))
 
-    def cap(a, t):
+    def scalp(a, t):
         b = abs(a)
         edge = (
-            1723
-            - 3 * cos(5 * a)
-            - 13 * smooth(b, 0.43, 0.86)
-            - 44 * smooth(b, 0.84, 1.31)
-            - 27 * exp(-(((b - 1.14) / 0.125) ** 2))
-            - 79 * smooth(b, 1.49, 2.39)
+            1720
+            - 6 * cos(4 * a)
+            - 55 * smooth(b, 0.53, 1.25)
+            - 28 * exp(-(((b - 1.13) / 0.14) ** 2))
+            - 99 * smooth(b, 1.53, 2.22)
         )
-        theta = np.arccos(clamp((edge - 1654) / 123, -1, 1)) * t
-        k = sin(theta)
+        angle = np.arccos((edge - 1652) / 111) * t
+        k = sin(angle)
         return Vector(
             (
-                81 * k * sin(a),
-                1654 + 123 * cos(theta),
-                -2 + (116 - 26 * smooth(t, 0.58, 1) * smooth(b, 1.7, 2.6)) * k * cos(a),
+                78 * k * sin(a),
+                1652 + 111 * cos(angle),
+                (
+                    112
+                    + 4 * smooth(cos(a), 0.45, 1)
+                    - 20 * smooth(b, 1.8, 2.6) * smooth(t, 0.52, 1)
+                )
+                * k
+                * cos(a),
             )
         )
 
     hair.grid(
-        36,
-        13,
+        44,
+        17,
         lambda u, t: (
-            cap(TAU * (u - 0.5), 1 - t),
-            (2050 + 34 * u, 275 + 23 * t),
+            scalp((u - 0.5) * TAU, 1 - t),
+            (956 + 219 * u, 1008 + 230 * t),
             "Head",
         ),
     )
 
-    def lock(knots, width, height, twist, fine=False):
-        path = [Vector(p) for p in knots]
+    def comb(path, width, depth, *, wisps=1, steps=13):
+        # Smooth centreline. Use the same frame for the main lock and its
+        # wisps, keeping those fine hairs rooted even on a tight turn.
+        path = [Vector(p) for p in path]
 
-        def spline(t):
+        def curve(t):
             n = len(path) - 1
-            i = min(n - 1, int(t * n))
+            i = min(int(t * n), n - 1)
             f = t * n - i
-            a, b, c, d = path[max(0, i - 1)], path[i], path[i + 1], path[min(n, i + 2)]
+            a, b, c, d = path[max(i - 1, 0)], path[i], path[i + 1], path[min(i + 2, n)]
             return b + 0.5 * f * (
                 (c - a) + f * ((2 * a - 5 * b + 4 * c - d) + f * (3 * (b - c) + d - a))
             )
 
-        shift = rand(0, 92)
+        frames = []
+        drift = rand(-0.45, 0.45)
+        for j in range(steps + 1):
+            t = j / steps
+            p = curve(t)
+            tangent = (curve(min(t + 0.005, 1)) - curve(max(0, t - 0.005))).normalized()
+            across = tangent.cross(p - centroid).normalized()
+            if frames and frames[-1][1].dot(across) < 0:
+                across.negate()
+            normal = across.cross(tangent)
+            frames.append((p, across, normal, tangent))
 
-        def strand(u, t):
-            p = spline(t)
-            tangent = (
-                spline(min(t + 0.005, 1)) - spline(max(t - 0.005, 0))
-            ).normalized()
-            out = (p - Vector((0, 1650, 0))).normalized()
-            w = tangent.cross(out).normalized()
-            normal = w.cross(tangent)
-            arc = (u - 0.5) * 3.65 + twist * (t - 0.5)
-            falloff = (0.15 + 0.85 * smooth(t, 0, 0.26)) * (
-                1 - 0.99 * smooth(t, 0.42, 1)
-            )
-            p += (w * width * sin(arc) + normal * height * cos(arc)) * falloff
-            px, py, _pz = p
-            h = 446 - (py - 1646) * 1.87
-            if path[1].z > 47 and path[1].y > 1702:
-                uv = (
-                    2165 + clamp(1.73 * px, -130, 130),
-                    clamp(h, 209 + abs(px) * 0.81, 283 + max(0, abs(px) - 47) * 2.6),
-                )
-            elif path[2].z < -29:
-                uv = (
-                    601 - 0.676 * px,
-                    clamp(333 - (py - 1646) * 0.72, 244 + 0.3 * abs(px), 352),
-                )
-            else:
-                uv = 952 + shift + 135 * u, 1008 + 235 * t
-            return p, uv, "Head"
+        start = rand(948, 1090)
 
-        hair.grid(2 if fine else 5, 11 if fine else 14, strand)
+        def bundle(u, t):
+            p, w, n, _ = frames[round(t * steps)]
+            angle = (u - 0.5) * 2.95 + drift * sin(t * pi)
+            r = (0.09 + 0.91 * smooth(t, 0, 0.27)) * (1 - 0.997 * smooth(t, 0.48, 1))
+            p = p + r * (w * width * sin(angle) + n * depth * cos(angle))
+            return p, (start + u * min(95, 11 * width), 1005 + 242 * t), "Head"
 
-    for s in [-1, 1]:
-        for i in range(31):
-            a = 0.98 + 2.25 * (i / 31)
-            start = rand(0.08, 0.33)
-            path = []
-            for t in [0, 0.25, 0.5, 0.75, 1]:
-                p = cap(
-                    s * (a - 0.13 + 0.27 * t + 0.13 * sin(5 * t)),
-                    mix(start, rand(0.96, 1.015), t),
-                )
-                p += (p - Vector((0, 1650, 0))).normalized() * (
-                    sin(pi * t) * rand(2, 8) - 2
-                )
-                path.append(p)
-            lock(path, rand(9, 15), rand(3, 6), rand(-0.8, 0.8))
-        for i in range(15):
-            f = i / 15
-            h = rand(-5, 7) - 8 * f
-            z = 69 - 91 * f
-            if s == -1:
-                path = [
-                    (13 - 13 * f, 1701, z - 17),
-                    (8 - 18 * f, 1736 + h, z + 9),
-                    (-17, 1765 + h, z + 6),
-                    (-44, 1755 + h, z - 3),
-                    (-61, 1727 + h, z - 19),
-                    (-72, 1701 + h, z - 43),
-                    (-75, 1676 + h, z - 69),
-                ]
-            else:
-                path = [
-                    (20, 1705, z - 8),
-                    (34, 1731 + h, z + 2),
-                    (53, 1734 + h, z - 2),
-                    (70, 1711 + h, z - 12),
-                    (78, 1687 + h, z - 33),
-                    (75, 1674 + h, z - 61),
-                ]
-            path = [(x + rand(-4, 4), y, z0 + rand(-3, 3)) for x, y, z0 in path]
-            lock(path, rand(8, 14), rand(4, 8), rand(-0.82, 0.82))
-            if i % 2 == 0:
-                lock(
-                    [(x - 2, y + 4, z0 + 3) for x, y, z0 in path],
-                    rand(0.36, 1.2),
-                    0.7,
-                    0,
-                    True,
-                )
-        for i in range(17):
-            a = 0.66 + i * 0.055
-            path = [
-                cap(s * (a + q), t)
-                for q, t in [
-                    (0, 1),
-                    (0.05, 0.82),
-                    (0.27, 0.74),
-                    (0.46, 0.85),
-                    (0.5, 0.99),
-                ]
-            ]
-            lock(path, rand(5, 10), rand(3, 6), 0)
-        # Swept temple locks cover the transition over the ears.
-        for i in range(12):
-            z = 60 - i * 5
-            lock(
-                [
-                    (s * 54, 1722, z),
-                    (s * 70, 1702, z + 4),
-                    (s * 76, 1673, z),
-                    (s * 74, 1664, z - 18),
-                    (s * 69, 1652, z - 43),
-                ],
-                8,
-                4,
-                0,
-            )
-        # Fine hair at the sideburns, combed behind the ears.
-        for i in range(9):
-            x = 70 + rand(1, 4)
-            z = 49 - rand(0, 9)
-            lock(
-                [
-                    (s * 64, 1697, z),
-                    (s * 75, 1675, z),
-                    (s * x, 1648, z - 5),
-                    (s * (x - 5), 1625 + rand(-9, 8), z - 18),
-                ],
-                rand(2, 4),
-                1.3,
-                0,
-                True,
-            )
+        hair.grid(3 if width > 4 else 2, steps, bundle)
+        for _ in range(wisps):
+            bias = rand(-0.96, 0.96)
+            lift = rand(0.2, 3.9)
+            spread = rand(-5, 5)
+            fine = rand(0.10, 0.31)
+            phase = rand(0, 2 * pi)
 
-    # Sweep a continuous wave up from the roots, then bend it back into the
-    # crown. Parallel grooves follow the part and break up the highlight.
-    def wave(u, t):
-        a = (u - 0.5) * 2.73
-        k = sin(a)
-        f = sin(pi * t)
-        x = (73 + 8 * f) * k - 13 * f * (1 - k * k)
-        crest = 1777 - 56 * k * k - 9 * k - 11 * exp(-(((k - 0.44) / 0.13) ** 2))
-        root = (
-            1716
-            - 6 * cos(5 * a)
-            - 53 * abs(k) ** 4
-            + 1.1 * cos(21 * a)
-            + 0.85 * sin(59 * a)
-        )
-        y = root + (crest - root) * sin(t * 2.19)
-        z = 91 + 26 * sin(4.32 * t) - 93 * t**3
-        z *= cos(a) ** 0.79
-        z -= 8 * exp(-(((k - 0.35) / 0.11) ** 2)) * f
-        groove = (
-            0.93 * sin(27 * a - 5 * t)
-            + 0.52 * sin(61 * a + 2 * t)
-            + 0.27 * cos(108 * a - 5 * t)
-        ) * f
-        z += groove * cos(2 * t)
-        y += groove * sin(2 * t)
-        v = 446 - (y - 1646) * 1.91
-        v = clamp(
-            v, 194 + abs(x) * 0.56 + max(0, x) * 0.28, 293 + max(0, abs(x) - 47) * 2.9
-        )
-        return (x, y, z), (2166 + 1.81 * x, v), "Head"
+            def filament(
+                u, t, bias=bias, lift=lift, spread=spread, fine=fine, phase=phase
+            ):
+                p, w, n, tangent = frames[round(t * steps)]
+                r = sin(pi * t) ** 0.8
+                p = p + w * (
+                    width * bias * r + spread * t * t + fine * (u - 0.5) * (2 - t)
+                )
+                p += n * ((depth + lift + 0.71 * sin(phase + 8 * t)) * r + 1.4 * t * t)
+                p += tangent * (lift * t * t)
+                return p, (start + 20 + 3 * u, 1018 + 190 * t), "Head"
 
-    hair.grid(86, 20, wave)
-    for i in range(22):
-        u = rand(0.12, 0.88)
+            hair.grid(1, steps, filament)
+
+    # Crown and nape. Alternate shallow waves to vary the silhouette
+    # without the regular radial ridges of a cap.
+    for i in range(56):
+        s = 1 if i % 2 else -1
+        a = 1.17 + (i // 2) / 27 * 2.1
+        phase = rand(0, 2 * pi)
+        start = rand(0.02, 0.21)
+        end = rand(1.03, 1.18)
         path = []
-        for t in [0, 0.17, 0.35, 0.56, 0.75, 0.92]:
-            p = Vector(wave(u - 0.07 * t, t)[0])
-            p.y += sin(pi * t) * rand(-1, 1.7)
-            p.z += sin(pi * t) * rand(0.3, 2)
+        for q in [0, 0.17, 0.34, 0.51, 0.67, 0.84, 1]:
+            p = scalp(
+                s * (a - 0.32 + 0.42 * q + 0.106 * sin(phase + 6 * q)),
+                mix(start, end, q),
+            )
+            p += (p - centroid).normalized() * (
+                rand(3, 8) * sin(pi * q)
+                - 3.4
+                + 3.8 * sin(pi * q) ** 2 * (1 - smooth(q, 0.35, 0.66))
+            )
+            p.y -= 3 * (1 - smooth(q, 0, 0.28))
             path.append(p)
-        lock(path, rand(0.25, 0.61), 0.35, 0, True)
-    for s in [-1, 1]:
-        # The temporal planes blend into the hairline over the upper ear.
-        def temple(u, t, s=s):
-            a = 0.62 + 1.15 * u
-            b = (0.95 - 0.5 * t) + 0.1 * sin(pi * u) * (1 - t)
-            p = cap(a * s, b)
-            p.x += s * 2 * sin(pi * t)
-            p.z += 12 * (1 - u) * sin(pi * t)
-            return p, (2166 + s * (122 + 18 * u), 378 - 102 * t - 16 * u), "Head"
+        comb(path, rand(6, 11), rand(3, 6), steps=13)
 
-        hair.grid(16, 10, temple, s < 0)
-        for i in range(7):
-            x = rand(45, 54)
-            lock(
+    # Stagger the quiff in depth. Distinct guides for the loose low curl,
+    # long central wave and short return around the part avoid aligned tips.
+    guides = [
+        (
+            8,
+            [
+                (-18, 1705, 88),
+                (-23, 1717, 104),
+                (-38, 1723, 106),
+                (-51, 1714, 97),
+                (-55, 1697, 86),
+                (-53, 1681, 82),
+            ],
+        ),
+        (
+            10,
+            [
+                (10, 1705, 87),
+                (3, 1722, 103),
+                (-15, 1734, 108),
+                (-36, 1731, 105),
+                (-57, 1714, 91),
+                (-70, 1703, 66),
+                (-75, 1697, 46),
+            ],
+        ),
+        (
+            11,
+            [
+                (17, 1709, 87),
+                (13, 1732, 99),
+                (-6, 1749, 102),
+                (-31, 1751, 92),
+                (-51, 1740, 83),
+                (-67, 1720, 60),
+                (-74, 1714, 36),
+            ],
+        ),
+        (
+            9,
+            [
+                (24, 1709, 77),
+                (28, 1738, 90),
+                (12, 1761, 83),
+                (-18, 1769, 73),
+                (-46, 1756, 65),
+                (-61, 1738, 42),
+                (-71, 1718, 22),
+            ],
+        ),
+        (
+            10,
+            [
+                (26, 1712, 58),
+                (31, 1746, 62),
+                (15, 1765, 52),
+                (-16, 1770, 34),
+                (-41, 1768, 20),
+                (-57, 1747, 2),
+                (-65, 1724, -18),
+            ],
+        ),
+        (
+            8,
+            [
+                (41, 1713, 42),
+                (27, 1741, 31),
+                (10, 1766, 8),
+                (-16, 1768, -12),
+                (-44, 1753, -28),
+                (-55, 1724, -55),
+            ],
+        ),
+        (
+            9,
+            [
+                (13, 1698, 81),
+                (29, 1718, 94),
+                (46, 1719, 91),
+                (59, 1705, 82),
+                (64, 1684, 68),
+                (67, 1665, 56),
+            ],
+        ),
+        (
+            11,
+            [
+                (23, 1707, 80),
+                (40, 1737, 83),
+                (55, 1731, 77),
+                (68, 1715, 64),
+                (80, 1700, 41),
+                (83, 1693, 18),
+                (78, 1687, 0),
+            ],
+        ),
+        (
+            9,
+            [
+                (25, 1705, 51),
+                (38, 1746, 53),
+                (59, 1739, 44),
+                (78, 1715, 31),
+                (79, 1706, 7),
+                (80, 1690, -22),
+            ],
+        ),
+        (
+            8,
+            [
+                (19, 1711, 33),
+                (35, 1746, 25),
+                (53, 1748, 14),
+                (74, 1729, 5),
+                (79, 1714, -20),
+                (68, 1694, -39),
+            ],
+        ),
+    ]
+    for index, (count, guide) in enumerate(guides):
+        for i in range(count):
+            f = i / (count - 1)
+            x = rand(-6, 6)
+            y = rand(-4, 3)
+            # Fill from this guide toward its neighbour, with the roots
+            # tucked against the head rather than exposed in silhouette.
+            other = guides[index + 1][1] if index not in (5, 9) else guide
+            path = []
+            for j, here in enumerate(guide):
+                v = j * (len(other) - 1) / (len(guide) - 1)
+                k = min(int(v), len(other) - 2)
+                target = Vector(other[k]).lerp(Vector(other[k + 1]), v - k)
+                a, b, c = Vector(here).lerp(target, f * 0.95)
+                if j == 0:
+                    c -= 10
+                    b += 6
+                if j < 2 and index in (3, 4, 5, 8, 9):
+                    b -= 6
+                if j == len(guide) - 1 and index not in (0, 6):
+                    a *= 0.89
+                    b -= 7
+                path.append(
+                    (a + x + rand(-1.4, 1.4), b + y + rand(-2, 2), c + rand(-3, 3))
+                )
+            comb(path, rand(4, 8), rand(1.7, 4), wisps=2, steps=15)
+
+    for s in [-1, 1]:
+        # Brush the sides back above the ears, tapering down to sideburns.
+        for i in range(20):
+            f = i / 19
+            x = rand(-3, 3)
+            z = 67 - 28 * f
+            y = 1714 - 51 * f + rand(-5, 5)
+            comb(
                 [
-                    (s * 31, 1732, 78),
-                    (s * x, 1724, 83),
-                    (s * (x + 5), 1704, 76),
-                    (s * (x + 1), rand(1678, 1695), 76),
+                    (s * (47 + 17 * f), y - 7, z - 13),
+                    (s * (62 + 10 * f), y + 5, z + 2),
+                    (s * (76 + x), y + 1, z - 9),
+                    (s * (81 + x), y - 2, z - 32),
+                    (s * (79 + x), y + 6, z - 57),
+                    (s * (70 + x), y + 7, z - 73),
                 ],
-                rand(0.3, 1.4),
-                0.5,
-                0,
-                True,
+                rand(5, 9),
+                rand(3, 5),
+                steps=11,
+            )
+        for i in range(9):
+            # Cross from the high wave into the shorter comb above the ear.
+            f = i / 8
+            comb(
+                [
+                    (s * (29 + 20 * f), 1752 - 36 * f, 45 + 15 * f),
+                    (s * (48 + 18 * f), 1752 - 40 * f, 34 + 17 * f),
+                    (s * (64 + 14 * f), 1740 - 43 * f, 19 + 12 * f),
+                    (s * (72 + 9 * f), 1718 - 28 * f, -10),
+                    (s * (71 + 6 * f), 1695 - 19 * f, -33),
+                    (s * 64, 1676, -59),
+                ],
+                rand(4, 7),
+                3.5,
+                steps=11,
+            )
+        for i in range(9):
+            x = rand(70, 75)
+            z = rand(32, 51)
+            comb(
+                [
+                    (s * 67, 1695, z - 4),
+                    (s * 74, 1677, z),
+                    (s * x, 1650, z - 5),
+                    (s * (x - 3), rand(1615, 1639), z - 14),
+                ],
+                rand(1, 3.5),
+                1.4,
+                steps=8,
+            )
+        for i in range(7):
+            x = rand(46, 54)
+            comb(
+                [
+                    (s * 28, 1720, 79),
+                    (s * (x - 5), 1721, 90),
+                    (s * x, 1706, 89),
+                    (s * (x + 1), rand(1673, 1699), 86),
+                ],
+                rand(0.4, 1.45),
+                0.8,
+                steps=10,
+            )
+
+    # Continue the sweep over the part and down the back of the crown.
+    for i in range(13):
+        f = (i - 6) / 6
+        x = 53 * f
+        h = 21 * f * f + rand(-2, 3)
+        comb(
+            [
+                (x * 0.64, 1743 - h, 44),
+                (x * 0.82, 1763 - h, 24),
+                (x, 1769 - h, -7),
+                (x + 3, 1763 - h, -40),
+                (x, 1748 - h, -69),
+                (x * 0.88, 1723 - h, -94),
+                (x * 0.76, 1684 - h, -99),
+            ],
+            rand(7, 11),
+            rand(3, 6),
+            steps=12,
+        )
+
+    # Break up the crest where the top wave meets the shorter sides.
+    for s in (-1, 1):
+        for i in range(5):
+            f = i / 4
+            comb(
+                [
+                    (s * 26, 1740, 65 - 25 * f),
+                    (s * 43, 1749 - 11 * f, 65 - 30 * f),
+                    (s * 62, 1740 - 17 * f, 50 - 26 * f),
+                    (s * 76, 1725 - 20 * f, 24 - 19 * f),
+                    (s * 76, 1710 - 17 * f, -5 - 20 * f),
+                    (s * 64, 1691, -33 - 16 * f),
+                ],
+                rand(5, 9),
+                rand(2, 5),
+                steps=11,
             )
