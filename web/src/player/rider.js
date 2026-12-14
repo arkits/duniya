@@ -131,6 +131,12 @@ const ridingPoses = {
     foot: [0.211, 0.406, -0.129],
     wrist: [0.289, 1.078, 0.283],
   },
+  bicycle: {
+    seat: [0, 1.008, -0.218],
+    lean: 0.39,
+    neck: -0.3,
+    wrist: [0.265, 1.104, 0.207],
+  },
   scooter: {
     seat: [0, 0.896, -0.171],
     lean: 0.225,
@@ -150,8 +156,10 @@ const ridingPoses = {
 export function mountRider(model, textiles, pose = "bike") {
   const contacts = ridingPoses[pose];
   const auto = pose === "auto",
-    scooter = pose === "scooter";
-  const arms = [];
+    bicycle = pose === "bicycle",
+    movingBars = bicycle || pose === "scooter";
+  const arms = [],
+    legs = [];
   const body = clone(model.scene);
   dressPlayer(body, textiles);
   const bone = (n) => body.getObjectByName(n);
@@ -166,14 +174,28 @@ export function mountRider(model, textiles, pose = "bike") {
     const boot = get("Foot"),
       hand = get("Hand");
     const footQ = boot.getWorldQuaternion(new Q());
-    limb(
-      get("UpLeg"),
-      get("Leg"),
-      boot,
-      mirrored(contacts.foot),
-      new V(side * 0.235, 0, 1),
-    );
-    rotate(boot, footQ.multiply(boot.getWorldQuaternion(new Q()).invert()));
+    if (bicycle) {
+      const thigh = get("UpLeg"),
+        shin = get("Leg");
+      legs.push({
+        thigh,
+        shin,
+        boot,
+        side,
+        thighRest: thigh.quaternion.clone(),
+        shinRest: shin.quaternion.clone(),
+        footQ,
+      });
+    } else {
+      limb(
+        get("UpLeg"),
+        get("Leg"),
+        boot,
+        mirrored(contacts.foot),
+        new V(side * 0.235, 0, 1),
+      );
+      rotate(boot, footQ.multiply(boot.getWorldQuaternion(new Q()).invert()));
+    }
     const wrist = mirrored(contacts.wrist);
     const bend = new V(side * 0.55, -1, -0.33);
     const arm = get("Arm"),
@@ -184,9 +206,13 @@ export function mountRider(model, textiles, pose = "bike") {
       aim(
         hand,
         finger,
-        new V(side * 0.289, scooter ? 0.97 : 1.04, scooter ? 0.34 : 0.393),
+        wrist
+          .clone()
+          .add(
+            new V(0, movingBars ? -0.042 : -0.038, movingBars ? 0.108 : 0.11),
+          ),
       );
-    if (scooter) {
+    if (movingBars) {
       // Curl the fingers down over the grips and back under the levers.
       for (const f of ["Index", "Middle", "Ring", "Pinky"]) {
         const [base, mid, tip] = [1, 2, 3].map((i) => get("Hand" + f + i));
@@ -208,8 +234,44 @@ export function mountRider(model, textiles, pose = "bike") {
     }
   }
   const rider = new T.Group();
-  const helmet = auto ? null : ridingHelmet();
-  if (scooter) {
+  const helmet = auto || bicycle ? null : ridingHelmet();
+  if (bicycle) {
+    const scale = body.scale.clone();
+    rider.userData.pedal = (crank) => {
+      const facing = rider.getWorldQuaternion(new Q());
+      for (const {
+        thigh,
+        shin,
+        boot,
+        side,
+        thighRest,
+        shinRest,
+        footQ,
+      } of legs) {
+        // The ball of the foot rests over the spindle. Solve in world
+        // space so a banked frame carries the rider and pedals together.
+        const pedal = crank.getObjectByName(
+          side === 1 ? "Left pedal" : "Right pedal",
+        );
+        const target = pedal.localToWorld(new V(0, 0.107, 0.066));
+        thigh.quaternion.copy(thighRest);
+        shin.quaternion.copy(shinRest);
+        const bend = new V(side * 0.16, 0, 1).applyQuaternion(facing);
+        // Solve with rigid links in the unscaled rig. Mira's wardrobe
+        // stretches the horizontal axes, which would change the link lengths.
+        body.worldToLocal(target);
+        body.scale.setScalar(1);
+        limb(thigh, shin, boot, body.localToWorld(target), bend);
+        boot.quaternion
+          .copy(shin.getWorldQuaternion(new Q()).invert())
+          .multiply(facing)
+          .multiply(footQ)
+          .normalize();
+        body.scale.copy(scale);
+      }
+    };
+  }
+  if (movingBars) {
     // The controls rotate with the fork. Keep both palms attached while
     // the elbows bend independently, including at full steering lock.
     const spine = bone("Spine"),
@@ -229,11 +291,13 @@ export function mountRider(model, textiles, pose = "bike") {
         .multiply(twist)
         .multiply(parent)
         .multiply(rest);
-      helmet.quaternion.copy(twist);
-      helmet.position
-        .set(0, 0.083, 0.033)
-        .applyQuaternion(twist)
-        .add(rider.worldToLocal(at(head)));
+      if (helmet) {
+        helmet.quaternion.copy(twist);
+        helmet.position
+          .set(0, 0.083, 0.033)
+          .applyQuaternion(twist)
+          .add(rider.worldToLocal(at(head)));
+      }
       const facing = rider.getWorldQuaternion(new Q());
       const steering = fork.getWorldQuaternion(new Q());
       for (const {
@@ -262,7 +326,7 @@ export function mountRider(model, textiles, pose = "bike") {
   }
   rider.name = "Rider";
   rider.add(body);
-  if (!auto) {
+  if (helmet) {
     const helmetPos = at(bone("Head")).add(new V(0, 0.083, 0.033));
     helmet.position.copy(helmetPos);
     const pack = backpack();

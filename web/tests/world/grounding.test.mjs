@@ -5,6 +5,7 @@ import * as T from "three";
 import {
   layoutFrontage,
   parkedScooters,
+  parkedBicycles,
 } from "../../src/world/street-layout.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
@@ -113,27 +114,32 @@ test("outer roads end at walkable pavements backed by walls or shops", () => {
     for (let x = -6; x <= 222; x += 3) check(x, s * 260, 0, s);
 });
 
-test("rideable scooters have room to pull away beside their shops", () => {
+test("bicycles and scooters have separate kerb spaces and room to pull away", () => {
   const parked = [
     { position: { x: 78.55, z: 27.32 }, userData: { half: 1.19 } },
   ];
-  const slots = parkedScooters(frontage, parked);
-  const stock = layoutFrontage(frontage).clutter.filter(
-    (c) => c.kind === "scooter",
-  );
-  assert.ok(stock.length > 0);
-  assert.equal(slots.length, stock.length);
-  for (const { x, z, yaw } of slots) {
-    for (const d of [-0.48, 0, 0.48, 1.48, 2.48]) {
-      const a = x - Math.sin(yaw) * d,
-        b = z - Math.cos(yaw) * d;
-      assert.equal(groundHeight(a, b, 0.42), 0);
-      assert.ok(canMove({ x: a, z: b }, 0.42) && !solidAt(a, b, 0.42));
-    }
-    assert.ok(
-      parked.every(({ position: p }) => Math.hypot(x - p.x, z - p.z) >= 3.8),
+  for (const [kind, layout] of [
+    ["scooter", parkedScooters],
+    ["bicycle", parkedBicycles],
+  ]) {
+    const slots = layout(frontage, parked);
+    const stock = layoutFrontage(frontage).clutter.filter(
+      (c) => c.kind === kind,
     );
-    parked.push({ position: { x, z } });
+    assert.ok(stock.length > 0);
+    assert.equal(slots.length, stock.length);
+    for (const { x, z, yaw } of slots) {
+      for (const d of [-0.48, 0, 0.48, 1.48, 2.48]) {
+        const a = x - Math.sin(yaw) * d,
+          b = z - Math.cos(yaw) * d;
+        assert.equal(groundHeight(a, b, 0.42), 0);
+        assert.ok(canMove({ x: a, z: b }, 0.42) && !solidAt(a, b, 0.42));
+      }
+      assert.ok(
+        parked.every(({ position: p }) => Math.hypot(x - p.x, z - p.z) >= 3.8),
+      );
+      parked.push({ position: { x, z }, userData: { half: 0.5 } });
+    }
   }
 });
 

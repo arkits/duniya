@@ -53,10 +53,12 @@ import {
 import { dressPatrol } from "./vehicles/bridge-livery.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
+import { bicycleModel, bicyclePaint } from "./world/bicycle.js";
 import { scooterModel, scooterPaint } from "./world/scooter.js";
 import {
   parkedBikes,
   parkedScooters,
+  parkedBicycles,
   BIKE_KERB,
 } from "./world/street-layout.js";
 import { repair } from "./vehicles/damage.js";
@@ -408,9 +410,6 @@ function clearFootpath(x, z, radius = 0.28) {
   return canMove({ x, z }, radius) && !solidAt(x, z, radius);
 }
 const visuals = new Map();
-const scooter = scooterModel(
-  bike.scene.getObjectByName("Enamel").material.envMap,
-);
 const bikeStart = { x: -240, z: 4.48, yaw: pi / 2 };
 let fleetIndex = 0,
   smallIndex = 0,
@@ -484,7 +483,7 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
     }
   });
   root.add(
-    root.userData.scooter
+    root.userData.scooter || root.userData.bicycle
       ? shadow(1.05, 2.38)
       : shadow(
           motorcycle ? 1.28 : 2.93,
@@ -556,11 +555,13 @@ const motorcycle = vehicle(
 cars.push(motorcycle);
 const riders = new Map();
 function attachRider(car) {
-  const pose = car.userData.scooter
-    ? "scooter"
-    : car.userData.auto
-      ? "auto"
-      : "bike";
+  const pose = car.userData.bicycle
+    ? "bicycle"
+    : car.userData.scooter
+      ? "scooter"
+      : car.userData.auto
+        ? "auto"
+        : "bike";
   const key = player.root.name + pose;
   if (!riders.has(key))
     riders.set(key, mountRider(player.model, textiles, pose));
@@ -584,18 +585,36 @@ coach.traverse((o) => {
 coach.add(shadow(3.94, 13));
 scene.add(coach);
 cars.push(coach);
-const scooterFinishes = scooterPaint.map((tint) => {
-  const paint = scooter.scene.getObjectByName("Scooter body").material.clone();
-  paint.color.setHex(tint);
-  return paint;
-});
-for (const { x, z, yaw, seed } of parkedScooters(frontage, cars)) {
-  const car = vehicle(x, z, yaw, true, scooter);
-  const paint = scooterFinishes[seed % scooterFinishes.length];
-  car.getObjectByName("Scooter body").material = paint;
-  car.getObjectByName("Steering paint").material = paint;
-  cars.push(car);
+// Reserve kerb spaces in order. Subsequent vehicles see the earlier ones.
+const reflection = bike.scene.getObjectByName("Enamel").material.envMap;
+function parkCycles(model, slots, palette, body, steering) {
+  const finishes = palette.map((tint) => {
+    const paint = model.scene.getObjectByName(body).material.clone();
+    paint.color.setHex(tint);
+    return paint;
+  });
+  for (const { x, z, yaw, seed } of slots) {
+    const cycle = vehicle(x, z, yaw, true, model);
+    const finish = finishes[seed % finishes.length];
+    cycle.getObjectByName(body).material = finish;
+    cycle.getObjectByName(steering).material = finish;
+    cars.push(cycle);
+  }
 }
+parkCycles(
+  scooterModel(reflection),
+  parkedScooters(frontage, cars),
+  scooterPaint,
+  "Scooter body",
+  "Steering paint",
+);
+parkCycles(
+  bicycleModel(reflection),
+  parkedBicycles(frontage, cars),
+  bicyclePaint,
+  "Frame",
+  "Fork blades",
+);
 let throughIndex = 0;
 function throughVehicle(x, z, angle, small) {
   if (small && (x < -7 || smallIndex++ % 3 !== 1))
@@ -1245,9 +1264,11 @@ function hud(pos) {
             ? "Pull off the rider"
             : "Steal vehicle"
           : nearest.userData.bike
-            ? nearest.userData.scooter
-              ? "Ride scooter"
-              : "Ride motorcycle"
+            ? nearest.userData.bicycle
+              ? "Ride bicycle"
+              : nearest.userData.scooter
+                ? "Ride scooter"
+                : "Ride motorcycle"
             : nearest.userData.auto
               ? "Drive auto-rickshaw"
               : "Enter vehicle")

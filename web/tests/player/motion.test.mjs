@@ -9,6 +9,7 @@ import { createGait } from "../../src/player/gait.js";
 import { createJump } from "../../src/player/jump.js";
 import { createBlink } from "../../src/player/kabir.js";
 import { fallRig } from "../../src/physics/ragdoll.js";
+import { bicycleModel } from "../../src/world/bicycle.js";
 import { scooterModel } from "../../src/world/scooter.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
 import { specFor, SPECS } from "../../src/vehicles/physics.js";
@@ -74,6 +75,66 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " pedals the bicycle, freewheels and parks", () => {
+    const { scene } = bicycleModel();
+    const rider = mountRider(model, textures, "bicycle");
+    const animate = animateVehicle(scene);
+    const fork = scene.getObjectByName("Fork");
+    const crank = scene.getObjectByName("Crank");
+    const stand = scene.getObjectByName("Stand");
+    const front = scene.getObjectByName("WheelFront");
+    const rear = scene.getObjectByName("WheelRear");
+    assert.equal(specFor(scene), SPECS.bicycle);
+    assert.equal(
+      front.position.distanceTo(rear.position),
+      SPECS.bicycle.wheelbase,
+    );
+    for (const wheel of [front, rear]) {
+      wheel.geometry.computeBoundingBox();
+      assert.ok(
+        Math.abs(wheel.position.y + wheel.geometry.boundingBox.min.y) < 0.001,
+      );
+    }
+    scene.add(rider);
+    scene.rotation.set(0, 1.2, 0.14, "YXZ");
+    scene.userData.physics = { steer: 0, pedalling: true };
+    for (let i = 0; i < 60; i++) {
+      scene.userData.physics.steer = 0.61 * Math.sin(i * 0.16);
+      scene.translateZ(-0.15);
+      animate(0.05, false);
+      for (const [side, sign] of [
+        ["Left", -1],
+        ["Right", 1],
+      ]) {
+        const pedal = crank.getObjectByName(side + " pedal");
+        const foot = rider
+          .getObjectByName(side + "Foot")
+          .getWorldPosition(new T.Vector3());
+        const hand = rider
+          .getObjectByName(side + "Hand")
+          .getWorldPosition(new T.Vector3());
+        const target = pedal.localToWorld(new T.Vector3(0, 0.107, 0.066));
+        const grip = fork.localToWorld(
+          new T.Vector3(sign * 0.265, 1.104, -0.207).sub(fork.position),
+        );
+        const footGap = foot.distanceTo(target),
+          handGap = hand.distanceTo(grip);
+        assert.ok(footGap < 0.02, side + " ankle error " + footGap);
+        assert.ok(handGap < 0.02, side + " wrist error " + handGap);
+      }
+    }
+    assert.ok(crank.rotation.x < -Math.PI * 2 && !stand.visible);
+    const phase = crank.rotation.x,
+      spin = front.rotation.x;
+    scene.userData.physics.pedalling = false;
+    scene.translateZ(-1);
+    animate(0.05, false);
+    assert.equal(crank.rotation.x, phase);
+    assert.ok(front.rotation.x < spin);
+    rider.removeFromParent();
+    animate(0.05, false);
+    assert.ok(stand.visible);
+  });
   test(name + " keeps hold of the scooter while steering and braking", () => {
     const { scene } = scooterModel(null, textures[0]);
     const rider = mountRider(model, textures, "scooter");

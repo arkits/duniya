@@ -23,7 +23,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Left / right arrows | Orbit horizontally on foot |
 | Mouse wheel | Zoom between a full-body view and a close-up on foot |
 | G | Wave while standing still outside an arena |
-| E | Enter the closest parked taxi or auto-rickshaw, mount a motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
+| E | Enter the closest parked taxi or auto-rickshaw, ride a bicycle, motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
 | F | Request or cancel a fare in a taxi or auto-rickshaw |
 | Space | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving |
 | Arrow keys | Drive and steer while in a vehicle |
@@ -33,7 +33,7 @@ The counter beside your earnings displays rendered frames per second. It samples
 
 ## Riding and collisions
 
-From the starting point in Fort, turn around and follow the taxi-side kerb to the motorcycle and auto-rickshaw. The prompt identifies the nearest vehicle. Both characters can ride motorcycles and [scooters](docs/riding-scooter.jpg). Look for scooters parked along the kerb by the shops. They turn more tightly and have a lower top speed than motorcycles. Only taxis and autos can take fares.
+From the starting point in Fort, turn around and follow the taxi-side kerb to the motorcycle and auto-rickshaw. The prompt identifies the nearest vehicle. Both characters can ride motorcycles and [scooters](docs/riding-scooter.jpg). Scooters turn more tightly and have a lower top speed than motorcycles. Look for [bicycles](docs/bicycle.jpg) and scooters parked along the kerb by the shops. On a bicycle, hold W to pedal, release it to coast and use Space to brake. Only taxis and autos can take fares.
 
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 

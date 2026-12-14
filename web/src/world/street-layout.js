@@ -202,13 +202,18 @@ export function cableSpans(avenues, blocksZ) {
   return spans;
 }
 
-// Match each shop scooter to a space along its kerb. Vehicles cannot
+// Match each shop two-wheeler to a space along its kerb. Vehicles cannot
 // drive on the pavement. Face with left-hand traffic and keep the junctions,
 // starting taxi's departure lane and room to steer out of each bay clear.
-export function parkedScooters(frontage, cars) {
+export const parkedScooters = (frontage, cars) =>
+  kerbSpaces(frontage, cars, "scooter");
+export const parkedBicycles = (frontage, cars) =>
+  kerbSpaces(frontage, cars, "bicycle");
+
+function kerbSpaces(frontage, cars, kind) {
   const slots = [];
   for (const c of layoutFrontage(frontage).clutter) {
-    if (c.kind !== "scooter") continue;
+    if (c.kind !== kind) continue;
     const nx = Math.round(Math.sin(c.yaw)),
       nz = Math.round(Math.cos(c.yaw));
     const block = nx ? 84 : 72;

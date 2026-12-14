@@ -75,6 +75,24 @@ export const SPECS = {
     grip: 0.91,
     slipRecovery: 9,
   },
+  bicycle: {
+    accel: 2.6,
+    top: 10.4,
+    reverseAccel: 1.1,
+    reverseTop: 1.35,
+    brake: 4.2,
+    hardBrake: 6.6,
+    engineBrake: 0, // Freewheel when the rider stops pedalling.
+    rolling: 0.17,
+    aero: 0.008,
+    wheelbase: 1.1,
+    maxSteer: 0.61,
+    steerSpeed: 4.2,
+    steerRate: 3.25,
+    steerReturn: 4.6,
+    grip: 0.78,
+    slipRecovery: 9,
+  },
   scooter: {
     accel: 5.6,
     top: 23,
@@ -114,13 +132,15 @@ export const SPECS = {
 };
 
 export const specFor = (car) =>
-  car.userData?.scooter
-    ? SPECS.scooter
-    : car.userData?.bike
-      ? SPECS.bike
-      : (car.userData?.half ?? 1.19) < 0.9
-        ? SPECS.rickshaw
-        : SPECS.taxi;
+  car.userData?.bicycle
+    ? SPECS.bicycle
+    : car.userData?.scooter
+      ? SPECS.scooter
+      : car.userData?.bike
+        ? SPECS.bike
+        : (car.userData?.half ?? 1.19) < 0.9
+          ? SPECS.rickshaw
+          : SPECS.taxi;
 
 const has = (keys, ...codes) => codes.some((c) => keys.has(c));
 const toward = (v, target, step) =>
@@ -180,6 +200,7 @@ export function drive(car, speed, dt, keys, roadClear) {
   const gas = has(keys, "KeyW", "ArrowUp");
   const rev = has(keys, "KeyS", "ArrowDown");
   const hard = keys.has("Space");
+  if (car.userData.bicycle) st.pedalling = gas && !rev && !hard;
   const input =
     Number(has(keys, "KeyA", "ArrowLeft")) -
     Number(has(keys, "KeyD", "ArrowRight"));

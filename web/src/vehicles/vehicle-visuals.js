@@ -150,11 +150,15 @@ export function animateVehicle(root) {
   const wheels = [],
     lights = [];
   const fork = root.getObjectByName("Fork");
-  const stand = root.userData.scooter && root.getObjectByName("Stand");
+  const crank = root.userData.bicycle && root.getObjectByName("Crank");
+  const stand =
+    (root.userData.scooter || crank) && root.getObjectByName("Stand");
   const wheelbase = fork ? -2 * fork.position.z : 2.4;
-  const axis = root.userData.scooter
-    ? new T.Vector3(0, 0.755, 0.203).normalize()
-    : steeringAxis;
+  const axis = crank
+    ? new T.Vector3(0, 0.635, 0.2).normalize()
+    : root.userData.scooter
+      ? new T.Vector3(0, 0.755, 0.203).normalize()
+      : steeringAxis;
   let forkAngle = 0;
   if (fork) fork.rotation.order = "YZX";
   root.traverse((o) => {
@@ -195,6 +199,14 @@ export function animateVehicle(root) {
         const rider = root.getObjectByName("Rider");
         stand.visible = !rider && Math.abs(distance) < 0.001;
         rider?.userData.followFork?.(fork);
+        if (crank && rider) {
+          // Single-speed freewheel. Only drive the cranks on a power stroke.
+          if (root.userData.physics?.pedalling && !braking && distance > 0)
+            crank.rotation.x -= distance / (fork.position.y * 2.5);
+          for (const pedal of crank.children)
+            pedal.rotation.x = -crank.rotation.x;
+          rider.userData.pedal(crank);
+        }
       }
     }
     for (const wheel of wheels) {

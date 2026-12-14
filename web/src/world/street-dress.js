@@ -1,4 +1,5 @@
 import * as T from "three";
+import { bicycleModel, bicyclePaint } from "./bicycle.js";
 import {
   parkedScooter,
   scooterMap,
@@ -300,8 +301,7 @@ export function streetDress({
   const cube = new T.BoxGeometry(),
     drum = new T.CylinderGeometry(0.5, 0.5, 1, 14),
     taper = new T.CylinderGeometry(0.5, 0.36, 1, 12, 1, true),
-    sack = new T.IcosahedronGeometry(0.5, 1),
-    tyre = new T.TorusGeometry(0.31, 0.03, 6, 20);
+    sack = new T.IcosahedronGeometry(0.5, 1);
   const plastic = new T.MeshStandardMaterial({ roughness: 0.68 }),
     steel = new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.55 }),
     jute = new T.MeshStandardMaterial({ roughness: 0.97 });
@@ -455,6 +455,8 @@ export function streetDress({
   }
   const palette = [0x8e2a22, 0x2a4f7c, 0xb38f2c, 0x35603e, 0xb9b5aa];
   const scooter = staticBikes && parkedScooter();
+  const bicycle = staticBikes && bicycleModel().scene;
+  if (bicycle) bicycle.updateMatrixWorld(true);
   const finish = (roughness, metalness) =>
     new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
   const enamel = finish(0.29, 0.25),
@@ -609,22 +611,27 @@ export function streetDress({
         break;
       }
       case "bicycle": {
-        for (const u of [-0.61, -0.3, 0, 0.3, 0.61]) solid(u, 0.13, 1.05);
-        for (const end of [-0.52, 0.52]) {
-          const [x, z] = at(end, 0);
-          put(tyre, base, 0x1a1a1a, x, 0.33, z, 1, 1, 1, c.yaw);
-        }
-        const p = (u, y) => {
-          const [x, z] = at(u, 0);
-          return new V(x, y, z);
-        };
-        beam(p(-0.52, 0.33), p(0, 0.33), 0.03, 0x22452f);
-        beam(p(0, 0.33), p(-0.12, 0.8), 0.03, 0x22452f);
-        beam(p(-0.12, 0.75), p(0.42, 0.78), 0.03, 0x22452f);
-        beam(p(0.52, 0.33), p(0.42, 0.95), 0.03, 0x22452f);
-        beam(p(-0.52, 0.33), p(-0.12, 0.78), 0.025, 0x22452f);
-        const [x, z] = at(-0.14, 0);
-        put(cube, base, 0x111111, x, 0.86, z, 0.22, 0.05, 0.1, c.yaw);
+        if (!bicycle) break;
+        for (const u of [-0.61, -0.3, 0, 0.3, 0.61]) solid(u, 0.13, 1.18);
+        const tint = bicyclePaint[c.seed % bicyclePaint.length];
+        bicycle.traverse((part) => {
+          if (!part.isMesh) return;
+          const e = part.matrixWorld.elements;
+          const [x, z] = at(-e[14], e[12]);
+          const painted = part.name === "Frame" || part.name === "Fork blades";
+          put(
+            part.geometry,
+            part.material,
+            painted ? tint : 0xffffff,
+            x,
+            0.11 + e[13],
+            z,
+            1,
+            1,
+            1,
+            c.yaw - pi / 2,
+          );
+        });
         break;
       }
     }

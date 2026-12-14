@@ -29,6 +29,21 @@ const run = (c, v, secs, keys, clear = clearOf(), dt = DT) => {
   return v;
 };
 
+test("bicycle pedals with either forward key, coasts and brakes to rest", () => {
+  for (const key of ["KeyW", "ArrowUp"]) {
+    const c = car();
+    Object.assign(c.userData, { bicycle: true, bike: true, half: 0.5 });
+    const speed = run(c, 0, 9, [key]);
+    assert.ok(c.userData.physics.pedalling);
+    assert.ok(speed > 7 && speed < SPECS.bicycle.top);
+    const coasting = run(c, speed, 1, []);
+    assert.ok(!c.userData.physics.pedalling);
+    assert.ok(coasting < speed && coasting > speed * 0.85);
+    assert.equal(run(c, coasting, 2, [key, "Space"]), 0);
+    assert.ok(!c.userData.physics.pedalling);
+  }
+});
+
 test("taxi passes 80 km/h well inside 65 m (smoke test path)", () => {
   const c = car();
   let v = 0;
