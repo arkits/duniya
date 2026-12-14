@@ -162,6 +162,31 @@ export function createDamageHud(canvas) {
     }
     c.restore();
 
+    // Doors and bumpers: amber while hanging loose, a red gap once gone.
+    for (const p of Object.values(data.panels ?? {})) {
+      if (p.state === "on") continue;
+      const f = bump("p" + p.key, p.state === "off" ? 1 : 0.5, dt);
+      const colour = tint(p.state === "off" ? 0.8 : 0.4, f);
+      c.lineWidth = 2;
+      c.strokeStyle = colour;
+      c.setLineDash(p.state === "off" ? [2, 2] : []);
+      c.beginPath();
+      if (p.kind === "bumper") {
+        const y = p.key === "bumperF" ? cy - bh - 2.5 : cy + bh + 2.5;
+        c.moveTo(cx - bw + 3, y);
+        c.lineTo(cx + bw - 3, y);
+      } else {
+        const front = p.key[4] === "F";
+        const x = cx + p.side * (bw + (bike ? 0 : 2.5)),
+          y0 = front ? frontEnd + 2 : (frontEnd + rearStart) / 2 + 2,
+          y1 = front ? (frontEnd + rearStart) / 2 - 2 : rearStart - 2;
+        c.moveTo(x, y0);
+        c.lineTo(x, y1);
+      }
+      c.stroke();
+      c.setLineDash([]);
+    }
+
     // Engine block marker.
     const rear = data.auto || (!bike && half < 0.9);
     const ey = bike ? cy : rear ? cy + bh * 0.72 : cy - bh * 0.72;

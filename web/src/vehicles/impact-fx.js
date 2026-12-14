@@ -12,6 +12,7 @@
 
 import * as T from "three";
 import { onImpact } from "./damage.js";
+import { stepPanels } from "./panels.js";
 
 const GRAVITY = 9.81;
 const SPARKS = 900,
@@ -672,6 +673,7 @@ export function createImpactFx(scene) {
         );
       fx.shake = Math.max(fx.shake, Math.min(0.18, scrape.speed / 80));
     }
+    stepPanels(dt);
     sparks.update(dt);
     debris.update(dt);
     smoke.update(dt);

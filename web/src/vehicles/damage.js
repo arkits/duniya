@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 } from "three";
 import { unroll } from "../physics/rollover.js";
+import { clearPanels, wearPanels } from "./panels.js";
 
 // Vehicle damage: dented geometry plus a per-part condition model.
 //
@@ -42,6 +43,7 @@ export function repair(root) {
       mesh.geometry = geometry;
     }
   originals.delete(root);
+  clearPanels(root);
   unroll(root);
   delete root.userData.damage;
   delete root.userData.parts;
@@ -233,9 +235,27 @@ export function damageVehicle(root, loss, nx, nz, cx, cz, at = null) {
     // A roof corner also folds the pillar on that side.
     wearParts(root, raw * 0.4, x, z);
   } else wearParts(root, raw, x, z);
-  if (amount <= 0) return;
-  data.damage = previous + amount;
-  if (!root.traverse) return;
+  if (amount > 0) {
+    data.damage = previous + amount;
+    if (root.traverse) dentBody(root, amount, x, z, dx, dz, at);
+  }
+  // Bumpers and doors hang loose, then tear away.
+  if (root.traverse && !data.bike)
+    wearPanels(root, raw, x, z, nx, nz, (mesh) => keep(root, mesh));
+}
+
+// Copy a mesh's geometry before its first change, for repair().
+function keep(root, mesh) {
+  const saved = originals.get(root) ?? new Map();
+  originals.set(root, saved);
+  if (saved.has(mesh)) return;
+  saved.set(mesh, mesh.geometry);
+  mesh.geometry = mesh.geometry.clone();
+}
+
+function dentBody(root, amount, x, z, dx, dz, at) {
+  const data = root.userData,
+    { half } = sizeOf(data);
   const reach = data.bike ? 0.72 : half < 1 ? 1.03 : 1.45,
     hy = at?.y ?? 0.68;
   const saved = originals.get(root) ?? new Map();
@@ -248,7 +268,8 @@ export function damageVehicle(root, loss, nx, nz, cx, cz, at = null) {
     if (
       mesh.name.startsWith("Wheel") ||
       mesh.name === "Rider" ||
-      mesh.isSkinnedMesh
+      mesh.isSkinnedMesh ||
+      mesh.userData.panel
     )
       return;
     if (mesh.isMesh && mesh.material.isMeshStandardMaterial) {
