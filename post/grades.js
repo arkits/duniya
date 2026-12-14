@@ -1,0 +1,195 @@
+// Per-location look: aerial haze, bloom and colour grade as plain data.
+// No three.js import so the values can be unit tested and copied into an
+// Unreal post-process volume per district (names follow UE where possible:
+// exposure compensation in EV, white balance in Kelvin, contrast, saturation,
+// lift/gamma/gain, exponential height fog with directional inscattering).
+// Colours are sRGB hex like an artist would pick them; the film converts them.
+
+export const GRADES = Object.freeze({
+  // Warm golden afternoon on the stone streets, deep but clean shade.
+  fort: {
+    exposure: 0.14,
+    whiteTemp: 6850,
+    tint: 0.0,
+    contrast: 1.1,
+    saturation: 1.0,
+    lift: [0.01, 0.012, 0.02],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.03, 1.0, 0.95],
+    shadowTint: 0x2b3440,
+    highlightTint: 0xffd6a6,
+    haze: {
+      color: 0xd8c8b0,
+      sun: 0xffc78f,
+      density: 0.0019,
+      falloff: 0.04,
+      start: 35,
+      sunPower: 6,
+      opacity: 0.75,
+    },
+    bloom: 0.05,
+  },
+
+  // Bright, milky sea haze; low contrast, everything far dissolves.
+  bridge: {
+    exposure: 0.14,
+    whiteTemp: 6750,
+    tint: 0.0,
+    contrast: 1.04,
+    saturation: 0.96,
+    lift: [0.012, 0.012, 0.016],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.03, 1.01, 0.97],
+    shadowTint: 0x39404a,
+    highlightTint: 0xffe2bd,
+    haze: {
+      color: 0xd9d5cb,
+      sun: 0xffd29c,
+      density: 0.0013,
+      falloff: 0.012,
+      start: 70,
+      sunPower: 5,
+      opacity: 0.85,
+    },
+    bloom: 0.065,
+  },
+
+  // Purple-blue dusk with orange lamps: cool shade, warm highlights.
+  night: {
+    exposure: -0.08,
+    whiteTemp: 6100,
+    tint: 0.02,
+    contrast: 1.08,
+    saturation: 1.0,
+    lift: [0.008, 0.004, 0.02],
+    gamma: [1.0, 1.0, 1.02],
+    gain: [1.03, 0.99, 0.98],
+    shadowTint: 0x2a2346,
+    highlightTint: 0xffb066,
+    haze: {
+      color: 0x6c5670,
+      sun: 0xff8a5a,
+      density: 0.0018,
+      falloff: 0.04,
+      start: 30,
+      sunPower: 4,
+      opacity: 0.6,
+    },
+    bloom: 0.1,
+  },
+
+  // Hazy warm harbour light around the Gateway.
+  harbour: {
+    exposure: 0.08,
+    whiteTemp: 6900,
+    tint: 0.0,
+    contrast: 1.06,
+    saturation: 1.0,
+    lift: [0.01, 0.01, 0.013],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.04, 1.0, 0.94],
+    shadowTint: 0x353845,
+    highlightTint: 0xffcf95,
+    haze: {
+      color: 0xd9cbb4,
+      sun: 0xffc48a,
+      density: 0.0017,
+      falloff: 0.025,
+      start: 40,
+      sunPower: 5,
+      opacity: 0.8,
+    },
+    bloom: 0.055,
+  },
+});
+
+// Lens settings shared by all locations (UE: Vignette, Grain, Chromatic
+// Aberration, and r.Tonemapper.Sharpen).
+export const LENS = Object.freeze({
+  vignette: 0.22,
+  grain: 0.9, // in 8-bit steps
+  aberration: 0.0011,
+  sharpen: 0.22,
+});
+
+/**
+ * Location weights from the atmosphere's blend factors (each 0..1).
+ * night = Chowpatty dusk, bridge = Sea Link, harbour = Gateway; Fort is the
+ * remainder. The weights always sum to 1.
+ */
+export function zoneWeights({ night = 0, bridge = 0, harbour = 0 } = {}) {
+  const n = clamp01(night),
+    b = clamp01(bridge) * (1 - n),
+    h = clamp01(harbour) * (1 - clamp01(bridge)) * (1 - n);
+  return { night: n, bridge: b, harbour: h, fort: Math.max(0, 1 - n - b - h) };
+}
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+/** sRGB hex -> linear [r,g,b]. */
+export function hexToLinear(hex) {
+  return [16, 8, 0].map((s) => {
+    const c = ((hex >> s) & 255) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+}
+
+/**
+ * White balance gains, like a camera's white balance setting (and UE's
+ * WhiteTemp): above 6500 K the image warms, below it cools. `tint` > 0 adds
+ * magenta. Gains are normalised to keep luminance roughly constant.
+ */
+export function whiteBalance(kelvin = 6500, tint = 0) {
+  const t = (kelvin - 6500) / 1000; // + warms
+  const g = [1 + 0.085 * t, 1 - 0.006 * t - 0.04 * tint, 1 - 0.115 * t];
+  g[0] += 0.02 * tint;
+  g[2] += 0.02 * tint;
+  const lum = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+  return g.map((x) => x / lum);
+}
+
+/** Weighted blend of the grades (colours blended in linear space). */
+export function blendGrades(weights, grades = GRADES) {
+  const out = {
+    exposure: 0,
+    wb: [0, 0, 0],
+    contrast: 0,
+    saturation: 0,
+    lift: [0, 0, 0],
+    gamma: [0, 0, 0],
+    gain: [0, 0, 0],
+    shadowTint: [0, 0, 0],
+    highlightTint: [0, 0, 0],
+    hazeColor: [0, 0, 0],
+    hazeSun: [0, 0, 0],
+    density: 0,
+    falloff: 0,
+    start: 0,
+    sunPower: 0,
+    opacity: 0,
+    bloom: 0,
+  };
+  const add3 = (a, b, w) => a.forEach((_, i) => (a[i] += b[i] * w));
+  for (const [key, w] of Object.entries(weights)) {
+    const g = grades[key];
+    if (!g || !w) continue;
+    out.exposure += g.exposure * w;
+    add3(out.wb, whiteBalance(g.whiteTemp, g.tint), w);
+    out.contrast += g.contrast * w;
+    out.saturation += g.saturation * w;
+    add3(out.lift, g.lift, w);
+    add3(out.gamma, g.gamma, w);
+    add3(out.gain, g.gain, w);
+    add3(out.shadowTint, hexToLinear(g.shadowTint), w);
+    add3(out.highlightTint, hexToLinear(g.highlightTint), w);
+    add3(out.hazeColor, hexToLinear(g.haze.color), w);
+    add3(out.hazeSun, hexToLinear(g.haze.sun), w);
+    out.density += g.haze.density * w;
+    out.falloff += g.haze.falloff * w;
+    out.start += g.haze.start * w;
+    out.sunPower += g.haze.sunPower * w;
+    out.opacity += g.haze.opacity * w;
+    out.bloom += g.bloom * w;
+  }
+  return out;
+}

@@ -12,9 +12,11 @@
 // beyond the point where the boom exits that vehicle's box.
 
 const ON_FOOT = { height: 1.16, dist: 4.38 };
-const RIDING = { height: 1.49, dist: 5.18 };
+// Riding sits a little closer and higher so the bike fills the lower frame
+// like the Sea Link reference; FOV ~50 matches the concept framing.
+const RIDING = { height: 1.6, dist: 4.6 };
 const DRIVING = { height: 1.24, dist: 7.4 };
-const FOV = 51;
+const FOV = 50;
 const NEAR_R = 0.2; // camera sphere: covers the near-plane corners with margin
 // Vehicles: on-foot focus may be 1.12 m from a taxi's axis (clearOnFoot), only
 // 7 cm off the mirrors, so their inflation must stay below that gap.

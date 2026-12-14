@@ -51,7 +51,7 @@ test("initial on-foot shot matches the original framing", () => {
     c.position.distanceTo(expected) < 1e-9,
     c.position.toArray().join(),
   );
-  assert.equal(c.fov, 51);
+  assert.equal(c.fov, 50);
 });
 
 test("on foot beside a parked taxi, the camera never enters it", () => {
@@ -212,7 +212,7 @@ test("entering a vehicle eases the focus and FOV instead of snapping", () => {
     assert.ok(c.position.distanceTo(prev) < 0.5, `frame ${i}`);
     prev = c.position.clone();
   }
-  assert.ok(c.fov > 51 && c.fov <= 60);
+  assert.ok(c.fov > 50 && c.fov <= 59);
 });
 
 test("reset snaps back to the configured shot", () => {

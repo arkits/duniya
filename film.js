@@ -1,103 +1,139 @@
 import * as T from "three";
-import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { createAO } from "./post/ao.js";
+import { createBloom } from "./post/bloom.js";
+import { createComposite } from "./post/composite.js";
+import { createAA } from "./post/aa.js";
+import { createLens } from "./post/lens.js";
+import { createSunShadows } from "./post/shadows.js";
+import { resolveQuality } from "./post/pass.js";
+import { createGpuTimer } from "./post/gpu-timer.js";
+import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.js";
 
-// Keep highlights in linear HDR until we combine the glare and contact shading.
-export function createFilm(renderer, scene, camera) {
+// Frame pipeline: the scene renders into a multisampled linear HDR target,
+// then half-res ambient occlusion, a bloom mip chain, one composite (AO,
+// aerial haze, bloom, exposure, ACES, grade, vignette) into an 8-bit display
+// target, FXAA, and a lens pass (sharpen, fringe, grain) to the screen.
+// Every stage lives in post/ behind createX(renderer, { quality }).
+// Quality: options.quality or ?quality=low|high (default high).
+export function createFilm(renderer, scene, camera, options = {}) {
+  const quality = resolveQuality(options.quality);
+  const high = quality === "high";
   const frame = new T.WebGLRenderTarget(1, 1, {
     type: T.HalfFloatType,
-    samples: 2,
+    samples: high ? 4 : 0,
     depthTexture: new T.DepthTexture(1, 1),
   });
-  const glow = new T.WebGLRenderTarget(1, 1, {
-    type: T.HalfFloatType,
+  const display = new T.WebGLRenderTarget(1, 1, {
     depthBuffer: false,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
   });
+  const graded = new T.WebGLRenderTarget(1, 1, {
+    depthBuffer: false,
+    minFilter: T.LinearFilter,
+    magFilter: T.LinearFilter,
+  });
+  const ao = createAO(renderer, { quality });
+  const bloom = createBloom(renderer, { quality });
+  const composite = createComposite();
+  const aa = createAA(renderer, { quality });
+  const lens = createLens(renderer, { quality, lens: LENS });
+  const timer = createGpuTimer(renderer);
+  if (/[?&]debug=ao/.test(globalThis.location?.search ?? ""))
+    composite.uniforms.debugView.value = 1;
+
+  let sun = null;
+  scene.traverse((o) => {
+    if (!sun && o.isDirectionalLight && o.castShadow) sun = o;
+  });
+  const shadows = sun ? createSunShadows(sun, camera, { quality }) : null;
+
+  // ?off=ao,bloom,fit disables stages (for profiling).
+  const off = new Set(
+    (
+      /[?&]off=([\w,]+)/.exec(globalThis.location?.search ?? "")?.[1] ?? ""
+    ).split(","),
+  );
+  const u = composite.uniforms;
+  if (off.has("ao")) u.aoStrength.value = 0;
+  if (off.has("bloom")) u.bloomMix.value = 0;
   const size = new T.Vector2(),
-    pixel = new T.Vector2();
-  function pass(uniforms, fragmentShader) {
-    return new FullScreenQuad(
-      new T.ShaderMaterial({
-        depthTest: false,
-        depthWrite: false,
-        uniforms,
-        vertexShader:
-          "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
-        fragmentShader:
-          "varying vec2 v;uniform sampler2D source;uniform vec2 pixel;\n" +
-          fragmentShader,
-      }),
-    );
+    sunDir = new T.Vector3();
+  let width = 0,
+    height = 0;
+
+  function resize(w, h) {
+    width = w;
+    height = h;
+    frame.setSize(w, h);
+    display.setSize(w, h);
+    graded.setSize(w, h);
+    ao.setSize(w, h);
+    bloom.setSize(w, h);
+    u.aoPixel.value.set(1 / Math.ceil(w / 2), 1 / Math.ceil(h / 2));
+    u.aspect.value = w / h;
   }
-  const input = { source: { value: frame.texture }, pixel: { value: pixel } };
-  const extract = pass(
-    input,
-    `
- void main(){
- vec3 c=vec3(0.);
- for(int i=0;i<4;i++)for(int j=0;j<4;j++){
- vec3 s=texture2D(source,v+pixel*(vec2(float(i),float(j))-1.5)).rgb;
- c+=min(s,vec3(8.))*smoothstep(.48,1.8,max(max(s.r,s.g),s.b));
- }
- gl_FragColor=vec4(c/16.,1.);
- }`,
-  );
-  const evening = { value: 0 };
-  const finish = pass(
-    {
-      ...input,
-      depth: { value: frame.depthTexture },
-      bloom: { value: glow.texture },
-      near: { value: camera.near },
-      evening,
-    },
-    `
- uniform sampler2D depth,bloom;
- uniform float near,evening;
- float dist(vec2 uv){return near/max(.00001,1.-texture2D(depth,uv).r);}
- float sampleEdge(float z,vec2 d,float span){
- float a=z-dist(v+d),b=z-dist(v-d);
- float h=clamp((a+b)*.5/span-.05,0.,1.);
- return h*(1.-smoothstep(1.5,6.,max(abs(a),abs(b))/span));
- }
- void main(){
- float z=dist(v);
- vec3 c=texture2D(source,v).rgb;
- if(z<65.){
- float occ=0.;
- vec2 dir=vec2(.819,.574);
- for(int i=0;i<8;i++){
- float span=.028+.018*float(i*i);
- vec2 d=dir*pixel*clamp(span/(pixel.y*z),1.5,36.);
- occ+=sampleEdge(z,d,span);
- dir=mat2(.362,.932,-.932,.362)*dir;
- }
- c*=1.-min(.50,occ*.125)*(1.-smoothstep(30.,65.,z));
- }
- vec3 glare=vec3(0.);
- for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
- vec2 p=vec2(float(x),float(y));
- glare+=texture2D(bloom,v+p*pixel*5.).rgb*exp(-dot(p,p)*.48);
- }
- c+=glare*(.014+evening*.038);
- float l=dot(c,vec3(.2126,.7152,.0722));
- c=mix(vec3(l),c,.84+.07*evening);
- c+=vec3(.004,.0035,.003);
- gl_FragColor=vec4(c,1.);
- #include <tonemapping_fragment>
- #include <colorspace_fragment>
- }`,
-  );
-  return function render(dusk) {
+
+  function grade(dusk) {
+    const z = sun?.userData.zones ?? { night: dusk };
+    const g = blendGrades(zoneWeights(z), GRADES);
+    u.exposure.value = 2 ** g.exposure * renderer.toneMappingExposure;
+    u.wb.value.fromArray(g.wb);
+    u.contrast.value = g.contrast;
+    u.saturation.value = g.saturation;
+    u.lift.value.fromArray(g.lift);
+    u.gamma.value.fromArray(g.gamma);
+    u.gain.value.fromArray(g.gain);
+    u.shadowTint.value.fromArray(g.shadowTint);
+    u.highlightTint.value.fromArray(g.highlightTint);
+    u.hazeColor.value.fromArray(g.hazeColor);
+    u.hazeSun.value.fromArray(g.hazeSun);
+    u.haze.value.set(g.density, g.falloff, g.start, g.sunPower);
+    u.hazeOpacity.value = g.opacity;
+    if (!off.has("bloom")) u.bloomMix.value = g.bloom;
+    u.vignette.value = LENS.vignette;
+  }
+
+  return function render(dusk = 0) {
     renderer.getDrawingBufferSize(size);
-    pixel.set(1 / size.x, 1 / size.y);
-    frame.setSize(size.x, size.y);
-    glow.setSize(Math.ceil(size.x / 4), Math.ceil(size.y / 4));
-    evening.value = dusk;
+    if (size.x !== width || size.y !== height) resize(size.x, size.y);
+    if (!off.has("fit")) shadows?.update();
+    grade(dusk);
+
+    timer.begin("scene");
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
-    renderer.setRenderTarget(glow);
-    extract.render(renderer);
+    timer.end();
+
+    timer.begin("ao");
+    if (!off.has("ao")) ao.render(frame.depthTexture, camera);
+    timer.end();
+    timer.begin("bloom");
+    if (!off.has("bloom")) bloom.render(frame.texture);
+    timer.end();
+    timer.begin("composite");
+    u.source.value = frame.texture;
+    u.depth.value = frame.depthTexture;
+    u.ao.value = ao.texture;
+    u.bloom.value = bloom.texture;
+    u.bloomLevels.value = bloom.levels;
+    u.projInv.value.copy(camera.projectionMatrixInverse);
+    u.camWorld.value.copy(camera.matrixWorld);
+    u.camY.value = camera.position.y;
+    if (sun)
+      u.sunDir.value.copy(
+        sunDir.copy(sun.position).sub(sun.target.position).normalize(),
+      );
+    renderer.setRenderTarget(display);
+    composite.render(renderer);
+    timer.end();
+
+    timer.begin("aa+lens");
+    renderer.setRenderTarget(graded);
+    aa.render(display.texture, width, height);
+
     renderer.setRenderTarget(null);
-    finish.render(renderer);
+    lens.render(graded.texture, width, height);
+    timer.end();
   };
 }

@@ -289,10 +289,12 @@ export function setupAtmosphere(
   const dayFog = new T.Color(0xe3d4c1),
     duskFog = new T.Color(0x715d70);
   const daySun = new T.Color(0xffe0b6),
-    duskSun = new T.Color(0xffaa83);
+    duskSun = new T.Color(0xffb995);
   const shoreSun = new T.Vector3(60, 32, 19),
     linkSun = new T.Vector3(-45, 30, 54),
     fortSun = new T.Vector3(-6, 35, -61);
+  // Location blend weights, read by the film for per-location grading.
+  const zones = { night: 0, bridge: 0, harbour: 0 };
   function lightAt(pos, beach) {
     const smooth = T.MathUtils.smoothstep;
     const night = smooth(-pos.x, 6, 22) * smooth(pos.z, 8, 42);
@@ -300,15 +302,18 @@ export function setupAtmosphere(
       smooth(-pos.x, 16, 125) * (1 - smooth(Math.abs(pos.z), 11, 32));
     const harbour = smooth(-pos.x, 9, 40) * smooth(-pos.z, 12, 64);
     evening.value = night;
+    Object.assign(zones, { night, bridge, harbour });
     beach?.setNight(0.07 + 0.93 * night);
     scene.fog.color.copy(dayFog).lerp(duskFog, night);
     scene.fog.density =
       0.0048 - 0.0027 * bridge - 0.00115 * harbour - 0.0016 * night;
-    scene.environmentIntensity = 0.64 - 0.36 * night;
-    fill.intensity = 0.64 - 0.44 * night;
-    bounce.intensity = 0.77 + 0.13 * night;
+    // Daylight keeps the sun well above the sky fill so shade reads as shade
+    // (roughly 3:1 key to fill, like a clear afternoon).
+    scene.environmentIntensity = 0.6 - 0.32 * night;
+    fill.intensity = 0.44 - 0.24 * night;
+    bounce.intensity = 0.62 + 0.28 * night;
     sun.color.copy(daySun).lerp(duskSun, night);
-    sun.intensity = 4.1 - 3.65 * night;
+    sun.intensity = 4.75 - 4.3 * night;
     sun.userData.offset
       .copy(fortSun)
       .lerp(shoreSun, harbour)
@@ -318,6 +323,7 @@ export function setupAtmosphere(
   sun.userData = {
     lightAt,
     evening,
+    zones,
     offset: new T.Vector3(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z),
     sky,
     sea,
