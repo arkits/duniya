@@ -1,0 +1,6 @@
+dist
+docs
+scripts
+.ruff_cache
+*.test.mjs
+test.mjs

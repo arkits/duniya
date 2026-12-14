@@ -4,3 +4,5 @@ dist/
 scripts/source/characters/dl/
 
 __pycache__/
+.vercel
+.env*
