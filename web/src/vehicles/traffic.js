@@ -94,8 +94,10 @@ export function makeCurve(x0, z0, x1, z1, x2, z2) {
 // Two turns may share a junction when their paths cannot cross.
 export function compatible(a, b) {
   if (a.din === b.din) return true; // same approach: plain following
+  // Opposing right turns pass offside to offside; a right turn still cuts
+  // across oncoming straight or left traffic.
   if (a.din === opposite(b.din))
-    return a.move !== "right" && b.move !== "right";
+    return (a.move === "right") === (b.move === "right");
   return a.move === "left" && b.move === "left"; // tight left corners never meet
 }
 
@@ -251,6 +253,44 @@ export function createTraffic(vehicle, options = {}) {
     car.waitSince = -1;
   }
 
+  // Arc length along turn `b` beyond which a car's tail on `b` no longer
+  // touches turn `a`'s swept path (a's lane end and exit included). Lets a
+  // crossing car go once the one ahead of it has passed the conflict point,
+  // instead of waiting for it to leave the whole box.
+  const clearAt = new Map();
+  function passedAt(b, a) {
+    const key = b.key + "|" + a.key;
+    let last = clearAt.get(key);
+    if (last !== undefined) return last;
+    const pa = [],
+      p = { x: 0, z: 0, dx: 0, dz: 0 };
+    for (let s = -4; s <= a.len + 4; s += 0.5) {
+      a.curve.at(Math.min(Math.max(s, 0), a.len), p);
+      const k = s < 0 ? s : s > a.len ? s - a.len : 0;
+      pa.push([p.x + p.dx * k, p.z + p.dz * k]);
+    }
+    const reach = (2 * RADIUS + 0.5) ** 2;
+    last = -Infinity;
+    for (let s = 0; s <= b.len; s += 0.5) {
+      b.curve.at(s, p);
+      if (pa.some(([x, z]) => (x - p.x) ** 2 + (z - p.z) ** 2 < reach))
+        last = s;
+    }
+    clearAt.set(key, last);
+    return last;
+  }
+  // Has `o` (holding o.turn) driven clear of turn `t`'s path?
+  function clearOf(o, t) {
+    const b = o.turn,
+      at =
+        o.seg === b
+          ? o.s
+          : o.seg === b.exit
+            ? b.len + o.s
+            : o.s - o.seg.len; // still on its approach lane
+    return at - o.half - 0.5 > passedAt(b, t);
+  }
+
   function reserve(car, t) {
     let set = occupants.get(t.node);
     if (!set) occupants.set(t.node, (set = new Set()));
@@ -366,7 +406,7 @@ export function createTraffic(vehicle, options = {}) {
   function canEnter(car, t) {
     if (!hasGreen(t)) return false;
     for (const o of occupants.get(t.node) ?? [])
-      if (o !== car && !compatible(t, o.turn)) return false;
+      if (o !== car && !compatible(t, o.turn) && !clearOf(o, t)) return false;
     const mine = car.waitSince < 0 ? clock : car.waitSince;
     for (const o of traffic) {
       if (o === car || !o.live || o.waitKey !== t.node) continue;
@@ -601,5 +641,5 @@ export function createTraffic(vehicle, options = {}) {
     for(const car of traffic)hide(car);
     started=false;
   }
-  return { traffic, update, reset, lanes: laneList, occupants };
+  return { traffic, update, reset, lanes: laneList, occupants, clearOf };
 }

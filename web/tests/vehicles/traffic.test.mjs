@@ -108,7 +108,10 @@ test("long run: no collisions, stays on the road, smooth, turns, yields", () => 
       for (const a of list)
         for (const b of list)
           assert.ok(
-            a === b || compatible(a.turn, b.turn),
+            a === b ||
+              compatible(a.turn, b.turn) ||
+              sim.clearOf(a, b.turn) ||
+              sim.clearOf(b, a.turn),
             "conflicting junction use at " + k,
           );
     }
