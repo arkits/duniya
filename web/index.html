@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Duniya • Mumbai</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #152329;
+        color: white;
+        overflow: hidden;
+        font:
+          600 14px Arial,
+          sans-serif;
+        user-select: none;
+      }
+      canvas {
+        display: block;
+      }
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse at center, transparent 57%, #150d0824),
+          linear-gradient(0deg, #0e131852, transparent 18%);
+        text-shadow: 0 2px 5px #0009;
+      }
+      #hud:has(#fares.on) {
+        background:
+          radial-gradient(
+            ellipse 520px 280px at top left,
+            #08141dd1,
+            transparent
+          ),
+          radial-gradient(ellipse at center, transparent 57%, #150d0824),
+          linear-gradient(0deg, #0e131852, transparent 18%);
+      }
+      #credits {
+        position: fixed;
+        right: 20px;
+        top: 18px;
+        color: #fff;
+        background: #0b182470;
+        text-decoration: none;
+        font-size: 11px;
+        border-radius: 4px;
+        padding: 5px 8px;
+        font-weight: 500;
+      }
+      #credits:hover,
+      #credits:focus {
+        background: #0b1824;
+      }
+      #map {
+        position: absolute;
+        bottom: 32px;
+        left: 34px;
+        width: clamp(135px, 13vw, 191px);
+        aspect-ratio: 1;
+        border: 3px solid #fffc;
+        border-radius: 50%;
+        box-shadow: 0 2px 16px #1116;
+        background: #283638;
+      }
+      #place {
+        position: absolute;
+        left: calc(clamp(135px, 13vw, 191px) + 52px);
+        bottom: 45px;
+      }
+      strong {
+        display: block;
+        font-size: 25px;
+        letter-spacing: -0.8px;
+      }
+      small {
+        display: block;
+        color: #ffdb8e;
+        letter-spacing: 2.6px;
+        font-size: 11px;
+        margin-bottom: 5px;
+      }
+      #keys {
+        position: absolute;
+        bottom: 38px;
+        right: 36px;
+        display: flex;
+        gap: 21px;
+        align-items: center;
+        font-size: 13px;
+      }
+      kbd {
+        display: inline-block;
+        min-width: 23px;
+        text-align: center;
+        padding: 4px 6px;
+        border-radius: 5px;
+        margin-right: 5px;
+        color: #1e2427;
+        background: #fffef4;
+        font: bold 12px Arial;
+        text-shadow: none;
+        box-shadow: 0 2px 4px #0005;
+      }
+      #speed {
+        position: absolute;
+        right: 38px;
+        bottom: 80px;
+        font: bold italic 46px Arial;
+      }
+      #speed span {
+        font-size: 15px;
+      }
+      #load {
+        position: fixed;
+        inset: 0;
+        background: #16282a;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font-size: 44px;
+        letter-spacing: 9px;
+      }
+      #load small {
+        margin-top: 15px;
+      }
+      @media (max-width: 800px) {
+        #place {
+          bottom: 180px;
+          left: 32px;
+        }
+        #keys {
+          flex-direction: column;
+          align-items: end;
+          gap: 6px;
+        }
+        #speed {
+          bottom: 160px;
+        }
+      }
+
+      /* The film pass draws the optical vignette; keep only a faint floor
+         gradient here so the bottom HUD stays legible. */
+      #hud {
+        background: linear-gradient(0deg, #120c0630, transparent 18%);
+      }
+      /* Circular minimap: dark bezel with a thin light rim, like the mocks. */
+      #map {
+        border: 4px solid #141616e6;
+        box-shadow:
+          0 0 0 1.5px #e8e2d466,
+          0 0 0 6px #0b0c0c55,
+          inset 0 0 14px #000a,
+          0 4px 12px #0007;
+        opacity: 0.94;
+      }
+      #place {
+        bottom: 27px;
+      }
+      #place strong {
+        font: italic bold 17px Georgia;
+      }
+      #place small {
+        font-size: 9px;
+        margin-bottom: 2px;
+      }
+      #objective,
+      #wallet,
+      #enter {
+        position: absolute;
+        font:
+          bold clamp(14px, 1.36vw, 24px)/1.15 "Arial Narrow",
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        text-transform: uppercase;
+        text-shadow: 0 1px 3px #000;
+        letter-spacing: 0.02em;
+      }
+      /* Objective pill: slim translucent bar, gold edge, diamond marker. */
+      #objective {
+        top: 5.4%;
+        left: 2.6%;
+        font-size: clamp(13px, 1.12vw, 21px);
+        letter-spacing: 0.035em;
+        background: linear-gradient(
+          90deg,
+          #0d0c0bd0,
+          #12100ebb 70%,
+          transparent
+        );
+        border-left: 2px solid #e9b44c;
+        padding: 0.5em 3.4em 0.5em 2.2em;
+      }
+      #objective:before {
+        content: "";
+        position: absolute;
+        left: 0.74em;
+        top: 50%;
+        width: 0.5em;
+        height: 0.5em;
+        margin-top: -0.25em;
+        background: #eebd5a;
+        transform: rotate(45deg);
+        box-shadow:
+          0 0 0 2.5px #1d1914,
+          0 0 0 3.8px #eebd5a;
+      }
+      /* Money: compact dark plate, right aligned. */
+      #wallet {
+        top: 5.2%;
+        right: 2.6%;
+        padding: 0.3em 0.55em 0.3em 1.6em;
+        background: linear-gradient(90deg, transparent, #12100eb8 38%);
+        border-right: 2px solid #ffffff2e;
+        font-size: clamp(17px, 1.55vw, 28px);
+        font-variant-numeric: tabular-nums;
+      }
+      /* Context prompt chip: key glyph + action on a rounded dark chip. */
+      #enter {
+        bottom: 19%;
+        right: 16%;
+        font-size: clamp(12px, 1.05vw, 19px);
+        letter-spacing: 0.04em;
+        padding: 0.42em 0.9em 0.42em 0.5em;
+        border-radius: 4px;
+        background: #0e0e0dad;
+        box-shadow: 0 0 0 1px #ffffff1f;
+      }
+      #enter kbd,
+      #keys kbd {
+        background: #121110a8;
+        border: 1px solid #fffb;
+        color: white;
+        border-radius: 3px;
+        padding: 0.16em 0.28em;
+        min-width: 1.55em;
+        font: inherit;
+      }
+      #keys {
+        font-size: 11px;
+        bottom: 25px;
+        gap: 14px;
+        opacity: 0.86;
+      }
+      #credits {
+        top: auto;
+        bottom: 3px;
+        right: 7px;
+        opacity: 0.7;
+        background: none;
+        font-size: 9px;
+      }
+      #speed {
+        bottom: 12%;
+        right: 4%;
+        width: 3.5em;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background:
+          radial-gradient(closest-side, #191a19c9 92%, transparent 93%),
+          conic-gradient(
+            from 225deg,
+            #f1eee2 var(--dial),
+            #171a1ccc var(--dial) 270deg,
+            transparent 270deg
+          );
+        font-size: clamp(32px, 3.5vw, 56px);
+        display: grid;
+        place-content: center;
+        text-align: center;
+        line-height: 1.1;
+      }
+      #speed::before {
+        content: "";
+        position: absolute;
+        inset: 9%;
+        border-radius: 50%;
+        background: repeating-conic-gradient(
+          from 225deg,
+          #f2ebe5 0deg 1.25deg,
+          transparent 1.25deg 6.75deg
+        );
+        mask:
+          radial-gradient(closest-side, transparent 85%, #000 86%) intersect,
+          conic-gradient(from 225deg, black 270deg, transparent 270deg);
+      }
+      #speed::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 49%;
+        width: 2%;
+        height: 21%;
+        background: #ed482f;
+        transform-origin: center 238.1%;
+        transform: rotate(calc(-135deg + var(--dial)));
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+      #speed:empty,
+      #enter:empty,
+      #hud:not(.crossing):has(#fares.on) #objective,
+      #hud.crossing #fares {
+        display: none;
+      }
+      #speed span {
+        font: 600 12px Arial;
+        letter-spacing: 0.1em;
+      }
+      @media (max-width: 800px) {
+        #objective {
+          font-size: 12px;
+          max-width: 70%;
+        }
+        #place {
+          bottom: 178px;
+        }
+        #speed {
+          bottom: 165px;
+        }
+        #enter {
+          right: 25%;
+          bottom: 22%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud">
+      <canvas id="map" width="400" height="400"></canvas>
+      <div id="place">
+        <small>MUMBAI</small><strong id="street">Worli Sea Face</strong>
+      </div>
+      <div id="objective">Find a taxi</div>
+      <div id="wallet"></div>
+      <div id="enter"></div>
+      <div id="keys"></div>
+      <div id="speed"></div>
+    </div>
+    <a id="credits" href="/credits.txt" target="_blank" rel="noopener"
+      >Model credits</a
+    >
+    <div id="load">DUNIYA<small>LOADING MUMBAI</small></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

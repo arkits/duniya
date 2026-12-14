@@ -1,0 +1,8 @@
+{
+  "name": "duniya-unreal-tools",
+  "private": true,
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "three": "^0.187.0"
+  }
+}

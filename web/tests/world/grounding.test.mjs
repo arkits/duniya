@@ -1,0 +1,256 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import {
+  STEP,
+  groundHeight,
+  solidAt,
+  soleOffset,
+  surfaceKind,
+  streetSolids,
+} from "../../src/world/grounding.js";
+
+// --- Build the real world.js scene headlessly so the tables can be checked
+// against the geometry that is actually rendered.
+const noop = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : noop),
+  apply: () => noop,
+});
+globalThis.document ??= {
+  createElement: () => ({ width: 0, height: 0, getContext: () => noop }),
+};
+T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
+const { world, canMove, blocks } = await import("../../src/world/world.js");
+const scene = new T.Scene();
+await world(scene);
+
+const low = []; // world-space AABBs of every box/pole that reaches below head height
+const box3 = new T.Box3(),
+  matrix = new T.Matrix4();
+scene.traverse((mesh) => {
+  if (!mesh.isInstancedMesh) return;
+  const kind = mesh.geometry.type;
+  // Boxes and the straight 9-sided poles; bent palm trunks (12 sides) are
+  // canMove() posts whose bounding boxes lean away from their base.
+  if (kind !== "BoxGeometry" && mesh.geometry.parameters.radialSegments !== 9)
+    return;
+  mesh.geometry.computeBoundingBox();
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    box3.copy(mesh.geometry.boundingBox).applyMatrix4(matrix);
+    if (box3.min.y < 1.7 && box3.max.y > 0.03)
+      low.push({ kind, min: box3.min.clone(), max: box3.max.clone() });
+  }
+});
+
+const X0 = -12.69,
+  X1 = 227.99,
+  Z = 263.99;
+const reachable = ({ min, max }) =>
+  max.x > X0 &&
+  min.x < X1 &&
+  max.z > -Z &&
+  min.z < Z &&
+  // Ignore boxes buried inside building footprints.
+  !blocks.some(
+    ([a, b, w, d]) =>
+      min.x >= a && max.x <= a + w && min.z >= b && max.z <= b + d,
+  );
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+test("the scene has the expected low geometry to check against", () => {
+  assert.ok(low.length > 1000, "found " + low.length);
+  assert.ok(streetSolids.some((s) => s.kind === "crate"));
+  assert.ok(streetSolids.some((s) => s.kind === "bench"));
+});
+
+test("every steppable box top is covered by groundHeight", () => {
+  let checked = 0;
+  for (const b of low.filter(reachable)) {
+    const top = b.max.y;
+    if (b.kind !== "BoxGeometry" || top > STEP) continue;
+    // Sample the centre and inset corners that lie inside the play area.
+    const xs = [b.min.x + 0.01, (b.min.x + b.max.x) / 2, b.max.x - 0.01],
+      zs = [b.min.z + 0.01, (b.min.z + b.max.z) / 2, b.max.z - 0.01];
+    for (const x of xs)
+      for (const z of zs) {
+        if (x < X0 || x > X1 || Math.abs(z) > Z) continue;
+        if (top < 0.03) continue; // road paint, flush with the asphalt
+        const h = groundHeight(x, z, 0);
+        assert.ok(
+          h >= top - 1e-4,
+          `ground ${h} below box top ${top} at ${x.toFixed(2)},${z.toFixed(2)}`,
+        );
+        checked++;
+      }
+  }
+  assert.ok(checked > 5000, "checked " + checked);
+});
+
+test("every tall low obstacle is blocked by canMove or solidAt", () => {
+  let checked = 0;
+  for (const b of low.filter(reachable)) {
+    if (b.max.y <= STEP) continue;
+    // A point inside both the obstacle and the play area.
+    const x = clamp(
+        (b.min.x + b.max.x) / 2,
+        Math.max(b.min.x, X0),
+        Math.min(b.max.x, X1),
+      ),
+      z = clamp(
+        (b.min.z + b.max.z) / 2,
+        Math.max(b.min.z, -Z),
+        Math.min(b.max.z, Z),
+      );
+    const blocked = !canMove({ x, z }, 0) || solidAt(x, z, 0.02);
+    assert.ok(
+      blocked,
+      `${b.kind} at ${x.toFixed(2)},${z.toFixed(2)} (y ${b.min.y.toFixed(2)}..${b.max.y.toFixed(2)}) is walkable`,
+    );
+    checked++;
+  }
+  assert.ok(checked > 400, "checked " + checked);
+});
+
+test("curbs, sidewalks, steps and the promenade have the right heights", () => {
+  assert.equal(groundHeight(0, 0), 0); // avenue centre
+  assert.equal(groundHeight(40, 42), 0.109); // sidewalk interior
+  assert.equal(groundHeight(64, 42, 0), 0.2); // east curb of the first block
+  assert.equal(groundHeight(36, 76, 0), 0.2); // north curb
+  // Standing on the road with a toe over the curb lifts the foot onto it...
+  assert.equal(groundHeight(64.145 + 0.1, 42), 0.2);
+  // ...but a point sample at the same spot is still road.
+  assert.equal(groundHeight(64.145 + 0.1, 42, 0), 0);
+  assert.equal(surfaceKind(64, 42), "curb");
+  assert.equal(groundHeight(-10, 15, 0), 0.1395);
+  assert.equal(groundHeight(-8, 15, 0), 0.199); // promenade curb
+  assert.equal(groundHeight(-4.18, 31), 0); // player spawn on the road
+  // Shop threshold in front of the westmost building of the first block.
+  assert.equal(groundHeight(11.6, 21, 0), 0.2465);
+  assert.equal(surfaceKind(11.6, 21, 0), "step");
+});
+
+test("benches, sign poles and wire poles are solid; jumping clears a bench", () => {
+  assert.ok(solidAt(-11.8, 17)); // bench at z = -3*84+11+6 ... first k=0 at 17
+  assert.ok(!solidAt(-11.8, 17, 0.19, 1.2)); // feet above the backrest
+  assert.ok(solidAt(8.3, 11)); // sign pole
+  assert.ok(solidAt(8.22, 16)); // wire pole
+  assert.ok(!solidAt(8.8, 11 + 0.7)); // still room beside it
+});
+
+test("walk lanes, roads and parking stay open", () => {
+  const lanes = [
+    ...[-10.8, -10, -9.6, 9.8].map((x) => (z) => [x, z]), // promenade + walkers
+    ...[0, 72, 144, 216].flatMap((r) =>
+      [-6.5, -3.75, 0, 3.75, 6.5].map((o) => (z) => [r + o, z]),
+    ), // every lane and kerbside parking line
+    ...[0, 1, 2].flatMap((i) =>
+      [-27, -26, 26, 27].map((o) => (z) => [i * 72 + 36 + o, z]),
+    ), // middle and outer sidewalk lines (crates reach 0.85 m out from the shops)
+  ];
+  for (const lane of lanes)
+    for (let z = -262; z <= 262; z += 0.25) {
+      const [x, zz] = lane(z);
+      if (!canMove({ x, z: zz }, 0.32)) continue;
+      assert.ok(!solidAt(x, zz, 0.32), `lane blocked at ${x},${zz}`);
+    }
+  // Cars parked in main.js
+  for (const [x, z] of [
+    [-6.55, 27.65],
+    [6.5, -9],
+    [-6.3, -65],
+    [6.4, 39],
+    [65.7, -35],
+    [78.4, 16],
+  ])
+    assert.ok(!solidAt(x, z, 1.2));
+});
+
+test("cross streets between blocks are road level", () => {
+  for (let x = 10; x < 210; x += 3) assert.equal(groundHeight(x, 0, 0), 0);
+});
+
+test("queries are cheap", () => {
+  const start = performance.now();
+  for (let i = 0; i < 20000; i++) {
+    groundHeight(i % 230, (i % 520) - 260);
+    solidAt(i % 230, (i % 520) - 260);
+  }
+  assert.ok(performance.now() - start < 250);
+});
+
+// --- Feet
+function rig(scale = 1) {
+  const root = new T.Group(),
+    hips = new T.Bone(),
+    foot = new T.Bone(),
+    toe = new T.Bone();
+  hips.name = "Hips";
+  foot.name = "LeftFoot";
+  toe.name = "LeftToeBase";
+  hips.position.y = 1;
+  foot.position.y = 0.126 - 1;
+  toe.position.set(0, 0.042 - 0.126, 0.1);
+  root.add(hips);
+  hips.add(foot);
+  foot.add(toe);
+  root.scale.setScalar(scale);
+  root.position.set(3, 0.2, 4);
+  return { root, foot };
+}
+
+test("soleOffset is zero for a planted foot and negative when it sinks", () => {
+  const { root, foot } = rig();
+  assert.ok(Math.abs(soleOffset(root)) < 1e-9);
+  foot.position.y -= 0.02;
+  assert.ok(Math.abs(soleOffset(root) + 0.02) < 1e-9);
+  const scaled = rig(0.9);
+  assert.ok(Math.abs(soleOffset(scaled.root)) < 1e-9);
+  assert.equal(soleOffset(new T.Group()), 0);
+});
+
+test("soleOffset matches the commuter rig's bind pose", async () => {
+  // Parse the GLB without its textures (no DOM image decoding in node).
+  const b = fs.readFileSync(new URL("../../public/commuter.glb", import.meta.url));
+  const len = b.readUInt32LE(12);
+  const json = JSON.parse(b.subarray(20, 20 + len));
+  delete json.images;
+  delete json.textures;
+  delete json.samplers;
+  for (const m of json.materials ?? []) {
+    for (const k of Object.keys(m)) if (k.endsWith("Texture")) delete m[k];
+    for (const k of Object.keys(m.pbrMetallicRoughness ?? {}))
+      if (k.endsWith("Texture")) delete m.pbrMetallicRoughness[k];
+  }
+  const bin = b.subarray(20 + len + 8, 20 + len + 8 + b.readUInt32LE(20 + len));
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const out = Buffer.alloc(28 + text.length + bin.length);
+  out.writeUInt32LE(0x46546c67, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(text.length, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  text.copy(out, 20);
+  out.writeUInt32LE(bin.length, 20 + text.length);
+  out.writeUInt32LE(0x004e4942, 24 + text.length);
+  bin.copy(out, 28 + text.length);
+  const gltf = await new Promise((res, rej) =>
+    new GLTFLoader().parse(
+      out.buffer.slice(out.byteOffset, out.byteOffset + out.length),
+      "",
+      res,
+      rej,
+    ),
+  );
+  const offset = soleOffset(gltf.scene);
+  assert.ok(Math.abs(offset) < 0.005, "bind sole offset " + offset);
+});
+
+test("the bridge slip road cuts through the promenade at street level",()=>{
+ for(let x=-13;x<-6;x+=.25) for(let z=-7;z<=7;z+=.5){
+ assert.equal(groundHeight(x,z,.96),0);assert.ok(!solidAt(x,z,.96));
+ }
+});

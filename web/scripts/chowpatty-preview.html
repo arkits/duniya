@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chowpatty preview</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #1b1d2b;
+        color: #fff;
+        font:
+          12px/1.4 system-ui,
+          sans-serif;
+      }
+      #info {
+        position: fixed;
+        left: 10px;
+        top: 8px;
+        text-shadow: 0 1px 2px #000;
+        pointer-events: none;
+        white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="info">Loading…</div>
+    <script type="module">
+      // Standalone harness for chowpatty.js: dusk lighting stand-in, a rough copy of the
+      // road-side promenade and seawall (with the two openings), proxy walkers and a
+      // walk/fly camera. URL params: cam=x,y,z,yaw,pitch  night=0..1  people=0|1
+      //   W/A/S/D walk (uses height/clear), Shift run, drag to look, F toggles fly.
+      import * as T from "three";
+      import { setupAtmosphere } from "/src/render/atmosphere.js";
+      import { createChowpatty, GAPS } from "/src/districts/chowpatty.js";
+
+      const q = new URLSearchParams(location.search);
+      const renderer = new T.WebGLRenderer({
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = +(q.get("exposure") || 1.0);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFSoftShadowMap;
+      document.body.appendChild(renderer.domElement);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera(
+        51,
+        innerWidth / innerHeight,
+        0.08,
+        1400,
+      );
+      onresize = () => {
+        renderer.setSize(innerWidth, innerHeight);
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+      };
+
+      // --- dusk stand-in (the game owns real lighting) ---
+      const sun = setupAtmosphere(scene, {});
+      const night = +(q.get("night") ?? 1);
+      sun.userData.sky.visible = false;
+      const skyGeo = new T.SphereGeometry(900, 32, 16);
+      scene.add(
+        new T.Mesh(
+          skyGeo,
+          new T.ShaderMaterial({
+            side: T.BackSide,
+            depthWrite: false,
+            fog: false,
+            uniforms: { k: { value: night } },
+            vertexShader:
+              "varying vec3 d;void main(){d=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+            fragmentShader: `varying vec3 d;uniform float k;void main(){
+          float y=d.y; float w=max(dot(normalize(d.xz),normalize(vec2(-1.,-.3))),0.);
+          vec3 top=mix(vec3(.25,.45,.8),vec3(.10,.12,.28),k), mid=mix(vec3(.75,.8,.86),vec3(.55,.42,.58),k), hor=mix(vec3(.9,.86,.8),vec3(1.,.55,.32),k);
+          vec3 c=mix(mid,top,smoothstep(.02,.5,y)); c=mix(c,hor,(1.-smoothstep(-.02,.16,y))*(.45+.55*w));
+          c+=vec3(.9,.35,.15)*pow(w,8.)*k*(1.-smoothstep(0.,.2,y))*.7;
+          c=mix(c,vec3(.12,.12,.16),smoothstep(0.,-.1,y));
+          gl_FragColor=vec4(c,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+          }),
+        ),
+      );
+      scene.fog.color.set(night > 0.5 ? 0x6a5a6e : 0xded6c9);
+      scene.fog.density = 0.006;
+      scene.environmentIntensity = 1 - 0.75 * night;
+      for (const o of scene.children) {
+        if (o.isHemisphereLight) {
+          o.color.set(0x9aa0d8);
+          o.groundColor.set(0x5a4a40);
+          o.intensity = 1.16 - 0.7 * night;
+        }
+        if (o.isDirectionalLight && o !== sun)
+          o.intensity = 0.65 * (1 - 0.8 * night);
+      }
+      sun.color.set(night > 0.5 ? 0xff9c66 : 0xffe0b7);
+      sun.intensity = 4.1 - 3.3 * night;
+      const sunOffset =
+        night > 0.5 ? new T.Vector3(-70, 9, -30) : sun.userData.offset;
+
+      // --- rough road side: promenade, seawall with openings, road, backdrop towers ---
+      const mat = (c, o = {}) =>
+        new T.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
+      const add = (w, h, d, x, y, z, m) => {
+        const b = new T.Mesh(new T.BoxGeometry(w, h, d), m);
+        b.position.set(x, y, z);
+        b.receiveShadow = b.castShadow = true;
+        scene.add(b);
+        return b;
+      };
+      add(5.3, 0.13, 537, -10.6, 0.066, 0, mat(0xd0bfa5));
+      add(40, 0.05, 537, 12, -0.02, 0, mat(0x2a2a2c, { roughness: 0.6 }));
+      let z0 = -268;
+      for (const [a, b] of [...GAPS, [268, 268]]) {
+        add(0.62, 0.84, a - z0, -13, 0.42, (a + z0) / 2, mat(0x94877a));
+        add(0.75, 0.12, a - z0, -13, 0.88, (a + z0) / 2, mat(0xe3d4b8));
+        z0 = b;
+      }
+      const win = new T.MeshStandardMaterial({
+        color: 0x8a8070,
+        emissive: 0xffc070,
+        emissiveIntensity: 0.0,
+      });
+      const winTex = (() => {
+        const c = document.createElement("canvas");
+        c.width = 64;
+        c.height = 256;
+        const g = c.getContext("2d");
+        g.fillStyle = "#1a1a1e";
+        g.fillRect(0, 0, 64, 256);
+        for (let y = 0; y < 32; y++)
+          for (let x = 0; x < 8; x++) {
+            g.fillStyle =
+              Math.random() < 0.45
+                ? `hsl(${30 + Math.random() * 20},90%,${55 + Math.random() * 25}%)`
+                : "#2a2a30";
+            g.fillRect(x * 8 + 2, y * 8 + 2, 5, 5);
+          }
+        const t = new T.CanvasTexture(c);
+        t.colorSpace = T.SRGBColorSpace;
+        return t;
+      })();
+      const tower = new T.MeshStandardMaterial({
+        color: 0x6a6460,
+        emissive: 0xffffff,
+        emissiveMap: winTex,
+        emissiveIntensity: 0.6 * night,
+        map: winTex,
+      });
+      for (let i = 0; i < 26; i++) {
+        const h = 30 + Math.random() * 60,
+          x = 25 + Math.random() * 60,
+          z = -40 + i * 12 + Math.random() * 6;
+        add(14, h, 12, x, h / 2, z, tower);
+      }
+
+      // --- the beach ---
+      const chow = await createChowpatty(scene);
+      chow.setNight(night);
+      // proxy walkers (capsules) so densities and spacing can be judged
+      const showPeople = q.get("people") !== "0";
+      const cols = [
+        0x8a3a2a, 0x2a4a8a, 0xd8c8a0, 0x2a6a3a, 0x6a2a6a, 0xc06020, 0x303030,
+        0xe0e0e0,
+      ];
+      const capsule = new T.CapsuleGeometry(0.22, 1.15, 4, 8);
+      if (showPeople)
+        chow.people.forEach((p, i) => {
+          const m = new T.Mesh(
+            capsule,
+            mat(cols[i % cols.length], { roughness: 0.7 }),
+          );
+          m.position.set(p.x, chow.height(p.x, p.z) + 0.8, p.z);
+          m.castShadow = true;
+          const head = new T.Mesh(
+            new T.SphereGeometry(0.13, 10, 8),
+            mat(0x6b4a35),
+          );
+          head.position.y = 0.92;
+          m.add(head);
+          scene.add(m);
+        });
+      // the player stand-in
+      const player = new T.Mesh(capsule, mat(0x222428, { roughness: 0.6 }));
+      player.castShadow = true;
+      scene.add(player);
+      const pos = new T.Vector3(chow.spawn.x, 0, chow.spawn.z);
+      let yaw = chow.spawn.yaw,
+        pitch = 0.07,
+        fly = false;
+      if (q.get("cam")) {
+        const [x, y, z, cy, cp] = q.get("cam").split(",").map(Number);
+        fly = true;
+        camera.position.set(x, y, z);
+        yaw = cy;
+        pitch = cp ?? 0;
+      }
+      const keys = new Set();
+      onkeydown = (e) => {
+        keys.add(e.code);
+        if (e.code === "KeyF") fly = !fly;
+      };
+      onkeyup = (e) => keys.delete(e.code);
+      let drag = null;
+      onpointerdown = (e) => (drag = [e.clientX, e.clientY]);
+      onpointerup = () => (drag = null);
+      onpointermove = (e) => {
+        if (!drag) return;
+        yaw -= (e.clientX - drag[0]) * 0.004;
+        pitch = Math.max(
+          -1.4,
+          Math.min(1.4, pitch - (e.clientY - drag[1]) * 0.004),
+        );
+        drag = [e.clientX, e.clientY];
+      };
+
+      const info = document.getElementById("info");
+      const clock = new T.Clock();
+      let t = +(q.get("t") || 0),
+        frames = 0;
+      function frame() {
+        const dt = Math.min(clock.getDelta(), 0.05);
+        t += dt;
+        const fwd = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)),
+          right = new T.Vector3(-fwd.z, 0, fwd.x);
+        const mv = new T.Vector3();
+        if (keys.has("KeyW")) mv.add(fwd);
+        if (keys.has("KeyS")) mv.sub(fwd);
+        if (keys.has("KeyD")) mv.add(right);
+        if (keys.has("KeyA")) mv.sub(right);
+        const sp = (keys.has("ShiftLeft") ? 6 : 2.2) * dt * (fly ? 4 : 1);
+        if (fly) {
+          camera.position.addScaledVector(mv, sp);
+          if (keys.has("KeyE")) camera.position.y += sp;
+          if (keys.has("KeyQ")) camera.position.y -= sp;
+        } else if (mv.lengthSq()) {
+          mv.normalize().multiplyScalar(sp);
+          const nx = pos.x + mv.x,
+            nz = pos.z + mv.z;
+          if (chow.clear(nx, nz, 0.32) || nx > -12.7) pos.set(nx, 0, nz);
+          else if (chow.clear(nx, pos.z, 0.32)) pos.x = nx;
+          else if (chow.clear(pos.x, nz, 0.32)) pos.z = nz;
+        }
+        pos.y = pos.x > -13 ? 0.13 : chow.height(pos.x, pos.z);
+        player.visible = !fly;
+        player.position.set(pos.x, pos.y + 0.8, pos.z);
+        player.rotation.y = yaw;
+        if (!fly) {
+          camera.position
+            .copy(pos)
+            .addScaledVector(fwd, -3.6)
+            .add(new T.Vector3(0, 1.75, 0))
+            .addScaledVector(right, 0.35);
+        }
+        camera.rotation.set(pitch, yaw, 0, "YXZ");
+        const focus = fly ? camera.position : pos;
+        sun.position.copy(focus).add(sunOffset);
+        sun.target.position.copy(focus);
+        chow.update(dt, t);
+        renderer.render(scene, camera);
+        frames++;
+        if (frames % 15 === 0)
+          info.textContent = `x ${pos.x.toFixed(1)} z ${pos.z.toFixed(1)} y ${pos.y.toFixed(2)}  calls ${renderer.info.render.calls} tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k  ${fly ? "FLY" : "WALK"}`;
+        requestAnimationFrame(frame);
+      }
+      frame();
+      window.__chow = { ready: true, renderer, chow, camera };
+    </script>
+  </body>
+</html>

@@ -1,21 +1,11 @@
 {
   "name": "duniya",
-  "version": "1.0.0",
-  "description": "Third-person exploration of a Mumbai-inspired waterfront",
+  "private": true,
+  "workspaces": ["web", "unreal/Tools"],
   "scripts": {
-    "test": "node test.mjs",
-    "dev": "vite",
-    "build": "vite build",
-    "test:unit": "node --test *.test.mjs arenas/*/*.test.mjs"
-  },
-  "type": "module",
-  "dependencies": {
-    "three": "^0.187.0"
-  },
-  "devDependencies": {
-    "playwright": "^1.66.0",
-    "prettier": "^3.10.2",
-    "vite": "^8.4.2"
-  },
-  "private": true
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "test": "npm test -w web",
+    "test:unit": "npm run test:unit -w web"
+  }
 }

@@ -1,7 +1,7 @@
 node_modules/
 dist/
 .DS_Store
-scripts/source/characters/dl/
+web/scripts/source/characters/dl/
 
 __pycache__/
 .vercel
