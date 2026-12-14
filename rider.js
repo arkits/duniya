@@ -1,6 +1,8 @@
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { dressPlayer } from "./wardrobe.js";
+import { BACKPACK } from "./rider-gear.js";
 
 const V = T.Vector3,
   Q = T.Quaternion;
@@ -44,6 +46,78 @@ function limb(a, b, c, target, bend) {
     .add(start);
   aim(a, b, mid);
   aim(b, c, target);
+}
+
+// Charcoal riding backpack: body, front pocket, zips, shoulder straps.
+function backpack() {
+  const g = new T.Group(),
+    { w, h, d } = BACKPACK;
+  const fabric = new T.MeshStandardMaterial({
+    color: 0x24262a,
+    roughness: 0.86,
+  });
+  const trim = new T.MeshStandardMaterial({ color: 0x121314, roughness: 0.7 });
+  const zip = new T.MeshStandardMaterial({
+    color: 0x8a8c8e,
+    metalness: 0.8,
+    roughness: 0.35,
+  });
+  const add = (geo, mat, x, y, z) => {
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    g.add(m);
+    return m;
+  };
+  // Pack hangs behind the origin (-z is away from the rider's back).
+  add(new RoundedBoxGeometry(w, h, d, 4, 0.05), fabric, 0, 0, -d / 2);
+  add(
+    new RoundedBoxGeometry(w * 0.78, h * 0.42, d * 0.45, 3, 0.035),
+    fabric,
+    0,
+    -h * 0.2,
+    -d - d * 0.12,
+  );
+  add(
+    new T.BoxGeometry(w * 0.7, 0.008, 0.008),
+    zip,
+    0,
+    -h * 0.01,
+    -d - d * 0.3,
+  );
+  add(new T.BoxGeometry(w * 0.82, 0.008, 0.008), zip, 0, h * 0.43, -d * 0.62);
+  add(
+    new RoundedBoxGeometry(0.09, 0.03, 0.03, 2, 0.012),
+    trim,
+    0,
+    h / 2 + 0.012,
+    -d * 0.3,
+  );
+  for (const s of [-1, 1]) {
+    // Straps run from the top of the pack over the shoulders.
+    const strap = add(
+      new T.BoxGeometry(0.055, 0.3, 0.014),
+      trim,
+      s * w * 0.3,
+      h * 0.38,
+      0.05,
+    );
+    strap.rotation.x = -1.05;
+    add(
+      new T.BoxGeometry(0.05, h * 0.75, 0.012),
+      trim,
+      s * w * 0.32,
+      -h * 0.05,
+      0.004,
+    );
+    add(
+      new T.BoxGeometry(0.03, 0.06, 0.012),
+      zip,
+      s * w * 0.32,
+      -h * 0.4,
+      0.008,
+    );
+  }
+  return g;
 }
 
 export function mountRider(model, textiles) {
@@ -95,6 +169,14 @@ export function mountRider(model, textiles) {
     m.position.set(0, y, z);
     helmet.add(m);
   }
+  const pack = backpack();
+  // Rest the pack on the upper back, tilted with the riding lean, then let
+  // the chest bone carry it.
+  const chest = bone("Spine2");
+  pack.position.copy(at(chest)).add(new V(0, BACKPACK.lift, -BACKPACK.back));
+  pack.rotation.x = BACKPACK.tilt;
+  body.updateMatrixWorld(true);
+  chest.attach(pack);
   const rider = new T.Group();
   rider.add(body, helmet);
   rider.traverse((o) => {

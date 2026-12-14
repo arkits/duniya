@@ -11,6 +11,8 @@
 // At the city end cars only recycle when the player is far from the bridge
 // mouth; otherwise they queue at the stop line, so nothing pops in sight.
 
+import { dressBridgeVehicle } from "./bridge-livery.js";
+
 const HIDE = 55; // player distance from the bridge mouth that allows recycling
 const STOP_X = -14; // eastbound stop line at the city end
 const ENTRY_X = -10; // westbound entry point
@@ -28,7 +30,8 @@ export function createBridgeTraffic(
       (l) =>
         l.dir === -lane.dir && Math.abs(Math.abs(l.z) - Math.abs(lane.z)) < 0.1,
     );
-  const traffic = [];
+  const traffic = [],
+    liveries = [];
   for (const lane of lanes) {
     const fast = Math.abs(lane.z) < 4;
     const lo = Math.min(lane.x0, lane.x1) + 40,
@@ -42,6 +45,8 @@ export function createBridgeTraffic(
         lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2,
         small,
       );
+      const livery = dressBridgeVehicle(root);
+      if (livery) liveries.push(livery);
       traffic.push({
         root,
         lane,
@@ -70,8 +75,11 @@ export function createBridgeTraffic(
     root.rotation.x = ok ? Math.atan2(front - back, 2.6) : 0;
   }
 
+  let clock = 0;
   function update(dt, pos, active = null) {
     dt = Math.min(dt, 0.1);
+    clock += dt;
+    for (const l of liveries) l.update(clock);
     const blockers = traffic.map((c) => c.root.position);
     if (active) blockers.push(active.position);
     else blockers.push(pos);
