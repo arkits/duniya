@@ -46,12 +46,9 @@ export function dressPlayer(body, [twill, jeans, leather]) {
           diffuseColor.rgb*=mix(1.,cotton,blend*.85);
           if(!cargo) diffuseColor.rgb+=blend*folds*.19;
           if(cargo && p.y>1.018 && p.z<-.098){
-            vec2 sling=mat2(.71,.70,.70,-.71)*(p.xy-vec2(.051,1.17));
-            float seam=abs(sling.x-.012);
+            // Mira's sling pouch (its zip is baked): a little coated-canvas grain.
             vec3 hide=texture2D(hideGrain,p.xy*3.7).rgb;
-            diffuseColor.rgb=mix(diffuseColor.rgb,hide*vec3(.49,.94,1.28),.67);
-            diffuseColor.rgb*=.26+.74*smoothstep(.002,.005,seam);
-            diffuseColor.rgb+=vec3(.23,.18,.1)*(1.-smoothstep(.0005,.002,abs(seam-.009)))*step(.0,sin(sling.y*1000.));
+            diffuseColor.rgb*=1.35*(.88+.24*hide.g/max(hide.r+hide.g+hide.b,.05)*3.);
           }
         `,
           );

@@ -185,10 +185,54 @@ def stage_base():
         o = obj_by_mat(m)
         o.name = n
         o.data.name = n
+    shape_eyes()
+    shape_jaw()
     zmin = min(v.co.z for o in D.objects if o.type == 'MESH' for v in o.data.vertices)
     log('base ok; floor', round(zmin, 4), 'head top', round(max(v.co.z for v in D.objects['Head'].data.vertices), 4))
     return arm
 
+
+
+def shape_eyes(upper=0.0017, lower=0.0006):
+    """Relax the source's wide-open stare: lower the upper lids so they cover the top of the iris and lift
+    the lower lids a little. Lids and lashes move together; vertices stay outside the eyeball."""
+    eyes = []
+    for n in ('EyeL', 'EyeR'):
+        co = np.array([v.co[:] for v in D.objects[n].data.vertices])
+        eyes.append(Vector(((co.min(0) + co.max(0)) / 2).tolist()))
+    for o in (D.objects['Head'], D.objects['Lashes']):
+        for v in o.data.vertices:
+            for c in eyes:
+                d = v.co - c
+                if d.y > -0.002 or d.length > 0.03:
+                    continue
+                fx = math.exp(-(d.x / 0.0095) ** 2)
+                up = smoothstep(0.0, 0.0035, d.z) * (1 - smoothstep(0.007, 0.017, d.z))
+                lo = smoothstep(0.0, 0.003, -d.z) * (1 - smoothstep(0.008, 0.014, -d.z))
+                dz = -upper * fx * up + lower * fx * lo
+                if dz:
+                    r0 = d.length
+                    nd = d + Vector((0, 0, dz))
+                    if nd.length < r0:  # slide over the eyeball, never into it
+                        nd = nd.normalized() * r0
+                    v.co = c + nd
+        o.data.update()
+
+
+def shape_jaw(narrow=0.085, chin=0.003):
+    """Slim the source's round lower face towards an adult oval: narrow the jaw and cheeks below the
+    cheekbones and lengthen the chin a little. Teeth follow so they stay inside the mouth."""
+    for n in ('Head', 'TeethLo', 'TeethUp'):
+        me = D.objects[n].data
+        for v in me.vertices:
+            x, y, z = v.co
+            wz = smoothstep(1.465, 1.505, z) * (1 - smoothstep(1.555, 1.605, z))
+            wy = smoothstep(0.045, -0.005, y)
+            k = narrow * wz * wy * smoothstep(0.01, 0.045, abs(x))
+            v.co.x = x * (1 - k)
+            wc = smoothstep(-0.03, -0.06, y) * smoothstep(1.53, 1.49, z) * smoothstep(0.045, 0.02, abs(x)) * smoothstep(1.45, 1.48, z)
+            v.co.z -= chin * wc
+        me.update()
 
 
 def parts(o):
@@ -573,18 +617,32 @@ def stage_dress(arm):
     bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if v.co.z < 1.40], dist=0.003)
     bm.to_mesh(jac.data)
     bm.free()
-    # a clean leather waistband: extrude the hem edge down
+    # longer body: extrude the hem down over the hips (clear of the trousers), ending in a leather waistband
+    btree = bvh_of(bottom)
     bm = bmesh.new()
     bm.from_mesh(jac.data)
     hem_edges = [e for e in bm.edges if e.is_boundary and all(v.co.z < 0.975 for v in e.verts)]
-    for step, dz in ((0, 0.016),):
+    for step, dz in enumerate((0.016, 0.017, 0.017, 0.016)):
         res = bmesh.ops.extrude_edge_only(bm, edges=hem_edges)
         nv = [g for g in res['geom'] if isinstance(g, bmesh.types.BMVert)]
         for v in nv:
             v.co.z -= dz
             r = Vector((v.co.x, v.co.y - 0.01, 0))
-            v.co -= r.normalized() * 0.003
+            if step == 0:
+                v.co -= r.normalized() * 0.003
+            q, n, _, _ = btree.find_nearest(v.co)
+            if q is not None and (v.co - q).dot(n) < 0.009:
+                v.co = v.co + n * (0.009 - (v.co - q).dot(n))
         hem_edges = [g for g in res['geom'] if isinstance(g, bmesh.types.BMEdge) and all(x in nv for x in g.verts)]
+        # even out the polo's wavy hem so the waistband runs level
+        for _ in range(4):
+            new = {}
+            for v in nv:
+                nb = [e.other_vert(v) for e in v.link_edges if e in hem_edges]
+                if len(nb) == 2:
+                    new[v] = v.co.z * 0.4 + (nb[0].co.z + nb[1].co.z) * 0.3
+            for v, zz in new.items():
+                v.co.z = zz
     bm.to_mesh(jac.data)
     bm.free()
 
@@ -631,7 +689,7 @@ def stage_dress(arm):
             cuffs.append(tag(tube_along('Cuff', loop, 0.0065, seg=8, closed=True), 5))
     for cf in cuffs:
         skin(cf, body, arm)
-    hem = [l for l in boundary_loops(jac) if min(p.z for p in l) < 0.97 and len(l) > 20]
+    hem = [l for l in boundary_loops(jac) if min(p.z for p in l) < 0.92 and len(l) > 20]
     log('jacket hem loops', [len(l) for l in hem])
     jac = join([jac, slv] + cuffs, 'Jacket')
     rim(jac, 0.0035)
@@ -655,6 +713,7 @@ def stage_dress(arm):
     # ---------- cargo trousers from the jeans
     pants = dup(bottom, 'Pants')
     weld(pants, 0.002)
+    decimate(pants, 0.88)
     tag(pants, 11, False)
 
     def relax(co, n):
@@ -799,30 +858,33 @@ def stage_dress(arm):
     loop = [p + ((p - cen) - pn * (p - cen).dot(pn)).normalized() * 0.004 for p in loop]
     strap = tag(ribbon('BagStrap', loop, None, 0.034, 0.0035, 0.0, axis=pn, center=cen), 14)
     m = len(loop)
-    # pouch on her back, lower left, lying along the strap
+    # pouch: a fanny-pack sling lying across her upper back, below the left shoulder blade, along the strap
     back = [p for p in loop if p.y > 0.05]
-    pc = min(back, key=lambda p: abs(p.z - 1.17) + abs(p.x - 0.05))
-    q, nrm, _, _ = jt.find_nearest(pc)
-    i0 = loop.index(pc)
-    tang = (loop[(i0 + 2) % m] - loop[i0 - 2]).normalized()
+    pc = min(back, key=lambda p: abs(p.z - 1.255) + abs(p.x - 0.03))
     pouch = bpy.data.meshes.new('Pouch')
     bm = bmesh.new()
     bm.loops.layers.uv.new('UVMap')
-    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=12, radius=1, calc_uvs=True)
-    # Spread the pouch across the back, using the jacket normal only for
-    # anchoring. A side-facing normal turns it edge-on to the chase camera.
-    nrm = Vector((.12, 1, .04)).normalized()
-    tang = Vector((.70, -.09, -.71)).normalized()
+    bmesh.ops.create_uvsphere(bm, u_segments=20, v_segments=16, radius=1, calc_uvs=True)
+    tang = Vector((.83, -.05, -.55)).normalized()   # her left end lower, like the strap
+    nrm = Vector((.10, 1, .02)).normalized()
+    nrm = (nrm - tang * nrm.dot(tang)).normalized()
     up = nrm.cross(tang).normalized()
-    q = Vector((.051, max(.124, q.y), 1.17))
+    if up.z < 0:
+        up = -up
+    centre = Vector((pc.x + 0.035, 0, pc.z - 0.02))
+    hit = jt.ray_cast(centre + Vector((0, 0.5, 0)), Vector((0, -1, 0)), 1)
+    centre.y = hit[0].y if hit[0] else 0.1
     sp = lambda a, e: math.copysign(abs(a) ** e, a)
     for v in bm.verts:
-        x, y, z = v.co
-        # a boxy, tapered sling pouch lying flat on the back
-        bx = sp(x, 0.7) * 0.152
-        by = sp(y, 0.75) * (0.078 + 0.012 * x)
-        bz = z * 0.052 if z > 0 else z * 0.045
-        v.co = q + tang * bx + up * by + nrm * (bz + 0.012)
+        x, y, z = v.co  # z runs along the bag (poles at its ends), x up, y out from her back
+        L = z
+        env = max(0.0, 1 - L * L)
+        along = sp(L, 0.75) * 0.165
+        hgt = 0.066 * env ** 0.32 + 0.004
+        dep = (0.050 * env ** 0.45 + 0.004) if y > 0 else (0.010 * env ** 0.5 + 0.002)
+        upc = sp(x, 0.62) * hgt + 0.012 * L * L - (0.008 * env if x < 0 else 0)
+        out = sp(y, 0.7) * dep + (0.012 if y > 0 else 0.012) - 0.045 * L * L
+        v.co = centre + tang * along + up * upc + nrm * (out + 0.004)
     bm.to_mesh(pouch)
     bm.free()
     pouch = tag(new_obj('Pouch', pouch), 15)
@@ -884,7 +946,7 @@ def dijkstra(me, seeds):
     return dist
 
 
-GATHER = Vector((-0.028, 0.072, 1.535))   # where the hair is tied: low at the nape, a little to her right
+GATHER = Vector((0.010, 0.078, 1.565))   # where the hair is gathered into the braid: back of the head, just off centre
 HAIR_UV = dict(cap=(0.0, 0.0, 1.0, 0.5), card=(0.0, 0.5, 0.5, 1.0), braid=(0.5, 0.5, 0.875, 1.0), dark=(0.9, 0.9, 0.98, 0.98))
 
 
@@ -905,6 +967,64 @@ def hairline(c):
     if abs(c.x) > 0.079 and c.z < 1.635 and 1.1 < phi < 2.1:
         return False  # ears
     return c.z > zh
+
+
+def swept_cards(cap, seed=11):
+    """Alpha-tested hair cards combed from the hairline back to the gather point, lying just above the cap.
+    They break up the cap's silhouette and give the pulled-back hair visible strands and volume."""
+    r = random.Random(seed)
+    tree = bvh_of(cap)
+    me = cap.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    edge = [v.co.copy() for v in bm.verts if v.is_boundary]
+    bm.free()
+    centre = Vector((0, -0.01, 1.60))
+    edge.sort(key=lambda p: math.atan2(p.x, -(p.y - centre.y)))
+    verts, faces, uvs = [], [], []
+    layers = ((110, 0.0, 0.0018, 0.004), (50, 0.2, 0.004, 0.007))
+    for count, jitter0, lift0, lift1 in layers:
+        for k in range(count):
+            i = int((k + r.random() * 0.8) / count * len(edge)) % len(edge)
+            start = edge[i]
+            if (start - GATHER).length < 0.03:
+                continue
+            u0 = r.uniform(0.0, 0.74)
+            width = r.uniform(0.016, 0.026)
+            t0 = r.uniform(0.08, 0.16) + jitter0 * r.random()
+            lift = r.uniform(lift0, lift1)
+            sway = r.uniform(-0.006, 0.006)
+            base = len(verts)
+            nseg = 9
+            prev = None
+            pts = []
+            for j in range(nseg + 1):
+                t = t0 + (0.97 - t0) * j / nseg
+                p = start.lerp(GATHER, t)
+                q, n, _, _ = tree.find_nearest(p)
+                pts.append((q, n, t))
+            for _ in range(3):  # smooth out jumps where the nearest surface point switches
+                pts = [pts[j] if j in (0, nseg) else
+                       ((pts[j - 1][0] + pts[j][0] * 2 + pts[j + 1][0]) / 4,
+                        (pts[j - 1][1] + pts[j][1] * 2 + pts[j + 1][1]).normalized(), pts[j][2]) for j in range(nseg + 1)]
+            for j, (q, n, t) in enumerate(pts):
+                a = pts[max(0, j - 1)][0]
+                b = pts[min(nseg, j + 1)][0]
+                tang = (b - a).normalized()
+                side = tang.cross(n).normalized()
+                ramp = smoothstep(t0, t0 + 0.18, t)
+                bulge = (math.sin(math.pi * min(1.0, t * 1.2)) * 0.6 + 0.4) * ramp
+                p = q + n * (0.0008 + lift * bulge) + side * sway * math.sin(math.pi * t)
+                w = width * (1 - 0.55 * t) * (0.35 + 0.65 * ramp)
+                verts += [p - side * w * 0.5, p + side * w * 0.5]
+                v = 0.98 - 0.62 * (j / nseg)
+                uvs += [sub_uv('card', u0, v), sub_uv('card', u0 + 0.24, v)]
+                if j:
+                    a0 = base + 2 * j - 2
+                    faces.append((a0, a0 + 1, a0 + 3, a0 + 2))
+    o = mesh_from('Cards', verts, faces, uvs)
+    log('hair cards', len(faces))
+    return o
 
 
 def stage_hair(arm, jacket, bag):
@@ -948,7 +1068,7 @@ def stage_hair(arm, jacket, bag):
     nrm = [v.normal.copy() for v in cme.vertices]
     for v, n in zip(cme.vertices, nrm):
         d = db[v.index]
-        vol = 0.0012 + 0.0055 * smoothstep(0.0, 0.04, d) + 0.003 * smoothstep(1.6, 1.7, v.co.z)
+        vol = 0.0012 + 0.0065 * smoothstep(0.0, 0.04, d) + 0.008 * smoothstep(1.62, 1.70, v.co.z)
         pull = (GATHER - v.co)
         v.co = v.co + n * vol + pull * 0.03 * smoothstep(0.02, 0.08, d)
     cme.update()
@@ -975,13 +1095,14 @@ def stage_hair(arm, jacket, bag):
             lay.data[li].uv = (u, t * 0.5)
     while len(cme.uv_layers) > 1:
         cme.uv_layers.remove(cme.uv_layers[-1])
-    # ---------- the braid: over her right shoulder, on top of the jacket and sling strap
+    cards = swept_cards(cap)
+    # ---------- the braid: hangs from the back of the head down between her shoulder blades
     jt = bvh_of(jacket)
-    path = [GATHER + Vector((0, 0.008, -0.005)), Vector((-0.045, 0.075, 1.505)), Vector((-0.075, 0.06, 1.47)),
-            Vector((-0.098, 0.035, 1.445)), Vector((-0.112, 0.0, 1.425)), Vector((-0.118, -0.04, 1.395)),
-            Vector((-0.118, -0.07, 1.36)), Vector((-0.115, -0.09, 1.32)), Vector((-0.112, -0.10, 1.28)),
-            Vector((-0.11, -0.105, 1.245))]
-    # resample evenly and settle the lower part onto the jacket
+    path = [GATHER + Vector((0, 0.010, -0.004)), Vector((0.011, 0.094, 1.535)), Vector((0.012, 0.094, 1.505)),
+            Vector((0.013, 0.098, 1.475)), Vector((0.014, 0.106, 1.445)), Vector((0.015, 0.118, 1.41)),
+            Vector((0.016, 0.128, 1.37)), Vector((0.017, 0.130, 1.33)), Vector((0.018, 0.124, 1.29)),
+            Vector((0.018, 0.114, 1.25)), Vector((0.018, 0.104, 1.215))]
+    # resample evenly; the lower part settles onto the jacket (and over the sling strap)
     dense = []
     for i in range(len(path) - 1):
         for k in range(8):
@@ -999,34 +1120,40 @@ def stage_hair(arm, jacket, bag):
                 return dense[i - 1].lerp(dense[i], f)
         return dense[-1]
     bt = bvh_of(bag)
-    lobes = []
-    n_lobe = int(total / 0.0155)
+    ht_ = bvh_of(cap)
+    n_lobe = int(total / 0.0165)
     bv, bf, buv, bw = [], [], [], []
     for k in range(n_lobe):
         s0 = k * total / n_lobe
         c = at(s0 + 0.012)
         tdir = (at(s0 + 0.02) - at(s0)).normalized()
-        q, n, _, _ = jt.find_nearest(c)
-        qb, nb, _, db_ = bt.find_nearest(c)
-        if db_ is not None and db_ < 0.03:
-            q, n = qb, nb
-        taper = 1.0 - 0.35 * (s0 / total)
-        rad_w = 0.025 * taper
-        rad_t = 0.014 * taper
-        if k > 2:
-            c = q + n * (rad_t + 0.004)
+        taper = 1.0 - 0.42 * (s0 / total) ** 1.3
+        rad_w = 0.029 * taper
+        rad_t = 0.015 * taper
+        # out-of-surface direction: the nearest of jacket, sling and hair, pushed clear of it
+        best = None
+        for tree in (jt, bt, ht_):
+            q, n, _, dd = tree.find_nearest(c)
+            if q is not None and (best is None or dd < best[2]):
+                best = (q, n, dd)
+        q, n, _ = best
+        if n.dot(Vector((0, 1, 0))) < 0.2:
+            n = Vector((0, 1, 0))
+        if (c - q).dot(n) < rad_t + 0.003:
+            c = q + n * (rad_t + 0.003)
+        n = (n - tdir * n.dot(tdir)).normalized()
         side = tdir.cross(n).normalized()
         sgn = 1 if k % 2 else -1
-        lob_axis = (Quaternion(n, sgn * 0.6) @ tdir).normalized()
+        lob_axis = (Quaternion(n, sgn * 0.62) @ tdir).normalized()
         lob_side = lob_axis.cross(n).normalized()
-        centre = c + side * sgn * rad_w * 0.30
+        centre = c + side * sgn * rad_w * 0.28
         base = len(bv)
         seg_u, seg_v = 8, 6
         for j in range(seg_v + 1):
             th = math.pi * j / seg_v
             for i in range(seg_u + 1):
                 ph = 2 * math.pi * i / seg_u
-                pos = (centre + lob_axis * math.cos(th) * 0.027 * taper
+                pos = (centre + lob_axis * math.cos(th) * 0.03 * taper
                        + lob_side * math.sin(th) * math.cos(ph) * rad_w * 0.55
                        + n * math.sin(th) * math.sin(ph) * rad_t)
                 bv.append(pos)
@@ -1079,7 +1206,7 @@ def stage_hair(arm, jacket, bag):
                     a = base + 2 * j - 2
                     sf.append((a, a + 1, a + 3, a + 2))
     strands = mesh_from('Strands', sv, sf, suv)
-    for o in (cap, strands):
+    for o in (cap, strands, cards):
         skin(o, head, arm)
     # braid weights: head at the knot, neck over the trapezius, chest on the front
     for o in (braid, tie, tuft):
@@ -1093,12 +1220,12 @@ def stage_hair(arm, jacket, bag):
             wh = 1 - smoothstep(0.0, 0.22, f)
             wn = smoothstep(0.0, 0.22, f) * (1 - smoothstep(0.22, 0.42, f))
             ws = 1 - wh - wn
-            wsh = 0.25 * smoothstep(0.2, 0.35, f) * (1 - smoothstep(0.45, 0.6, f))
+            wsh = 0.0
             for nm, w in (('Head', wh), ('Neck', wn), ('Spine2', ws - wsh), ('RightShoulder', wsh)):
                 if w > 1e-4:
                     o.vertex_groups[nm].add([v.index], w, 'REPLACE')
         bind(o, arm)
-    hair = join([cap, braid, tie, tuft, strands], 'Hair')
+    hair = join([cap, cards, braid, tie, tuft, strands], 'Hair')
     log('hair tris', tri_count(hair))
     return hair
 
@@ -1323,6 +1450,7 @@ def stage_skin(arm):
         orm = np.ones((S, S, 3), np.float32) * (1, 0.55, 0)
         cycles_setup()
         hp = bake_pass(head, 'pos', 1024, margin=4)
+        hao = bake_pass(head, 'ao', 1024, margin=4, samples=96)[..., 0]
         for obj, mat, (u0, v0, sc) in parts_:
             c = pixels(image_of(mat))[..., :3]
             nimg = image_of(mat, 'Normal')
@@ -1332,7 +1460,7 @@ def stage_skin(arm):
                 c = resize(c, size)
                 nn = resize(nn, size) if nn is not None else None
             if obj == 'Head':
-                c = edit_face(c, hp)
+                c = edit_face(c, hp, hao)
                 rg = pixels(image_of(mat, 'Roughness'))[..., 1]
                 rough = np.clip(rg * 1.05 + 0.05, 0.3, 0.85)
             else:
@@ -1387,15 +1515,21 @@ def paint_iris(c):
     n = c.shape[0]
     yy, xx = (np.mgrid[0:n, 0:n] + 0.5) / n
     lum = c.mean(-1, keepdims=True)
-    sclera = mt.to_srgb(mt.lin((214, 204, 194))) * (0.9 + 0.1 * lum / max(1e-3, lum.mean()))
-    out = c * 0.25 + sclera * 0.75
-    band = yy < 0.16
-    fib = 0.75 + 0.25 * np.sin(xx * 2 * np.pi * 40) * np.sin(xx * 2 * np.pi * 17 + yy * 30)
-    t = np.clip(yy / 0.16, 0, 1)
-    iris = mt.to_srgb(mt.lin((74, 44, 26)) * (0.45 + 0.75 * np.sin(np.pi * t) ** 0.7)[..., None] * fib[..., None])
+    r = np.hypot(xx - 0.5, yy - 0.61)
+    # warm, slightly shadowed sclera: a pure white eyeball reads as a stare
+    sclera = mt.to_srgb(mt.lin((182, 166, 152)) * (0.78 + 0.22 * mt.ss(0.42, 0.2, r))[..., None]) \
+        * (0.95 + 0.05 * lum / max(1e-3, lum.mean()))
+    out = c * 0.08 + sclera * 0.92
+    # the iris strip (v < 0.225) runs from the limbus (v = 0) to the pupil edge
+    band = yy < 0.225
+    t = np.clip(yy / 0.225, 0, 1)
+    fib = 0.78 + 0.22 * np.sin(xx * 2 * np.pi * 43) * np.sin(xx * 2 * np.pi * 17 + yy * 40)
+    fib = fib * (0.9 + 0.1 * np.sin(xx * 2 * np.pi * 120))
+    level = 0.42 + 0.58 * mt.ss(0.0, 0.16, t) + 0.25 * np.exp(-((t - 0.62) / 0.08) ** 2)
+    level = level * mt.ss(0.9, 0.78, t) + 0.03
+    iris = mt.to_srgb(mt.lin((84, 50, 28)) * (level * fib)[..., None])
     out = np.where(band[..., None], iris, out)
-    r = np.minimum(np.hypot(xx - 0.5, yy - 0.61), np.hypot(xx - 0.479, yy - 0.508))
-    out = np.where((r < 0.115)[..., None] & ~band[..., None], 0.02, out)
+    out = np.where((r < 0.115)[..., None] & ~band[..., None], 0.015, out)
     return out
 
 
@@ -1411,7 +1545,7 @@ def tone_skin(c, mask):
     return mt.to_srgb(lin_ * k)
 
 
-def edit_face(c, hp):
+def edit_face(c, hp, ao=None):
     """Natural make-up for Mira: no bindi, toned-down lips, fuller brows, deeper skin, dark scalp paint."""
     P = hp[..., :3]
     have = hp[..., 3] > 0.5
@@ -1436,26 +1570,49 @@ def edit_face(c, hp):
     # lips: natural tone a little deeper than the skin instead of pink lipstick
     lips_soft = mt.blur(lips.astype(np.float32), 2)
     lm = lips > 0.5
-    lc = np.clip(lum[..., None] / max(1e-3, lum[lm].mean() if lm.any() else 1), 0.6, 1.3) * mt.to_srgb(mt.lin((132, 74, 66)))
+    lc = np.clip(lum[..., None] / max(1e-3, lum[lm].mean() if lm.any() else 1), 0.6, 1.3) * mt.to_srgb(mt.lin((136, 80, 68)))
     c = c + (lc - c) * np.clip(lips_soft * 1.3, 0, 1)[..., None] * 0.92
     # bindi: fill the dot with the surrounding skin
     bindi = have & (np.abs(x) < 0.008) & (z > 1.6) & (z < 1.645) & (y < -0.08) & (lum < 0.3)
     if bindi.any():
         ring = have & (np.abs(x) < 0.02) & (np.abs(z - 1.622) < 0.02) & (y < -0.08) & ~mt.blur(bindi.astype(np.float32), 3).astype(bool)
         c[mt.blur(bindi.astype(np.float32), 2) > 0.01] = c[ring].mean(0)
-    # brows: fuller, darker, slightly arched
+    # soften the source's heavy eyeliner and smoky lids: keep a thin lash line only
+    for sx in (-1, 1):
+        ex, ez = sx * 0.0305, 1.598
+        dx, dz = (x - ex) / 0.019, (z - ez) / 0.011
+        rr = np.sqrt(dx * dx + dz * dz)
+        region = have & (y < -0.055) & (rr < 1.4)
+        ring = mt.ss(1.4, 1.0, rr)
+        dark_ = np.clip((smean @ np.array([0.3, 0.59, 0.11], np.float32)) * 0.75 - lum, 0, 1)
+        lift = region * ring * mt.ss(0.0, 0.25, dark_) * 0.7
+        target = smean * 0.62
+        c = c + (target - c) * lift[..., None]
+    lum = c @ np.array([0.3, 0.59, 0.11], np.float32)
+    # brows: erase the source's painted band, then paint full, dark brows from short strokes
     ax = np.abs(x)
+    old = have & (y < -0.05) & (ax > 0.004) & (ax < 0.072) & (z > 1.598) & (z < 1.636)
+    oldm = mt.blur((old & (lum < (smean @ np.array([0.3, 0.59, 0.11], np.float32)) * 0.97)).astype(np.float32), 3)
+    c = c + (smean * mt.blur(noise[..., None], 2) * 0.97 - c) * (np.clip(oldm * 1.6, 0, 1) * mt.ss(1.6005, 1.6095, z))[..., None]
     t = np.clip((ax - 0.010) / 0.050, 0, 1)
-    zc = 1.6205 + 0.0055 * np.sin(np.pi * np.clip(t * 1.15, 0, 1)) - 0.004 * t
-    thick = 0.0042 * (1 - 0.6 * t) + 0.001
-    d = np.abs(z - zc)
+    zc = 1.6185 + 0.0055 * np.sin(np.pi * np.clip(t * 1.2, 0, 1)) - 0.0045 * t
+    thick = 0.0042 * (1 - 0.5 * t) + 0.0013
+    d = z - zc
     brow = have & (y < -0.055) & (ax > 0.008) & (ax < 0.064)
-    rnd = np.random.default_rng(9).random(z.shape).astype(np.float32)
-    strokes = 0.55 + 0.45 * mt.blur(rnd, 1)
-    bm = brow * mt.ss(thick, thick * 0.35, d) * strokes * mt.ss(0.008, 0.017, ax) * mt.ss(0.064, 0.05, ax)
-    bm = mt.blur(bm.astype(np.float32), 2)
-    k = np.clip(bm * 0.85, 0, 1)[..., None]
-    c = c * (1 - k * 0.72) + mt.to_srgb(mt.lin((34, 24, 19))) * k * 0.3
+    sel = brow
+    Pq = np.stack([ax[sel] * 140.0, (d[sel] + ax[sel] * 0.12) * 1500.0, np.zeros(sel.sum())], -1).astype(np.float32)
+    hairs = np.zeros(z.shape, np.float32)
+    hairs[sel] = mt.ss(0.3, 0.65, mt.fbm(Pq, (1.0, 1.0, 1.0), 2, 21))
+    shape = brow * mt.ss(thick, thick * 0.45, np.abs(d)) * mt.ss(0.008, 0.016, ax) * mt.ss(0.064, 0.052, ax)
+    bm = np.clip(shape * (0.55 + 0.6 * hairs), 0, 1)
+    bm = mt.blur(bm.astype(np.float32), 1)
+    k = np.clip(bm * 0.95, 0, 1)[..., None]
+    c = c * (1 - k) + mt.to_srgb(mt.lin((30, 21, 17))) * k
+    # ambient occlusion baked with the hair, lashes and eyes in place: depth in the sockets, under the nose
+    # and jaw, and a soft shadow along the hairline
+    if ao is not None:
+        aoc = np.clip(ao, 0, 1) ** 0.8
+        c = c * (0.5 + 0.5 * aoc)[..., None] * np.array([1.0, 0.96, 0.94], np.float32) ** (1 - aoc)[..., None]
     # painted scalp hair under the hair cap: near-black brown
     sc = mt.blur(scalp.astype(np.float32), 2)
     hairc = mt.to_srgb(mt.lin((36, 26, 20))) * (0.7 + 0.6 * (lum / max(1e-3, lum[scalp].mean() if scalp.any() else 1)))[..., None]
@@ -1497,19 +1654,25 @@ def hair_texture():
     rgba[:h, :, :3] = col
     rgba[:h, :, 3] = alpha
     height[:h] = bri
-    # card region: separate wisps with transparent gaps, tapering to tips at v -> 0
+    # card region: clumped locks with soft gaps between them, each strand ending at its own tip (v -> 0)
     w0, w1 = 0, S // 2
     hh = S // 2
     bri, idx = strands(w1 - w0, hh, seed=3, wave=3)
     r = np.random.default_rng(4)
-    keep = (r.random(w1 - w0) < 0.55).astype(np.float32)
-    keep = np.maximum(keep, np.roll(keep, 1))
+    cols = np.arange(w1 - w0)
+    clump = np.zeros(w1 - w0, np.float32)
+    for c0 in range(-8, w1 - w0, 14):
+        cw = r.uniform(6, 13)
+        cc = c0 + r.uniform(0, 8)
+        clump = np.maximum(clump, np.clip(1 - np.abs(cols - cc) / cw, 0, 1) ** 0.6)
+    keep = (clump * (0.75 + 0.25 * r.random(w1 - w0)) > 0.35).astype(np.float32)
+    keep = keep * (r.random(w1 - w0) > 0.12)
     v = np.linspace(0, 1, hh, dtype=np.float32)[:, None]
-    tip = 0.05 + 0.25 * r.random(w1 - w0).astype(np.float32)
+    tip = 0.04 + 0.3 * r.random(w1 - w0).astype(np.float32) * (1.2 - clump)
     a = keep[idx] * (v > tip[idx])
-    rgba[S // 2:, w0:w1, :3] = dark + (light - dark) * (bri[..., None] ** 1.5)
+    rgba[S // 2:, w0:w1, :3] = (dark + (light - dark) * (bri[..., None] ** 1.5)) * (0.7 + 0.3 * clump[idx][..., None])
     rgba[S // 2:, w0:w1, 3] = a
-    height[S // 2:, w0:w1] = bri
+    height[S // 2:, w0:w1] = bri * (0.5 + 0.5 * clump[idx])
     # braid lobes: opaque, darker in the crossings between lobes
     u0, u1 = S // 2, int(S * 0.875)
     bri, idx = strands(u1 - u0, S // 2, seed=5, wave=1)
@@ -1524,7 +1687,7 @@ def hair_texture():
     out = rgba.copy()
     out[..., :3] = mt.to_srgb(rgba[..., :3])
     save_img(out, paths['color'], alpha=True)
-    save_img(mt.height_to_normal(mt.blur(height, 1), 0.8), paths['normal'])
+    save_img(mt.height_to_normal(mt.blur(height, 1), 1.6), paths['normal'])
     return paths
 
 
@@ -1557,8 +1720,8 @@ def stage_materials(arm, dress, hair):
         gear=pbr_material('Gear', gp),
     )
     hb = mats['hair'].node_tree.nodes['Principled BSDF']
-    hb.inputs['Roughness'].default_value = 0.62
-    hb.inputs['Specular IOR Level'].default_value = 0.3
+    hb.inputs['Roughness'].default_value = 0.68
+    hb.inputs['Specular IOR Level'].default_value = 0.17
     for n in ('Head', 'Body', 'EyeL', 'EyeR', 'TeethLo', 'TeethUp'):
         set_material(D.objects[n], mats['skin'])
     lashes = D.objects['Lashes']
