@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Box3 } from "three";
+import { createVendorModels } from "../../src/districts/chowpatty-vendors.js";
 import {
   BOUNDS,
   GAPS,
   KERB_X,
+  MENU,
   SEA_Y,
   SPAWN,
   STEP,
@@ -13,6 +16,37 @@ import {
   layout,
   shoreX,
 } from "../../src/districts/chowpatty.js";
+
+test("each menu has its own display and repeated carts share buffers", () => {
+  const model = createVendorModels();
+  const kinds = MENU.map((item) => item[4]);
+  assert.equal(new Set(kinds).size, MENU.length);
+  for (const kind of [...kinds, "roaster"]) {
+    const first = model(kind),
+      second = model(kind);
+    assert.notEqual(first, second);
+    assert.ok(first.children.length > 0 && first.children.length <= 5, kind);
+    for (const [i, mesh] of first.children.entries()) {
+      assert.equal(mesh.geometry, second.children[i].geometry);
+      assert.ok(mesh.geometry.index.count > 0, kind);
+      for (const attr of Object.values(mesh.geometry.attributes))
+        assert.ok(attr.array.every(Number.isFinite), kind);
+    }
+    const { min, max } = new Box3().setFromObject(first);
+    if (kind === "roaster") {
+      assert.ok(
+        min.x >= -0.75 && max.x <= 0.75 && min.z >= -0.5 && max.z <= 0.5,
+      );
+      continue;
+    }
+    for (const stall of layout.stalls.filter((s) => kinds[s.menu] === kind)) {
+      assert.ok(Math.max(-min.x, max.x) < stall.W / 2, kind);
+      assert.equal(min.y < -1, stall.stockZ != null, kind);
+      if (stall.stockZ != null)
+        assert.equal(beachClear(-16.33, stall.stockZ, 0.1), false, kind);
+    }
+  }
+});
 
 test("openings meet the road promenade at y = 0.14", () => {
   for (const [a, b] of GAPS)

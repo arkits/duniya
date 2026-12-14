@@ -10,6 +10,7 @@
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
 import * as T from "three";
+import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
 import { deckHeight } from "./sealink.js";
 import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -79,17 +80,17 @@ export const MENU = [
   ["ICE GOLA", "बर्फ गोळा", "#2e8ee8", "#ffffff", "gola"],
   ["KULFI", "कुल्फी", "#e8f4ff", "#1b4d9e", "kulfi"],
   ["PANI PURI", "पाणी पुरी", "#f37021", "#fff6d0", "puri"],
-  ["SEV PURI", "शेव पुरी", "#ffd23f", "#1f6b2c", "bhel"],
+  ["SEV PURI", "शेव पुरी", "#ffd23f", "#1f6b2c", "sev"],
   ["VADA PAV", "वडा पाव", "#d9261c", "#ffe066", "vada"],
   ["BHUTTA", "भुट्टा", "#2f8f3a", "#ffe15c", "corn"],
-  ["FALOODA", "फालूदा", "#ff5fa2", "#ffffff", "gola"],
-  ["SANDWICH", "सँडविच", "#1d6fd6", "#ffe14a", "vada"],
+  ["FALOODA", "फालूदा", "#ff5fa2", "#ffffff", "falooda"],
+  ["SANDWICH", "सँडविच", "#1d6fd6", "#ffe14a", "sandwich"],
   ["CUTTING CHAI", "कटिंग चहा", "#7a3b16", "#ffd98a", "chai"],
-  ["MYSORE DOSA", "म्हैसूर डोसा", "#ffcf3d", "#8a1f11", "bhaji"],
-  ["RAGDA PATTICE", "रगडा पॅटिस", "#e0482a", "#fff2c4", "bhaji"],
+  ["MYSORE DOSA", "म्हैसूर डोसा", "#ffcf3d", "#8a1f11", "dosa"],
+  ["RAGDA PATTICE", "रगडा पॅटिस", "#e0482a", "#fff2c4", "ragda"],
   ["NARIYAL PANI", "नारळ पाणी", "#1f8a4c", "#fff7d6", "coco"],
-  ["MASALA PAAN", "मसाला पान", "#0f6e3a", "#ffd84a", "chai"],
-  ["FRESH JUICE", "ताजा ज्यूस", "#ff9f1c", "#2a1a6e", "gola"],
+  ["MASALA PAAN", "मसाला पान", "#0f6e3a", "#ffd84a", "paan"],
+  ["FRESH JUICE", "ताजा ज्यूस", "#ff9f1c", "#2a1a6e", "juice"],
 ];
 const TARPS = [
   0x1f5fb8, 0xe0532a, 0xf2b81f, 0x2c7bd4, 0xd23a2a, 0x1d8f74, 0xf07c1f,
@@ -146,6 +147,7 @@ function buildLayout() {
       const s = {
         z: z + W / 2,
         W,
+        reverse: Math.floor(menu / MENU.length) % 2 === 1,
         menu: menu++ % MENU.length,
         tarp: TARPS[Math.floor(rnd() * TARPS.length)],
         body: [0x2a62c4, 0xd8a21e, 0xc4362c, 0x2f8a52, 0xe8e2d0, 0x3a3f8f][
@@ -154,6 +156,14 @@ function buildLayout() {
         seed: rnd(),
       };
       L.stalls.push(s);
+      // Keep side stock out of the through lane, next to its own counter.
+      const stock = { falooda: -0.84, chai: -0.67, coco: 0.78 }[
+        MENU[s.menu][4]
+      ];
+      if (stock != null) {
+        s.stockZ = s.z + (s.reverse ? -stock : stock);
+        L.boxes.push([-16.75, -15.95, s.stockZ - 0.42, s.stockZ + 0.42]);
+      }
       L.boxes.push([-15.95, -14.25, s.z - W / 2 + 0.05, s.z + W / 2 - 0.05]);
       for (const side of [-1, 1]) {
         L.circles.push([-16.85, s.z + side * (W / 2 + 0.05), 0.09]);
@@ -518,7 +528,6 @@ export async function createChowpatty(scene) {
       depthWrite: false,
     }),
     bulb: new T.MeshBasicMaterial({ color: new T.Color(1, 1, 1) }),
-    ember: new T.MeshBasicMaterial({ color: new T.Color(0.76, 0.084, 0.012) }),
     rock: glowy(std({ map: grimeMap, color: 0x6d675f, roughness: 0.92 })),
     kerb: glowy(std({ normalMap: sandN, color: 0x9a958c, roughness: 0.8 })),
   };
@@ -1063,44 +1072,10 @@ export async function createChowpatty(scene) {
       for (const px of [28, CELL_W - 28])
         for (const py of [28, CELL_H - 28]) c.fillRect(px - 5, py - 5, 10, 10);
       const plates = !["arch", "warn", "guard", "wheel"].includes(kind);
-      // food plates either side
-      if (plates)
-        for (const px of [118, CELL_W - 118]) {
-          c.fillStyle = "#f6f1e4";
-          c.beginPath();
-          c.arc(px, CELL_H / 2, 78, 0, pi * 2);
-          c.fill();
-          c.strokeStyle = "#0003";
-          c.lineWidth = 4;
-          c.stroke();
-          const pal = {
-            bhaji: ["#c2361f", "#e2602b", "#f2b14a", "#7a2a12"],
-            bhel: ["#e8c26a", "#f2d38a", "#c74b2a", "#3a8a3a"],
-            gola: ["#e0204a", "#2a7de1", "#ff9f1c", "#ffffff"],
-            kulfi: ["#f7e7c4", "#e8c98a", "#7ac142", "#ffffff"],
-            puri: ["#d9a04a", "#f0c27a", "#6b8e23", "#a0522d"],
-            vada: ["#d48a2a", "#f2c96a", "#3a8a3a", "#c2361f"],
-            corn: ["#f2c230", "#e0a020", "#3a2a1a", "#d9411e"],
-            chai: ["#b9733a", "#e8c49a", "#7a3b16", "#2e7d32"],
-            coco: ["#3e8e41", "#9ccc65", "#f5f5dc", "#2e5e2e"],
-          }[kind];
-          for (let k = 0; k < 70; k++) {
-            const a = rr() * pi * 2,
-              d = Math.sqrt(rr()) * 58;
-            c.fillStyle = pal[k % 4];
-            c.beginPath();
-            c.ellipse(
-              px + Math.cos(a) * d,
-              CELL_H / 2 + Math.sin(a) * d,
-              5 + rr() * 11,
-              4 + rr() * 8,
-              rr() * 3,
-              0,
-              pi * 2,
-            );
-            c.fill();
-          }
-        }
+      if (plates && kind !== "bhaji") {
+        for (const px of [118, CELL_W - 118])
+          paintDish(c, kind, px, CELL_H / 2);
+      }
       if (kind === "bhaji") {
         const img = bhaji.image;
         for (const px of [118, CELL_W - 118]) {
@@ -1208,50 +1183,81 @@ export async function createChowpatty(scene) {
   })();
 
   // ------------------------------------------------------------ stalls
+  const model = createVendorModels(glowy);
+  const counters = [];
   const lightSpots = []; // candidates for the few real point lights
   for (const s of L.stalls) {
     const { z, W } = s;
     const y0 = plazaY(-15);
-    const [en, , bg, , kind] = MENU[s.menu];
+    const kind = MENU[s.menu][4];
     let sd = Math.floor(s.seed * 1e6) + 1;
     const r = () =>
       (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;
-    // wheels
-    for (const side of [-1, 1]) {
-      const wz = z + side * (W / 2 - 0.12);
-      put(
-        TORUS,
-        M.dark,
-        new V(-15.1, y0 + 0.33, wz),
-        0,
-        new V(0.66, 0.66, 1.6),
-        0x222222,
-      );
-      for (let k = 0; k < 6; k++)
+    const booth = s.seed > 0.5;
+    if (booth) {
+      box(-15.1, y0 + 0.307, z, 1.47, 0.551, W - 0.46, s.body, M.paint);
+      for (const side of [-1, 1]) {
+        box(
+          -15.1,
+          y0 + 0.065,
+          z + side * (W / 2 - 0.244),
+          1.52,
+          0.105,
+          0.087,
+          0x684634,
+          M.wood,
+        );
+        for (const h of [0.15, 0.493])
+          box(-15.842, y0 + h, z, 0.03, 0.04, W - 0.45, 0xdba245, M.paint);
+        box(
+          -15.86,
+          y0 + 0.317,
+          z + side * (W - 0.47) * 0.25,
+          0.026,
+          0.246,
+          (W - 0.68) / 2,
+          0x5e3a27,
+          M.wood,
+        );
+      }
+    } else {
+      // wheels
+      for (const side of [-1, 1]) {
+        const wz = z + side * (W / 2 - 0.12);
         put(
-          BOX,
+          TORUS,
           M.dark,
           new V(-15.1, y0 + 0.33, wz),
-          new T.Euler(0, 0, (k * pi) / 6),
-          new V(0.62, 0.018, 0.018),
-          0x444444,
-          false,
+          0,
+          new V(0.66, 0.66, 1.6),
+          0x222222,
         );
-      put(
-        CYL,
-        M.dark,
-        new V(-15.1, y0 + 0.33, wz),
-        new T.Euler(pi / 2, 0, 0),
-        new V(0.08, 0.12, 0.08),
+        for (let k = 0; k < 6; k++)
+          put(
+            BOX,
+            M.dark,
+            new V(-15.1, y0 + 0.33, wz),
+            new T.Euler(0, 0, (k * pi) / 6),
+            new V(0.62, 0.018, 0.018),
+            0x444444,
+            false,
+          );
+        put(
+          CYL,
+          M.dark,
+          new V(-15.1, y0 + 0.33, wz),
+          new T.Euler(pi / 2, 0, 0),
+          new V(0.08, 0.12, 0.08),
+          0x333333,
+        );
+      }
+      beam(
+        new V(-15.1, y0 + 0.33, z - W / 2 + 0.12),
+        new V(-15.1, y0 + 0.33, z + W / 2 - 0.12),
+        0.025,
         0x333333,
       );
     }
-    beam(
-      new V(-15.1, y0 + 0.33, z - W / 2 + 0.12),
-      new V(-15.1, y0 + 0.33, z + W / 2 - 0.12),
-      0.025,
-      0x333333,
-    );
     // cart body: chassis, painted box with panels, steel counter
     box(-15.1, y0 + 0.58, z, 1.62, 0.06, W - 0.3, 0x2a2a2a, M.dark);
     box(-15.1, y0 + 0.831, z, 1.5, 0.462, W - 0.4, s.body, M.paint, 0, RBOX);
@@ -1312,7 +1318,7 @@ export async function createChowpatty(scene) {
     sign(s.menu, new V(-16.94, y0 + 2.73, z), -pi / 2, bw, bh);
     sign(s.menu, new V(-16.86, y0 + 2.73, z), pi / 2, bw, bh);
     // bulbs on drop cords under the banner
-    const nb = 4;
+    const nb = s.seed < 0.33 ? 3 : s.seed < 0.7 ? 4 : 5;
     for (let k = 0; k < nb; k++) {
       const bz = z - W / 2 + 0.25 + (k * (W - 0.5)) / (nb - 1);
       const by = y0 + 2.2 - (k % 2) * 0.07;
@@ -1324,7 +1330,29 @@ export async function createChowpatty(scene) {
         M.dark,
         CYL6,
       );
-      bulb(new V(-16.7, by - 0.05, bz), 0xffd39b, 1.5, 0.055);
+      if (nb === 3) {
+        put(
+          CONE,
+          M.paint,
+          new V(-16.7, by + 0.044, bz),
+          0,
+          new V(0.31, 0.153, 0.31),
+          s.body,
+        );
+        put(
+          CYL,
+          M.steel,
+          new V(-16.7, by - 0.029, bz),
+          0,
+          new V(0.31, 0.012, 0.31),
+        );
+      }
+      bulb(
+        new V(-16.7, by - 0.05, bz),
+        nb === 4 ? 0xffebd4 : 0xffd39b,
+        1.5,
+        0.055,
+      );
     }
     beam(
       new V(-16.7, y0 + 2.42, z - W / 2),
@@ -1335,243 +1363,17 @@ export async function createChowpatty(scene) {
     );
     bulb(new V(-15.1, y0 + 2.7, z), 0xfff0d0, 1.3, 0.06);
     lightSpots.push(new V(-15.72, y0 + 2.13, z));
-    // goods on the counter by stall type
-    const top = y0 + 1.115;
-    const food = (x, zz, w, h, d, col, geo = SPH) =>
-      put(geo, M.food, new V(x, top + h / 2, zz), r() * 3, new V(w, h, d), col);
-    if (kind === "bhaji") {
-      put(
-        CYL,
-        M.dark,
-        new V(-15.35, top + 0.02, z - 0.2),
-        0,
-        new V(1.0, 0.04, 1.0),
-        0x1a1a1a,
-      );
-      put(
-        CYL,
-        M.food,
-        new V(-15.35, top + 0.045, z - 0.2),
-        0,
-        new V(0.82, 0.02, 0.82),
-        0xb8321a,
-      );
-      for (let k = 0; k < 10; k++)
-        food(
-          -14.7 + (k % 2) * 0.12,
-          z + 0.3 + (k >> 1) * 0.12,
-          0.11,
-          0.06,
-          0.11,
-          0xd99a4a,
-          RBOX,
-        );
-    } else if (kind === "bhel" || kind === "puri") {
-      for (let k = 0; k < 3; k++)
-        food(
-          -15.4 + k * 0.32,
-          z - 0.35,
-          0.3,
-          0.2,
-          0.3,
-          [0xe8c26a, 0xd9a04a, 0xf2d38a][k],
-        );
-      put(
-        BOX,
-        M.glass,
-        new V(-15.1, top + 0.22, z + 0.45),
-        0,
-        new V(0.7, 0.44, 0.8),
-      );
-      for (let k = 0; k < 14; k++)
-        food(
-          -15.3 + (k % 4) * 0.13,
-          z + 0.2 + (k >> 2) * 0.15,
-          0.09,
-          0.08,
-          0.09,
-          0xd9a04a,
-        );
-    } else if (kind === "gola" || kind === "kulfi") {
-      const cols = [0xd81b3a, 0x1e88e5, 0xff8f00, 0x43a047, 0xffeb3b, 0x8e24aa];
-      for (let k = 0; k < 6; k++)
-        put(
-          CYL,
-          M.glass,
-          new V(
-            -15.55 + (k % 3) * 0.16,
-            top + 0.16,
-            z - 0.5 + (k >> 1) * 0.0 + Math.floor(k / 3) * 0.16,
-          ),
-          0,
-          new V(0.1, 0.32, 0.1),
-        );
-      for (let k = 0; k < 6; k++)
-        put(
-          CYL,
-          M.food,
-          new V(
-            -15.55 + (k % 3) * 0.16,
-            top + 0.12,
-            z - 0.5 + Math.floor(k / 3) * 0.16,
-          ),
-          0,
-          new V(0.085, 0.22, 0.085),
-          cols[k],
-        );
-      put(
-        RBOX,
-        M.food,
-        new V(-15.0, top + 0.18, z + 0.4),
-        0,
-        new V(0.6, 0.36, 0.7),
-        kind === "kulfi" ? 0xd0342c : 0x9ad0ff,
-      );
-      food(-14.75, z - 0.1, 0.36, 0.28, 0.36, 0xeaf6ff);
-    } else if (kind === "corn" || kind === "coco") {
-      for (let k = 0; k < 18; k++)
-        food(
-          -15.5 + (k % 6) * 0.15,
-          z - 0.3 + Math.floor(k / 6) * 0.2,
-          kind === "corn" ? 0.08 : 0.2,
-          kind === "corn" ? 0.08 : 0.2,
-          kind === "corn" ? 0.24 : 0.22,
-          kind === "corn" ? 0xe9b52a : 0x4f8f2e,
-        );
-    } else {
-      put(
-        CYL,
-        M.steel,
-        new V(-15.4, top + 0.2, z - 0.3),
-        0,
-        new V(0.42, 0.4, 0.42),
-        0xd8dde0,
-      );
-      put(
-        CYL,
-        M.steel,
-        new V(-14.9, top + 0.14, z + 0.2),
-        0,
-        new V(0.34, 0.28, 0.34),
-        0xd8dde0,
-      );
-      for (let k = 0; k < 8; k++)
-        food(
-          -15.5 + (k % 4) * 0.12,
-          z + 0.45 + (k >> 2) * 0.14,
-          0.1,
-          0.1,
-          0.1,
-          0xd48a2a,
-        );
-    }
-    // Glass display case heaped with fried snacks, and a big steel patila
-    // simmering at the back of the counter: the two props every cart has.
-    if (kind !== "gola" && kind !== "kulfi" && kind !== "coco") {
-      const dz = z - W / 2 + 0.55;
-      put(
-        BOX,
-        M.glass,
-        new V(-15.55, top + 0.21, dz),
-        0,
-        new V(0.62, 0.42, 0.7),
-      );
-      box(-15.55, top + 0.425, dz, 0.64, 0.02, 0.72, 0xc9ccd0, M.steel);
-      const tone =
-        kind === "corn" ? 0xe9b52a : kind === "chai" ? 0xc98a3a : 0xe0a63a;
-      for (let lay = 0; lay < 3; lay++)
-        for (let i = 0; i < 9 - lay * 3; i++) {
-          const cols = 3 - lay;
-          put(
-            BULB,
-            M.food,
-            new V(
-              -15.72 + lay * 0.06 + (i % cols) * 0.13,
-              top + 0.06 + lay * 0.085,
-              dz - 0.2 + lay * 0.06 + Math.floor(i / cols) * 0.14,
-            ),
-            r() * 3,
-            new V(0.12, 0.09, 0.12),
-            [tone, shadeNum(tone, 0.85), shadeNum(tone, 1.1)][i % 3],
-          );
-        }
-      const px = -14.65,
-        pz = z + W / 2 - 0.45;
-      put(
-        CYL,
-        M.steel,
-        new V(px, top + 0.17, pz),
-        0,
-        new V(0.52, 0.34, 0.52),
-        0xd6d9dc,
-      );
-      put(
-        TORUS,
-        M.steel,
-        new V(px, top + 0.34, pz),
-        new T.Euler(pi / 2, 0, 0),
-        new V(0.54, 0.54, 0.6),
-        0xe6e8ea,
-      );
-      put(
-        CYL,
-        M.food,
-        new V(px, top + 0.3, pz),
-        0,
-        new V(0.48, 0.04, 0.48),
-        kind === "chai" ? 0xb5763a : 0xc0441c,
-      );
-      bulb(new V(px, top + 0.33, pz), 0xff9a50, 0.6, 0.0);
-    }
-    // pots and steel drum beside, stools in front, crate and bucket
-    put(
-      CYL,
-      M.steel,
-      new V(-14.55, y0 + 0.3, z + W / 2 + 0.35),
-      0,
-      new V(0.5, 0.6, 0.5),
-      0xd0d4d8,
-    );
-    put(
-      CYL,
-      M.plastic,
-      new V(-14.55, y0 + 0.17, z - W / 2 - 0.3),
-      0,
-      new V(0.34, 0.34, 0.34),
-      [0xd32f2f, 0x1565c0][s.menu % 2],
-    );
-    put(
-      BOX,
-      M.plastic,
-      new V(-14.2, y0 + 0.16, z - W / 2 - 0.25),
-      r(),
-      new V(0.5, 0.32, 0.36),
-      0x1e88c8,
-    );
-    if (s.menu % 3 === 0) {
-      put(
-        CYL,
-        M.paint,
-        new V(-13.7, y0 + 0.33, z + 0.4),
-        0,
-        new V(0.3, 0.6, 0.3),
-        0xc62828,
-      );
-      put(
-        SPH,
-        M.paint,
-        new V(-13.7, y0 + 0.63, z + 0.4),
-        0,
-        new V(0.3, 0.12, 0.3),
-        0xc62828,
-      );
-    }
-    for (let k = 0; k < 1; k++) {
-      const sx = -17.25 - r() * 0.5,
-        sz = z + (r() - 0.5) * W;
-      if (r() < 0.6) stool(sx, sz, r() < 0.5 ? 0x1565c0 : 0xc62828);
-    }
-    // Tins on the service ledge, condiments in glass jars, steel rims, and folded side awning.
+    const counter = model(kind);
+    counter.rotation.y = -pi / 2;
+    counter.scale.x = s.reverse ? -1 : 1;
+    counter.position.set(-15.1, y0 + 1.115, z);
+    root.add(counter);
+    counters.push(counter);
+    // Leave some counters clear for customers on foot.
+    const sx = -17.25 - r() * 0.5,
+      sz = z + (r() - 0.5) * W;
+    if (r() < 0.6) stool(sx, sz, r() < 0.5 ? 0x1565c0 : 0xc62828);
+    // Side rails and diagonal awning braces.
     for (const side of [-1, 1]) {
       const end = z + side * (W * 0.5 - 0.16);
       beam(
@@ -1604,101 +1406,22 @@ export async function createChowpatty(scene) {
     }
     for (const h of [2.42, 3.05])
       box(-16.98, y0 + h, z, 0.055, 0.033, W + 0.15, 0x654220, M.wood);
-    for (let i = 0; i < 7; i++) {
-      const zz = z + (i - 3) * 0.137,
-        h = 0.11 + 0.125 * r(),
-        x = -15.715;
-      put(
-        CYL,
-        M.food,
-        new V(x, top + h * 0.5, zz),
-        0,
-        new V(0.109, h, 0.109),
-        [0x934a19, 0xafa15c, 0xb0671f, 0xd4b772, 0xaf2821][i % 5],
-      );
-      put(
-        CYL,
-        M.steel,
-        new V(x, top + h, zz),
-        0,
-        new V(0.116, 0.027, 0.116),
-        0xc8b99f,
-      );
-      put(
-        CYL,
-        M.paint,
-        new V(x, top + h * 0.51, zz),
-        0,
-        new V(0.112, 0.06, 0.112),
-        i % 3 ? 0xf5e4bb : 0x9a4917,
-      );
-    }
-    for (let i = 0; i < 4; i++) {
-      const zz = z + 0.636 + 0.115 * i;
-      put(
-        CYL,
-        M.steel,
-        new V(-15.69, top + 0.074, zz),
-        0,
-        new V(0.09, 0.148, 0.09),
-        0xd6cec2,
-      );
-      put(
-        CYL,
-        M.dark,
-        new V(-15.69, top + 0.149, zz),
-        0,
-        new V(0.079, 0.003, 0.079),
-        0x362721,
-      );
-    }
-    const ax = -16.33,
-      az = z + W * 0.5 - 0.36;
-    box(ax, y0 + 0.155, az, 0.53, 0.31, 0.69, 0x285246, M.plastic);
-    for (const h of [0.02, 0.144, 0.3])
-      box(ax, y0 + h, az, 0.566, 0.035, 0.73, 0x599282, M.plastic);
-    for (let i = 0; i < 8; i++)
-      box(
-        ax - 0.27,
-        y0 + 0.15,
-        az + (i - 3.5) * 0.086,
-        0.018,
-        0.28,
-        0.021,
-        0x478478,
-        M.plastic,
-      );
-    for (let i = 0; i < 12; i++)
-      put(
-        BULB,
-        M.food,
-        new V(
-          ax + ((i % 3) - 1) * 0.15,
-          y0 + 0.31 + (i % 3) * 0.024,
-          az + (Math.floor(i / 3) - 1.5) * 0.15,
-        ),
-        0,
-        0.15,
-        i % 3 ? 0x8a953f : 0xdaa938,
-      );
-    // hanging goods from the front bar (packets / corn / bananas)
-    for (let k = 0; k < 4; k++) {
-      const hz = z + (k < 2 ? 1 : -1) * (W / 2 - 0.16 - (k % 2) * 0.14);
-      beam(
-        new V(-16.5, y0 + 3.0, hz),
-        new V(-16.5, y0 + 2.45, hz),
-        0.004,
-        0x111111,
-        M.dark,
-      );
-      put(
-        RBOX,
-        M.food,
-        new V(-16.5, y0 + 2.22 - 0.06 * (k % 2), hz),
-        r(),
-        new V(0.114, 0.425 + 0.12 * (k % 2), 0.08),
-        [0xf2c230, 0xe53935, 0x43a047, 0xfff176][Math.floor(r() * 4)],
-      );
+    if (s.seed > 0.58) {
+      // Marigold toran with alternating gold and orange flowers.
+      const count = Math.ceil(W / 0.073);
+      for (let i = 0; i <= count; i++) {
+        const t = i / count;
+        const y = y0 + 2.41 - 0.189 * Math.abs(Math.sin(3 * pi * t));
+        put(
+          BULB,
+          M.food,
+          new V(-16.93, y, z + W * (t - 0.5)),
+          r(),
+          new V(0.096, 0.101, 0.094),
+          i % 5 < 3 ? 0xffb20a : 0xef540b,
+          false,
+        );
+      }
     }
   }
   function stool(x, z, color) {
@@ -2516,45 +2239,11 @@ export async function createChowpatty(scene) {
   // ------------------------------------------------------------ bhutta roasters (glowing coals)
   for (const c of L.corn) {
     const gy = sandY(c.x, c.z);
-    put(
-      RBOX,
-      M.dark,
-      new V(c.x, gy + 0.55, c.z),
-      0,
-      new V(1.3, 0.14, 0.7),
-      0x3a3a3a,
-    );
-    for (const sx of [-0.55, 0.55])
-      for (const sz of [-0.28, 0.28])
-        beam(
-          new V(c.x + sx, gy - 0.1, c.z + sz),
-          new V(c.x + sx, gy + 0.5, c.z + sz),
-          0.025,
-          0x333333,
-        );
-    for (let k = 0; k < 18; k++)
-      put(
-        SPH,
-        M.ember,
-        new V(
-          c.x - 0.45 + (k % 6) * 0.18 + 0.041 * Math.sin(4 * k),
-          gy + 0.64,
-          c.z - 0.18 + Math.floor(k / 6) * 0.18,
-        ),
-        k,
-        new V(0.114, 0.04, 0.102),
-        k % 4 === 0 ? 0x282219 : 0xd8a668,
-        false,
-      );
-    for (let k = 0; k < 4; k++)
-      put(
-        SPH,
-        M.food,
-        new V(c.x - 0.3 + k * 0.2, gy + 0.72, c.z),
-        0,
-        new V(0.07, 0.07, 0.24),
-        0xe9b52a,
-      );
+    const brazier = model("roaster");
+    brazier.position.set(c.x, gy, c.z);
+    brazier.rotation.y = c.z > 160 ? pi : 0;
+    root.add(brazier);
+    lightSpots.push(new V(c.x, gy + 1.56, c.z));
     bulbs.push([c.x, gy + 0.75, c.z, 0, 0xff6a1a, 3.2]);
   }
 
@@ -3007,12 +2696,22 @@ export async function createChowpatty(scene) {
     );
   for (const s of L.stalls) {
     contact(-15.3, s.z, 3.64, s.W * 1.68);
-    contact(-16.33, s.z + s.W * 0.5 - 0.36, 1.43, 1.42);
+    if (s.stockZ != null) contact(-16.33, s.stockZ, 1.43, 1.42);
     for (const j of [-1, 1])
       contact(-16.85, s.z + j * (s.W * 0.5 + 0.05), 0.58, 0.59);
   }
   for (const { z } of L.bins) contact(-20.35, z, 1.35, 1.45);
   for (const { z } of L.benches) contact(-20.3, z, 1.54, 3.45);
+  for (const { x, z } of L.corn)
+    put(
+      PLANE,
+      shade,
+      new V(x, sandY(x, z) + 0.019, z),
+      new T.Euler(-pi / 2, 0, 0),
+      new V(2.25, 1.48, 1),
+      0xffffff,
+      false,
+    );
   // ------------------------------------------------------------ assemble batches
   for (const { geo, mat, items, shadow } of batches.values()) {
     const m = new T.InstancedMesh(geo, mat, items.length);
@@ -3136,6 +2835,8 @@ export async function createChowpatty(scene) {
       }
       glow.needsUpdate = true;
     }
+    for (const cart of counters)
+      cart.visible = cart.position.distanceToSquared(cam) < 55 * 55;
     // nearest light spots get the real point lights
     lightSpots.sort(
       (a, b) => a.distanceToSquared(cam) - b.distanceToSquared(cam),
