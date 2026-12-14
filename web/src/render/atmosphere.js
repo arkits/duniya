@@ -2,6 +2,8 @@
 // One sky model drives all four so the horizon, water reflections, fog and
 // building ambient agree. Colours below are linear unless marked sRGB.
 import * as T from "three";
+import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.js";
+import { armourWashGLSL } from "../districts/tetrapod.js";
 
 // Direction *towards* the sun: west of the avenue, ~35° up (mid
 // afternoon). Sun light position = player position + SUN_OFFSET.
@@ -144,6 +146,7 @@ void main(){
     fragmentShader: `uniform float time,shoreX;varying vec3 wPos;
 #include <fog_pars_fragment>
 ${SKY_GLSL}
+${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 s=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),s.x),mix(hash(i+vec2(0,1)),hash(i+1.),s.x),s.y);}
@@ -196,6 +199,12 @@ void main(){
   float wall=1.-smoothstep(0.,2.2,shoreX-wPos.x);
   float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
   col=mix(col,vec3(.75,.78,.78),wall*froth*.55);
+  // whitewater worked up among the causeway tetrapods, and the paler,
+  // aerated water just beyond it
+  float aw=armourWash(p+g*.5,time);
+  float near=(1.-smoothstep(${WALL_FACE + 2}.,${WALL_FACE + 11}.,abs(p.y)))*step(-${(-CAUSEWAYS[0][0]).toFixed(0)}.,p.x)*step(p.x,${CAUSEWAYS[0][1]});
+  col=mix(col,col*vec3(1.25,1.5,1.45)+vec3(.01,.025,.025),near*.6*(1.-F));
+  col=mix(col,vec3(.78,.81,.8)*(.6+.5*max(SUN.y,0.))*(1.-evening*.6),aw);
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

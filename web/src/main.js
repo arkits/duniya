@@ -2,6 +2,7 @@ import { mountRider } from "./player/rider.js";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
 import { createFilm } from "./render/film.js";
+import { resolveQuality } from "./render/post/pass.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
 import { createSeaLink } from "./districts/sealink.js";
 import { createGateway } from "./districts/gateway.js";
@@ -98,7 +99,11 @@ document.body.appendChild(renderer.domElement);
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(50, 1, 0.08, 2500);
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // Full 2x on retina-class screens: below that, cables, window grids and
+  // sign text crawl. ?quality=low keeps the cheaper 1.5x cap.
+  renderer.setPixelRatio(
+    Math.min(devicePixelRatio, resolveQuality() === "low" ? 1.5 : 2),
+  );
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();

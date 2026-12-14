@@ -22,6 +22,13 @@
 // Tower legs and pile caps straddle the deck out to |z| = 21 at x = TOWERS.
 import * as T from "three";
 import { createCableMesh } from "./sealink-cables.js";
+import { KERB_X, sandY } from "./chowpatty.js";
+import {
+  armourSlope,
+  createSpray,
+  tetrapodGeometry,
+  weatherTetrapods,
+} from "./tetrapod.js";
 
 export const SEA = -1.55;
 export const X0 = -8; // join with the city street (its west curb line)
@@ -52,6 +59,8 @@ export const LANES = Object.freeze([
 ]);
 export const SPAWN = Object.freeze({ x: -20, z: 6.25, yaw: Math.PI / 2 });
 
+/** Outer face of the causeway retaining walls, |z|. */
+export const WALL_FACE = 11;
 /** Road-surface height (m) of the centre line at x. Smooth (C1) everywhere. */
 export function deckHeight(x) {
   if (x >= RAMP0 || x <= DESC1) return 0;
@@ -61,6 +70,15 @@ export function deckHeight(x) {
     return H + CREST * Math.sin((Math.PI * (RAMP1 - x)) / (RAMP1 - DESC0)) ** 2;
   return (H * (1 + Math.cos((Math.PI * (DESC0 - x)) / (DESC0 - DESC1)))) / 2;
 }
+
+/**
+ * x spans [x0, x1] of the two causeways (deck below 3.4 m), whose walls carry
+ * tetrapod armour on both sides.
+ */
+export const CAUSEWAYS = Object.freeze([
+  Object.freeze([crossing(RAMP0, RAMP1, 3.4), SEAWALL_X]),
+  Object.freeze([PLAZA_X, crossing(DESC1, DESC0, 3.4)]),
+]);
 
 /** Road height at (x, z) on the deck or plaza, -Infinity off the structure. */
 export function seaLinkHeight(x, z) {
@@ -1242,9 +1260,10 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     rock: hazy(
       new T.MeshStandardMaterial({
         map: concreteTex,
-        roughness: 0.95,
-        color: 0xa3a098,
+        roughness: 0.92,
+        color: 0x96999a,
       }),
+      (sh) => weatherTetrapods(sh, SEA),
     ),
   };
 
@@ -1263,7 +1282,8 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     bld = new Batch(),
     land = new Batch(),
     fol = new Batch(),
-    rocks = [];
+    rocks = [],
+    armour = [];
   const r = mulberry(1977);
   const WHITE = [1, 1, 1],
     PALE = col(0xffffff),
@@ -1601,12 +1621,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       for (const z of [-3, 3])
         steel.box(x, top + 0.42, z, 0.8, 0.12, 0.8, DARK_STEEL);
     }
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 18; i++)
       rocks.push([
-        x + (r() - 0.5) * 9,
-        SEA - 0.2,
-        (r() - 0.5) * 14,
-        0.5 + r() * 0.6,
+        x + (r() - 0.5) * 10,
+        SEA - 0.35 + r() * 0.3,
+        (r() - 0.5) * 15,
+        0.55 + r() * 0.6,
       ]);
   }
 
@@ -1730,12 +1750,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
             6,
           );
         }
-    for (let i = 0; i < 40; i++)
+    for (let i = 0; i < 72; i++)
       rocks.push([
-        xt + (r() - 0.5) * 24,
-        SEA - 0.1,
-        (r() < 0.5 ? -1 : 1) * (14 + r() * 14),
-        0.7 + r() * 0.9,
+        xt + (r() - 0.5) * 26,
+        SEA - 0.4 + r() * 0.5,
+        (r() < 0.5 ? -1 : 1) * (13 + r() * 16),
+        0.7 + r() * 0.8,
       ]);
   }
 
@@ -1938,22 +1958,30 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     );
 
   // ---- Causeway rock armour ----
-  for (const [x0, x1] of [
-    [xa, SEAWALL_X - 0.5],
-    [PLAZA_X + 1, xb],
-  ])
-    for (let x = x0; x < x1; x += 1.7)
-      for (const s of [-1, 1])
-        for (const [z, y] of [
-          [12.0, SEA + 0.75],
-          [13.9, SEA + 0.05],
-        ])
-          rocks.push([
-            x + (r() - 0.5) * 1.1,
-            y + (r() - 0.5) * 0.3,
-            s * (z + (r() - 0.5) * 0.8),
-            0.8 + r() * 0.3,
-          ]);
+  // Tetrapods heaped in five staggered rows down to below low water. On the
+  // Chowpatty side the city end lies on the beach (and stops short of the
+  // promenade paving), so those rest on the sand.
+  const beach = (x, z) => (z > 0 && x > -92 ? sandY(x, z) : -Infinity),
+    spray = [];
+  for (const [x0, x1] of CAUSEWAYS)
+    for (const side of [-1, 1]) {
+      const end = side > 0 && x1 > KERB_X ? KERB_X - 0.6 : x1 - 0.5;
+      armour.push(
+        ...armourSlope({
+          x0: x0 + 0.5,
+          x1: end,
+          face: WALL_FACE,
+          side,
+          sea: SEA,
+          rnd: r,
+          ground: beach,
+        }),
+      );
+      for (let x = x0 + 1; x < end; x += 2.6) {
+        const z = side * (WALL_FACE + 3.3 + r() * 1.2);
+        if (beach(x, z) < SEA - 0.25) spray.push([x, SEA + 0.15, z, side]);
+      }
+    }
 
   // ---- Bandra shore: land, promenade, headland, skyline ----
   const SHORE = PLAZA_X - 1;
@@ -1989,14 +2017,15 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       steel.box(SHORE - 0.4, 0.6, s * (z + 1.25), 0.04, 0.04, 2.5, STEEL);
     }
   for (const s of [-1, 1])
-    for (let z = 11.5; z < 430; z += 2.2)
+    for (let z = 11.5; z < 430; z += 1.6)
       for (const [dx, y] of [
         [0.8, SEA + 0.8],
-        [2.6, SEA + 0.1],
+        [2.2, SEA + 0.2],
+        [3.6, SEA - 0.4],
       ])
         rocks.push([
           SHORE + dx + (r() - 0.5) * 1.2,
-          y,
+          y + (r() - 0.5) * 0.3,
           s * (z + (r() - 0.5) * 1.2),
           0.85 + r() * 0.3,
         ]);
@@ -2377,39 +2406,48 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   for (const p of beaconSpots)
     beacon.box(p.x, p.y, p.z, 0.45, 0.45, 0.45, WHITE);
   meshes.beacon = add(beacon, mats.beacon, { cast: false, receive: false });
+  // Concrete tetrapods, as armour the Mumbai sea faces: the causeway armour
+  // in full detail (in ~40 m chunks so it culls and casts shadows cheaply),
+  // pier and shore heaps seen from afar in a lighter cut.
   {
-    // Concrete tetrapods, as armour the Mumbai sea faces.
-    const tp = new Batch(),
-      o = new V();
-    for (const d of [
-      [1, 1, 1],
-      [1, -1, -1],
-      [-1, 1, -1],
-      [-1, -1, 1],
-    ])
-      tp.tube(o, new V(...d).normalize().multiplyScalar(1.15), 0.44, WHITE, 6, {
-        r2: 0.24,
-        uv: 2,
-        caps: "top",
-      });
-    const g = tp.geometry();
-    g.deleteAttribute("color");
-    const im = new T.InstancedMesh(g, mats.rock, rocks.length),
-      m = new T.Matrix4(),
+    const m = new T.Matrix4(),
       q = new T.Quaternion(),
       e = new T.Euler(),
-      c = new T.Color();
-    rocks.forEach(([x, y, z, s], i) => {
-      q.setFromEuler(e.set(r() * 3, r() * 3, r() * 3));
-      m.compose(new V(x, y, z), q, new V(s, s, s));
-      im.setMatrixAt(i, m);
-      const v = 0.7 + r() * 0.45;
-      im.setColorAt(i, c.setRGB(v, v * 0.98, v * 0.94));
-    });
-    im.receiveShadow = true;
-    im.computeBoundingSphere();
-    group.add(im);
-    meshes.rocks = im;
+      c = new T.Color(),
+      p = new V(),
+      k = new V();
+    const instanced = (geometry, list, cast) => {
+      const im = new T.InstancedMesh(geometry, mats.rock, list.length);
+      list.forEach(([x, y, z, s], i) => {
+        q.setFromEuler(e.set(r() * 6.28, r() * 6.28, r() * 6.28));
+        im.setMatrixAt(i, m.compose(p.set(x, y, z), q, k.set(s, s, s)));
+        const v = 0.78 + r() * 0.34,
+          t = r() * 0.05;
+        im.setColorAt(i, c.setRGB(v * (1 + t), v, v * (0.97 - t)));
+      });
+      im.castShadow = cast;
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      group.add(im);
+      return im;
+    };
+    const chunks = new Map();
+    for (const a of armour) {
+      const key = Math.floor(a[0] / 40) * 2 + (a[2] > 0 ? 1 : 0);
+      if (!chunks.has(key)) chunks.set(key, []);
+      chunks.get(key).push(a);
+    }
+    const fine = tetrapodGeometry();
+    meshes.armour = [...chunks.values()].map((list) =>
+      instanced(fine, list, true),
+    );
+    meshes.rocks = instanced(
+      tetrapodGeometry({ sides: 7, fine: false }),
+      rocks,
+      false,
+    );
+    meshes.spray = createSpray(spray);
+    group.add(meshes.spray);
   }
   group.traverse((o) => {
     o.matrixAutoUpdate = false;
@@ -2425,6 +2463,7 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       const ph = (time * (40 / 60)) % 1;
       mats.beacon.emissiveIntensity =
         ph < 0.35 ? 4 * Math.sin((ph / 0.35) * Math.PI) + 0.15 : 0.15;
+      meshes.spray.material.uniforms.time.value = time;
     },
     spawn: { ...SPAWN },
     lanes: LANES,

@@ -12,7 +12,8 @@
 import * as T from "three";
 import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
-import { deckHeight } from "./sealink.js";
+import { CAUSEWAYS, WALL_FACE, deckHeight } from "./sealink.js";
+import { armourWashGLSL } from "./tetrapod.js";
 import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -27,6 +28,9 @@ export const WALL_X = -13.31; // beach-side face of the existing seawall
 export const KERB_X = -21.15; // seaward edge of the paved stall promenade
 export const STEP = 0.28; // tallest kerb a walker may step down/up
 export const WADE = 0.45; // deepest water a walker may stand in
+// The sea link's tetrapod armour heaps onto the sand at the beach's south end
+// (wall face at z = 11, toe ~5 m out); walkers stop at its foot.
+export const ARMOUR_Z = 16.2;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, v) => {
@@ -320,6 +324,7 @@ function clearWith(L, x, z, r) {
   const inGap = GAPS.some(([a, b]) => z - r >= a && z + r <= b);
   if (x + r > WALL_X && !inGap) return false;
   if (x > -12.7) return true; // road side of an opening: world.js owns it
+  if (z - r < ARMOUR_Z && x < KERB_X) return false;
   if (sandY(x, z) < SEA_Y - WADE && x < KERB_X) return false;
   if (Math.abs(x - KERB_X) < r + 0.12 && kerbDrop(z) > STEP) return false;
   for (const [cx, cz, cr] of L.circles) {
@@ -945,6 +950,9 @@ export async function createChowpatty(scene) {
     metalness: 0,
     transparent: true,
     depthWrite: false,
+    // The open sea tints its sky reflection down; match it so the surf
+    // band doesn't read as a pale sheet laid over the water.
+    envMapIntensity: 0.62,
   });
   {
     const nz = 320,
@@ -978,7 +986,7 @@ export async function createChowpatty(scene) {
         }
         float runup(float z,float t){return ${SEA_Y.toFixed(2)}+.12+.115*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12);}
         float surfY(float o,float z,float t){
-          float sea=${SEA_Y.toFixed(2)}+.02+swell(o,z,t)*.26+.03*sin(o*1.7+z*.6+t*1.4);
+          float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.26+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
           return mix(sea,runup(z,t),smoothstep(-2.5,.5,o));
         }\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader
@@ -1002,8 +1010,8 @@ export async function createChowpatty(scene) {
         float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
-        float lace(vec2 p){return n2(p)*.55+n2(p*2.3+7.)*.3+n2(p*5.1)*.15;}\n` +
-        shader.fragmentShader;
+        float lace(vec2 p){return n2(p)*.55+n2(p*2.3+7.)*.3+n2(p*5.1)*.15;}
+        ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}\n` + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -1011,15 +1019,27 @@ export async function createChowpatty(scene) {
           float depth=vDepth+.063*(lace(vW.xz*1.38+time*.29)-.5); float cover=smoothstep(-.008,.024,depth);
           vec2 fp=vW.xz*vec2(1.3,.55)+vec2(time*.06,0.);
           float l=lace(fp*2.2+lace(fp)*.8-vec2(.48*time,0.));
+          // bubble lattice: foam is cells of air, not streaks
+          vec2 bp=vW.xz*vec2(3.6,2.4)+vec2(-time*.35,0.)+l*1.6;
+          float cells=awCells(bp),fine=awCells(bp*2.7+3.1);
           float edge=(1.-smoothstep(.0,.105,depth))*cover;
           float crest=smoothstep(.22,.87,vCrest)*smoothstep(.33,.64,l);
-          float trail=smoothstep(.15,.55,vCrest)*smoothstep(.58,.74,l)*.8;
-          float foam=clamp(max(edge*smoothstep(.3,.6,l)*1.4,max(crest,trail)),0.,1.);
+          float trail=smoothstep(.15,.55,vCrest)*smoothstep(.5,.74,l)*mix(.35,1.,cells);
+          float sheet=crest*mix(.72,1.,fine);
+          float foam=clamp(max(edge*smoothstep(.3,.6,l)*1.4,max(sheet,trail)),0.,1.);
+          // receding swash leaves a lace of bubbles on the shallows
+          foam=max(foam,(1.-smoothstep(.0,.3,depth))*cover*cells*smoothstep(.45,.7,l)*.55);
           foam*=smoothstep(-21.,-14.,vOff);
+          foam=max(foam,armourWash(vW.xz,time)*cover);
           float shallow=1.-smoothstep(0.,.9,vDepth);
-          diffuseColor.rgb=mix(vec3(.10,.24,.25),vec3(.38,.46,.40),shallow);
+          // sunlit turquoise over the sand, deepening offshore; suspended sand
+          // browns the water where the waves stir the bed
+          vec3 deepC=vec3(.05,.16,.18),midC=vec3(.12,.30,.29),sandC=vec3(.36,.42,.33);
+          diffuseColor.rgb=mix(deepC,midC,smoothstep(1.6,.5,vDepth));
+          diffuseColor.rgb=mix(diffuseColor.rgb,sandC,shallow*shallow);
+          diffuseColor.rgb*=1.+.18*(l-.5);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
-          diffuseColor.a=cover*mix(mix(.55,.92,smoothstep(.0,1.2,vDepth))*smoothstep(-22.,-15.,vOff),1.,foam);
+          diffuseColor.a=cover*mix(mix(.42,.9,smoothstep(.0,1.2,vDepth))*smoothstep(-22.,-15.,vOff),1.,foam);
           `,
         )
         .replace(
