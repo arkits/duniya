@@ -62,7 +62,8 @@ test("wall impacts accumulate up to 100 percent and don't disable reverse", () =
   const car = sedan();
   drive(car, 15, 0.05, new Set(), (_, p) => p.z > -0.2);
   assert.ok(car.userData.damage > 0);
-  damageVehicle(car, 45, 0, 1);
+  // From behind: the body is written off but the engine (in the nose) runs.
+  damageVehicle(car, 45, 0, -1);
   assert.equal(car.userData.damage, 1);
   assert.ok(drive(car, 0, 0.1, new Set(["KeyS"]), () => true) < 0);
 });

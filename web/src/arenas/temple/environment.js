@@ -16,7 +16,7 @@ import {
   roots,
   rng,
 } from "./layout.js";
-import { stoneTextures, carvingTextures } from "./textures.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 /** World-scaled box projection UVs (one tile per `scale` metres). */
 function boxUV(geo, scale) {
@@ -49,7 +49,7 @@ function merge(list) {
 }
 
 function box(w, h, d, x, y, z, ry = 0) {
-  const g = new T.BoxGeometry(w, h, d);
+  const g = new RoundedBoxGeometry(w, h, d, 1, Math.min(0.045, h * 0.19));
   if (ry) g.rotateY(ry);
   return g.translate(x, y, z);
 }
@@ -125,32 +125,25 @@ function relief(scale, x, y, z, ry) {
   return g;
 }
 
-export async function buildHall() {
+export async function buildHall(maps) {
   const group = new T.Group();
   group.name = "temple-hall";
-  const stoneTex = stoneTextures(512, 11);
-  const wallTex = stoneTextures(512, 23, {
-    base: [0.33, 0.3, 0.27],
-    dark: [0.13, 0.11, 0.09],
-    moss: 0.55,
-    bump: 9,
-  });
-  const carveTex = carvingTextures(512);
   const stone = new T.MeshStandardMaterial({
-    ...stoneTex,
-    color: 0xc4bab0,
-    normalScale: new T.Vector2(1.1, 1.1),
+    map: maps.stone,
+    bumpMap: maps.stone,
+    bumpScale: 0.026,
+    roughness: 0.84,
+    color: 0xd5cec9,
   });
-  const rock = new T.MeshStandardMaterial({
-    ...wallTex,
-    color: 0xcfc2b4,
-    normalScale: new T.Vector2(1.4, 1.4),
-  });
+  const rock = stone.clone();
+  rock.color.set(0x9d9386);
+  rock.bumpScale = 0.05;
   const carved = new T.MeshStandardMaterial({
-    ...carveTex,
-    roughness: 0.86,
-    color: 0xe0d0c0,
-    normalScale: new T.Vector2(1.6, 1.6),
+    map: maps.relief,
+    bumpMap: maps.relief,
+    bumpScale: 0.026,
+    roughness: 0.78,
+    color: 0xc8c2bb,
   });
   const dark = new T.MeshStandardMaterial({ color: 0x0c0907, roughness: 1 });
   const iron = new T.MeshStandardMaterial({
@@ -159,7 +152,8 @@ export async function buildHall() {
     metalness: 0.85,
   });
   const wood = new T.MeshStandardMaterial({ color: 0x2c1e15, roughness: 0.92 });
-  const S = [], // stone pieces (box-projected)
+  const fluted = [],
+    S = [], // stone pieces (box-projected)
     R = [], // rough rock
     C = [], // carved panels (own UVs)
     D = [], // dark recesses
@@ -199,7 +193,62 @@ export async function buildHall() {
       S.push(box(1.55, 0.25, 1.55, px, 1.02, pz));
       S.push(box(1.3, 1.62, 1.3, px, 1.95, pz));
       S.push(box(1.46, 0.36, 1.46, px, 2.94, pz));
-      S.push(box(1.22, 1.92, 1.22, px, 4.08, pz));
+      // Turned lotus capitals over a fluted neck, between the square
+      // plinth and the corbel supporting the roof beam.
+      const profile = [
+        [0.74, 3.1],
+        [0.74, 3.18],
+        [0.65, 3.21],
+        [0.6, 3.26],
+        [0.57, 3.32],
+        [0.54, 3.39],
+        [0.54, 4.26],
+        [0.59, 4.34],
+        [0.61, 4.6],
+        [0.69, 4.68],
+        [0.69, 4.76],
+        [0.61, 4.81],
+        [0.7, 4.9],
+        [0.7, 5.05],
+      ];
+      const column = new T.LatheGeometry(
+        profile.map(([r, h]) => new T.Vector2(r, h)),
+        72,
+      );
+      const pos = column.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i),
+          theta = Math.atan2(pos.getX(i), pos.getZ(i));
+        const r = y > 3.36 && y < 4.66 ? 1 + 0.033 * Math.cos(theta * 18) : 1;
+        pos.setXYZ(i, pos.getX(i) * r, y, pos.getZ(i) * r);
+      }
+      column.computeVertexNormals();
+      fluted.push(column.translate(px, 0, pz));
+      for (const [y, r] of [
+        [1.17, 0.718],
+        [2.72, 0.708],
+        [3.24, 0.67],
+        [4.36, 0.6],
+        [4.67, 0.685],
+        [4.79, 0.676],
+        [4.96, 0.705],
+      ]) {
+        fluted.push(
+          new T.TorusGeometry(r, 0.047, 8, 36)
+            .rotateX(Math.PI / 2)
+            .translate(px, y, pz),
+        );
+      }
+      for (const [y, r, h] of [
+        [0.61, 1.86, 0.21],
+        [0.9, 1.72, 0.085],
+        [1.14, 1.57, 0.086],
+        [2.75, 1.43, 0.105],
+        [3.14, 1.5, 0.08],
+        [5.33, 1.67, 0.08],
+        [5.67, 1.84, 0.16],
+      ])
+        S.push(box(r, h, r, px, y, pz));
       S.push(box(1.42, 0.26, 1.42, px, 5.16, pz));
       S.push(box(1.62, 0.34, 1.62, px, 5.46, pz));
       S.push(box(2.3, 0.42, 1.0, px, 5.84, pz));
@@ -208,8 +257,16 @@ export async function buildHall() {
         const ry = (k * Math.PI) / 2,
           ox = Math.sin(ry),
           oz = Math.cos(ry);
-        panel(1.12, 1.42, px + ox * 0.652, 1.95, pz + oz * 0.652, ry);
-        panel(1.04, 1.68, px + ox * 0.612, 4.08, pz + oz * 0.612, ry);
+        panel(1.03, 1.035, px + ox * 0.658, 2.03, pz + oz * 0.658, ry);
+        for (const a of [-0.48, -0.16, 0.16, 0.48])
+          panel(
+            0.31,
+            0.31,
+            px + ox * 0.738 + oz * a,
+            2.94,
+            pz + oz * 0.738 - ox * a,
+            ry,
+          );
       }
       // Cross beam to the side wall.
       const wx = (hw - PILLAR.x) / 2 + PILLAR.x;
@@ -239,8 +296,8 @@ export async function buildHall() {
 
   // Nave vault: rough rock arching from the beams.
   {
-    const w = PILLAR.x * 2 - 1.0;
-    const g = rockPlane(w, len, 1.3, 0.55, 77, (g) => g);
+    const w = PILLAR.x * 2 + 0.6;
+    const g = rockPlane(w, len, 2.4, 0.32, 77, (g) => g);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
@@ -249,15 +306,33 @@ export async function buildHall() {
       const arch = Math.cos(((x / (w / 2)) * Math.PI) / 2);
       p.setXYZ(i, x, 8.0 + (HALL.naveCeiling - 8.0) * arch - d, -z + midZ);
     }
-    // Opening above the skylight shaft.
-    g.computeVertexNormals();
-    g.scale(1, 1, 1);
     // Flip winding so the surface faces down.
     const idx = g.index.array;
     for (let i = 0; i < idx.length; i += 3)
       [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+    // Remove the vault faces over the shaft instead of intersecting
+    // a luminous disc with the irregular stone.
+    const solid = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      const j = idx[i];
+      if (
+        Math.hypot(p.getX(j) - SKYLIGHT.x, p.getZ(j) - SKYLIGHT.z) >
+        SKYLIGHT.radius * 0.62
+      )
+        solid.push(j, idx[i + 1], idx[i + 2]);
+    }
+    g.setIndex(solid);
     g.computeVertexNormals();
     R.push(g);
+    const rockRand = rng(956);
+    for (let i = 0; i < 110; i++) {
+      const side = i % 2 ? 1 : -1;
+      const x = side * (3.7 + rockRand() * 2.4),
+        z = back + rockRand() * len;
+      const shard = new T.DodecahedronGeometry(0.38 + rockRand() * 0.7);
+      shard.scale(1.35, 0.84, 1.4).rotateY(rockRand() * 3);
+      R.push(shard.translate(x, 10.56 - 0.39 * Math.abs(x), z));
+    }
   }
 
   // End walls.
@@ -337,8 +412,57 @@ export async function buildHall() {
     C.push(new T.PlaneGeometry(w - 1, 0.6).translate(0, h + 0.4, z + 1.31));
   }
 
+  // Broken lip around the opening, with smaller fragments hanging below
+  // the rim. The daylight behind them is softened by the shaft.
+  const rift = rng(460);
+  for (let i = 0; i < 38; i++) {
+    const a = i * 2.4;
+    const r = 1.42 + rift() * 0.85;
+    R.push(
+      new T.DodecahedronGeometry(0.27 + rift() * 0.45)
+        .scale(1.3, 0.87, 1.14)
+        .rotateY(a)
+        .translate(
+          SKYLIGHT.x + r * Math.sin(a),
+          HALL.naveCeiling - 0.41 - rift() * 0.36,
+          SKYLIGHT.z + r * Math.cos(a),
+        ),
+    );
+  }
+  // Forked rootlets hang down over the corbels. Keep the narrow ends
+  // irregular and taper each branch to avoid a row of hanging rods.
+  for (const sx of [-1, 1])
+    for (const z of [-4.7, -11.8, -17.4]) {
+      const x = sx * (4.3 + rift() * 0.5);
+      const length = 3.9 + rift() * 0.97;
+      for (let k = 0; k < 7; k++) {
+        const drift = (rift() - 0.5) * 1.45,
+          depth = rift() - 0.5;
+        const points = Array.from({ length: 12 }, (_, i) => {
+          const t = i / 11;
+          return new T.Vector3(
+            x + 0.14 * Math.sin(t * 11) + drift * t * t + 0.12 * (rift() - 0.5),
+            9.44 - t * (length - k * 0.14),
+            z + depth * t + 0.16 * Math.cos(t * 8 + k),
+          );
+        });
+        const curve = new T.CatmullRomCurve3(points);
+        const branch = new T.TubeGeometry(curve, 28, 0.04, 5, false);
+        const pos = branch.attributes.position;
+        const point = new T.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          const t = Math.floor(i / 6) / 28;
+          point
+            .fromBufferAttribute(pos, i)
+            .lerp(curve.getPointAt(t), 0.02 + 0.95 * t);
+          pos.setXYZ(i, point.x, point.y, point.z);
+        }
+        W.push(branch);
+      }
+    }
   // Hanging roots.
-  for (const r of roots()) {
+  for (const r of roots(57)) {
+    if (Math.abs(r.x) < 2.3) continue;
     for (let k = 0; k < r.strands; k++) {
       const pts = [];
       for (let i = 0; i <= 6; i++) {
@@ -346,7 +470,7 @@ export async function buildHall() {
         pts.push(
           new T.Vector3(
             r.x + Math.sin(r.sway + t * 3 + k) * 0.25 * t + k * 0.12,
-            r.top - r.length * t,
+            r.top + 2.08 - (r.length + 2.08) * t,
             r.z + Math.cos(r.sway * 1.7 + t * 2.4) * 0.2 * t + k * 0.08,
           ),
         );
@@ -354,14 +478,53 @@ export async function buildHall() {
       W.push(
         new T.TubeGeometry(
           new T.CatmullRomCurve3(pts),
-          10,
-          0.035 + 0.02 * ((k + 1) % 2),
+          22,
+          0.013 + 0.011 * ((k + 1) % 2),
           5,
           false,
         ),
       );
     }
   }
+
+  // Fractured risers and washed-up blocks along the sides of the pool.
+  const chip = rng(778);
+  for (const side of [-1, 1])
+    for (let k = 0; k < 3; k++) {
+      for (let z = back; z < front;) {
+        const len = Math.min(front - z, 1 + 2 * chip());
+        const h = (k + 2) * HALL.stepRise;
+        S.push(
+          box(
+            0.62,
+            h * 0.29,
+            len - 0.018,
+            side * (HALL.basinHalf + 0.836 + k * 0.55),
+            h * 0.863,
+            z + len / 2,
+            (chip() - 0.5) * 0.03,
+          ),
+        );
+        z += len;
+      }
+    }
+  for (const sx of [-1, 1])
+    for (const pz of PILLAR.zs) {
+      for (let i = 0; i < 12; i++) {
+        const a = chip() * 6.28;
+        const stone = new T.DodecahedronGeometry(0.04 + chip() * 0.19);
+        S.push(
+          stone
+            .scale(1, 0.74, 1.4)
+            .rotateY(a)
+            .translate(
+              sx * PILLAR.x + Math.sin(a) * 1.08,
+              HALL.water - 0.04,
+              pz + Math.cos(a) * 1.08,
+            ),
+        );
+      }
+    }
 
   // Rubble along the water's edge and the platforms.
   {
@@ -380,6 +543,23 @@ export async function buildHall() {
 
   // Torches: iron bracket and cup.
   for (const t of TORCHES) {
+    for (const dy of [-0.06, 0.071, 0.123]) {
+      I.push(
+        new T.TorusGeometry(0.132 + dy * 0.18, 0.012, 6, 14)
+          .rotateX(Math.PI / 2)
+          .translate(t.x + t.side * 0.2, t.y + dy, t.z),
+      );
+    }
+    for (let j = 0; j < 6; j++) {
+      const angle = (j * Math.PI) / 3;
+      I.push(
+        new T.CylinderGeometry(0.013, 0.011, 0.23, 6).translate(
+          t.x + t.side * 0.2 + 0.122 * Math.sin(angle),
+          t.y + 0.052,
+          t.z + 0.122 * Math.cos(angle),
+        ),
+      );
+    }
     I.push(
       new T.CylinderGeometry(0.03, 0.03, 0.55)
         .rotateZ(Math.PI / 2 - t.side * 0.5)
@@ -435,7 +615,8 @@ export async function buildHall() {
     group.add(m);
     return m;
   };
-  add(S, stone, 2.2);
+  add(S, stone, 1.75);
+  add(fluted, stone, 0);
   add(R, rock, 3.2, false);
   add(C, carved, 0);
   add(D, dark, 0, false);
@@ -444,11 +625,11 @@ export async function buildHall() {
 
   // Skylight: a bright rough opening in the vault.
   const sky = new T.Mesh(
-    new T.CircleGeometry(SKYLIGHT.radius, 24),
-    new T.MeshBasicMaterial({ color: new T.Color(2.2, 2.0, 1.7) }),
+    new T.CircleGeometry(SKYLIGHT.radius * 1.9, 32),
+    new T.MeshBasicMaterial({ color: new T.Color(0.55, 0.54, 0.485) }),
   );
   sky.rotation.x = Math.PI / 2;
-  sky.position.set(SKYLIGHT.x, HALL.naveCeiling - 0.3, SKYLIGHT.z);
+  sky.position.set(SKYLIGHT.x, HALL.naveCeiling + 0.45, SKYLIGHT.z);
   group.add(sky);
 
   return {

@@ -113,7 +113,10 @@ test("both props are batched and sample all four atlas swatches without bleeding
     assert.equal(root.children.filter((o) => o.isMesh).length, 3);
     assert.ok(tip.position.z < 0);
     for (const o of root.children) {
-      if (o.material?.map !== atlas) continue;
+      if (!o.isMesh) continue;
+      assert.ok(o.material.isMeshStandardMaterial);
+      assert.equal(o.material.map, atlas);
+      assert.equal(o.material.emissive.getHex(), 0);
       const uv = o.geometry.attributes.uv;
       for (let i = 0; i < uv.count; i++) {
         const u = uv.getX(i),

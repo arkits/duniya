@@ -241,8 +241,7 @@ export function createChaseCamera(
       ? liftTarget
       : damp(lift, liftTarget, liftTarget > lift ? 9 : 4, dt);
     if (!fresh && blockedAt(next)) {
-      if (next < lift && !blockedAt(lift))
-        next = lift; // hold until the way down is clear
+      if (next < lift && !blockedAt(lift)) next = lift; // hold until the way down is clear
       else {
         // Swing up over the vehicle rather than pulling in; if nothing fully
         // clears it, take the angle that leaves the longest boom.

@@ -549,6 +549,8 @@ export function createTraffic(vehicle, options = {}) {
   }
 
   function drive(car, dt) {
+    // A burning car is abandoned where it stands.
+    if (car.root.userData.fire && !car.knocked) car.wreck = true;
     if (car.knocked || car.wreck) {
       // The contact solver owns the body; a wreck just sits there.
       car.v = 0;

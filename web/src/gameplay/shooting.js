@@ -10,7 +10,7 @@ export const loadout = {
     speed: 118,
     spread: 0.0025,
     kick: 1,
-    color: 0xffb34a,
+    color: 0xffc47b,
   },
   smg: {
     name: "Vaayu",
@@ -20,7 +20,7 @@ export const loadout = {
     speed: 97,
     spread: 0.009,
     kick: 0.55,
-    color: 0x56ffe2,
+    color: 0xffb666,
   },
 };
 

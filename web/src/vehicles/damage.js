@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 } from "three";
 import { unroll } from "../physics/rollover.js";
 import { clearPanels, wearPanels } from "./panels.js";
+import { checkIgnition, clearFire } from "./fire.js";
 
 // Vehicle damage: dented geometry plus a per-part condition model.
 //
@@ -44,6 +45,7 @@ export function repair(root) {
     }
   originals.delete(root);
   clearPanels(root);
+  clearFire(root);
   unroll(root);
   delete root.userData.damage;
   delete root.userData.parts;
@@ -142,7 +144,10 @@ function wearParts(root, amount, x, z) {
     : data.auto || (data.half ?? 1.19) < 0.9
       ? w.rear / sum
       : w.front / sum;
-  parts.engine = clamp01(parts.engine + 1.5 * amount * engineShare);
+  const engine = parts.engine + 1.5 * amount * engineShare;
+  parts.engine = clamp01(engine);
+  // Punishment past a dead engine: what sets it alight (fire.js).
+  if (engine > 1) parts.overkill = (parts.overkill ?? 0) + engine - 1;
   for (const wheel of parts.wheels) {
     const d = ((x - wheel.x) ** 2 + (z - wheel.z) ** 2) / 0.95 ** 2;
     if (d < 1) wheel.damage = clamp01(wheel.damage + 2.6 * amount * (1 - d));
@@ -172,6 +177,8 @@ export function condition(root) {
     const d = data?.damage ?? 0;
     return d ? { ...HEALTHY, power: 1 - 0.68 * d, top: 1 - 0.51 * d } : HEALTHY;
   }
+  // A burning engine is dead; the car only rolls.
+  if (data.fire) return { ...HEALTHY, power: 0, top: 0.01, grip: 0.9 };
   const e = parts.engine;
   let pull = 0,
     worst = 0,
@@ -242,6 +249,8 @@ export function damageVehicle(root, loss, nx, nz, cx, cz, at = null) {
   // Bumpers and doors hang loose, then tear away.
   if (root.traverse && !data.bike)
     wearPanels(root, raw, x, z, nx, nz, (mesh) => keep(root, mesh));
+  // A wrecked engine catches fire.
+  checkIgnition(root);
 }
 
 // Copy a mesh's geometry before its first change, for repair().

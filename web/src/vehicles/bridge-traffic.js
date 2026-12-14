@@ -108,6 +108,7 @@ export function createBridgeTraffic(
         continue;
       }
       if (car.rejoin) rejoin(car);
+      if (car.root.userData.fire) car.wreck = true;
       if (car.wreck) {
         car.lastSpeed = car.v = 0;
         const far =

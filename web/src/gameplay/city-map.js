@@ -139,13 +139,14 @@ export function createCityMap({
     root.setAttribute("aria-hidden", "false");
     onOpen?.();
   }
-  function hide() {
+  // `travelling` tells onClose the map closed to send the player somewhere.
+  function hide(travelling = false) {
     if (!open) return;
     open = false;
     drag = null;
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
-    onClose?.();
+    onClose?.({ travelling });
   }
 
   function draw(now) {
@@ -323,7 +324,7 @@ export function createCityMap({
     root.classList.remove("dragging");
     const pin = click && pinAt(e.clientX, e.clientY);
     if (pin) {
-      hide();
+      hide(true);
       onTravel(pin.code);
     }
   });
@@ -371,7 +372,7 @@ export function createCityMap({
       else {
         const pin = pins().find((p) => p.code === e.code);
         if (!pin) return false;
-        hide();
+        hide(true);
         onTravel(pin.code);
         return true;
       }

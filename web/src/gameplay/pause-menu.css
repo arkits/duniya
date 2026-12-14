@@ -1,0 +1,405 @@
+/* Pause menu (Esc): a left-hand menu over the frozen, blurred city. */
+#pause {
+  --gold: #ffd23f;
+  --ink: #0b1012;
+  --paper: #fbf3e1;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  visibility: hidden;
+  font-family: var(--ui-font);
+  color: var(--paper);
+  transition: visibility 0s 0.25s;
+}
+#pause.open {
+  pointer-events: auto;
+  visibility: visible;
+  transition: none;
+}
+#pause .veil {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #070b0df2 0%, #070b0dcc 34%, #070b0d66 70%),
+    radial-gradient(ellipse at 20% 60%, #ffb34714, transparent 60%);
+  backdrop-filter: blur(0) saturate(1);
+  opacity: 0;
+  transition:
+    opacity 0.2s ease-in,
+    backdrop-filter 0.2s ease-in;
+}
+#pause.open .veil {
+  opacity: 1;
+  backdrop-filter: blur(7px) saturate(0.55);
+  transition:
+    opacity 0.3s ease-out,
+    backdrop-filter 0.45s ease-out;
+}
+
+#pause .menu {
+  position: absolute;
+  left: clamp(28px, 7vw, 120px);
+  top: 50%;
+  translate: 0 -50%;
+  width: min(380px, calc(100vw - 56px));
+}
+#pause .where,
+#pause h2,
+#pause .earned,
+#pause .hint {
+  opacity: 0;
+  translate: -28px 0;
+  transition:
+    opacity 0.12s,
+    translate 0.2s ease-in;
+}
+#pause.open :is(.where, h2, .earned, .hint) {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 0.35s,
+    translate 0.6s var(--ease-out);
+}
+#pause.open .hint {
+  transition-delay: 0.3s;
+}
+#pause .where {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#pause h2 {
+  margin: 6px 0 10px;
+  font:
+    400 clamp(56px, 8vw, 104px) / 0.9 "Rozha One",
+    Georgia,
+    serif;
+  letter-spacing: -0.01em;
+  text-shadow: 0 0 60px #ffb34733;
+}
+#pause .earned {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 30px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 12px;
+  color: #fbf3e1aa;
+}
+#pause .earned b {
+  font: 700 22px var(--ui-font);
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Menu items: a gold bar wipes in behind the focused one. */
+#pause nav {
+  display: grid;
+  gap: 4px;
+}
+#pause nav button {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 11px 18px 10px;
+  border: 0;
+  background: none;
+  color: #fbf3e1c0;
+  text-align: left;
+  font: 700 23px/1 var(--ui-font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  outline: none;
+  overflow: hidden;
+  opacity: 0;
+  translate: -36px 0;
+  transition:
+    color 0.18s,
+    opacity 0.12s,
+    translate 0.2s ease-in;
+}
+#pause.open nav button {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    color 0.18s,
+    opacity 0.3s calc(0.06s + var(--i) * 0.045s),
+    translate 0.6s var(--ease-out) calc(0.06s + var(--i) * 0.045s);
+}
+#pause nav button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--gold), #ffb347);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.22s ease-in;
+}
+#pause nav button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  background: var(--gold);
+  scale: 1 0;
+  transition: scale 0.2s;
+}
+#pause nav button span {
+  position: relative;
+  display: inline-block;
+  transition: translate 0.3s var(--ease-out);
+}
+#pause nav button:focus-visible,
+#pause nav button:focus,
+#pause nav button:hover {
+  color: var(--ink);
+}
+#pause nav button:is(:focus, :hover)::before {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 0.32s var(--ease-out);
+}
+#pause nav button:is(:focus, :hover) span {
+  translate: 8px 0;
+}
+/* The section open in the side panel keeps a marker when focus moves on. */
+#pause nav button.on:not(:focus, :hover)::after {
+  scale: 1 1;
+}
+#pause nav button.on:not(:focus, :hover) {
+  color: var(--paper);
+}
+#pause nav button.armed {
+  color: var(--ink);
+}
+#pause nav button.armed::before {
+  background: linear-gradient(90deg, #ff5a36, #ff8a4c);
+  clip-path: inset(0 0 0 0);
+  animation: pause-armed 3s linear forwards;
+}
+@keyframes pause-armed {
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+#pause nav button:disabled {
+  color: #fbf3e140;
+  cursor: default;
+}
+#pause nav button:disabled::before {
+  display: none;
+}
+
+#pause .hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 30px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fbf3e199;
+}
+#pause .hint kbd:not(:first-child) {
+  margin-left: 12px;
+}
+
+/* Side panels: controls and settings slide in from the right. */
+#pause .panel {
+  position: absolute;
+  right: clamp(24px, 6vw, 110px);
+  top: 50%;
+  width: min(560px, calc(100vw - 520px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 28px 32px 30px;
+  background: linear-gradient(160deg, #141b1ef0, #0c1113f5);
+  border-left: 3px solid var(--gold);
+  box-shadow: 0 24px 60px #000a;
+  opacity: 0;
+  translate: 40px -50%;
+  pointer-events: none;
+  transition:
+    opacity 0.15s,
+    translate 0.2s ease-in;
+}
+#pause[data-panel="controls"] [data-panel="controls"],
+#pause[data-panel="settings"] [data-panel="settings"] {
+  opacity: 1;
+  translate: 0 -50%;
+  pointer-events: auto;
+  transition:
+    opacity 0.28s,
+    translate 0.5s var(--ease-out);
+}
+#pause .panel h3 {
+  margin: 0 0 20px;
+  font:
+    400 34px/1 "Rozha One",
+    Georgia,
+    serif;
+}
+#pause .groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 30px;
+}
+#pause .group h4 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#pause .group div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 15px;
+  color: #fbf3e1d9;
+}
+#pause .group kbd {
+  min-width: 46px;
+  margin: 0;
+}
+
+#pause .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 15px 0;
+  border-bottom: 1px solid #ffffff14;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#pause .row output {
+  margin-left: 8px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+#pause input[type="range"] {
+  --fill: 50%;
+  appearance: none;
+  width: 190px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--gold) var(--fill),
+    #ffffff2a var(--fill)
+  );
+  outline: none;
+  cursor: pointer;
+}
+#pause input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 3px var(--ink),
+    0 0 0 4px var(--gold);
+  transition: scale 0.15s;
+}
+#pause input[type="range"]:is(:hover, :focus-visible)::-webkit-slider-thumb {
+  scale: 1.2;
+}
+#pause input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+}
+/* Toggle switch drawn by the <i> after a hidden checkbox. */
+#pause .toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#pause .toggle i {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: #ffffff24;
+  transition: background 0.2s;
+}
+#pause .toggle i::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: translate 0.25s var(--ease-out);
+}
+#pause .toggle input:checked + i {
+  background: var(--gold);
+}
+#pause .toggle input:checked + i::after {
+  translate: 20px 0;
+  background: var(--ink);
+}
+#pause .toggle input:focus-visible + i {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+#pause .reset {
+  margin-top: 20px;
+  padding: 9px 16px;
+  border: 1px solid #fbf3e14d;
+  background: none;
+  color: #fbf3e1cc;
+  font: 700 13px var(--ui-font);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+}
+#pause .reset:is(:hover, :focus-visible) {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--paper);
+  outline: none;
+}
+
+@media (max-width: 900px) {
+  #pause .panel {
+    left: 24px;
+    right: 24px;
+    width: auto;
+  }
+  #pause .groups {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pause * {
+    translate: none !important;
+  }
+  #pause .menu {
+    translate: 0 -50% !important;
+  }
+  #pause .panel {
+    translate: 0 -50% !important;
+  }
+}

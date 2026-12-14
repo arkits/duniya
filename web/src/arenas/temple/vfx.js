@@ -13,7 +13,7 @@ const NOISE = /* glsl */ `
   float fbm(vec2 p){ return vnoise(p)*0.55 + vnoise(p*2.1)*0.28 + vnoise(p*4.3)*0.17; }`;
 
 /** Vertical billboard flames, one draw call for all fires. */
-export function createFlames(fires) {
+export function createFlames(fires, fire) {
   const n = fires.length,
     pos = new Float32Array(n * 4 * 3),
     corner = new Float32Array(n * 4 * 2),
@@ -39,7 +39,7 @@ export function createFlames(fires) {
   g.setAttribute("corner", new T.BufferAttribute(corner, 2));
   g.setAttribute("data", new T.BufferAttribute(data, 2));
   g.setIndex(index);
-  const uniforms = { time: { value: 0 } };
+  const uniforms = { time: { value: 0 }, fire: { value: fire } };
   const mat = new T.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -56,7 +56,7 @@ export function createFlames(fires) {
         gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float time; varying vec2 vC; varying float vSeed;
+      uniform sampler2D fire; uniform float time; varying vec2 vC; varying float vSeed;
       ${NOISE}
       void main(){
         float y = vC.y;
@@ -64,13 +64,10 @@ export function createFlames(fires) {
         float n = fbm(vec2(vC.x * 2.5 + vSeed, y * 3.0 - t * 1.6));
         float sway = (vnoise(vec2(t * 0.7, vSeed)) - 0.5) * 0.35 * y;
         float x = vC.x - sway;
-        float width = (1.0 - y) * (0.55 + 0.45 * smoothstep(0.0, 0.25, y)) * 0.95;
-        float shape = width - abs(x) + (n - 0.5) * 0.55 * y;
-        float a = smoothstep(0.0, 0.18, shape) * smoothstep(1.0, 0.55, y + (n - 0.5) * 0.3);
-        float core = smoothstep(0.15, 0.5, shape) * (1.0 - y);
-        vec3 c = mix(vec3(1.4, 0.22, 0.03), vec3(2.6, 1.0, 0.25), core);
-        c = mix(c, vec3(3.2, 2.4, 1.2), core * core);
-        gl_FragColor = vec4(c * a * 1.6, 1.0);
+        vec2 uv=vec2(.5+x*.45+(n-.5)*.16,y*(.86+.21*n));
+        vec3 flame=texture2D(fire,uv).rgb;
+        float hot=exp(-x*x*11.-(y-.21)*(y-.21)*27.);
+        gl_FragColor=vec4(flame*vec3(5.,4.5,3.)+hot*vec3(1.8,.62,.15),1.);
       }`,
   });
   const mesh = new T.Mesh(g, mat);
@@ -106,12 +103,12 @@ export function createEmbers(sources, perSource = 14) {
         vec3 p = position + vec3(sin(seed + time * 1.3) * 0.25 * life, life * 2.4, cos(seed * 2.1 + time) * 0.25 * life);
         vA = (1.0 - life) * smoothstep(0.0, 0.08, life);
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
-        gl_PointSize = 30.0 / -mv.z * (0.6 + fract(seed * 3.1));
+        gl_PointSize = 39.0 / -mv.z * (0.6 + fract(seed * 3.1));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
       uniform sampler2D map; varying float vA;
-      void main(){ gl_FragColor = vec4(vec3(3.0, 1.2, 0.3) * texture2D(map, gl_PointCoord).r * vA, 1.0); }`,
+      void main(){ gl_FragColor = vec4(vec3(3.0, 1.2, 0.3) * texture2D(map, gl_PointCoord).a * vA, 1.0); }`,
   });
   const points = new T.Points(g, mat);
   points.frustumCulled = false;
@@ -164,12 +161,13 @@ export class Ribbon {
         fragmentShader: /* glsl */ `
           uniform vec3 color; uniform float time; uniform float fade; varying float vT; varying float vS;
           void main(){
-            float edge = 1.0 - abs(vS);
+            float edge = max(0.,1.0 - abs(vS));
             float head = smoothstep(0.0, 0.08, vT);
             float tail = 1.0 - vT;
             float streak = 0.65 + 0.35 * sin(vT * 40.0 - time * 12.0);
-            float a = pow(edge, 1.6) * head * tail * tail * streak * fade;
-            vec3 c = mix(color, vec3(3.0, 1.2, 1.0), pow(edge, 6.0) * 0.5);
+            float thread=abs(vS+.23*sin(vT*26.-time*3.));
+            float a = (pow(edge, 3.0)+.24*edge+.2*exp(-thread*18.)) * head * tail * streak * fade;
+            vec3 c = mix(color, vec3(4.,.42,.61),pow(edge, 14.0)*.42);
             gl_FragColor = vec4(c * a, 1.0);
           }`,
       }),
@@ -213,17 +211,66 @@ export class Ribbon {
   }
 }
 
+// A cloud of cinders spirals in from the water. It reverses and disperses
+// when the spell breaks, independently of the animation mixer.
+export function spellCinders() {
+  const g = new T.BufferGeometry();
+  const seeds = new Float32Array(460 * 3);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  g.setAttribute("position", new T.BufferAttribute(seeds, 3));
+  const uniforms = {
+    time: { value: 0 },
+    charge: { value: 0 },
+    release: { value: 0 },
+  };
+  const points = new T.Points(
+    g,
+    new T.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader: `uniform float time, charge, release;
+    varying float fade;
+    void main(){
+      float t=fract(position.x+time*(.21+.24*position.y));
+      float a=position.z*6.283+time*(1.2+.5*position.y)+t*3.;
+      float r=(.7+position.y*2.8)*(1.-.6*t)+release*(1.+position.z*2.);
+      vec3 p=vec3(r*cos(a),t*(3.8+charge*2.2)+.25*sin(3.*a),r*sin(a));
+      vec4 mv=modelViewMatrix*vec4(p,1.);
+      fade=(.17+charge)*sin(t*3.14159)*(.65+.35*sin(a*19.));
+      gl_Position=projectionMatrix*mv;
+      gl_PointSize=clamp((9.+position.z*26.)/max(.2,-mv.z),1.,9.);
+    }`,
+      fragmentShader: `varying float fade;
+    void main(){
+      float s=1.-smoothstep(.08,.5,length(gl_PointCoord-.5));
+      gl_FragColor=vec4(vec3(2.7,.144,.124)*fade*s,1.);
+    }`,
+    }),
+  );
+  points.frustumCulled = false;
+  return {
+    points,
+    update(time, charge, release) {
+      uniforms.time.value = time;
+      uniforms.charge.value = charge;
+      uniforms.release.value = release;
+    },
+  };
+}
+
 /** Glowing orb: hot core plus a soft halo sprite. */
 export function createOrb(radius) {
   const group = new T.Group();
   const core = new T.Mesh(
     new T.SphereGeometry(radius * 0.35, 16, 12),
-    new T.MeshBasicMaterial({ color: new T.Color(6, 0.9, 0.6) }),
+    new T.MeshBasicMaterial({ color: new T.Color(4, 0.36, 0.56) }),
   );
   const halo = new T.Sprite(
     new T.SpriteMaterial({
       map: glowTexture(),
-      color: new T.Color(2.6, 0.12, 0.08),
+      color: new T.Color(1.25, 0.012, 0.06),
       blending: T.AdditiveBlending,
       depthWrite: false,
       transparent: true,
@@ -243,11 +290,11 @@ export function createOrb(radius) {
       fragmentShader: /* glsl */ `uniform float time; varying vec3 vN; varying vec3 vP; varying vec3 vV;
         ${NOISE}
         void main(){
-          float rim = pow(1.0 - abs(dot(vN, vV)), 1.5);
+          float rim = pow(max(0.,1.0 - abs(dot(vN, vV))), 1.5);
           float a = atan(vP.z, vP.x);
           float s = fbm(vec2(a * 2.0 + time * 3.0 + vP.y * 4.0, vP.y * 3.0 - time * 2.0));
           float bands = smoothstep(0.45, 0.8, s);
-          gl_FragColor = vec4(vec3(2.4, 0.15, 0.1) * (rim * 0.8 + bands * 0.9), 1.0);
+          gl_FragColor = vec4(vec3(1.2, 0.013, 0.075) * (rim * 0.8 + bands * 0.9), 1.0);
         }`,
     }),
   );
@@ -289,10 +336,10 @@ export function createSplashes(max = 700) {
     blending: T.AdditiveBlending,
     vertexShader: /* glsl */ `attribute float life; attribute float size; attribute float tint; varying float vL; varying float vT;
       void main(){ vL = life; vT = tint; vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
-        gl_PointSize = life > 0.0 ? size * 300.0 / -mv.z : 0.0; gl_Position = projectionMatrix * mv; }`,
+        gl_PointSize = life > 0.0 ? size * 205.0 / -mv.z : 0.0; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */ `uniform sampler2D map; varying float vL; varying float vT;
-      void main(){ float a = texture2D(map, gl_PointCoord).r * clamp(vL * 2.0, 0.0, 1.0);
-        vec3 c = mix(vec3(0.9, 0.62, 0.5), vec3(2.2, 0.25, 0.18), vT);
+      void main(){ float a = texture2D(map, gl_PointCoord).a * clamp(vL * 2.0, 0.0, 1.0);
+        vec3 c = mix(vec3(1.32, 1.3, 1.32), vec3(2.2, 0.42, 0.38), vT);
         gl_FragColor = vec4(c * a * 0.8, 1.0); }`,
   });
   const points = new T.Points(g, mat);
@@ -356,8 +403,8 @@ export function createShockRing() {
       ${NOISE}
       void main(){
         float n = fbm(vec2(vUv.x * 60.0, vUv.y * 2.0 - time * 4.0));
-        float a = pow(1.0 - vUv.y, 2.2) * (0.5 + n) * fade;
-        gl_FragColor = vec4(vec3(3.0, 0.25, 0.12) * a, 1.0);
+        float a=pow(max(0.,1.-vUv.y),3.)*smoothstep(.2,.64,n-vUv.y*.4)*fade;
+        gl_FragColor = vec4(vec3(2.4,.067,.12) * a, 1.0);
       }`,
   });
   const mesh = new T.Mesh(g, mat);
@@ -403,7 +450,7 @@ export function createLightShaft(x, top, z, radius, floor) {
           float edge = pow(abs(dot(vN, vV)), 2.0);
           float n = fbm(vec2(vUv.x * 14.0, vUv.y * 3.0 + time * 0.08));
           float a = edge * smoothstep(0.0, 0.5, vUv.y) * (0.5 + 0.7 * n) * 0.09;
-          gl_FragColor = vec4(vec3(1.0, 0.92, 0.78) * a, 1.0);
+          gl_FragColor = vec4(vec3(1.0, 0.96, 0.88) * a*.65, 1.0);
         }`,
     }),
   );
@@ -437,4 +484,76 @@ export function createMist(width, length, y, z) {
   );
   mesh.renderOrder = 3;
   return { mesh, update: (t) => (uniforms.time.value = t) };
+}
+
+// A thin aerated sheet forms where each moving foot or prong meets the
+// flood. The torn crest and the falling ballistic droplets share an origin.
+export function createWake() {
+  const geo = new T.CylinderGeometry(1, 1, 1, 120, 12, true).translate(
+    0,
+    0.5,
+    0,
+  );
+  const uniforms = {
+    time: { value: 0 },
+    impact: { value: 0 },
+    tint: { value: 0 },
+  };
+  const mat = new T.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide,
+    vertexShader: `uniform float time,impact;
+   varying vec2 vUv;
+   ${NOISE}
+   void main(){
+    vUv=uv;
+    float n=fbm(vec2(uv.x*39.,time*4.));
+    float height=(.035+.377*pow(n,2.))*(1.+impact*2.2);
+    float v=uv.y;
+    vec3 p=vec3(position.x,0.,position.z)*(.18+v*(.42+impact*.67)+n*.11);
+    p.y=height*v*(1.7-v*.7);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+   }`,
+    fragmentShader: `uniform float time,impact,tint;
+   varying vec2 vUv;
+   ${NOISE}
+   void main(){
+    float n=fbm(vUv*vec2(160.,14.)-vec2(0.,time*11.));
+    float a=smoothstep(.35,.7,n+.25-.51*vUv.y);
+    vec3 c=mix(vec3(.87,.68,.59),vec3(2.8,.32,.39),tint);
+    gl_FragColor=vec4(c*a*(.28+.39*impact),1.);
+   }`,
+  });
+  const mesh = new T.Mesh(geo, mat);
+  return {
+    mesh,
+    update(x, z, y, time, impact, tint) {
+      mesh.position.set(x, y - 0.015, z);
+      uniforms.time.value = time;
+      uniforms.impact.value = impact;
+      uniforms.tint.value = tint;
+    },
+  };
+}
+
+// Camera-facing pools of scattered light. Each sprite tests scene depth
+// so columns and the boss silhouette occlude the haze behind them.
+export function haze(parent, map, color, size, opacity) {
+  const sprite = new T.Sprite(
+    new T.SpriteMaterial({
+      map,
+      color,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity,
+      fog: false,
+    }),
+  );
+  sprite.scale.setScalar(size);
+  parent.add(sprite);
+  return sprite;
 }

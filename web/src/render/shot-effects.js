@@ -1,6 +1,6 @@
 import * as T from "three";
 
-// A single bounded batch for the glowing bolts, launch flare and sparks.
+// A single bounded batch for fleeting traces, flashes and impact sparks.
 export function shotEffects(scene) {
   const glow = new T.ShaderMaterial({
     transparent: true,
@@ -73,11 +73,10 @@ export function shotEffects(scene) {
     },
     trace(start, end, tint) {
       delta.subVectors(end, start);
-      const half = Math.min(0.67, delta.length() / 2);
+      const half = Math.min(0.23, delta.length() / 2);
       if (!half) return;
       center.copy(end).addScaledVector(delta, -half / delta.length());
-      streak(center, delta, 0.009, half, tint, 5);
-      streak(center, delta, 0.032, half, tint, 0.48);
+      streak(center, delta, 0.004, half, tint, 1.2);
     },
     finish(dt) {
       for (let i = particles.length - 1; i >= 0; i--) {
@@ -86,8 +85,8 @@ export function shotEffects(scene) {
         streak(
           p.position,
           p.velocity,
-          (p.launch ? 0.012 : 0.014) * alpha,
-          (p.launch ? 0.069 : 0.057) * alpha,
+          (p.launch ? 0.011 : 0.004) * alpha,
+          (p.launch ? 0.046 : 0.034) * alpha,
           p.tint,
           3 * alpha,
         );

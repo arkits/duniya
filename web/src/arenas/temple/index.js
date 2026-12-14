@@ -6,9 +6,10 @@
 // fog and lights out and exit() restores them exactly.
 import * as T from "three";
 import { buildHall } from "./environment.js";
+import { loadTextures, glowTexture } from "./textures.js";
 import { createWater } from "./water.js";
 import { createBoss } from "./boss.js";
-import { createHud } from "./hud.js";
+import { createHud, drawTempleMap } from "./hud.js";
 import { createAxe, createWielder } from "./weapon.js";
 import {
   createFlames,
@@ -17,9 +18,12 @@ import {
   createShockRing,
   createLightShaft,
   createMist,
+  createWake,
+  haze,
 } from "./vfx.js";
 import {
   HALL,
+  PILLAR,
   BOSS,
   SPAWN,
   SKYLIGHT,
@@ -82,9 +86,10 @@ export default {
     group.visible = false;
     scene.add(group);
 
+    const maps = await loadTextures();
     const [hall, boss] = await Promise.all([
-      buildHall(),
-      createBoss(loader, BOSS),
+      buildHall(maps),
+      createBoss(loader, BOSS, maps),
     ]);
     group.add(hall.group, boss.root, boss.fx);
     const water = createWater(renderer);
@@ -96,8 +101,20 @@ export default {
       ...hall.braziers.map((p) => ({ ...p, size: 0.85 })),
       ...hall.shrineFires.map((p) => ({ ...p, size: 0.3 })),
     ];
-    const flames = createFlames(fires);
+    const flames = createFlames(fires, maps.fire);
     const embers = createEmbers([...hall.torches, ...hall.braziers], 12);
+    const haloMap = glowTexture();
+    const halos = fires.map((f) => {
+      const sprite = haze(group, haloMap, 0xff8633, 3.5 * f.size, 0.15);
+      sprite.position.set(f.x, f.y + 0.34 * f.size, f.z);
+      return sprite;
+    });
+    const wakes = [...boss.feet, boss.sockets.trident_tip].map((socket) => {
+      const wake = createWake();
+      group.add(wake.mesh);
+      return { ...wake, socket };
+    });
+    let spray = 0;
     const splashes = createSplashes();
     const rings = [createShockRing(), createShockRing()];
     const shaft = createLightShaft(
@@ -128,14 +145,14 @@ export default {
       ...hall.braziers.filter((b) => Math.abs(b.z + 4.5) < 0.1),
       { x: 0.2, y: 1.6, z: -15.2 },
     ].map((p, i) => {
-      const l = new T.PointLight(0xff9a55, 22, 0, 2);
+      const l = new T.PointLight(0xffac64, 22, 7, 2);
       l.position.set(p.x, p.y + 0.2, p.z);
-      l.userData = { base: p.y > 2.5 ? 20 : 30, seed: i * 3.7 };
+      l.userData = { base: p.y > 2.5 ? 9 : 15, seed: i * 3.7 };
       group.add(l);
       return l;
     });
-    const key = new T.SpotLight(0xffe2c0, 260, 0, 0.55, 0.6, 2);
-    key.position.set(SKYLIGHT.x + 1.5, HALL.naveCeiling + 2, SKYLIGHT.z - 1);
+    const key = new T.SpotLight(0xe0ecff, 610, 0, 0.7, 0.6, 2);
+    key.position.set(SKYLIGHT.x + 1.5, HALL.naveCeiling - 0.85, SKYLIGHT.z - 1);
     key.target.position.set(BOSS.x, 0, BOSS.z + 2.5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -144,23 +161,28 @@ export default {
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 40;
     // Warm torch-coloured key on the boss from the front pillars (no shadow).
-    const present = new T.SpotLight(0xffc89a, 140, 0, 0.42, 0.8, 2);
+    const present = new T.SpotLight(0xd8e6ff, 255, 0, 0.69, 0.8, 2);
     present.position.set(-4.5, 6.2, 7);
     present.target.position.set(BOSS.x, 3.4, BOSS.z);
-    const present2 = new T.SpotLight(0xffb27a, 70, 0, 0.42, 0.8, 2);
+    const present2 = new T.SpotLight(0xffe6cc, 88, 0, 0.62, 0.8, 2);
     present2.position.set(5, 5.5, 5);
     present2.target.position.set(BOSS.x, 2.4, BOSS.z);
-    group.add(present, present.target, present2, present2.target);
-    const fill = new T.HemisphereLight(0x58585c, 0x1a1410, 0.42);
-    const rim = new T.DirectionalLight(0xff6a40, 0.6);
+    const bounce = new T.PointLight(0xffefda, 33, 8);
+    bounce.position.set(0.6, 3.7, 6.5);
+    group.add(bounce, present, present.target, present2, present2.target);
+    const fill = new T.HemisphereLight(0xfff8ec, 0xb8927e, 0.98);
+    const rim = new T.DirectionalLight(0xffe7d7, 1.04);
     rim.position.set(0, 6, -20);
     rim.target.position.set(0, 0, 0);
     group.add(key, key.target, fill, rim, rim.target);
 
+    const vaultLight = new T.PointLight(0xfff1d5, 75, 10);
+    vaultLight.position.set(0, 7.5, -9);
+    group.add(vaultLight);
     const envMap = templeEnvironment(renderer);
-    const fog = new T.FogExp2(0x1a0e09, 0.026);
+    const fog = new T.FogExp2(0x65554a, 0.03);
     const hud = createHud(BOSS_NAME);
-    const wielder = createWielder(createAxe());
+    const wielder = createWielder(createAxe(maps));
 
     let fight = createFight();
     let saved = null;
@@ -192,8 +214,8 @@ export default {
     const onResize = () => water.resize();
     // Camera shake: nudged right before the main render, once per frame.
     const sceneHook = (r, s, cam) => {
-      if (cam !== camera || !shake || shakeFrame === r.info.render.frame)
-        return;
+      if (cam !== camera) return water.clipReflection(cam, camera);
+      if (!shake || shakeFrame === r.info.render.frame) return;
       shakeFrame = r.info.render.frame;
       const a = shake * 0.08;
       cam.position.x += (Math.random() - 0.5) * a;
@@ -204,8 +226,8 @@ export default {
     function resetFight() {
       fight = createFight();
       boss.reset();
-      deathT = 0;
-      victoryT = 0;
+      deathT = victoryT = shake = spray = 0;
+      dash = lastStep = null;
     }
 
     const instance = {
@@ -214,6 +236,55 @@ export default {
         z: ORIGIN.z + SPAWN.z,
         yaw: SPAWN.yaw,
         pitch: SPAWN.pitch,
+      },
+      drawMap(c, { pos, yaw }) {
+        drawTempleMap(
+          c,
+          pos.x - ORIGIN.x,
+          pos.z - ORIGIN.z,
+          yaw,
+          fight.phase !== "dead",
+        );
+      },
+      frameCamera(cam, pos, boom) {
+        const distance = Math.hypot(
+          pos.x - ORIGIN.x - BOSS.x,
+          pos.z - ORIGIN.z - BOSS.z,
+        );
+        const near = 1 - T.MathUtils.smoothstep(distance, 2.6, 6.35);
+        const zoom = T.MathUtils.smoothstep(cam.fov, 23, 49);
+        // Keep the whole silhouette in view as the player closes to melee.
+        // Work from the actual chase boom, preserving the wheel zoom.
+        cam.translateZ((2.77 + near * 2.18 - boom.dist) * zoom);
+        cam.position.y += (0.382 + near * 0.35) * zoom;
+        cam.rotateX(0.029 + 0.058 * near);
+        // Sweep the boom against temple masonry outside the city grid.
+        const steps = Math.ceil(cam.position.distanceTo(pos) * 6);
+        const focus = tmp.copy(pos);
+        focus.y += 1.58;
+        for (let i = 1; i <= steps; i++) {
+          const u = i / steps,
+            x = T.MathUtils.lerp(focus.x, cam.position.x, u) - ORIGIN.x,
+            z = T.MathUtils.lerp(focus.z, cam.position.z, u) - ORIGIN.z;
+          if (
+            Math.abs(x) > HALL.halfWidth - 0.84 ||
+            z < HALL.back + 1.6 ||
+            z > HALL.front - 0.9 ||
+            (Math.abs(Math.abs(x) - PILLAR.x) < 0.875 &&
+              PILLAR.zs.some((p) => Math.abs(p - z) < 0.875))
+          ) {
+            cam.position.lerp(focus, 1 - Math.max(0.1, u - 0.07));
+            break;
+          }
+        }
+        cam.setViewOffset(
+          innerWidth,
+          innerHeight,
+          0.102 * innerWidth,
+          0,
+          innerWidth,
+          innerHeight,
+        );
       },
       objective: objectiveFor(fight),
       evening: 0.85,
@@ -240,7 +311,7 @@ export default {
         scene.fog = fog;
         scene.background = new T.Color(0x050302);
         scene.environment = envMap;
-        scene.environmentIntensity = 0.45;
+        scene.environmentIntensity = 0.72;
         renderer.toneMappingExposure = 1.05;
         scene.onBeforeRender = sceneHook;
         group.visible = true;
@@ -269,10 +340,7 @@ export default {
         wielder.detach();
       },
       update(dt, t, { pos, keys, camera: cam, player }) {
-        if (player) {
-          wielder.attach(player);
-          wielder.update(dt);
-        }
+        if (player) wielder.attach(player);
         local.copy(pos).sub(origin);
         camLocal.copy(cam.position).sub(origin);
         const dist = Math.hypot(local.x - BOSS.x, local.z - BOSS.z);
@@ -310,6 +378,9 @@ export default {
               0.6,
               1,
             );
+          } else if (e.type === "enrage") {
+            splashes.burst(BOSS.x, HALL.water, BOSS.z, 140, 4.8, 5, 1);
+            water.ripple(BOSS.x, BOSS.z, 1.8, t);
           } else if (e.type === "dodge") {
             // Sidestep across the ring's path (A/D pick the side), so the
             // i-frames cover the moment the ring passes.
@@ -336,6 +407,7 @@ export default {
           } else if (e.type === "reset") resetFight();
         }
         if (boss.state === "slam" && fight.phase === "idle") boss.recover();
+        if (player) wielder.update(dt, t);
 
         // Dash / knockback movement, respecting walls and pillars.
         if (dash) {
@@ -374,7 +446,45 @@ export default {
 
         // Boss, energy and her footing in the water.
         if (fight.phase === "dead") deathT += dt;
-        const power = boss.update(dt, t, toLocal, camLocal, local, deathT);
+        const power = boss.update(
+          dt,
+          t,
+          toLocal,
+          camLocal,
+          local,
+          deathT,
+          fight.enraged,
+        );
+        spray += dt;
+        for (const [i, wake] of wakes.entries()) {
+          wake.socket.getWorldPosition(tmp);
+          toLocal(tmp);
+          const contact = tmp.y < HALL.water + 0.21 && fight.phase !== "dead";
+          wake.mesh.visible = contact;
+          if (!contact) continue;
+          const prong = i === 2;
+          wake.update(
+            tmp.x,
+            tmp.z,
+            HALL.water,
+            t + i * 1.72,
+            shake,
+            prong ? 0.74 : 0.09,
+          );
+          if (spray > 0.066) {
+            splashes.burst(
+              tmp.x,
+              HALL.water,
+              tmp.z,
+              prong ? 8 : 4,
+              prong ? 2.13 : 1.38,
+              1.34,
+              prong ? 0.63 : 0,
+            );
+            water.ripple(tmp.x, tmp.z, 0.24, t);
+          }
+        }
+        if (spray > 0.066) spray = 0;
         if (Math.random() < dt * 0.8 && fight.phase !== "dead")
           water.ripple(
             BOSS.x + (Math.random() - 0.5) * 2,
@@ -425,6 +535,11 @@ export default {
               0.1 * Math.sin(t * 11 + s) +
               0.08 * Math.sin(t * 23.7 + s * 2));
         }
+        halos.forEach(
+          (sprite, i) =>
+            (sprite.material.opacity =
+              0.118 + 0.023 * Math.sin(t * 9 + i * 1.6)),
+        );
         flames.update(t);
         embers.update(t);
         shaft.update(t);

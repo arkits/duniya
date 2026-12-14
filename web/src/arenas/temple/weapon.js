@@ -1,119 +1,271 @@
-// Kabir's axe: a procedural bearded hand axe, attached to the player's right
-// hand bone while inside the arena, plus a simple procedural swing applied on
-// top of the walk/idle animation.
+// The grip sits in the right palm. Resolve the arm after the gait mixer
+// for both player rigs and restore the fingers on exit or character swap.
 import * as T from "three";
+import { aim, at, limb, rotate } from "../../player/limb.js";
+import { ball, batch, mesh, metalwork, patch, ring } from "./sculpt.js";
 
-export function createAxe() {
+const V = T.Vector3,
+  Q = T.Quaternion;
+export function createAxe(maps) {
   const axe = new T.Group();
   axe.name = "temple-axe";
-  const wood = new T.MeshStandardMaterial({ color: 0x5a3820, roughness: 0.75 });
-  const steel = new T.MeshStandardMaterial({
-    color: 0xb9bcbf,
-    roughness: 0.32,
-    metalness: 1,
-    envMapIntensity: 1.3,
+  const { gold, steel, chased, bronze, gem } = metalwork(maps.metal);
+  const leather = new T.MeshStandardMaterial({
+    color: 0x47221a,
+    roughness: 0.69,
   });
-  const wrap = new T.MeshStandardMaterial({ color: 0x2a1c14, roughness: 0.9 });
-  // Handle along +Y; the grip (origin) sits 0.18 m above the butt.
-  const handle = new T.Mesh(
-    new T.CylinderGeometry(0.019, 0.023, 0.78, 10),
-    wood,
+  const edge = steel.clone();
+  edge.emissive.set(0xff460e);
+  const wood = new T.MeshStandardMaterial({ color: 0x713622, roughness: 0.6 });
+  mesh(axe, wood, new T.CylinderGeometry(0.018, 0.023, 0.73, 20), 0, 0.163, 0);
+  mesh(
+    axe,
+    leather,
+    new T.CylinderGeometry(0.024, 0.026, 0.279, 18),
+    0,
+    -0.038,
+    0,
   );
-  handle.position.y = 0.21;
-  const grip = new T.Mesh(new T.CylinderGeometry(0.025, 0.025, 0.2, 10), wrap);
-  grip.position.y = 0.0;
-  const blade = new T.Shape();
-  blade.moveTo(0, 0.07);
-  blade.lineTo(0.1, 0.06);
-  blade.quadraticCurveTo(0.2, 0.15, 0.22, 0.2);
-  blade.quadraticCurveTo(0.26, 0.04, 0.2, -0.14);
-  blade.quadraticCurveTo(0.16, -0.06, 0.1, -0.04);
-  blade.lineTo(0, -0.05);
-  blade.lineTo(-0.07, -0.03);
-  blade.lineTo(-0.1, 0.0);
-  blade.lineTo(-0.07, 0.04);
-  blade.closePath();
-  const head = new T.Mesh(
-    new T.ExtrudeGeometry(blade, {
-      depth: 0.02,
-      bevelEnabled: true,
-      bevelThickness: 0.008,
-      bevelSize: 0.006,
-      bevelSegments: 1,
-    }).translate(0, 0, -0.01),
-    steel,
-  );
-  head.position.y = 0.53;
-  for (const m of [handle, grip, head]) {
-    m.castShadow = true;
-    axe.add(m);
+  for (let i = 0; i < 13; i++)
+    ring(
+      axe,
+      i % 6 === 0 ? gold : leather,
+      0,
+      -0.173 + i * 0.022,
+      0,
+      0.025,
+      0.0038,
+    ).rotation.x -= 0.19;
+  for (const y of [-0.2, 0.141, 0.406, 0.505]) {
+    mesh(axe, bronze, new T.CylinderGeometry(0.03, 0.027, 0.046, 18), 0, y, 0);
+    ring(axe, gold, 0, y - 0.022, 0, 0.029, 0.003);
   }
-  return axe;
+  const outline = new T.Shape();
+  outline.moveTo(-0.046, 0.034);
+  outline.quadraticCurveTo(-0.101, 0.018, -0.131, 0.064);
+  outline.quadraticCurveTo(-0.15, 0, -0.135, -0.069);
+  outline.quadraticCurveTo(-0.096, -0.017, -0.039, -0.03);
+  outline.lineTo(0.022, -0.062);
+  outline.bezierCurveTo(0.121, -0.025, 0.15, -0.122, 0.096, -0.174);
+  outline.quadraticCurveTo(0.229, -0.145, 0.24, 0.128);
+  outline.quadraticCurveTo(0.12, 0.044, 0.015, 0.059);
+  outline.closePath();
+  const head = new T.ExtrudeGeometry(outline, {
+    depth: 0.024,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 3,
+  }).translate(0, 0, -0.012);
+  const uv = head.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, uv.getX(i) * 2.7 + 0.4, uv.getY(i) * 3 + 0.55);
+  mesh(axe, chased, head, 0, 0.458, 0);
+  edge.side = steel.side = T.DoubleSide;
+  for (const s of [-1, 1]) {
+    // Polished bevel follows the cheek and flares out to a glowing edge.
+    for (const [material, a, b] of [
+      [steel, 0, 0.82],
+      [edge, 0.82, 1],
+    ]) {
+      mesh(
+        axe,
+        material,
+        patch(4, 36, (u, v) => {
+          const f = a + (b - a) * u;
+          return [
+            0.24 * (1 - v) ** 2 +
+              2 * (1 - v) * v * 0.229 +
+              v * v * 0.096 +
+              f * 0.036 -
+              0.01,
+            0.128 * (1 - v) ** 2 -
+              2 * (1 - v) * v * 0.145 -
+              v * v * 0.174 +
+              f * (0.025 - 0.057 * v),
+            s * (0.022 - 0.019 * f),
+          ];
+        }),
+        0,
+        0.458,
+        0,
+      );
+    }
+    ring(axe, gold, 0, 0.461, s * 0.028, 0.032, 0.006, true);
+    ball(axe, bronze, 0, 0.461, s * 0.026, 0.032, 0.032, 0.014);
+    ball(axe, gem, 0, 0.461, s * 0.039, 0.012);
+  }
+  batch(axe);
+  return { axe, edge };
 }
 
-const findBone = (root, name) => {
-  let hit = null;
-  root.traverse((o) => {
-    if (!hit && o.isBone && o.name.replace(/^mixamorig:?/, "") === name)
-      hit = o;
-  });
-  return hit;
-};
+// Record the two ends of the cutting edge in player space. Replaying the
+// previous 110 ms gives each of the three swings its own swept arc.
+function slashTrail(axe) {
+  const g = new T.PlaneGeometry(1, 1, 1, 12);
+  const positions = g.attributes.position.setUsage(T.DynamicDrawUsage);
+  const trail = new T.Mesh(
+    g,
+    new T.ShaderMaterial({
+      side: T.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      vertexShader: `varying vec2 v;
+      void main(){v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 v;
+      void main(){
+        float fade=pow(clamp(v.y,0.,1.),2.);
+        float rim=exp(-abs(v.x-.95)*90.);
+        gl_FragColor=vec4(vec3(2.2,.48,.07)*fade*(rim+.27*max(0.,sin(v.x*3.14159))),1.);
+      }`,
+    }),
+  );
+  trail.frustumCulled = false;
+  trail.visible = false;
+  const p = new V();
+  function sample(v, i) {
+    trail.parent.worldToLocal(axe.localToWorld(v));
+    positions.setXYZ(i, v.x, v.y, v.z);
+  }
+  function update(dt, swing) {
+    const steps = Math.min(12, (dt * 12) / 0.11);
+    const wasVisible = trail.visible;
+    trail.visible = swing > 0.25 && swing < 0.8;
+    if (!trail.visible) return;
+    const a = positions.array;
+    for (let row = 12; row >= 1; row--) {
+      const from = Math.max(0, row - steps);
+      const lo = Math.floor(from),
+        hi = Math.ceil(from);
+      for (let i = 0; i < 6; i++)
+        a[row * 6 + i] = T.MathUtils.lerp(
+          a[lo * 6 + i],
+          a[hi * 6 + i],
+          from - lo,
+        );
+    }
+    sample(p.set(0.121, 0.268, 0), 0);
+    sample(p.set(0.26, 0.604, 0), 1);
+    if (!wasVisible) for (let i = 6; i < a.length; i++) a[i] = a[i % 6];
+    positions.needsUpdate = true;
+  }
+  return { trail, update };
+}
 
-/** Keeps the axe in the current player's right hand and animates swings. */
-export function createWielder(axe) {
-  let owner = null,
-    hand = null,
-    arm = null,
-    fore = null,
-    swingT = -1;
-  const q = new T.Quaternion(),
-    s = new T.Vector3();
+export function createWielder({ axe, edge }) {
+  const slash = slashTrail(axe);
+  let owner,
+    arm,
+    fore,
+    hand,
+    fingers,
+    rest = [],
+    swing = 1,
+    combo = 0;
   return {
     attach(player) {
-      if (owner === player.root && hand) return;
+      if (owner === player.root) return;
       this.detach();
-      hand = findBone(player.root, "RightHand");
-      arm = findBone(player.root, "RightArm");
-      fore = findBone(player.root, "RightForeArm");
-      if (!hand) return;
       owner = player.root;
+      const joint = (n) => owner.getObjectByName("Right" + n);
+      arm = joint("Arm");
+      fore = joint("ForeArm");
+      hand = joint("Hand");
+      fingers = ["Index", "Middle", "Ring", "Pinky", "Thumb"].map((f) =>
+        [1, 2, 3].map((n) => joint("Hand" + f + n)),
+      );
+      rest = [arm, fore, hand, ...fingers.flat()].map((b) => [
+        b,
+        b.quaternion.clone(),
+      ]);
       hand.add(axe);
-      hand.getWorldScale(s);
-      axe.scale.setScalar(1 / s.x);
-      // Grip across the palm, blade forward, head up out of the fist.
-      axe.position.set(0.0, 0.085 / s.x, 0.02 / s.x);
-      axe.rotation.set(0.15, Math.PI / 2, -0.25);
+      owner.add(slash.trail);
+      axe.scale.setScalar(1 / hand.getWorldScale(new V()).x);
     },
     detach() {
+      for (const [bone, q] of rest) bone.quaternion.copy(q);
+      rest = [];
       axe.removeFromParent();
-      owner = hand = arm = fore = null;
+      slash.trail.removeFromParent();
+      slash.trail.visible = false;
+      owner = null;
+      swing = 1;
     },
-    swing(combo) {
-      swingT = 0;
-      this.combo = combo;
+    swing(step) {
+      swing = 0;
+      combo = step;
     },
-    /** Call after the player's mixer update. */
-    update(dt) {
-      if (swingT < 0 || !arm) return;
-      swingT += dt / 0.42;
-      if (swingT >= 1) {
-        swingT = -1;
-        return;
-      }
-      // Raise back, then chop down and across.
-      const t = swingT;
-      const wind = t < 0.35 ? t / 0.35 : 1 - (t - 0.35) / 0.65;
-      const chop = t < 0.35 ? 0 : Math.sin(((t - 0.35) / 0.65) * Math.PI);
-      const dir = this.combo === 1 ? -1 : 1;
-      arm.quaternion.multiply(
-        q.setFromEuler(
-          new T.Euler(-1.6 * wind + 0.6 * chop, 0.4 * dir * chop, 0.9 * wind),
+    update(dt, t) {
+      swing = Math.min(1, swing + dt / 0.46);
+      const wind =
+        T.MathUtils.smootherstep(swing, 0, 0.32) -
+        T.MathUtils.smootherstep(swing, 0.32, 0.61);
+      const cut =
+        T.MathUtils.smootherstep(swing, 0.32, 0.61) -
+        T.MathUtils.smootherstep(swing, 0.61, 1);
+      const dir = combo === 1 ? -1 : 1;
+      const local = (x, y, z) =>
+        new V(x, y, z).applyQuaternion(owner.quaternion);
+      const target = at(arm).add(
+        local(
+          -0.168 - 0.125 * wind + 0.31 * dir * cut,
+          -0.452 + 0.555 * wind + 0.17 * cut + 0.01 * Math.sin(t * 2.6),
+          0.248 + 0.21 * cut,
         ),
       );
-      fore?.quaternion.multiply(
-        q.setFromEuler(new T.Euler(0, 0, 1.2 * wind - 0.4 * chop)),
+      limb(arm, fore, hand, target, local(-0.73, -1, -0.6));
+      const rotation = owner.quaternion
+        .clone()
+        .multiply(
+          new Q().setFromEuler(
+            new T.Euler(
+              0.475 - 0.91 * wind + 1.27 * cut,
+              Math.PI - 0.36,
+              0.58 + dir * (0.39 * wind - 0.97 * cut),
+              "ZXY",
+            ),
+          ),
+        );
+      const axis = (x, y, z) => new V(x, y, z).applyQuaternion(rotation);
+      const wrist = at(hand);
+      const forward = axis(0.6, -0.09, -0.8).normalize();
+      aim(hand, fingers[1][0], wrist.clone().add(forward));
+      const across = at(fingers[0][0])
+        .sub(at(fingers[3][0]))
+        .projectOnPlane(forward)
+        .normalize();
+      const up = axis(0, 1, 0).projectOnPlane(forward).normalize();
+      rotate(
+        hand,
+        new Q().setFromAxisAngle(
+          forward,
+          Math.atan2(across.clone().cross(up).dot(forward), across.dot(up)),
+        ),
       );
+      for (const [i, [a, b, c]] of fingers.entries()) {
+        const thumb = i === 4;
+        aim(
+          a,
+          b,
+          at(a).add(thumb ? axis(0.86, -0.26, -0.57) : axis(0.96, 0, -0.23)),
+        );
+        aim(b, c, at(b).add(thumb ? axis(0.89, -0.2, 0.5) : axis(0.21, 0, 1)));
+        rotate(
+          c,
+          new Q().setFromUnitVectors(
+            at(c).sub(at(b)).normalize(),
+            thumb ? axis(0.42, -0.4, 0.84).normalize() : axis(-1, 0, 0),
+          ),
+        );
+      }
+      const knuckles = at(fingers[1][0]).lerp(at(fingers[2][0]), 0.5);
+      axe.position.copy(hand.worldToLocal(knuckles.add(axis(0.024, 0, 0.026))));
+      axe.quaternion.copy(
+        hand.getWorldQuaternion(new Q()).invert().multiply(rotation),
+      );
+      edge.emissiveIntensity =
+        0.83 + 0.14 * Math.sin(t * 5) + 3.5 * wind + 2 * cut;
+      slash.update(dt, swing);
     },
   };
 }

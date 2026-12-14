@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/src/gameplay/sidearms.css" />
     <link rel="stylesheet" href="/src/gameplay/weapon-wheel.css" />
     <link rel="stylesheet" href="/src/gameplay/city-map.css" />
+    <link rel="stylesheet" href="/src/gameplay/pause-menu.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,7 +18,8 @@
     <style>
       :root {
         /* Default face for every piece of UI text. */
-        --ui-font: "Rajdhani", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+        --ui-font:
+          "Rajdhani", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
       }
       * {
         box-sizing: border-box;
@@ -143,7 +145,13 @@
         background:
           radial-gradient(120% 60% at 72% 108%, #ff9d3a55, transparent 60%),
           radial-gradient(80% 50% at 15% 0%, #2c4b5a, transparent 70%),
-          linear-gradient(180deg, #13252e 0%, #1b3440 45%, #3a3a43 78%, #5b4038 100%);
+          linear-gradient(
+            180deg,
+            #13252e 0%,
+            #1b3440 45%,
+            #3a3a43 78%,
+            #5b4038 100%
+          );
         clip-path: inset(0 0 0 0);
         transition:
           clip-path 0.9s cubic-bezier(0.7, 0, 0.2, 1) 0.25s,
@@ -215,12 +223,21 @@
         animation: beacon 1.6s ease-in-out infinite;
       }
       @keyframes flicker {
-        0%, 100% { opacity: 0.85; }
-        40% { opacity: 0.25; }
-        55% { opacity: 1; }
+        0%,
+        100% {
+          opacity: 0.85;
+        }
+        40% {
+          opacity: 0.25;
+        }
+        55% {
+          opacity: 1;
+        }
       }
       @keyframes beacon {
-        50% { opacity: 0.15; }
+        50% {
+          opacity: 0.15;
+        }
       }
       #load .title {
         position: absolute;
@@ -248,7 +265,10 @@
       #load h1 {
         position: relative;
         margin: 0;
-        font: 400 clamp(72px, 15vw, 220px) / 0.86 "Rozha One", Georgia, serif;
+        font:
+          400 clamp(72px, 15vw, 220px) / 0.86 "Rozha One",
+          Georgia,
+          serif;
         letter-spacing: -0.02em;
         color: #fbf3e1;
         text-shadow: 0 0 60px #ffb34733;
@@ -374,8 +394,10 @@
         height: 100%;
         width: calc(var(--p) * 100%);
         background:
-          repeating-linear-gradient(90deg, var(--peeli) 0 10px, #111 10px 20px) 0 0 / 20px 5px,
-          repeating-linear-gradient(90deg, #111 0 10px, var(--peeli) 10px 20px) 0 5px / 20px 5px;
+          repeating-linear-gradient(90deg, var(--peeli) 0 10px, #111 10px 20px)
+            0 0 / 20px 5px,
+          repeating-linear-gradient(90deg, #111 0 10px, var(--peeli) 10px 20px)
+            0 5px / 20px 5px;
         background-repeat: repeat-x;
         box-shadow: 0 0 18px #ffd23f66;
         transition: width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
@@ -398,7 +420,7 @@
       }
       @media (prefers-reduced-motion: reduce) {
         #load,
-        #load * ,
+        #load *,
         #load::before {
           animation: none !important;
         }
@@ -538,7 +560,13 @@
         letter-spacing: 0.08em;
         white-space: nowrap;
         text-shadow: 0 2px 8px #000;
-        background: linear-gradient(90deg, transparent, #0e0d0cc8 20%, #0e0d0cc8 80%, transparent);
+        background: linear-gradient(
+          90deg,
+          transparent,
+          #0e0d0cc8 20%,
+          #0e0d0cc8 80%,
+          transparent
+        );
         opacity: 0;
         transition: opacity 0.35s;
         pointer-events: none;
@@ -551,6 +579,9 @@
       }
       #alert.escaped {
         color: #9fe08a;
+      }
+      #alert.fire {
+        color: #ff9a3c;
       }
       /* Context prompt chip: key glyph + action on a rounded dark chip,
          pinned above the vehicle it acts on (main.js sets the transform). */

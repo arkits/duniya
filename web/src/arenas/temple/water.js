@@ -52,21 +52,21 @@ const shader = {
     float heightAt(vec2 p){
       float h = vnoise(p*1.3 + vec2(time*0.25, time*0.18)) * 0.5
               + vnoise(p*3.1 - vec2(time*0.4, -time*0.33)) * 0.25
-              + vnoise(p*7.0 + vec2(-time*0.6, time*0.5)) * 0.1;
-      return h * 0.11;
+              + vnoise(p*7.0 + vec2(-time*0.6, time*0.5)) * 0.1 + vnoise(p*vec2(13.,27.) + vec2(-time,time*1.9))*.039;
+      return h * 0.104;
     }
     vec2 ringGrad(vec2 p, vec4 r, float speed, float freq, float decay, float life){
       float age = time - r.z;
       if (age < 0.0 || age > life) return vec2(0.0);
       vec2 d = p - r.xy; float dist = length(d) + 1e-4;
       float front = age * speed;
-      float env = exp(-pow((dist - front) * 1.6, 2.0)) * exp(-age * decay) * r.w;
+      float env = exp(-(dist-front)*(dist-front)*2.56) * exp(-age * decay) * r.w;
       return d / dist * cos((dist - front) * freq) * env;
     }
     void main() {
       vec2 p = vLocal.xz;
-      vec2 e = vec2(0.05, 0.0);
-      vec2 g = vec2(heightAt(p + e.xy) - heightAt(p - e.xy), heightAt(p + e.yx) - heightAt(p - e.yx)) / 0.1;
+      vec2 e = vec2(0.022, 0.0);
+      vec2 g = vec2(heightAt(p + e.xy) - heightAt(p - e.xy), heightAt(p + e.yx) - heightAt(p - e.yx)) / 0.044;
       for (int i = 0; i < ${SLOTS}; i++) g += ringGrad(p, ripples[i], 1.6, 9.0, 1.1, 4.0) * 0.5;
       float band = 0.0;
       for (int k = 0; k < 2; k++) {
@@ -88,11 +88,24 @@ const shader = {
       uv.xy += n.xz * uv.w * (0.4 + 0.6 * clamp(dist / 14.0, 0.0, 1.0)) * 0.13;
       vec3 refl = texture2DProj(tDiffuse, uv).rgb;
       float k = mix(0.34, 0.95, fres);
-      vec3 col = deep + refl * k * color;
+      vec3 col = deep*2.3 + refl * k * color;
+      // Long broken reflections under each line of lamps. Use the local
+      // ripple normal for both the warm highlights and the silver glints.
+      vec3 r=reflect(-v,n);
+      vec2 lamp=vec2(5.3, -1.5);
+      for(int j=0;j<6;j++){
+        vec3 l=normalize(vec3(lamp.x-p.x,3.2,lamp.y-p.y));
+        float d=max(0.,dot(r,l));
+        col+=vec3(.34,.156,.055)*pow(d,530.)+vec3(.022,.007,.003)*pow(d,42.);
+        lamp.x=-lamp.x; if(lamp.x>0.)lamp.y-=6.;
+      }
+      col+=vec3(.48,.46,.42)*pow(max(0.,dot(r,normalize(vec3(-p.x,9.,-9.-p.y)))),90.);
+      float edge=abs(length(p-glow.xy)-1.05);
+      col+=vec3(.3,.27,.245)*smoothstep(.16,.36,length(g))*exp(-edge*edge*1.8);
       // Red bounce from the boss's energy on the water around her.
       float gl = exp(-pow(length(p - glow.xy) / glow.z, 2.0)) * glow.w;
-      col += vec3(0.9, 0.08, 0.05) * gl * (0.4 + 0.6 * fres);
-      col += vec3(3.5, 0.35, 0.18) * band;
+      col += vec3(.29,.015,.03) * gl * (0.4 + 0.6 * fres);
+      col += vec3(1.4,.045,.084) * band;
       float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist);
       col = mix(col, fogColor, fogF);
       gl_FragColor = vec4(col, 1.0);
@@ -124,6 +137,32 @@ export function createWater(renderer) {
   let slot = 0;
   return {
     mesh: water,
+    // Reflector writes a conventional OpenGL near plane. For reversed Z
+    // the near plane maps to w and the far corner to zero. Reconstruct the
+    // scaled plane from its view-space equation before the reflection draw.
+    clipReflection(cam, main) {
+      if (!main.reversedDepth || cam !== water.getReflectionCamera(main))
+        return;
+      const plane = new T.Plane(
+        new T.Vector3(0, 1, 0),
+        -HALL.water,
+      ).applyMatrix4(cam.matrixWorldInverse);
+      const { x, y, z } = plane.normal,
+        w = plane.constant;
+      const p = cam.projectionMatrix.elements,
+        source = main.projectionMatrix.elements;
+      const scale =
+        1 /
+        ((x * (Math.sign(x) + p[8])) / p[0] +
+          (y * (Math.sign(y) + p[9])) / p[5] -
+          z +
+          (w * source[10]) / source[14]);
+      p[2] = -x * scale;
+      p[6] = -y * scale;
+      p[10] = -1 - z * scale;
+      p[14] = -w * scale;
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    },
     /** Start a ripple ring at arena-local (x, z). */
     ripple(x, z, strength, time) {
       u.ripples.value[slot].set(x, z, time, strength);

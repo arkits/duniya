@@ -29,16 +29,16 @@ export const PILLAR = Object.freeze({
 });
 
 export const BOSS = Object.freeze({
-  x: 0.4,
+  x: 0,
   z: -2.0,
-  scale: 2.9, // model is built at 1.86 m
+  scale: 3, // model is built at 1.86 m
   radius: 2.1, // collision radius while she lives
 });
 
 export const SPAWN = Object.freeze({
-  x: -0.9,
-  z: 5.2,
-  yaw: 0.06,
+  x: -1.49,
+  z: 4.22,
+  yaw: 0.005,
   pitch: -0.17,
 });
 
@@ -67,7 +67,7 @@ export const SHRINES = [-16.5, -4.5, 7.5].flatMap((z) => [
 
 // The sanctum at the back: a large relief niche under a shaft of daylight.
 export const SANCTUM = Object.freeze({ z: HALL.back, width: 7, height: 6.2 });
-export const SKYLIGHT = Object.freeze({ x: 0, z: -18, radius: 1.8 });
+export const SKYLIGHT = Object.freeze({ x: 0, z: -8.5, radius: 2.35 });
 
 // Small deterministic generator for placement jitter (roots, rubble).
 export function rng(seed = 1) {

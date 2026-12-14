@@ -2,17 +2,13 @@
 // glowing skin markings, drives her animation states and the crimson energy
 // (palm orbs, swirling ribbons, red light).
 import * as T from "three";
-import { Ribbon, createOrb } from "./vfx.js";
+import { Ribbon, createOrb, haze, spellCinders } from "./vfx.js";
 import { glowTexture } from "./textures.js";
 
-const SOCKETS = [
-  "orb_l.L",
-  "orb_u.L",
-  "orb_u.R",
-  "trident_tip",
-  "eyes",
-  "chest_fx",
-];
+import { dressMatriarch } from "./regalia.js";
+import { armMatriarch } from "./arms.js";
+import { metalwork } from "./sculpt.js";
+import { RULES } from "./fight.js";
 
 function skinMarkings(material, uniforms) {
   material.onBeforeCompile = (shader) => {
@@ -34,111 +30,168 @@ function skinMarkings(material, uniforms) {
         float lines(vec2 p){
           vec2 w = p + vec2(vn(p * 0.7), vn(p * 0.7 + 7.3)) * 2.2;
           float n = vn(w) * 0.6 + vn(w * 2.3) * 0.4;
-          return 1.0 - smoothstep(0.0, 0.028, abs(n - 0.5));
+          return 1.0 - smoothstep(0.0, 0.019, abs(n - 0.5));
         }`,
       )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         {
-          vec3 b = vBind * 9.0;
+          vec3 b = vBind * 8.4;
+          diffuseColor.rgb *= .76+.36*vn(b.xy*26.)+.09*vn(b.xy*58.);
           vec3 an = abs(normalize(cross(dFdx(vBind), dFdy(vBind))));
           an /= (an.x + an.y + an.z);
           float m = lines(b.zy) * an.x + lines(b.xz + 3.1) * an.y + lines(b.xy + 5.7) * an.z;
           float pulse = 0.75 + 0.25 * sin(time * 3.0 + vBind.y * 6.0);
-          totalEmissiveRadiance += vec3(1.6, 0.05, 0.03) * m * veinPower * pulse;
+          totalEmissiveRadiance += vec3(0.9, 0.008, 0.017) * m * veinPower * pulse;
         }`,
       );
   };
   material.customProgramCacheKey = () => "taraka-skin";
 }
 
-/** Folds, an embroidered gold band and a grimy wet hem on the skirt cloth. */
-function clothPattern(material) {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvBind = position;",
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-        {
-          float ang = atan(vBind.x, vBind.z);
-          float fold = 0.72 + 0.28 * sin(ang * 22.0 + vBind.y * 4.0) * sin(ang * 9.0 - 1.3);
-          diffuseColor.rgb *= fold;
-          float y = vBind.y;
-          float band = smoothstep(0.012, 0.0, abs(y - 0.62)) + smoothstep(0.008, 0.0, abs(y - 0.585));
-          float motif = step(0.5, fract(ang * 6.0 + y * 20.0)) * smoothstep(0.03, 0.0, abs(y - 0.6));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.5, 0.18), clamp(band + motif * 0.8, 0.0, 1.0));
-          diffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.3, 0.5, y));
-        }`,
-      );
-  };
-  material.customProgramCacheKey = () => "taraka-cloth";
+// The source skin uses proximity weights. At the waist these pick up
+// the lower arms during the overhead cast. Blend through the spine instead.
+function fitBody(body) {
+  const { position: p, skinWeight, skinIndex } = body.geometry.attributes;
+  const joint = (name) => body.skeleton.bones.findIndex((b) => b.name === name);
+  const hips = joint("hips"),
+    spine = joint("spine"),
+    chest = joint("chest");
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i);
+    if (
+      y > 0.96 &&
+      y < 1.43 &&
+      Math.abs(x) < Math.max(0.158, Math.min(0.24, 1.43 - y))
+    ) {
+      const h = T.MathUtils.smoothstep(y, 0.99, 1.17);
+      const c = T.MathUtils.smoothstep(y, 1.17, 1.35);
+      skinIndex.setXYZW(i, hips, spine, chest, 0);
+      skinWeight.setXYZW(i, 1 - h, h - c, c, 0);
+      const pinch = Math.exp(-(((y - 1.116) / 0.105) ** 2));
+      p.setXYZ(i, x * (1 - 0.13 * pinch), y, z * (1 - 0.09 * pinch));
+    }
+    if (y < 0.81) {
+      const shin = Math.exp(-(((y - 0.31) / 0.105) ** 2));
+      const knee = Math.exp(-(((y - 0.524) / 0.095) ** 2));
+      const r =
+        1 +
+        0.085 * shin -
+        0.17 * knee -
+        0.21 * (1 - T.MathUtils.smoothstep(y, 0.09, 0.28));
+      const cx = Math.sign(x) * (0.2 + (0.53 - y) * 0.18);
+      p.setXYZ(i, cx + (x - cx) * r, y, z * r);
+    }
+  }
+  body.geometry.computeVertexNormals();
 }
 
-export async function createBoss(loader, spot) {
+// Repose the baked rotations in bind space. Open the silhouette around the
+// face and keep the blades clear of the spellcasting hands during the lift.
+function fitActions(model, clips) {
+  const q = new T.Quaternion(),
+    base = new T.Quaternion();
+  for (const clip of clips)
+    for (const track of clip.tracks) {
+      if (!track.name.endsWith(".quaternion")) continue;
+      const name = track.name.split(".")[0];
+      if (!/^(upperarm_|forearm_|hand_|head$)/.test(name)) continue;
+      const bone = model.getObjectByName(name);
+      const parent = bone.parent.getWorldQuaternion(new T.Quaternion());
+      const side = name.endsWith("L") ? 1 : -1;
+      const offset =
+        name === "head"
+          ? new T.Euler(0.204, 0, 0)
+          : new T.Euler(
+              0,
+              0,
+              side *
+                (name.startsWith("upperarm_u")
+                  ? -0.345
+                  : name.startsWith("upperarm_l")
+                    ? 0.252
+                    : name.startsWith("hand_l")
+                      ? -0.31
+                      : 0),
+            );
+      const change = parent
+        .clone()
+        .invert()
+        .multiply(q.setFromEuler(offset))
+        .multiply(parent);
+      base.copy(bone.quaternion);
+      const weight =
+        clip.name === "death"
+          ? 1
+          : name.includes("_l") && clip.name === "telegraph"
+            ? 0.23
+            : name === "head"
+              ? 0.52
+              : clip.name === "idle"
+                ? 0.76
+                : clip.name === "telegraph"
+                  ? 0.51
+                  : 0.68;
+      for (let i = 0; i < track.values.length; i += 4) {
+        q.fromArray(track.values, i)
+          .slerp(base, 1 - weight)
+          .premultiply(change)
+          .toArray(track.values, i);
+      }
+    }
+}
+
+export async function createBoss(loader, spot, maps) {
   const gltf = await loader.loadAsync("/arenas/temple/taraka.glb");
+  const model = gltf.scene;
+  // Keep the authored skin, armature and action tracks. Replace the rigid
+  // proxy pieces with articulated geometry in the same bind space.
+  const body = model.getObjectByName("Body");
+  const proxies = [];
+  model.traverse((o) => {
+    if (o.isMesh && o !== body) proxies.push(o);
+  });
+  for (const o of proxies) o.removeFromParent();
+  const uniforms = { veinPower: { value: 0.2 }, time: { value: 0 } };
+  fitBody(body);
+  fitActions(model, gltf.animations);
+  const skin = body.material;
+  skin.color.set(0x464959);
+  skin.roughness = 0.49;
+  body.castShadow = body.receiveShadow = true;
+  body.frustumCulled = false;
+  skinMarkings(skin, uniforms);
+  const sockets = { chest_fx: model.getObjectByName("chest_fx") };
+  function bind(name) {
+    const group = new T.Group();
+    model.getObjectByName(name).attach(group);
+    return group;
+  }
+  const metals = metalwork(maps.metal);
+  const head = dressMatriarch(bind, maps, metals, uniforms);
+  const pose = armMatriarch(model, bind, skin, metals, sockets);
   const root = new T.Group();
   root.name = "taraka";
   root.position.set(spot.x, 0, spot.z);
   root.scale.setScalar(spot.scale);
-  const model = gltf.scene;
   root.add(model);
-  const uniforms = { veinPower: { value: 0.6 }, time: { value: 0 } };
-  const skinMats = new Set();
-  model.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
-    o.frustumCulled = false;
-    const m = o.material;
-    if (m.name === "Skin" && !skinMats.has(m)) {
-      skinMats.add(m);
-      m.roughness = 0.48;
-      skinMarkings(m, uniforms);
-    }
-    if (m.name === "Cloth" && !m.userData.patterned) {
-      m.userData.patterned = true;
-      m.color.setRGB(0.26, 0.02, 0.025);
-      clothPattern(m);
-    }
-    if (m.name === "Eye") m.emissiveIntensity = 14;
-    if (m.name === "Gem") m.emissiveIntensity = 4;
-    if (m.name === "Gold" || m.name === "DarkGold") m.envMapIntensity = 1.6;
-    if (m.name === "Steel") {
-      m.envMapIntensity = 3;
-      m.metalness = 0.8;
-      m.roughness = 0.28;
-      m.color.setRGB(0.85, 0.83, 0.82);
-    }
-    if (m.name === "Hair") {
-      m.side = T.DoubleSide;
-      m.roughness = 0.5;
-    }
-  });
-  const sockets = Object.fromEntries(
-    SOCKETS.map((n) => [n, model.getObjectByName(n.replace(".", ""))]),
-  );
 
   // Glowing eyes: two soft sprites riding on the head socket.
   const eyeMat = new T.SpriteMaterial({
     map: glowTexture(),
-    color: new T.Color(4, 0.25, 0.1),
+    color: new T.Color(0.82, 0.012, 0.026),
     blending: T.AdditiveBlending,
     depthWrite: false,
     transparent: true,
   });
   for (const sx of [-1, 1]) {
     const e = new T.Sprite(eyeMat);
-    e.position.set(sx * 0.032, -0.002, 0.012);
-    e.scale.setScalar(0.07);
-    sockets.eyes.add(e);
+    e.position.set(sx * 0.036, 1.723, 0.102);
+    e.scale.set(0.038, 0.017, 1);
+    head.add(e);
   }
 
   const mixer = new T.AnimationMixer(model);
@@ -168,29 +221,39 @@ export async function createBoss(loader, spot) {
 
   // Energy: palm orbs, swirls around them and long ribbons around her body.
   const fx = new T.Group();
-  const orbs = ["orb_l.L", "orb_u.L", "orb_u.R"].map((s) => ({
+  const cinders = spellCinders();
+  cinders.points.position.copy(root.position);
+  fx.add(cinders.points);
+  const aura = haze(fx, glowTexture(), 0xff192e, 8, 0.29);
+  aura.position.set(spot.x, 2.66, spot.z - 1.3);
+  const tipGlow = haze(fx, glowTexture(), 0xff1632, 2.4, 0.36);
+  const vortex = [0, 1, 2].map(
+    (i) => new Ribbon(64, 0.068 + i * 0.052, 0xff173e, 1),
+  );
+  for (const curl of vortex) fx.add(curl.mesh);
+  const orbs = ["orb_u.L", "orb_u.R"].map((s) => ({
     socket: sockets[s],
-    orb: createOrb(s === "orb_l.L" ? 0.42 : 0.3),
+    orb: createOrb(0.175),
     pos: new T.Vector3(),
   }));
   for (const o of orbs) fx.add(o.orb.group);
   const swirls = orbs.flatMap((o, i) =>
     [0, 1, 2].map((k) => ({
       owner: o,
-      ribbon: new Ribbon(26, 0.05, 0xff1a10, 2.2),
+      ribbon: new Ribbon(26, 0.075, 0xf60928, 1.05),
       speed: 5 + k * 1.3,
       phase: k * 2.1 + i,
-      radius: 0.45 + k * 0.15,
+      radius: 0.29 + k * 0.083,
       tilt: k * 0.9 + i,
     })),
   );
-  const bands = Array.from({ length: 7 }, (_, i) => ({
-    ribbon: new Ribbon(70, 0.09 + (i % 3) * 0.03, 0xff1208, 1.6),
+  const bands = Array.from({ length: 4 }, (_, i) => ({
+    ribbon: new Ribbon(70, 0.156 + (i % 3) * 0.065, 0xff0a32, 1.25),
     w: 0.55 + i * 0.09,
     phase: i * 0.9,
-    radius: 2.4 + (i % 3) * 0.9,
+    radius: 2.1 + (i % 3) * 0.54,
     low: 0.4 + (i % 2) * 0.8,
-    high: 3.5 + (i % 4) * 0.8,
+    high: 2.4 + (i % 4) * 0.65,
   }));
   for (const s of [...swirls, ...bands]) fx.add(s.ribbon.mesh);
   const light = new T.PointLight(0xff2a14, 30, 0, 2);
@@ -198,7 +261,6 @@ export async function createBoss(loader, spot) {
   fx.add(light, palm);
 
   const tmp = new T.Vector3(),
-    head = new T.Vector3(),
     axis = new T.Vector3();
   let power = 0;
 
@@ -206,6 +268,7 @@ export async function createBoss(loader, spot) {
     root,
     fx,
     sockets,
+    feet: [model.getObjectByName("footL"), model.getObjectByName("footR")],
     act,
     state: "idle",
     telegraph() {
@@ -233,6 +296,7 @@ export async function createBoss(loader, spot) {
     },
     reset() {
       this.state = "idle";
+      hitT = power = root.rotation.y = 0;
       mixer.stopAllAction();
       act.idle.reset().play();
       current = act.idle;
@@ -241,7 +305,7 @@ export async function createBoss(loader, spot) {
       root.position.y = 0;
     },
     /** world -> arena-local converter, local camera, local player position */
-    update(dt, t, toLocal, camLocal, target, deathT) {
+    update(dt, t, toLocal, camLocal, target, deathT, enraged) {
       if (hitT > 0) {
         hitT -= dt;
         if (hitT <= 0) act.hit.fadeOut(0.2);
@@ -268,18 +332,44 @@ export async function createBoss(loader, spot) {
             ? 0.7
             : this.state === "dead"
               ? 0
-              : 0.15;
+              : enraged
+                ? 0.46
+                : 0.15;
       power += (goal - power) * (1 - Math.exp(-4 * dt));
       uniforms.veinPower.value =
         this.state === "dead"
           ? Math.max(0, 0.6 - deathT * 0.3)
-          : 0.3 + power * 1.0;
+          : 0.18 + power * 0.52;
       if (this.state === "dead" && deathT > 2.2) {
         root.position.y = -Math.min(6, (deathT - 2.2) * 1.4);
         root.visible = root.position.y > -5.9;
-        fx.visible = deathT < 2.5;
       }
+      const slamT =
+        this.state === "slam" ? act.slam.time / RULES.impactDelay : 0;
+      const lift =
+        this.state === "telegraph"
+          ? T.MathUtils.smootherstep(act.telegraph.time, 0, 0.98)
+          : this.state === "slam"
+            ? 1 - T.MathUtils.smootherstep(slamT, 0, 1)
+            : 0;
+      pose(
+        t,
+        lift,
+        T.MathUtils.smoothstep(slamT, 0.6, 1) *
+          (1 - T.MathUtils.smoothstep(slamT, 1.3, 3.4)),
+        T.MathUtils.smoothstep(deathT, 0.35, 1.3),
+      );
+      fx.visible = deathT < 0.56;
       root.updateMatrixWorld(true);
+      if (!fx.visible) return power;
+      cinders.update(
+        t,
+        power + deathT,
+        T.MathUtils.smoothstep(slamT, 0.8, 1.7) *
+          (1 - T.MathUtils.smoothstep(slamT, 1.7, 3.3)) +
+          deathT * 1.8,
+      );
+      eyeMat.opacity = Math.min(1, 0.73 + power) * Math.max(0, 1 - deathT * 2);
       for (const o of orbs) {
         o.socket.getWorldPosition(tmp);
         o.pos.copy(toLocal(tmp));
@@ -311,34 +401,63 @@ export async function createBoss(loader, spot) {
       }
       const bx = root.position.x,
         bz = root.position.z;
+      aura.material.opacity = 0.145 + power * 0.26 + 0.023 * Math.sin(t * 3);
+      sockets.trident_tip.getWorldPosition(tmp);
+      tipGlow.position.copy(toLocal(tmp));
+      tipGlow.material.opacity = 0.23 + power * 0.43;
+      const base = tipGlow.position;
+      for (const [i, curl] of vortex.entries()) {
+        curl.uniforms.time.value = t;
+        curl.uniforms.fade.value = 0.53 + power * 0.68;
+        curl.build(
+          (tau, out) => {
+            const u = (t - tau) / 1.22,
+              a = 6.5 * tau + i * 1.83 + 1.1 * Math.sin(tau * 3 + i);
+            const r = 0.055 + (0.71 + 0.16 * i) * u + 0.085 * Math.sin(a * 3);
+            out.set(
+              base.x + r * Math.cos(a),
+              base.y + 0.09 + u * 2.64 + 0.18 * Math.sin(a * 0.57),
+              base.z + r * Math.sin(a),
+            );
+          },
+          t,
+          1.22,
+          camLocal,
+        );
+      }
       for (const b of bands) {
         b.ribbon.uniforms.time.value = t;
-        b.ribbon.uniforms.fade.value = 0.5 + power * 0.6;
+        b.ribbon.uniforms.fade.value = 0.285 + power * 0.52;
         b.ribbon.build(
           (tau, out) => {
             const a = tau * b.w + b.phase;
             const r =
               b.radius *
-              (1 + 0.18 * Math.sin(tau * 0.7 + b.phase)) *
+              (1 +
+                0.11 * Math.sin(tau * 4 + b.phase) +
+                0.05 * Math.sin(tau * 8)) *
               (1 + power * 0.25);
             return out.set(
               bx + Math.cos(a) * r,
               b.low +
-                (b.high - b.low) * (0.5 + 0.5 * Math.sin(a * 1.7 + b.phase)),
+                (b.high - b.low) *
+                  (0.5 +
+                    0.4 * Math.sin(a * 1.7 + b.phase) +
+                    0.06 * Math.cos(7 * a)),
               bz + Math.sin(a) * r * 0.8,
             );
           },
           t,
-          2.4,
+          3.25,
           camLocal,
         );
       }
       sockets.chest_fx.getWorldPosition(tmp);
       light.position.copy(toLocal(tmp)).add(new T.Vector3(0, -1.5, 2.6));
       light.intensity =
-        this.state === "dead" ? 0 : 2 + power * 7 + Math.sin(t * 9) * 0.5;
+        this.state === "dead" ? 0 : 1.1 + power * 4 + Math.sin(t * 9) * 0.5;
       palm.position.copy(orbs[0].pos);
-      palm.intensity = this.state === "dead" ? 0 : 1.5 + power * 3;
+      palm.intensity = this.state === "dead" ? 0 : 0.3 + power * 1.2;
       return power;
     },
   };

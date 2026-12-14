@@ -1,0 +1,350 @@
+import * as T from "three";
+import { ball, batch, mesh, patch, ring, sweep } from "./sculpt.js";
+import { rng } from "./layout.js";
+
+const { sin, cos, PI, abs, exp, pow } = Math;
+const gaussian = (x, w) => exp(-(x * x) / (w * w));
+
+// Shape the face in cross sections. Project the portrait across the front
+// only, so the eyes and mouth don't stretch around the temples.
+function portrait(head, maps) {
+  const face = new T.MeshStandardMaterial({
+    map: maps.face,
+    roughness: 0.57,
+    emissiveMap: maps.face,
+    emissive: 0x97787d,
+  });
+  const g = patch(80, 72, (u, v) => {
+    const a = (u - 0.5) * PI * 2,
+      h = 1 - v;
+    const jaw = Math.sqrt(Math.min(1, h * 3.5));
+    const width = (0.069 + 0.019 * sin(PI * h)) * (0.32 + 0.68 * jaw);
+    const x = width * sin(a),
+      y = 1.584 + 0.231 * h;
+    const nose =
+      0.031 * gaussian(x, 0.014) * gaussian(y - 1.673, 0.021) +
+      0.015 * gaussian(x, 0.012) * gaussian(y - 1.699, 0.037);
+    const lip = 0.009 * gaussian(x, 0.022) * gaussian(y - 1.639, 0.012);
+    const cheek =
+      0.009 * gaussian(abs(x) - 0.043, 0.023) * gaussian(y - 1.69, 0.02);
+    const brow = 0.009 * gaussian(y - 1.741 - 0.23 * abs(x), 0.012);
+    const socket =
+      0.009 * gaussian(abs(x) - 0.037, 0.022) * gaussian(y - 1.722, 0.013);
+    const depth = cos(a);
+    const z =
+      0.011 +
+      0.097 * depth * (0.65 + 0.35 * jaw) +
+      Math.max(0, depth) * (nose + lip + cheek + brow - socket);
+    return [x, y, z];
+  });
+  const { position, uv } = g.attributes;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(
+      i,
+      0.5 + position.getX(i) / 0.155,
+      (position.getY(i) - 1.595) / 0.184,
+    );
+  mesh(head, face, g);
+}
+
+function wind(mat, uniforms, start, strength) {
+  mat.customProgramCacheKey = () => "temple-wind-" + start;
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader =
+      "uniform float time, veinPower;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+    float drape=max(0.0,${start.toFixed(3)}-position.y);
+    float phase=position.x*15.0+position.y*7.0+time*3.1;
+    transformed.xz += drape * ${strength} * (0.35+veinPower) * vec2(sin(phase), cos(phase*.87)-.6);`,
+      );
+  };
+}
+
+function headdress(head, { gold, gem, bronze, ornament }, uniforms) {
+  const hair = new T.MeshStandardMaterial({ color: 0x17121d, roughness: 0.36 });
+  const horn = new T.MeshStandardMaterial({ color: 0x271c22, roughness: 0.42 });
+  const tresses = hair.clone();
+  wind(tresses, uniforms, 1.76, 0.103);
+  ball(head, hair, 0, 1.727, -0.042, 0.11, 0.132, 0.098);
+  // The gold band wraps all the way around the head. The pierced crown
+  // follows the brow in a curved arc with the centre jewel standing proud.
+  ring(head, bronze, 0, 1.808, 0, 0.099, 0.018);
+  mesh(
+    head,
+    ornament,
+    patch(
+      56,
+      32,
+      (u, v) => {
+        const a = (u - 0.5) * 2.94;
+        return [
+          0.15 * sin(a),
+          2.022 - 0.253 * v,
+          0.128 * cos(a) - 0.027 * (1 - v),
+        ];
+      },
+      (u, v) => [26 + 574 * u, 10 + 514 * v],
+    ),
+  );
+  ball(head, gem, 0, 1.852, 0.122, 0.01, 0.014, 0.008);
+  const rand = rng(87);
+  for (const s of [-1, 1]) {
+    const paths = [
+      [
+        [0.055, 1.805, 0],
+        [0.091, 1.891, -0.017],
+        [0.14, 1.984, -0.032],
+        [0.086, 2.092, -0.015],
+        [0.12, 2.172, 0.019],
+      ],
+      [
+        [0.084, 1.795, -0.012],
+        [0.155, 1.863, -0.034],
+        [0.23, 1.901, -0.025],
+        [0.219, 2.0, 0.01],
+        [0.25, 2.047, 0.035],
+      ],
+      [
+        [0.083, 1.764, -0.021],
+        [0.154, 1.786, -0.02],
+        [0.215, 1.778, 0.002],
+        [0.268, 1.839, 0.018],
+      ],
+    ];
+    for (const [k, path] of paths.entries()) {
+      const points = path.map(([x, y, z]) => [s * x, y, z]);
+      const radius = (t) =>
+        (0.041 - k * 0.008) *
+        pow(1 - t, 0.74) *
+        (0.93 + 0.07 * cos(t * PI * 32));
+      sweep(head, horn, points, radius, 96, 12);
+      sweep(
+        head,
+        bronze,
+        points.slice(0, 2),
+        (t) => radius(t * 0.27) * 1.04 * (0.94 + 0.12 * cos(t * PI * 8)),
+        32,
+      );
+    }
+    // Curling locks, flyaways and two narrow strands falling over the collar.
+    for (let i = 0; i < 38; i++) {
+      const w = rand(),
+        length = 0.59 + rand() * 0.48,
+        angle = rand() * 6.28;
+      const locks = Array.from({ length: 13 }, (_, k) => {
+        const t = k / 12;
+        const x =
+          0.065 + 0.025 * w + 0.03 * sin(t * 16 + angle) * t + 0.307 * w * t;
+        return [
+          s * x,
+          1.805 - t * length * (1 - 0.68 * w * w) + 0.021 * sin(13 * t + angle),
+          -0.025 - 0.19 * t - 0.075 * sin(angle) * t,
+        ];
+      });
+      sweep(
+        head,
+        tresses,
+        locks,
+        (t) => (0.006 + 0.029 * (1 - w)) * (1 - t * t),
+        32,
+        6,
+      );
+    }
+    for (let i = 0; i < 4; i++)
+      sweep(
+        head,
+        tresses,
+        [
+          [s * 0.068, 1.797, 0.043],
+          [s * 0.1, 1.713, 0.04],
+          [s * (0.088 + i * 0.006), 1.61, 0.065],
+          [s * 0.128, 1.49, 0.12],
+          [s * (0.113 + i * 0.007), 1.405, 0.173],
+          [s * 0.158, 1.32, 0.164],
+        ],
+        (t) => (0.014 - i * 0.002) * (1 - t),
+        36,
+        7,
+      );
+    ball(head, gold, s * 0.096, 1.69, 0.078, 0.009);
+    for (const r of [0.019, 0.012])
+      ring(head, gold, s * 0.097, 1.663, 0.078, r, 0.0025, true).scale.y = 1.22;
+    ball(head, gem, s * 0.097, 1.664, 0.079, 0.008, 0.012, 0.006);
+    for (let i = -1; i <= 1; i++)
+      ball(
+        head,
+        gold,
+        s * 0.097 + i * 0.009,
+        1.63 + 0.009 * abs(i),
+        0.078,
+        0.004,
+        0.009,
+        0.004,
+      );
+  }
+}
+
+function costume(chest, hips, { gold, bronze, gem, ornament }, uniforms) {
+  const silk = new T.MeshStandardMaterial({
+    color: 0x610b18,
+    side: T.DoubleSide,
+    roughness: 0.73,
+  });
+  const drape = ornament.clone();
+  wind(drape, uniforms, 1.01, 0.096);
+  wind(silk, uniforms, 1.01, 0.12);
+  // Wrap the bodice around a fitted elliptical rib cage, with separate
+  // domes under the embroidery. Continuous UVs across the sternum.
+  mesh(
+    chest,
+    ornament,
+    patch(
+      72,
+      48,
+      (u, v) => {
+        const a = (u - 0.5) * PI,
+          y = 1.571 - 0.364 * v;
+        const bust = gaussian(v - 0.61, 0.227);
+        const x = (0.181 + 0.034 * bust - 0.023 * v) * sin(a);
+        const z =
+          0.018 +
+          cos(a) *
+            (0.121 +
+              0.051 * bust +
+              0.037 * bust * gaussian(abs(x) - 0.079, 0.052) -
+              0.005 * v);
+        return [x, y, z];
+      },
+      (u, v) => [941 + 172 * sin((u - 0.5) * PI), 16 + 351 * v],
+    ),
+  );
+  ball(chest, silk, 0, 1.363, -0.009, 0.166, 0.154, 0.119);
+  for (let i = 0; i < 2; i++) {
+    const line = Array.from({ length: 19 }, (_, k) => {
+      const a = (k - 9) * 0.163;
+      return [
+        0.164 * sin(a),
+        1.187 + 0.042 * abs(sin(a)) - i * 0.017,
+        0.146 * cos(a) + 0.008,
+      ];
+    });
+    sweep(chest, bronze, line, () => (i ? 0.004 : 0.01), 36);
+    for (const [x, y, z] of line) ball(chest, gold, x, y, z, 0.005);
+  }
+  ball(chest, gold, 0, 1.176, 0.153, 0.023, 0.037, 0.013);
+  ball(chest, gem, 0, 1.178, 0.165, 0.012, 0.022, 0.007);
+  for (const s of [-1, 1]) {
+    // Separate convex shoulder plates sweep back over the upper arms.
+    ball(chest, bronze, s * 0.189, 1.493, 0, 0.09, 0.054, 0.082);
+    mesh(
+      chest,
+      ornament,
+      patch(
+        36,
+        28,
+        (u, v) => [
+          s * (0.091 + u * 0.211),
+          1.609 - 0.19 * v,
+          0.03 +
+            0.081 * sin(PI * (0.1 + u * 0.85)) +
+            0.027 * sin(PI * v) -
+            0.026 * u,
+        ],
+        (u, v) => [674 + 555 * u, 574 + 617 * v],
+      ),
+    );
+    for (let i = 0; i <= 23; i++) {
+      const t = i / 23;
+      ball(
+        chest,
+        gold,
+        s * (0.099 - 0.093 * t * t),
+        1.498 - 0.306 * t,
+        0.149 + 0.082 * sin(t * PI * 0.895),
+        0.006,
+      );
+    }
+  }
+  for (let i = 0; i < 3; i++)
+    ring(chest, gold, 0, 1.558 - i * 0.013, 0, 0.076 + 0.007 * i, 0.005);
+  ring(hips, bronze, 0, 1.015, 0, 0.176, 0.03).scale.z = 0.79;
+  // Split overskirt. Side folds trail behind the knees. The centre panel
+  // and the chains sit in front of the legs and can move independently.
+  mesh(
+    hips,
+    silk,
+    patch(96, 32, (u, v) => {
+      const a = (u - 0.5) * 4.47,
+        pleat = 0.016 * sin(32 * a + v * 3);
+      const r = 0.176 + v * 0.25 + pleat;
+      return [
+        r * sin(a),
+        1.04 - v * (0.73 + 0.097 * sin(a * 12) + 0.037 * sin(a * 47)),
+        -r * 0.72 * cos(a) - 0.11 * v,
+      ];
+    }),
+  );
+  mesh(
+    hips,
+    drape,
+    patch(
+      80,
+      50,
+      (u, v) => {
+        const a = (u - 0.5) * PI,
+          x = (0.205 + 0.147 * v) * sin(a);
+        const trail =
+          gaussian(abs(u - 0.5) - 0.261, 0.098) * Math.min(1, 5 * v);
+        return [
+          x,
+          1.074 - v * 0.685,
+          0.018 +
+            0.182 * cos(a) -
+            trail * 0.183 +
+            0.014 * sin(x * 75 + v * 6) +
+            v * 0.069,
+        ];
+      },
+      (u, v) => [314 + 257 * sin((u - 0.5) * PI), 565 + 678 * v],
+    ),
+  );
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 20; i++) {
+      const t = i / 19;
+      ball(
+        hips,
+        gold,
+        s * (0.048 + 0.163 * t),
+        1.012 - 0.094 * sin(t * 2.48),
+        0.2 - 0.163 * t * t,
+        0.005,
+      );
+    }
+  }
+}
+
+export function dressMatriarch(bind, maps, metals, uniforms) {
+  const head = bind("head"),
+    chest = bind("chest"),
+    hips = bind("hips");
+  const ornament = new T.MeshStandardMaterial({
+    map: maps.regalia,
+    bumpMap: maps.regalia,
+    bumpScale: 0.001,
+    emissiveMap: maps.regalia,
+    emissive: 0x77635e,
+    roughness: 0.48,
+    metalness: 0.12,
+    side: T.DoubleSide,
+    alphaTest: 0.35,
+  });
+  const materials = { ...metals, ornament };
+  portrait(head, maps);
+  headdress(head, materials, uniforms);
+  costume(chest, hips, materials, uniforms);
+  for (const group of [head, chest, hips]) batch(group);
+  return head;
+}

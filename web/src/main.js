@@ -3,6 +3,7 @@ import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.js";
 import { createCityMap } from "./gameplay/city-map.js";
+import { createPauseMenu } from "./gameplay/pause-menu.js";
 import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
@@ -159,7 +160,7 @@ const [
     .concat(
       track(world(scene, architecture(), { staticBikes: false })),
       track(loadFaces()),
-      track(new T.TextureLoader().loadAsync("/arcade-finishes.png")),
+      track(new T.TextureLoader().loadAsync("/period-finishes.png")),
       import("./gameplay/sidearms.js"),
     ),
 );
@@ -1087,7 +1088,8 @@ const places = {
 };
 for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
-let mapHadMouse = false;
+let mapHadMouse = false,
+  mapFromPause = false;
 const cityMap = createCityMap({
   hud: $("hud"),
   paintCity: (c) => paintCity(c),
@@ -1118,10 +1120,40 @@ const cityMap = createCityMap({
     keys.clear();
     drag = false;
   },
-  onClose() {
-    if (mapHadMouse) captureMouse();
+  onClose({ travelling }) {
+    // Opened from the pause menu: step back to it, unless a pin sent us off.
+    if (mapFromPause && !travelling) {
+      mapFromPause = false;
+      return pause.show();
+    }
+    mapFromPause = false;
+    if (mapHadMouse || travelling) captureMouse();
   },
 });
+const pause = createPauseMenu({
+  hud: $("hud"),
+  where: () => $("place").querySelector("strong")?.textContent,
+  earned: () => "₹" + fares.state.earned.toLocaleString("en-IN"),
+  canRestart: () => !currentArena,
+  onResume: () => captureMouse(),
+  onMap() {
+    mapFromPause = true;
+    cityMap.show();
+  },
+  onRestart: () => restart(true),
+  onSettings: (s) => ($("fps").hidden = !s.showFps),
+});
+// Everything that stops play: the map and the pause menu.
+const paused = () => cityMap.open || pause.open;
+function openPause() {
+  if (paused() || !loaded()) return;
+  wheel.hide(false);
+  sidearms.cancel();
+  keys.clear();
+  drag = false;
+  pause.show();
+}
+const loaded = () => !$("load") || $("load").classList.contains("done");
 const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
 async function travel(code) {
   const arena = places[code].arena;
@@ -1186,6 +1218,13 @@ onkeydown = (e) => {
   if (cityMap.open) {
     e.preventDefault();
     if (!e.repeat) cityMap.key(e);
+    return;
+  }
+  if (pause.open) return pause.key(e);
+  if (e.code === "Escape") {
+    e.preventDefault();
+    if (wheel.open) wheel.hide(false);
+    else openPause();
     return;
   }
   if (e.code === "KeyM" && !e.repeat && !currentArena) {
@@ -1294,7 +1333,7 @@ function captureMouse() {
     plain();
   }
 }
-onpointerdown = () => (drag = !mouseLocked() && !cityMap.open);
+onpointerdown = () => (drag = !mouseLocked() && !paused());
 onpointerup = () => (drag = false);
 // Mouse button changes still arrive while the other button is held.
 canvas.addEventListener("mousedown", (e) => {
@@ -1317,6 +1356,8 @@ document.addEventListener("pointerlockchange", () => {
   if (mouseLocked()) return;
   sidearms.focus(false);
   sidearms.release();
+  // Esc while the mouse is captured only reaches us as a lost lock.
+  openPause();
 });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 onpointercancel = () => {
@@ -1324,12 +1365,16 @@ onpointercancel = () => {
   sidearms.cancel();
 };
 onpointermove = (e) => {
-  if (cityMap.open) return;
+  if (paused()) return;
   if (wheel.open) return wheel.move(e, mouseLocked());
   if (mouseLocked() || drag) {
     const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
-    yaw -= e.movementX * 0.005 * scale;
-    pitch = clampPitch(pitch + e.movementY * 0.004 * scale);
+    const look = pause.settings,
+      turn = scale * look.sensitivity;
+    yaw -= e.movementX * 0.005 * turn;
+    pitch = clampPitch(
+      pitch + e.movementY * 0.004 * turn * (look.invertY ? -1 : 1),
+    );
     lookTime = 1.2;
   }
 };
@@ -1611,9 +1656,9 @@ const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
-  // The city holds still under the map; only the map animates.
-  if (cityMap.open) {
-    cityMap.draw(now);
+  // The city holds still under the map and the pause menu.
+  if (paused()) {
+    if (cityMap.open) cityMap.draw(now);
     last = now;
     requestAnimationFrame(frame);
     return;
@@ -1802,7 +1847,7 @@ function frame(now) {
     innerWidth,
     innerHeight,
   );
-  chase.update({
+  const boom = chase.update({
     dt,
     pos,
     active,
@@ -1811,6 +1856,7 @@ function frame(now) {
     speed,
     armed: sidearms.equipped && !firstPerson.on,
   });
+  arena?.instance.frameCamera?.(camera, pos, boom);
   const eyeBlend = firstPerson.update({
     dt,
     yaw,
@@ -1841,6 +1887,12 @@ function frame(now) {
   crashFx.shakeCamera(camera);
   $("damage").hidden = !active;
   drawDamage(active, dt);
+  // Warn once when the player's engine starts to burn.
+  const fire = active?.userData.fire;
+  if (fire && !fire.warned) {
+    fire.warned = true;
+    alertBanner("Engine fire", "fire");
+  }
   fares.update(dt, forHire(), speed);
   hud(pos);
   render(currentArena?.instance.evening ?? sun.userData.evening.value);

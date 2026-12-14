@@ -24,7 +24,7 @@ export function aimPose(root) {
       const axis = (x, y, z) => new V(x, y, z).applyQuaternion(rotation);
       const wrist = axis(side * 0.031, -0.009, 0.059).add(center);
       limb(upper, lower, hand, wrist, axis(side * 0.68, -1, 0.25));
-      const forward = axis(-side * 0.12, 0.08, -1).normalize();
+      const forward = axis(-side * 0.074, 0.08, -1).normalize();
       aim(hand, fingers[1][0], at(hand).add(forward));
       const across = at(fingers[0][0])
         .sub(at(fingers[3][0]))
@@ -39,8 +39,18 @@ export function aimPose(root) {
         ),
       );
       for (const [base, mid, tip] of fingers) {
-        aim(base, mid, at(base).add(axis(-side, 0.02, -0.58)));
-        aim(mid, tip, at(mid).add(axis(-side, 0.02, 0.83)));
+        aim(base, mid, at(base).add(axis(-side, 0.02, -0.44)));
+        const curl = axis(-side * 0.63, 0.02, 1).normalize();
+        aim(mid, tip, at(mid).add(curl));
+        // The final joint has no child bone. Curl its skinned fingertip
+        // back toward the palm instead of leaving it splayed out.
+        rotate(
+          tip,
+          new Q().setFromUnitVectors(
+            curl,
+            axis(side * 0.22, 0.02, 1).normalize(),
+          ),
+        );
       }
       aim(thumb[0], thumb[1], at(thumb[0]).add(axis(-side, 0.35, -0.25)));
       aim(thumb[1], thumb[2], at(thumb[1]).add(axis(-side * 0.25, 0.1, -1)));

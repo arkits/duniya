@@ -155,7 +155,10 @@ function longitudinal(v, h, s, gas, rev, hard, cond) {
     a = s.accel * cond.power * Math.max(0, 1 - (v / (s.top * cond.top)) ** 2);
   } else if (rev) {
     if (v > 0.2) return toward(v, 0, s.brake * h);
-    a = -s.reverseAccel * Math.max(0, 1 - (v / s.reverseTop) ** 2);
+    a =
+      -s.reverseAccel *
+      Math.min(1, cond.power * 4) *
+      Math.max(0, 1 - (v / s.reverseTop) ** 2);
   }
   v += a * h;
   // Resistances never reverse direction on their own.

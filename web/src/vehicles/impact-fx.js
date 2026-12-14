@@ -15,11 +15,14 @@
 import * as T from "three";
 import { onImpact } from "./damage.js";
 import { stepPanels } from "./panels.js";
+import { engineAt, stepFire } from "./fire.js";
 
 const GRAVITY = 9.81;
 const SPARKS = 900,
   DEBRIS = 220,
-  SMOKE = 260;
+  SMOKE = 420,
+  FLAMES = 700,
+  FIRE_LIGHTS = 2;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -367,6 +370,124 @@ function smokeLayer(scene) {
   };
 }
 
+// Licking flames: additive camera-facing tongues that rise, stretch and
+// cool from white-yellow through orange to a dull red as they die.
+function flameLayer(scene) {
+  const geometry = new T.InstancedBufferGeometry();
+  const base = new T.PlaneGeometry(1, 1);
+  geometry.index = base.index;
+  geometry.attributes.position = base.attributes.position;
+  const centre = new T.InstancedBufferAttribute(
+      new Float32Array(FLAMES * 3),
+      3,
+    ),
+    look = new T.InstancedBufferAttribute(new Float32Array(FLAMES * 4), 4);
+  centre.setUsage(T.DynamicDrawUsage);
+  look.setUsage(T.DynamicDrawUsage);
+  geometry.setAttribute("centre", centre);
+  geometry.setAttribute("look", look);
+  geometry.instanceCount = 0;
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      attribute vec3 centre;
+      attribute vec4 look; // size, age 0..1, seed, brightness
+      varying vec2 vUv;
+      varying vec3 vLook;
+      void main() {
+        vec4 c = modelViewMatrix * vec4(centre, 1.0);
+        // Taller than wide: a tongue of flame.
+        c.xy += position.xy * vec2(look.x, look.x * 1.7);
+        vUv = position.xy * 2.0;
+        vLook = look.yzw;
+        gl_Position = projectionMatrix * c;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vLook;
+      void main() {
+        float age = vLook.x;
+        // Teardrop: wide at the base, pinched at the tip, wavering.
+        float y = vUv.y * 0.5 + 0.5;
+        float w = (1.0 - y) * 0.9 + 0.1;
+        float x = vUv.x + 0.25 * sin(y * 6.0 + vLook.y * 20.0) * y;
+        float body = 1.0 - smoothstep(w * 0.55, w, abs(x));
+        body *= smoothstep(0.0, 0.15, y) * (1.0 - smoothstep(0.6, 1.0, y));
+        float core = 1.0 - smoothstep(0.0, w * 0.6, abs(x));
+        vec3 hot = vec3(4.0, 3.1, 1.6), warm = vec3(3.2, 1.25, 0.25),
+             cool = vec3(0.9, 0.18, 0.04);
+        vec3 col = mix(mix(hot, warm, smoothstep(0.0, 0.45, age)), cool,
+                       smoothstep(0.4, 1.0, age));
+        col = mix(col, hot, core * (1.0 - age) * 0.5);
+        float a = body * (1.0 - age) * vLook.z;
+        gl_FragColor = vec4(col * a, 1.0);
+      }`,
+  });
+  const mesh = new T.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  scene.add(mesh);
+  const pool = Array.from({ length: FLAMES }, () => ({
+    life: 0,
+    max: 1,
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    size: 0,
+    seed: 0,
+    glow: 1,
+  }));
+  let next = 0;
+  return {
+    spawn(x, y, z, size, glow = 1) {
+      const d = pool[next];
+      next = (next + 1) % FLAMES;
+      Object.assign(d, {
+        x,
+        y,
+        z,
+        vx: rand(-0.2, 0.2) + 0.25, // the sea breeze leans them
+        vy: rand(1.4, 2.6),
+        vz: rand(-0.2, 0.2),
+        size,
+        seed: Math.random(),
+        glow,
+      });
+      d.max = d.life = rand(0.45, 0.85);
+    },
+    update(dt) {
+      let n = 0;
+      for (const d of pool) {
+        if (d.life <= 0) continue;
+        d.life -= dt;
+        if (d.life <= 0) continue;
+        const k = 1 - d.life / d.max;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.z += d.vz * dt;
+        d.vy += 1.5 * dt; // buoyant
+        centre.setXYZ(n, d.x, d.y, d.z);
+        look.setXYZW(
+          n,
+          d.size * (0.7 + 0.8 * Math.sin(Math.PI * Math.min(1, k * 1.3))),
+          k,
+          d.seed,
+          d.glow,
+        );
+        n++;
+      }
+      geometry.instanceCount = n;
+      if (n) centre.needsUpdate = look.needsUpdate = true;
+    },
+  };
+}
+
 // Paint colour of a vehicle, for chips that fly off it.
 function paintOf(root) {
   if (root.userData.paintHex !== undefined) return root.userData.paintHex;
@@ -390,7 +511,16 @@ function paintOf(root) {
 export function createImpactFx(scene, world = null) {
   const sparks = sparkLayer(scene),
     debris = debrisLayer(scene),
-    smoke = smokeLayer(scene);
+    smoke = smokeLayer(scene),
+    flames = flameLayer(scene);
+  // Firelight: a fixed pool (so shaders never recompile) given to the
+  // burning vehicles nearest the camera.
+  const fireLights = Array.from({ length: FIRE_LIGHTS }, () => {
+    const l = new T.PointLight(0xff7a2e, 0, 14, 1.6);
+    scene.add(l);
+    return l;
+  });
+  const burning = [];
   // Per-vehicle body motion: spring-mounted pitch and roll on top of
   // whatever else poses the body, plus flat-tyre sag.
   const bodies = new Map();
@@ -606,9 +736,66 @@ export function createImpactFx(scene, world = null) {
       }
       b.px = root.position.x;
       b.pz = root.position.z;
+      // Fire: flames across the engine bay, black smoke, embers.
+      const fire = stepFire(root, dt);
+      if (fire && near) {
+        engineAt(root, local);
+        const across = root.userData.bike
+          ? 0.2
+          : (root.userData.halfWidth ?? 0.85) * 0.8;
+        const heat = fire.heat;
+        if (heat > 0) {
+          burning.push({ root, heat, t: fire.t });
+          b.flameT = (b.flameT ?? 0) + dt * (25 + 70 * heat);
+          while (b.flameT >= 1) {
+            b.flameT -= 1;
+            const p = local.clone();
+            p.x += rand(-across, across) * (0.4 + 0.6 * heat);
+            p.z += rand(-0.45, 0.45);
+            p.y += rand(-0.15, 0.1);
+            root.localToWorld(p);
+            flames.spawn(
+              p.x,
+              p.y,
+              p.z,
+              rand(0.25, 0.45) * (0.5 + heat),
+              0.6 + 0.4 * heat,
+            );
+          }
+          if (Math.random() < dt * 14 * heat) {
+            const p = root.localToWorld(local.clone());
+            sparks.spawn(
+              p.x,
+              p.y + 0.4,
+              p.z,
+              rand(-0.8, 0.8),
+              rand(2, 4.5),
+              rand(-0.8, 0.8),
+              root.position.y,
+              1.6,
+            );
+          }
+        }
+        // Thick black smoke the whole time, heavier while it blazes.
+        b.fireSmokeT = (b.fireSmokeT ?? 0) + dt * (10 + 22 * heat);
+        const top = local.clone();
+        top.y += 0.6 + 1.2 * heat;
+        root.localToWorld(top);
+        while (b.fireSmokeT >= 1) {
+          b.fireSmokeT -= 1;
+          smoke.spawn(
+            top.x + rand(-0.3, 0.3),
+            top.y,
+            top.z + rand(-0.3, 0.3),
+            0,
+            0,
+            1,
+          );
+        }
+      }
       // Engine smoke once it is badly hurt.
       const engine = root.userData.parts?.engine ?? 0;
-      if (near && engine > 0.45) {
+      if (near && engine > 0.45 && !fire?.heat) {
         const rate = 4 + 26 * ((engine - 0.45) / 0.55);
         b.smokeT += dt * rate;
         const data = root.userData,
@@ -638,7 +825,12 @@ export function createImpactFx(scene, world = null) {
           Math.abs(b.pitchV) +
           Math.abs(b.rollV) <
         1e-3;
-      if (resting && !root.userData.parts && !root.userData.tip) {
+      if (
+        resting &&
+        !root.userData.parts &&
+        !root.userData.tip &&
+        !root.userData.fire
+      ) {
         pose(root, b, 0, 0);
         bodies.delete(root);
       }
@@ -676,6 +868,32 @@ export function createImpactFx(scene, world = null) {
       fx.shake = Math.max(fx.shake, Math.min(0.18, scrape.speed / 80));
     }
     stepPanels(dt, world);
+    // Light the nearest fires; flicker like flame.
+    if (eye)
+      burning.sort(
+        (a, b) =>
+          a.root.position.distanceToSquared(eye) -
+          b.root.position.distanceToSquared(eye),
+      );
+    fireLights.forEach((l, i) => {
+      const f = burning[i];
+      if (!f) {
+        l.intensity = 0;
+        return;
+      }
+      engineAt(f.root, local);
+      local.y += 0.7;
+      f.root.localToWorld(local);
+      l.position.copy(local);
+      const flicker =
+        0.75 +
+        0.15 * Math.sin(f.t * 17 + i) +
+        0.1 * Math.sin(f.t * 41 + 2 * i) +
+        rand(-0.05, 0.05);
+      l.intensity = 38 * f.heat * flicker;
+    });
+    burning.length = 0;
+    flames.update(dt);
     sparks.update(dt);
     debris.update(dt);
     smoke.update(dt);
