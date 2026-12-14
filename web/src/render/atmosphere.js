@@ -16,7 +16,7 @@ export const SUN_DIR = Object.freeze([
 // Displayed (sRGB) colour shared by fog, the dome below the horizon and the
 // haze band, so they meet without a seam after tone mapping.
 export const HAZE_SRGB = 0xded6c9;
-export const FOG_DENSITY = 0.0049;
+export const FOG_DENSITY = 0.00325;
 export const SEA_LEVEL = -1.55;
 export const SHORE_X = -13;
 
@@ -99,7 +99,7 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}
 void main(){
   vec3 d=normalize(vDir);
-  vec3 col=mix(skyBase(d),vec3(.79,.75,.64),.36);
+  vec3 col=mix(skyBase(d),vec3(.79,.75,.64),.21);
   float mu=dot(d,SUN);
   float up=smoothstep(.015,.3,d.y);
   // Fair-weather cumulus on a flat cloud deck, lit from the sun side.
@@ -120,7 +120,7 @@ void main(){
   #include <colorspace_fragment>
   // haze band in display space: identical to scene fog at the horizon
   #ifdef USE_FOG
-  float haze=1.-smoothstep(-.005,.16,d.y);
+  float haze=1.-smoothstep(-.005,.106,d.y);
   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,max(haze,.12*(1.-up)));
   #endif
 }`,
@@ -306,7 +306,7 @@ export function setupAtmosphere(
     beach?.setNight(0.07 + 0.93 * night);
     scene.fog.color.copy(dayFog).lerp(duskFog, night);
     scene.fog.density =
-      0.0048 - 0.0027 * bridge - 0.00115 * harbour - 0.0016 * night;
+      FOG_DENSITY - 0.0018 * bridge - 0.00083 * harbour - 0.00097 * night;
     // Daylight keeps the sun well above the sky fill so shade reads as shade
     // (roughly 3:1 key to fill, like a clear afternoon).
     scene.environmentIntensity = 0.6 - 0.32 * night;

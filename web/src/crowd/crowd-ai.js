@@ -32,10 +32,10 @@ export const POSE = {
 };
 export const isSeated = (pose) => pose === POSE.sit || pose === POSE.lounge;
 
-export const ACTIVE = 85;
+export const ACTIVE = 108;
 // Metres travelled per stride cycle (eight keys) at scan scale 1.
 export const STRIDE = 1.388;
-const TURN = 5.5; // rad/s while walking
+const TURN = 3.9; // rad/s while walking
 const CELL = 2;
 const MOVING = new Set(["wander", "slot", "goto", "yield", "dodge"]);
 const BUSY = new Set(["stagger", "fallen", "dodge", "yield"]);
@@ -496,15 +496,16 @@ export function createSim({ rnd = Math.random } = {}) {
     const dx = a.x - player.x,
       dz = a.z - player.z;
     const d2 = dx * dx + dz * dz;
-    // Hop out of the path of anything fast.
-    if (player.speed > 4 && d2 < 225) {
+    // Only a vehicle warrants a fast dodge. Runners get a small sidestep
+    // from bystanders in their immediate path, with individual reaction times.
+    if (player.driving && player.speed > 4 && d2 < 225) {
       const v2 = player.speed * player.speed;
       const t = (dx * player.vx + dz * player.vz) / v2;
-      if (t > 0 && t < 1.4) {
+      if (t > 0 && t < 1.05) {
         let cx = dx - player.vx * t,
           cz = dz - player.vz * t;
         const miss = Math.hypot(cx, cz);
-        if (miss < 1.8) {
+        if (miss < 1.37) {
           if (miss < 0.05) {
             cx = -player.vz;
             cz = player.vx;
@@ -512,7 +513,7 @@ export function createSim({ rnd = Math.random } = {}) {
           const l = Math.hypot(cx, cz);
           a.dodge = { x: cx / l, z: cz / l };
           a.mode = "dodge";
-          a.timer = 0.5 + (1.8 - miss) * 0.35;
+          a.timer = 0.48 + (1.37 - miss) * 0.32;
           a.look = { x: player.x, z: player.z, t: 2.5, player: true };
           a.goal = null;
           return;
@@ -528,19 +529,22 @@ export function createSim({ rnd = Math.random } = {}) {
       a.role !== "police" &&
       a.role !== "vendor" &&
       a.role !== "seller" &&
-      player.speed < 3 &&
-      (d2 < 0.8 * 0.8 || (closing && d2 < 1.5 * 1.5))
+      (d2 < 0.76 ** 2 ||
+        (closing &&
+          d2 < 1.55 ** 2 &&
+          Math.abs(dx * player.vz - dz * player.vx) < 0.52 * player.speed))
     ) {
       a.crowd += dt;
-      if (a.crowd > 0.35) {
+      if (a.crowd > (player.speed > 3 ? 0.095 : 0.24) + 0.024 * a.gesture) {
         a.crowd = 0;
         const l = Math.sqrt(d2) || 1;
         // Step back and a little aside, away from the player.
-        const ox = dx / l + a.side * (dz / l) * 0.6,
-          oz = dz / l - a.side * (dx / l) * 0.6;
-        const ol = Math.hypot(ox, oz);
-        let x = a.x + (ox / ol) * 1.1,
-          z = a.z + (oz / ol) * 1.1;
+        const back = player.speed > 3 ? 0.22 : 1;
+        const ox = (back * dx) / l + a.side * (dz / l) * 0.85,
+          oz = (back * dz) / l - a.side * (dx / l) * 0.85;
+        const ol = Math.hypot(ox, oz) || 1;
+        let x = a.x + (ox / ol) * 0.81,
+          z = a.z + (oz / ol) * 0.81;
         if (!open(a, x, z, a.radius)) {
           x = a.x + (dx / l) * 0.9;
           z = a.z + (dz / l) * 0.9;
@@ -623,7 +627,11 @@ export function createSim({ rnd = Math.random } = {}) {
     yield(a, dt) {
       const g = a.goal;
       if (dist(a, g.x, g.z) > 0.2 && (g.t += dt) < 4) {
-        steer(a, g.x, g.z, 1.1, dt);
+        // A single small step. Route planning for a long journey can send
+        // people in the opposite direction in a tightly packed queue.
+        const k = Math.min(2, 1.05 / dist(a, g.x, g.z));
+        a.dvx = (g.x - a.x) * k;
+        a.dvz = (g.z - a.z) * k;
         return;
       }
       a.pose = a.rest;
@@ -631,8 +639,8 @@ export function createSim({ rnd = Math.random } = {}) {
       if (Math.hypot(player.x - a.x, player.z - a.z) > 2.8) recover(a);
     },
     dodge(a, dt) {
-      a.dvx = a.dodge.x * 3.2;
-      a.dvz = a.dodge.z * 3.2;
+      a.dvx = a.dodge.x * 2.65;
+      a.dvz = a.dodge.z * 2.65;
       if ((a.timer -= dt) <= 0) recover(a);
     },
     stagger(a, dt) {
@@ -711,7 +719,17 @@ export function createSim({ rnd = Math.random } = {}) {
         vz += (dz / d) * w - Math.sin(a.yaw) * w * 0.5;
       }
     }
-    const max = a.mode === "dodge" ? 3.6 : a.speed * 1.5;
+    const max =
+      a.mode === "dodge"
+        ? 2.9
+        : a.mode === "yield"
+          ? 1.08
+          : Math.min(1.85, a.speed * 1.22);
+    const blend = 1 - Math.exp(-dt * (a.mode === "dodge" ? 18 : 8));
+    a.stepX = walking ? (a.stepX ?? 0) * (1 - blend) + blend * vx : 0;
+    a.stepZ = walking ? (a.stepZ ?? 0) * (1 - blend) + blend * vz : 0;
+    vx = a.stepX;
+    vz = a.stepZ;
     let sp = Math.hypot(vx, vz);
     if (sp > max) {
       vx *= max / sp;
@@ -729,7 +747,8 @@ export function createSim({ rnd = Math.random } = {}) {
       a.yaw = wrap(
         a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), TURN * dt),
       );
-      const step = sp * Math.max(0.2, Math.cos(diff)) * dt;
+      const step =
+        sp * (a.mode === "dodge" ? 1 : Math.max(0.17, Math.cos(diff))) * dt;
       const nx = a.x + Math.sin(want) * step,
         nz = a.z + Math.cos(want) * step;
       const r = a.radius * 0.75;
@@ -810,11 +829,12 @@ export function createSim({ rnd = Math.random } = {}) {
     player.z = pos.z;
   }
 
-  function update(dt, pos) {
+  function update(dt, pos, driving) {
     if (!(dt > 0)) return active;
     dt = Math.min(dt, 0.1);
     clock++;
     track(pos, dt);
+    player.driving = driving ?? player.speed > 7;
     active.length = 0;
     for (const a of agents)
       if (Math.abs(a.x - pos.x) < ACTIVE && Math.abs(a.z - pos.z) < ACTIVE) {
@@ -848,11 +868,15 @@ export function createSim({ rnd = Math.random } = {}) {
     const v = Math.min(speed, 9);
     a.kx += nx * v * 0.85;
     a.kz += nz * v * 0.85;
-    a.goal = null;
-    a.target = null;
+    // Weak contacts must not clear the destination of a goto/yield agent.
+    if (v > 0.45) {
+      a.goal = null;
+      a.target = null;
+    }
     const from = { x: a.x - nx * 3, z: a.z - nz * 3 };
     if (v > 3.2 || (a.seated && v > 1.6)) {
       // Knocked over backwards, facing whatever hit them.
+      a.fallSpeed = v;
       a.mode = "fallen";
       a.timer = 2.2 + v * 0.25 + rnd();
       a.pose = POSE.lounge;

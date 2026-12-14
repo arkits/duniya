@@ -514,7 +514,7 @@ function materials(tx) {
         roughness: 0.9,
       }),
     ),
-    trim: S({ map: rep(tx.ashlar, 1 / 4), color: 0xe8d3b7, roughness: 0.85 }),
+    trim: S({ map: rep(tx.ashlar, 1 / 4), bumpMap: rep(tx.bump, 1 / 4), bumpScale: 0.64, color: 0xe8d3b7, roughness: 0.85 }),
     carve: S({ map: tx.frieze ?? null, color: 0xd8b491, roughness: 0.9 }),
     jali: S({
       map: tx.jali ?? null,
@@ -1196,11 +1196,22 @@ function buildWaterfront(B, inst) {
     B.trim.box(0, len, 0, 0.42, -0.26, 0.26, F);
     B.trim.box(0, len, 0.42, 0.5, -0.2, 0.2, F);
     B.trim.box(-0.05, len + 0.05, 0.98, 1.1, -0.28, 0.28, F);
+    B.basalt.box(0, len, 0, 0.105, -0.285, 0.285, F);
+    B.trim.box(0, len, 0.93, 0.99, -0.218, 0.218, F);
+    B.trim.box(0, len, 1.1, 1.127, -0.25, 0.25, F);
     const piers = Math.max(1, Math.round(len / 4.6));
     for (let i = 0; i <= piers; i++) {
       const u = (i / piers) * len;
       B.trim.box(u - 0.3, u + 0.3, 0, 1.2, -0.3, 0.3, F);
       B.trim.box(u - 0.34, u + 0.34, 1.2, 1.28, -0.34, 0.34, F);
+      B.trim.box(u-.325,u+.325,.12,.19,-.325,.325,F);
+      B.trim.box(u-.315,u+.315,1.13,1.18,-.315,.315,F);
+      B.trim.box(u-.285,u+.285,1.28,1.32,-.285,.285,F);
+      for(const sign of [-1,1]){
+        const z=sign*.308;
+        B.basalt.box(u-.175,u+.175,.45,.94,z-.01,z+.01,F);
+        B.trim.box(u-.15,u+.15,.48,.91,z-.018,z+.018,F);
+      }
       if (i < piers)
         for (let k = 1, n = Math.floor(len / piers / 0.31); k < n; k++)
           balusters.push(mul(F, M(u + 0.3 + ((len / piers - 0.6) * k) / n, 0.5, 0)));
@@ -1216,17 +1227,22 @@ function buildWaterfront(B, inst) {
     [
       [0.001, 0],
       [0.1, 0],
-      [0.1, 0.06],
+      [0.1, 0.045],
+      [0.079, 0.056],
+      [0.079, 0.073],
       [0.06, 0.1],
       [0.1, 0.2],
       [0.11, 0.26],
+      [0.09, 0.303],
+      [0.064, 0.339],
+      [0.068, 0.351],
       [0.05, 0.37],
       [0.04, 0.42],
       [0.08, 0.44],
       [0.08, 0.48],
       [0.001, 0.48],
     ],
-    6,
+    10,
   );
   inst("trim", bal, balusters, { shadow: false });
 
@@ -1308,6 +1324,13 @@ function buildWaterfront(B, inst) {
 function lampTemplates() {
   const iron = new Batch({ world: false }),
     glass = new Batch({ world: false });
+  // Turned base mouldings, cast fluting and collars under the globe sockets.
+  for (const [y,r] of [[.115,.286],[.205,.21],[.54,.193],[.715,.126],[.88,.106],[3.68,.088]])
+    iron.add(new T.TorusGeometry(r,.017,6,18), M(0,y,0,0,1,1,1,PI/2));
+  for(let k=0;k<12;k++){
+    const a=k*PI/6;
+    iron.add(new T.CylinderGeometry(.012,.017,1.02,6),M(.074*Math.sin(a),1.48,.074*Math.cos(a)));
+  }
   // Victorian cast-iron column with a three-globe crown.
   iron.add(lathe([[0.001, 0], [0.3, 0], [0.3, 0.12], [0.22, 0.2], [0.2, 0.55], [0.13, 0.7], [0.1, 0.95], [0.001, 0.95]], 12));
   iron.add(new T.CylinderGeometry(0.065, 0.08, 3.0, 10), M(0, 2.45, 0));
@@ -1376,7 +1399,7 @@ function cartTemplates() {
     iron.add(new T.CylinderGeometry(.009,.009,1.31,5),M(.75+.596*Math.sin(a),2.53,.596*Math.cos(a),a,1,1,1,-1.228));
   }
   const oranges = [0xd29339,0x9f3621,0xc1551f,0xd9772c,0x7c8d3b];
-  const sphere = new T.IcosahedronGeometry(.063,0);
+  const sphere = new T.IcosahedronGeometry(.063,1);
   for (let layer=0;layer<3;layer++) for (let i=0;i<7-layer;i++) for(let j=0;j<4-layer;j++)
     goods.add(sphere,M(-.134+(i+layer*.5)*.124,1.065+layer*.098,-.08+(j+layer*.5)*.122),{color:oranges[(i*3+j*7+layer)%5]});
   return { wood: wood.geometry(), iron: iron.geometry(), glass: glass.geometry(), canopy: canopy.geometry(), goods: goods.geometry() };
@@ -1472,9 +1495,36 @@ function ferryTemplates() {
   parts.orange.box(-.8,.8,3.45,3.63,4.205,4.287);
   // Benches visible on the upper deck.
   for (let z = -5.5; z < 2.5; z += 1.3) parts.wood.box(-1.2, 1.2, 4.2, 4.3, z - 0.2, z + 0.2);
+  // Support the bench seats with powder-coated legs and teak back slats.
+  for(let z=-5.5;z<2.5;z+=1.3){
+    for(const x of [-.95,.95]){
+      parts.hullDark.box(x-.036,x+.036,3.9,4.26,z+.09,z+.16);
+      parts.hullDark.box(x-.036,x+.036,3.9,4.7,z-.23,z-.16);
+    }
+    for(const y of [4.4,4.56]) parts.wood.box(-1.2,1.2,y,y+.119,z-.177,z-.137);
+  }
+  for(const s of [-1,1]){
+    const x=2.022*s;
+    for(const y of [2.4,3.22]) parts.blue.box(x-.018,x+.018,y,y+.047,-5.89,3.98);
+    for(let z=-5.12;z<3.9;z+=.94){
+      parts.hullDark.box(x-.012,x+.012,2.45,3.2,z-.014,z+.014);
+      parts.paint.box(x-.013,x+.013,3.02,3.054,z-.42,z+.42);
+    }
+    for(const z of [-3.2,1.4]){
+      parts.orange.add(new T.TorusGeometry(.29,.064,9,28),M(2.09*s,4.39,z,PI/2));
+      for(let i=0;i<4;i++){
+        const a=i*PI/2;
+        parts.paint.add(new T.CylinderGeometry(.068,.068,.092,10),M(2.09*s,4.39+.29*Math.sin(a),z+.29*Math.cos(a),0,1,1,1,-a));
+      }
+    }
+    for(let z=-6;z<=3;z+=2.2){
+      parts.rubber.add(new T.CylinderGeometry(.018,.018,.55,6),M(s*2.23,1.43,z));
+      parts.blue.box(s*2.15-.103,s*2.15+.103,1.6,1.7,z-.071,z+.071);
+    }
+  }
   // Tyre fenders and life rings.
   for (let z = -6; z <= 3; z += 2.2)
-    for (const x of [-2.25, 2.25]) parts.rubber.add(new T.TorusGeometry(0.3, 0.11, 6, 12), M(x, 0.9, z, PI / 2));
+    for (const x of [-2.25, 2.25]) parts.rubber.add(new T.TorusGeometry(0.3, 0.11, 8, 24), M(x, 0.9, z, PI / 2));
   for (const x of [-1.97, 1.97])
     for (const z of [-3.2, 1.4]) parts.orange.add(new T.TorusGeometry(0.28, 0.07, 6, 14), M(x * 1.01, 2.85, z, PI / 2));
   const out = {};

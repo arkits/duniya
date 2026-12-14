@@ -8,6 +8,8 @@ import { retargetClip } from "../../src/player/retarget.js";
 import { createGait } from "../../src/player/gait.js";
 import { createJump } from "../../src/player/jump.js";
 import { createBlink } from "../../src/player/kabir.js";
+import { fallRig } from "../../src/physics/ragdoll.js";
+import { mountRider } from "../../src/player/rider.js";
 import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.js";
 
 globalThis.self = globalThis;
@@ -23,6 +25,18 @@ async function read(name) {
 }
 const source = await read("Xbot");
 const textures = [new T.Texture(), new T.Texture(), new T.Texture()];
+
+test("the shipped commuter skeleton falls at the hips and restores its pose", async () => {
+  const { scene } = await read("commuter");
+  const hips = scene.getObjectByName("Hips");
+  const start = hips.position.clone();
+  const rig = fallRig(scene, 1, 0, 7);
+  assert.ok(rig);
+  for (let i = 0; i < 60; i++) rig.update(1 / 60, 1);
+  assert.ok(hips.getWorldPosition(new T.Vector3()).y < 0.45);
+  rig.restore();
+  assert.ok(hips.position.equals(start));
+});
 
 function player(model, dt = 1 / 60) {
   const body = clone(model.scene);
@@ -57,6 +71,23 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(
+    name + " can use both riding positions without sharing a skeleton",
+    () => {
+      const bike = mountRider(model, textures),
+        auto = mountRider(model, textures, true);
+      const hips = (r) => r.getObjectByName("Hips");
+      assert.notEqual(hips(bike), hips(auto));
+      assert.ok(hips(auto).getWorldPosition(new T.Vector3()).y > 1);
+      assert.ok(hips(bike).getWorldPosition(new T.Vector3()).y < 0.95);
+      for (const rider of [bike, auto]) {
+        rider.updateMatrixWorld(true);
+        rider.traverse((o) =>
+          assert.ok(o.matrixWorld.elements.every(Number.isFinite)),
+        );
+      }
+    },
+  );
   test(
     name +
       " jumps from a sprint without cycling or crossing boots, then plants on impact",

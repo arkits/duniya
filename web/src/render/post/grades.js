@@ -21,16 +21,16 @@ export const GRADES = Object.freeze({
     haze: {
       color: 0xd8c8b0,
       sun: 0xffc78f,
-      density: 0.0019,
+      density: 0.00114,
       falloff: 0.04,
-      start: 35,
+      start: 52,
       sunPower: 6,
       opacity: 0.75,
     },
     bloom: 0.05,
   },
 
-  // Bright, milky sea haze; low contrast, everything far dissolves.
+  // A light veil behind the bridge pylons keeps the coastal skyline legible.
   bridge: {
     exposure: 0.14,
     whiteTemp: 6750,
@@ -45,9 +45,9 @@ export const GRADES = Object.freeze({
     haze: {
       color: 0xd9d5cb,
       sun: 0xffd29c,
-      density: 0.0013,
+      density: 0.00084,
       falloff: 0.012,
-      start: 70,
+      start: 99,
       sunPower: 5,
       opacity: 0.85,
     },
@@ -69,9 +69,9 @@ export const GRADES = Object.freeze({
     haze: {
       color: 0x6c5670,
       sun: 0xff8a5a,
-      density: 0.0018,
+      density: 0.00116,
       falloff: 0.04,
-      start: 30,
+      start: 45,
       sunPower: 4,
       opacity: 0.6,
     },
@@ -93,9 +93,9 @@ export const GRADES = Object.freeze({
     haze: {
       color: 0xd9cbb4,
       sun: 0xffc48a,
-      density: 0.0017,
+      density: 0.00097,
       falloff: 0.025,
-      start: 40,
+      start: 62,
       sunPower: 5,
       opacity: 0.8,
     },
@@ -108,7 +108,7 @@ export const GRADES = Object.freeze({
 export const LENS = Object.freeze({
   vignette: 0.22,
   grain: 0.9, // in 8-bit steps
-  aberration: 0.0011,
+  aberration: 0.00038,
   sharpen: 0.22,
 });
 

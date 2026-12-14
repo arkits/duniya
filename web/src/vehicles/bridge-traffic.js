@@ -1,3 +1,4 @@
+import { repair } from "./damage.js";
 // Through traffic on the Bandra–Worli Sea Link.
 //
 // createBridgeTraffic(link, make, opts) -> { traffic, update(dt, pos, active) }
@@ -141,6 +142,7 @@ export function createBridgeTraffic(
       }
       // Recycle at the ends of the lane.
       if (lane.dir < 0 && root.position.x < lane.x1 + 6) {
+        repair(root);
         car.lane = partner(lane) ?? lane;
         root.position.x = car.lane.x0 + 6;
       } else if (lane.dir > 0 && root.position.x > STOP_X && !nearMouth(pos)) {
@@ -152,6 +154,7 @@ export function createBridgeTraffic(
               Math.abs(o.root.position.x - ENTRY_X) > 14,
           );
         if (clearEntry) {
+          repair(root);
           car.lane = west;
           root.position.x = ENTRY_X;
           car.v = car.cruise * 0.6;

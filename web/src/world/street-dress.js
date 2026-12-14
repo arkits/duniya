@@ -278,7 +278,7 @@ export function parkedMotorbike() {
   return { frame: mergeGeometries(frame), panels: mergeGeometries(panels) };
 }
 
-export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
+export function streetDress({ put, beam, base, plane, posts, art, frontage, staticBikes=true }) {
   const { blades, boards, hoardings, clutter } = layoutFrontage(frontage);
   const signs = signMaterials();
   const cube = new T.BoxGeometry(),
@@ -609,18 +609,20 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
       }
     }
   }
-  const bikeGeo = parkedMotorbike(),
-    bikePaint = new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.38,
-      metalness: 0.35,
-    });
-  for (const b of parkedBikes([72, 144], [-252, -168, -84, 0, 84, 168])) {
-    // Cover the whole wheelbase along local X, including the two tyres.
-    for (const offset of [-0.78, -0.39, 0, 0.39, 0.78])
-      posts.push([b.x + Math.cos(b.yaw) * offset, b.z - Math.sin(b.yaw) * offset, 0.21, 1.12]);
-    put(bikeGeo.frame, bikePaint, 0xffffff, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
-    put(bikeGeo.panels, bikePaint, b.tint, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
+  if (staticBikes) {
+    const bikeGeo = parkedMotorbike(),
+      bikePaint = new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.38,
+        metalness: 0.35,
+      });
+    for (const b of parkedBikes([72, 144], [-252, -168, -84, 0, 84, 168])) {
+      // Cover the whole wheelbase along local X, including the two tyres.
+      for (const offset of [-0.78, -0.39, 0, 0.39, 0.78])
+        posts.push([b.x + Math.cos(b.yaw) * offset, b.z - Math.sin(b.yaw) * offset, 0.21, 1.12]);
+      put(bikeGeo.frame, bikePaint, 0xffffff, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
+      put(bikeGeo.panels, bikePaint, b.tint, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
+    }
   }
   // Cable bundles strung between facades across the market avenues.
   const blocksZ = [-252, -168, -84, 0, 84, 168];

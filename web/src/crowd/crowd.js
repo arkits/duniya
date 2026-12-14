@@ -1,6 +1,7 @@
 import * as T from "three";
+import { createFall } from "./fall.js";
 import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
-import { createSim, POSE } from "./crowd-ai.js";
+import { createSim, POSE, ACTIVE } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
 
 // Frame layout written by scripts/crowd.mjs (see POSE in crowd-ai.js): three
@@ -112,7 +113,14 @@ vec3 weave(vec3 c,float kind,vec3 g,float seed){
 `;
 // Recolour the scan in place: garments get the outfit colour with the scan's
 // own folds (texture over its blurred mip), skin and hair take the person's tone.
-const BODY_COLOR = `
+// Shared stable coverage for the body and its clothes. Fade only next to
+// the lens and at the outer streaming boundary, never along the sight line.
+const coverage = `
+ if(vDrape.w>0. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))<vDrape.w)discard;
+`;
+const BODY_COLOR =
+  coverage +
+  `
  vec3 tex=diffuseColor.rgb;
  float val=dot(tex,vec3(.3,.59,.11));
  float blurV=dot(texture2D(map,vMapUv,5.).rgb,vec3(.3,.59,.11));
@@ -177,7 +185,9 @@ const GARMENT_HIDE = `
 const GARMENT_FRAGMENT = `
 varying vec4 vG;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 `;
-const GARMENT_COLOR = `
+const GARMENT_COLOR =
+  coverage +
+  `
  float piece=vG.x,t=vG.y,u=vG.z,kind=vStyle.y,seed=vExtra.z;
  vec3 c=piece>.5&&piece<1.5?vTop:vDrape.rgb;
  vec3 gold=vec3(.62,.42,.12);
@@ -196,7 +206,8 @@ const GARMENT_COLOR = `
   float motif=1.-smoothstep(.12,.2,length(fract(q+seed*5.)-.5));
   c=mix(c,c*.55+vDrape.rgb*.3,motif*step(2.5,kind)*.5);
   c*=1.-.25*smoothstep(.93,.97,t)*step(.5,fract(seed*3.));
-  c*=.92+.08*sin(u*6.283*10.);
+  c*=.90+.1*sin(u*6.283*9.+t)+.04*cos(u*6.283*17.);
+  c*=1.-.33*smoothstep(.947,.958,t)*(1.-smoothstep(.968,.983,t));
  } else if(piece<3.5){
   c*=t>.99?.7:1.;
  } else if(piece>4.5){
@@ -248,10 +259,52 @@ export async function loadCrowd(id) {
     metres(take(Int16Array, na * 3)),
   );
 
+  // Replace the hand across the face and straight-out arms with a relaxed
+  // stance and a bent-arm gesture. Keep the frame IDs for the photo cycle.
+  for (const frames of [bodyPos, gPos]) {
+    frames[POSE.pose] = frames[0].slice();
+    frames[POSE.pose + 2] = frames[1].slice();
+    // Weight shifts onto the supporting leg. Counter-rotate the chest and
+    // pelvis in the same coordinates for the scan and the cloth.
+    for (let k = 0; k < 8; k++) {
+      const p = frames[POSE.walk + k],
+        phase = (k * Math.PI) / 4;
+      for (let i = 0; i < p.length; i += 3) {
+        const x = p[i],
+          y = p[i + 1],
+          z = p[i + 2];
+        const support = T.MathUtils.smoothstep(y, 0.16, 0.91);
+        const twist =
+          (T.MathUtils.smoothstep(y, 0.92, 1.4) - 0.5) *
+          support *
+          0.18 *
+          Math.sin(phase);
+        p[i] += twist * z + 0.024 * support * Math.cos(phase);
+        p[i + 1] +=
+          0.012 * support * (1 + Math.cos(2 * phase)) -
+          0.048 * x * support * Math.cos(phase);
+        p[i + 2] -= twist * x;
+      }
+    }
+  }
   const standing = new T.BufferAttribute(bodyPos[0], 3);
   let height = 0;
   for (let i = 1; i < bodyPos[0].length; i += 3)
     height = Math.max(height, bodyPos[0][i]);
+  // Break up cylindrical hems with vertical folds and a little flare.
+  for (const p of gPos)
+    for (let i = 0; i < na; i++) {
+      if (gAttr.getX(i) > 1) continue;
+      const u = gAttr.getZ(i) * Math.PI * 2,
+        t = gAttr.getY(i);
+      const fold =
+        (0.005 * Math.cos(9 * u + 1.3 * t) +
+          0.004 * Math.sin(6 * u) +
+          0.007 * t) *
+        t;
+      p[3 * i] += Math.cos(u) * fold;
+      p[3 * i + 2] += Math.sin(u) * fold;
+    }
   const frames = bodyPos.map((p) => {
     const g = new T.BufferGeometry();
     g.setIndex(index);
@@ -772,6 +825,30 @@ export async function populate(scene, sites, shadow, movers) {
       a.needsUpdate = true;
     }
   };
+  const falls = new Map();
+  function makeFall(a) {
+    const model = models[a.model];
+    return createFall(model, a.fallSpeed, (body, garment) => {
+      body.morphAttributes = {};
+      garment.morphAttributes = {};
+      const mesh = new T.InstancedMesh(body, model.mat, 1);
+      const cloth = new T.InstancedMesh(garment, model.gMat, 1);
+      mesh.name = "Fallen resident";
+      cloth.name = "Fallen clothing";
+      const attrs = instanced(body, 1);
+      for (const [k, v] of Object.entries(attrs)) garment.setAttribute(k, v);
+      mesh.setColorAt(0, a.look3.top);
+      cloth.instanceColor = mesh.instanceColor;
+      cloth.instanceMatrix = mesh.instanceMatrix;
+      cloth.customDepthMaterial = model.gDepth;
+      for (const m of [mesh, cloth]) {
+        m.castShadow = m.receiveShadow = true;
+        m.frustumCulled = false;
+        scene.add(m);
+      }
+      return { mesh, cloth, attrs };
+    });
+  }
   const batches = [];
   const batchOf = models.map(() => []);
   for (const [
@@ -921,8 +998,16 @@ export async function populate(scene, sites, shadow, movers) {
         t = f - k,
         w = weights.morphTargetInfluences;
       w.fill(0);
-      if (k > 0) w[k - 1] = 1 - t;
-      if (k < 7) w[k] = t;
+      // Periodic cubic interpolation preserves velocity at every stride key.
+      for (let j = -1; j <= 2; j++) {
+        const key = (k + j + 8) % 8;
+        const x = Math.abs(t - j);
+        if (key)
+          w[key - 1] =
+            x <= 1
+              ? 1 - 2.5 * x * x + 1.5 * x ** 3
+              : 0.5 * (2 - x) ** 2 * (1 - x);
+      }
       b.mesh.setMorphAt(i, weights);
     } else if (pose < 3) {
       // Talking: a little of the other two gestures.
@@ -949,10 +1034,24 @@ export async function populate(scene, sites, shadow, movers) {
   const frustum = new T.Frustum();
   const projectionView = new T.Matrix4();
   const bounds = new T.Sphere(new T.Vector3(), 4);
-  function updateCrowd(dt, pos, camera, view) {
+  function updateCrowd(dt, pos, camera, view, driving) {
     elapsed += dt;
     seatDrivers(pos);
-    const active = sim.update(dt, pos);
+    const active = sim.update(dt, pos, driving);
+    for (const [a, fall] of falls) {
+      if (
+        a.mode !== "fallen" ||
+        Math.abs(a.x - pos.x) >= ACTIVE ||
+        Math.abs(a.z - pos.z) >= ACTIVE
+      ) {
+        for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
+          mesh.removeFromParent();
+          mesh.geometry.dispose();
+          mesh.dispose();
+        }
+        falls.delete(a);
+      } else fall.batch.mesh.visible = fall.batch.cloth.visible = false;
+    }
     // Cull only the rendered instances. Walkers keep following their routes
     // behind the camera. Leave room for shadows and nearby reflections.
     if (view) {
@@ -966,35 +1065,28 @@ export async function populate(scene, sites, shadow, movers) {
     }
     for (const b of batches) b.n = 0;
     let cnt = 0;
-    const cdx = camera.x - pos.x,
-      cdz = camera.z - pos.z,
-      cl = cdx * cdx + cdz * cdz + 0.001;
     for (const a of active) {
       const x = a.x,
         z = a.z;
       const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
-      if (d > 74 ** 2 || d < 0.15) continue;
+      let fall = falls.get(a);
+      if (a.mode === "fallen") {
+        if (!fall) falls.set(a, (fall = makeFall(a)));
+        fall.update(dt, a.timer);
+      }
+      if (d > 104 ** 2) continue;
       if (view && d > 12 ** 2) {
         bounds.center.set(x, a.y + 1, z);
         if (!frustum.intersectsSphere(bounds)) continue;
       }
-      if (d < 64) {
-        // Hide people standing between the camera and the player.
-        const t = T.MathUtils.clamp(
-          ((x - pos.x) * cdx + (z - pos.z) * cdz) / cl,
-          0,
-          1,
-        );
-        if (
-          t > 0 &&
-          (x - pos.x - t * cdx) ** 2 + (z - pos.z - t * cdz) ** 2 <
-            0.54 + t * t * 1.25
-        )
-          continue;
-      }
-      const b = batchOf[a.model][a.pose];
+      const lens = (camera.x - x) ** 2 + (camera.z - z) ** 2;
+      a.look3.b[3] = Math.max(
+        T.MathUtils.smoothstep(d, 78 ** 2, 104 ** 2),
+        1 - T.MathUtils.smoothstep(lens, 0.14 ** 2, 0.63 ** 2),
+      );
+      const b = fall?.batch ?? batchOf[a.model][a.pose];
       if (!b) continue;
-      const i = b.n++;
+      const i = fall ? 0 : b.n++;
       dummy.position.set(x, a.y + 0.006, z);
       dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
       dummy.rotation.set(0, a.yaw, 0);
@@ -1007,10 +1099,21 @@ export async function populate(scene, sites, shadow, movers) {
         const target =
           d < 7 && Math.cos(relative) > 0.35 ? Math.sin(relative) * 0.35 : look;
         a.extra[3] = T.MathUtils.damp(a.extra[3], target, 5, dt);
-      } else a.extra[3] = 0;
+      } else
+        a.extra[3] = fall
+          ? 0
+          : 0.075 * Math.sin(elapsed * 1.7 + a.gesture) +
+            0.046 * Math.sin(elapsed * 0.63 + 3 * a.gesture);
       write(b.attrs, b.mesh, i, a);
-      animate(b, i, a);
-      if (d < 42 ** 2) {
+      if (a.pose !== POSE.phone && a.pose !== POSE.photo)
+        b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
+      if (fall) {
+        b.mesh.visible = b.cloth.visible = true;
+        b.mesh.instanceMatrix.needsUpdate =
+          b.mesh.instanceColor.needsUpdate = true;
+        flush(b.attrs, 1);
+      } else animate(b, i, a);
+      if (d < 52 ** 2) {
         const sat = a.seated,
           s = a.scale * 1.08;
         dummy.rotation.set(-Math.PI / 2, 0, a.yaw);

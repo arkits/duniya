@@ -227,15 +227,17 @@ function ridingHelmet() {
   return helmet;
 }
 
-export function mountRider(model, textiles) {
+export function mountRider(model, textiles, auto = false) {
   const body = clone(model.scene);
   dressPlayer(body, textiles);
   const bone = (n) => body.getObjectByName(n);
   const x = new V(1, 0, 0);
   const hips = bone("Hips");
-  body.position.copy(new V(0, 0.896, -0.182).sub(at(hips)));
-  rotate(bone("Spine"), new Q().setFromAxisAngle(x, 0.36));
-  rotate(bone("Neck"), new Q().setFromAxisAngle(x, -0.28));
+  body.position.copy(
+    new V(0, auto ? 1.049 : 0.896, auto ? 0.24 : -0.182).sub(at(hips)),
+  );
+  rotate(bone("Spine"), new Q().setFromAxisAngle(x, auto ? 0.13 : 0.36));
+  rotate(bone("Neck"), new Q().setFromAxisAngle(x, auto ? -0.09 : -0.28));
   for (const side of [-1, 1]) {
     const get = (n) => bone((side === 1 ? "Left" : "Right") + n);
     const boot = get("Foot"),
@@ -245,7 +247,9 @@ export function mountRider(model, textiles) {
       get("UpLeg"),
       get("Leg"),
       boot,
-      new V(side * 0.211, 0.406, -0.129),
+      auto
+        ? new V(side * 0.195, 0.66, 0.63)
+        : new V(side * 0.211, 0.406, -0.129),
       new V(side * 0.235, 0, 1),
     );
     rotate(boot, footQ.multiply(boot.getWorldQuaternion(new Q()).invert()));
@@ -253,25 +257,30 @@ export function mountRider(model, textiles) {
       get("Arm"),
       get("ForeArm"),
       hand,
-      new V(side * 0.289, 1.078, 0.283),
+      auto ? new V(side * 0.24, 1.19, 0.66) : new V(side * 0.289, 1.078, 0.283),
       new V(side * 0.55, -1, -0.33),
     );
     const finger = get("HandMiddle1");
-    if (finger) aim(hand, finger, new V(side * 0.289, 1.04, 0.393));
+    if (!auto && finger) aim(hand, finger, new V(side * 0.289, 1.04, 0.393));
   }
-  const helmetPos = at(bone("Head")).add(new V(0, 0.083, 0.033));
-  const helmet = ridingHelmet();
-  helmet.position.copy(helmetPos);
-  const pack = backpack();
-  // Rest the pack on the upper back, tilted with the riding lean, then let
-  // the chest bone carry it.
-  const chest = bone("Spine2");
-  pack.position.copy(at(chest)).add(new V(0, BACKPACK.lift, -BACKPACK.back));
-  pack.rotation.x = BACKPACK.tilt;
-  body.updateMatrixWorld(true);
-  chest.attach(pack);
   const rider = new T.Group();
-  rider.add(body, helmet);
+  rider.name = "Rider";
+  rider.add(body);
+  if (!auto) {
+    const helmetPos = at(bone("Head")).add(new V(0, 0.083, 0.033));
+    const helmet = ridingHelmet();
+    helmet.position.copy(helmetPos);
+    const pack = backpack();
+    // Rest the pack on the upper back, tilted with the riding lean, then let
+    // the chest bone carry it.
+    const chest = bone("Spine2");
+    pack.position.copy(at(chest)).add(new V(0, BACKPACK.lift, -BACKPACK.back));
+    pack.rotation.x = BACKPACK.tilt;
+    body.updateMatrixWorld(true);
+    chest.attach(pack);
+    rider.add(helmet);
+    body.getObjectByName("Kabir_Hair")?.removeFromParent();
+  }
   rider.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = o.receiveShadow = true;

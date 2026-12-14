@@ -228,6 +228,34 @@ function gallery(seed) {
         0.066,
       );
     }
+    // Side-mounted flower boxes with rolled rims and overlapping leaves.
+    // Keep them in the gallery batch so distant balconies cost no extra draws.
+    const pot = start + (i % 2 ? 1.78 : -1.78);
+    const clay = [0x904c37, 0x734233, 0x9c6346][(seed + i) % 3];
+    box(clay, pot, y + 0.93, 0.85, 0.76, 0.22, 0.26);
+    box(0x472f20, pot, y + 1.046, 0.85, 0.74, 0.018, 0.246);
+    for (const h of [0.86, 1.023])
+      box(clay, pot, y + h, 0.852, 0.79, 0.047, 0.29);
+    for (const side of [-1, 1])
+      box(iron, pot + side * 0.29, y + 0.927, 0.995, 0.025, 0.246, 0.018);
+    for (let j = 0; j < 20; j++) {
+      const angle = j * 2.4 + seed;
+      const q = new T.Quaternion().setFromEuler(
+        new T.Euler(0.45 + 0.34 * Math.cos(j), angle, 0.73),
+      );
+      const leaf = new T.OctahedronGeometry(1);
+      add(
+        leaf,
+        [0x486136, 0x53682d, 0x71843e, 0x385038][j % 4],
+        pot + 0.33 * Math.sin(angle * 3),
+        y + 1.125 + 0.063 * Math.cos(angle),
+        0.86 + 0.102 * Math.cos(angle * 2),
+        0.045,
+        0.164,
+        0.041,
+        q,
+      );
+    }
     // Weathered corrugated sunshades and iron outriggers.
     const metal = [0xa39884, 0x82695d, 0x626969][Math.floor(rand() * 3)];
     const roll = new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), 0.21);
@@ -243,6 +271,21 @@ function gallery(seed) {
         new V(x + side * 2.72, y + 2.38, 0.87),
         0.036,
       );
+    // Collect runoff under each shade in a horizontal gutter with offsets
+    // that meet the downpipes on either side of the building.
+    add(
+      new T.CylinderGeometry(0.057, 0.057, 5.84, 10).rotateZ(halfPi),
+      0x6e6250,
+      x,
+      y + 2.35,
+      0.955,
+    );
+    beam(
+      0x6e6250,
+      new V(x + Math.sign(x) * 2.79, y + 2.35, 0.95),
+      new V(x + Math.sign(x) * 2.79, y + 2.06, 0.15),
+      0.086,
+    );
     // Iron condenser cages, axial fan, grille, and cable to the sill.
     const u = -start + (rand() < 0.5 ? 1.19 : -1.29),
       v = y + 0.74;

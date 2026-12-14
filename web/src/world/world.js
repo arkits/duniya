@@ -104,7 +104,7 @@ export function shadow(w, d) {
   s.position.y = 0.033;
   return s;
 }
-export async function world(scene, architecturePromise) {
+export async function world(scene, architecturePromise, { staticBikes = true } = {}) {
   const shopsPromise = shops(new T.TextureLoader());
   const loader = new T.TextureLoader();
   const [wall, tar, tower, concrete, leaf, grain, palmBark, dusk, repair] =
@@ -893,7 +893,7 @@ export async function world(scene, architecturePromise) {
   }
   if (art) {
     marketStreet({ box, beam, put, base, plane, posts, art });
-    streetDress({ put, beam, base, plane, posts, art, frontage });
+    streetDress({ put, beam, base, plane, posts, art, frontage, staticBikes });
   }
   for (const { geo, mat, items } of groups.values()) {
     // Split high-count batches spatially so the shadow and reflection

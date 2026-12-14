@@ -1,7 +1,7 @@
 // Hit reactions for people drawn as their own Object3D (the player on foot and
 // the market walkers in main.js). Crowd residents react inside crowd.js
-// through people.impact(); this module only drives whole-body motion, so it
-// works for any rig.
+// through people.impact(). Walkers with a supported skeleton use articulated
+// falls. The player and other rigs use the whole-body fallback.
 //
 //   const knocks = createKnockdown();
 //   knocks.hit(root, nx, nz, speed)   push away along unit (nx, nz) at speed m/s
@@ -18,6 +18,7 @@
 // applied about the horizontal axis across the push so the body falls away
 // from whatever hit it.
 
+import { fallRig } from "./ragdoll.js";
 import { Quaternion, Vector3 } from "three";
 
 export const STAGGER = 1.4; // m/s
@@ -34,7 +35,7 @@ const _axis = new Vector3(),
 export function createKnockdown() {
   const states = new Map();
 
-  function hit(root, nx, nz, speed) {
+  function hit(root, nx, nz, speed, articulated = false) {
     if (!(speed > 0.05) || !root) return null;
     const l = Math.hypot(nx, nz) || 1;
     nx /= l;
@@ -73,6 +74,7 @@ export function createKnockdown() {
     }
     st.t = 0;
     if (total >= FALL || st.down) {
+      if (articulated && !st.down) st.rig = fallRig(root, nx, nz, capped);
       st.down = true;
       st.peak = Math.PI / 2 - 0.06;
       st.lie = Math.max(st.lie, 1.4 + Math.min(2.2, total * 0.16));
@@ -157,9 +159,12 @@ export function createKnockdown() {
       } else {
         st.tilt = Math.max(0, st.tilt - dt * 1.4);
       }
-      pose(root, st);
+      if (st.rig)
+        st.rig.update(dt, st.peak === 0 ? st.tilt / (Math.PI / 2 - 0.06) : 1);
+      else pose(root, st);
       if (!st.down && st.tilt === 0 && moving < 0.05) {
         root.position.y -= st.lift; // 0 once upright
+        st.rig?.restore();
         root.rotation.set(0, st.yaw, 0);
         states.delete(root);
       }
@@ -178,6 +183,7 @@ export function createKnockdown() {
       for (const [r, st] of states) {
         if (root && r !== root) continue;
         if (r.position.y === st.lastY) r.position.y -= st.lift;
+        st.rig?.restore();
         r.rotation.set(0, st.yaw, 0);
         states.delete(r);
       }

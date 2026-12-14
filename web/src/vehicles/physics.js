@@ -34,6 +34,8 @@
 // contact point on a head-on hit and depenetrates when already overlapping. Per-car state lives in
 // car.userData.physics.
 
+import { damageVehicle } from "./damage.js";
+
 const G = 9.81;
 
 export const SPECS = {
@@ -104,13 +106,16 @@ const has = (keys, ...codes) => codes.some((c) => keys.has(c));
 const toward = (v, target, step) =>
   v < target ? Math.min(target, v + step) : Math.max(target, v - step);
 
-function longitudinal(v, h, s, gas, rev, hard) {
+function longitudinal(v, h, s, gas, rev, hard, damage) {
   if (hard) return toward(v, 0, s.hardBrake * h);
   if (gas && rev) return toward(v, 0, s.brake * h);
   let a = 0;
   if (gas) {
     if (v < -0.2) return toward(v, 0, s.brake * h);
-    a = s.accel * Math.max(0, 1 - (v / s.top) ** 2);
+    a =
+      s.accel *
+      (1 - 0.68 * damage) *
+      Math.max(0, 1 - (v / (s.top * (1 - 0.51 * damage))) ** 2);
   } else if (rev) {
     if (v > 0.2) return toward(v, 0, s.brake * h);
     a = -s.reverseAccel * Math.max(0, 1 - (v / s.reverseTop) ** 2);
@@ -201,7 +206,7 @@ export function drive(car, speed, dt, keys, roadClear) {
   let v = speed;
 
   for (let i = 0; i < n; i++) {
-    v = longitudinal(v, h, s, gas, rev, hard);
+    v = longitudinal(v, h, s, gas, rev, hard, car.userData.damage ?? 0);
     if (trapped) v = Math.max(-TRAPPED_TOP, Math.min(TRAPPED_TOP, v));
 
     // Speed-sensitive steering lock, smoothed.
@@ -290,8 +295,7 @@ export function drive(car, speed, dt, keys, roadClear) {
       const next = pos.clone();
       next.x += dx;
       next.z += dz;
-      if (roadClear.solid(car, next))
-        st.hitV = { x: vx, z: vz, w: yawRate };
+      if (roadClear.solid(car, next)) st.hitV = { x: vx, z: vz, w: yawRate };
       car.rotation.y = yaw0;
     }
     // Keep heading, move straight along it (drops slip into the obstacle).
@@ -379,6 +383,16 @@ export function drive(car, speed, dt, keys, roadClear) {
     break;
   }
 
+  // Vehicle contacts are charged by the impulse solver, once per pair.
+  if (!st.hitV && st.impact > 0) {
+    const sign = Math.sign(speed);
+    damageVehicle(
+      car,
+      st.impact,
+      sign * Math.sin(car.rotation.y),
+      sign * Math.cos(car.rotation.y),
+    );
+  }
   st.speed = v;
   return v;
 }

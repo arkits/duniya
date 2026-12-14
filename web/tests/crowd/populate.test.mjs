@@ -129,6 +129,41 @@ test("populate exposes live agents and an impact hook on the update function", a
   for (let i = 0; i < 30; i++) update(1 / 60, pos, cam);
   assert.ok(v.z > z0 + 0.5);
   assert.equal(v.pose, POSE.lounge);
+  const body = scene.getObjectByName("Fallen resident");
+  const clothes = scene.getObjectByName("Fallen clothing");
+  assert.equal(body.instanceMatrix, clothes.instanceMatrix);
+  assert.equal(body.geometry.attributes.oStyle.getX(0) & 16, 0);
+  const startFall = body.geometry.attributes.position.array.slice();
+  for (let i = 0; i < 40; i++) update(1 / 60, pos, cam);
+  assert.notDeepEqual(body.geometry.attributes.position.array, startFall);
+  body.geometry.computeBoundingBox();
+  assert.ok(body.geometry.boundingBox.max.y < 0.8);
+  for (let i = 0; i < 100; i++) update(0.05, pos, cam);
+  assert.equal(body.parent, null);
+  assert.equal(clothes.parent, null);
+});
+
+test("a resident crossing the camera-to-player line stays in the scene", async () => {
+  const { scene, update } = await world();
+  const a = update.agents.find((a) => a.role === "vendor");
+  const pos = new T.Vector3(a.x, 0, a.z - 2);
+  const cam = new T.Vector3(a.x, 1.6, a.z + 2);
+  update(1 / 60, pos, cam);
+  const matrix = new T.Matrix4();
+  assert.ok(
+    scene.children.some((mesh) => {
+      if (mesh.name !== "Residents") return false;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        if (
+          Math.hypot(matrix.elements[12] - a.x, matrix.elements[14] - a.z) <
+          0.001
+        )
+          return mesh.geometry.attributes.oDrape.getW(i) === 0;
+      }
+      return false;
+    }),
+  );
 });
 
 test("crowd bake: 25 frames, seated frames rest their seat on the ground", () => {

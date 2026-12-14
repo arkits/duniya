@@ -52,6 +52,7 @@ import {
 } from "./rigid.js";
 import { createGrid } from "./grid.js";
 import { createKnockdown } from "./knockdown.js";
+import { damageVehicle } from "../vehicles/damage.js";
 import { setVelocity } from "../vehicles/physics.js";
 
 export const SKIN = 0.05; // m: capsules closer than reach + SKIN touch
@@ -208,6 +209,7 @@ export function createPhysics({
         }
         const vn = b.vx * wn[0] + b.vz * wn[1];
         if (vn < 0) {
+          damageVehicle(b.root, -vn, wn[0], wn[1]);
           const e = Math.abs(vn) > 2 ? 0.18 : 0;
           b.vx -= (1 + e) * vn * wn[0];
           b.vz -= (1 + e) * vn * wn[1];
@@ -344,7 +346,7 @@ export function createPhysics({
       return false;
     lastHit.set(p.ref, { t: clock, speed, vx: nx * speed, vz: nz * speed });
     if (p.kind === "agent") crowdApi?.impact?.(p.ref, nx, nz, speed);
-    else knocks.hit(p.ref, nx, nz, speed);
+    else knocks.hit(p.ref, nx, nz, speed, p.kind === "walker");
     return true;
   }
 
@@ -712,7 +714,13 @@ export function createPhysics({
       if (!before.has(b)) before.set(b, { vx: b.vx, vz: b.vz, w: b.w });
     for (let it = 0; it < 6; it++)
       for (const c of contacts)
-        solveContact(c.a, c.b, c.nx, c.nz, c.cx, c.cz, 0.35, 0.2);
+        c.impulse =
+          (c.impulse ?? 0) +
+          solveContact(c.a, c.b, c.nx, c.nz, c.cx, c.cz, 0.35, 0.2);
+    for (const { a, b, impulse, nx, nz, cx, cz } of contacts) {
+      damageVehicle(a.root, impulse * a.invMass, nx, nz, cx, cz);
+      damageVehicle(b.root, impulse * b.invMass, -nx, -nz, cx, cz);
+    }
 
     // 3. Struck traffic either takes the kick along its lane or is thrown
     // out of it; struck parked cars wake up.

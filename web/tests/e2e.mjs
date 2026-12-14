@@ -1,7 +1,11 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
-  args: ["--use-angle=metal", "--enable-unsafe-swiftshader"],
+  args: [
+    ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
+    ...(process.platform === "win32" ? ["--use-angle=d3d11"] : []),
+    "--enable-unsafe-swiftshader",
+  ],
 });
 try {
   const p = await browser.newPage({ viewport: { width: 1200, height: 720 } });

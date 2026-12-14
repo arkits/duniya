@@ -1,3 +1,4 @@
+import { repair } from "./damage.js";
 // Left-hand NPC traffic on the street grid drawn by world.js.
 //
 // The grid is a set of junction nodes (avenue x × street z). Cars drive along
@@ -479,6 +480,7 @@ export function createTraffic(vehicle, options = {}) {
         );
       if (!clear) continue;
       release(car);
+      repair(car.root);
       car.live = true;
       car.seg = seg;
       car.s = s;
