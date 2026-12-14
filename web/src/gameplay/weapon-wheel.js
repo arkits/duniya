@@ -10,13 +10,13 @@ export const wheelSlots = [
     kind: "pistol",
     name: loadout.pistol.name,
     type: "Sidearm",
-    accent: "#ffbb55",
+    accent: "var(--pistol-accent)",
   },
   {
     kind: "smg",
     name: loadout.smg.name,
     type: "Machine pistol",
-    accent: "#71f7df",
+    accent: "var(--smg-accent)",
   },
 ];
 

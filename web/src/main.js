@@ -2,6 +2,7 @@ import { mountRider } from "./player/rider.js";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.js";
+import { createCityMap } from "./gameplay/city-map.js";
 import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
@@ -1086,6 +1087,41 @@ const places = {
 };
 for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
+let mapHadMouse = false;
+const cityMap = createCityMap({
+  hud: $("hud"),
+  paintCity: (c) => paintCity(c),
+  paintBlips: (c, unit) => paintBlips(c, unit),
+  player: () => {
+    const at = active?.position ?? p;
+    return { x: at.x, z: at.z, heading: active?.rotation.y ?? yaw };
+  },
+  // Travel points in the city; the digit keys still work with the map up.
+  pins: () => [
+    { code: "Digit1", digit: 1, name: "Fort", x: 76.74, z: 31 },
+    ...Object.entries(places).flatMap(([code, place]) => {
+      const s = place.arena
+        ? null
+        : place.drive
+          ? bikeStart
+          : sites[place.key]?.spawn;
+      return s ? [{ code, digit: code.slice(5), name: place.name, ...s }] : [];
+    }),
+  ],
+  where: () => $("place").querySelector("strong")?.textContent,
+  onTravel: (code) => (code === "Digit1" ? restart(true) : travel(code)),
+  onOpen() {
+    mapHadMouse = mouseLocked();
+    document.exitPointerLock?.();
+    wheel.hide(false);
+    sidearms.cancel();
+    keys.clear();
+    drag = false;
+  },
+  onClose() {
+    if (mapHadMouse) captureMouse();
+  },
+});
 const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
 async function travel(code) {
   const arena = places[code].arena;
@@ -1147,6 +1183,15 @@ function teleport(code) {
   chase.reset();
 }
 onkeydown = (e) => {
+  if (cityMap.open) {
+    e.preventDefault();
+    if (!e.repeat) cityMap.key(e);
+    return;
+  }
+  if (e.code === "KeyM" && !e.repeat && !currentArena) {
+    cityMap.show();
+    return;
+  }
   if (e.code === "Tab") {
     e.preventDefault();
     if (!e.repeat && wheelReady()) wheel.show();
@@ -1249,7 +1294,7 @@ function captureMouse() {
     plain();
   }
 }
-onpointerdown = () => (drag = !mouseLocked());
+onpointerdown = () => (drag = !mouseLocked() && !cityMap.open);
 onpointerup = () => (drag = false);
 // Mouse button changes still arrive while the other button is held.
 canvas.addEventListener("mousedown", (e) => {
@@ -1279,6 +1324,7 @@ onpointercancel = () => {
   sidearms.cancel();
 };
 onpointermove = (e) => {
+  if (cityMap.open) return;
   if (wheel.open) return wheel.move(e, mouseLocked());
   if (mouseLocked() || drag) {
     const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
@@ -1366,6 +1412,7 @@ function hud(pos) {
               ? [
                   ["Space", "Jump"],
                   ["C", "Character"],
+                  ...(!currentArena ? [["M", "Map"]] : []),
                   ...(!currentArena ? [["Tab", "Weapons"]] : [["J", "Attack"]]),
                 ]
               : []),
@@ -1463,6 +1510,38 @@ function hud(pos) {
   c.rotate(yaw);
   c.scale(1.88, 1.88);
   c.translate(-pos.x, -pos.z);
+  paintCity(c);
+  paintBlips(c);
+  c.restore();
+  c.save();
+  c.translate(200, 200);
+  c.rotate(yaw - (active?.rotation.y ?? yaw));
+  c.fillStyle = "#fff";
+  c.strokeStyle = "#183443";
+  c.lineWidth = 5;
+  c.beginPath();
+  c.moveTo(0, -24);
+  c.lineTo(17, 18);
+  c.lineTo(0, 11);
+  c.lineTo(-17, 18);
+  c.closePath();
+  c.stroke();
+  c.fill();
+  c.restore();
+  c.fillStyle = "#111c";
+  c.beginPath();
+  const x = 200 + 165 * Math.sin(yaw),
+    y = 200 - 165 * Math.cos(yaw);
+  c.arc(x, y, 22, 0, pi * 2);
+  c.fill();
+  c.fillStyle = "white";
+  c.font = '700 30px "Rajdhani", sans-serif';
+  c.textAlign = "center";
+  c.fillText("N", x, y + 10);
+}
+// City geography in world units (x east, z south), shared by the minimap and
+// the full-screen map.
+function paintCity(c) {
   c.fillStyle = "#276279";
   c.fillRect(-1300, -600, 1900, 1200);
   c.fillStyle = "#7d817d";
@@ -1501,53 +1580,44 @@ function hud(pos) {
     for (let i = 1; i < w; i += 12)
       for (let j = 1; j < d; j += 15) c.fillRect(x + i, z + j, 10, 13);
   }
+}
+// Traffic, police and the fare route. The full map passes `unit` (world units
+// per screen pixel) so blips stay a fixed screen size at any zoom.
+function paintBlips(c, unit) {
   for (const car of cars)
     if (car !== active && !car.userData.parkedBus) {
       c.fillStyle = "#ffcb50";
       c.beginPath();
-      c.arc(car.position.x, car.position.z, 3.1, 0, pi * 2);
+      c.arc(car.position.x, car.position.z, unit ? 2.6 * unit : 3.1, 0, pi * 2);
       c.fill();
     }
   for (const cop of cops)
     if (cop.live) {
       c.fillStyle = performance.now() % 500 < 250 ? "#ff3b30" : "#2f6bff";
       c.beginPath();
-      c.arc(cop.root.position.x, cop.root.position.z, 4.2, 0, pi * 2);
+      c.arc(
+        cop.root.position.x,
+        cop.root.position.z,
+        unit ? 4 * unit : 4.2,
+        0,
+        pi * 2,
+      );
       c.fill();
     }
   fares.drawMap(c);
-  c.restore();
-  c.save();
-  c.translate(200, 200);
-  c.rotate(yaw - (active?.rotation.y ?? yaw));
-  c.fillStyle = "#fff";
-  c.strokeStyle = "#183443";
-  c.lineWidth = 5;
-  c.beginPath();
-  c.moveTo(0, -24);
-  c.lineTo(17, 18);
-  c.lineTo(0, 11);
-  c.lineTo(-17, 18);
-  c.closePath();
-  c.stroke();
-  c.fill();
-  c.restore();
-  c.fillStyle = "#111c";
-  c.beginPath();
-  const x = 200 + 165 * Math.sin(yaw),
-    y = 200 - 165 * Math.cos(yaw);
-  c.arc(x, y, 22, 0, pi * 2);
-  c.fill();
-  c.fillStyle = "white";
-  c.font = '700 30px "Rajdhani", sans-serif';
-  c.textAlign = "center";
-  c.fillText("N", x, y + 10);
 }
 const render = createFilm(renderer, scene, camera);
 const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
+  // The city holds still under the map; only the map animates.
+  if (cityMap.open) {
+    cityMap.draw(now);
+    last = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   sidearms.restore();
   const real = Math.min(0.05, (now - last) / 1000);
   const dt = real * wheel.timeScale(real);

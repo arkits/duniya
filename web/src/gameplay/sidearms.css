@@ -1,8 +1,13 @@
+/* Per-weapon accents, shared with the weapon wheel. */
+:root {
+  --pistol-accent: #ffbb55;
+  --smg-accent: #71f7df;
+}
 #sidearms {
-  --accent: #ffbb55;
+  --accent: var(--pistol-accent);
 }
 #sidearms[data-slot="smg"] {
-  --accent: #71f7df;
+  --accent: var(--smg-accent);
 }
 #ammo {
   position: absolute;

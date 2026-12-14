@@ -1,0 +1,205 @@
+/* Full-screen city map (M). */
+#citymap {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  font-family: var(--ui-font);
+  text-transform: uppercase;
+  transition:
+    opacity 0.18s ease-in,
+    visibility 0s 0.18s;
+}
+#citymap.open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.22s ease-out;
+}
+#citymap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+#citymap.dragging canvas {
+  cursor: grabbing;
+}
+#citymap.over-pin canvas {
+  cursor: pointer;
+}
+
+/* Panels slide in from their own edge after the map. */
+#citymap header,
+#citymap .compass,
+#citymap .legend,
+#citymap .scale,
+#citymap footer {
+  position: absolute;
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    translate 0.2s ease-in;
+}
+#citymap.open :is(header, .compass, .legend, .scale, footer) {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 0.35s 0.12s,
+    translate 0.55s var(--ease-out) 0.08s;
+}
+
+#citymap header {
+  top: 34px;
+  left: 40px;
+  translate: -24px 0;
+  text-shadow: 0 2px 12px #000c;
+}
+#citymap header small {
+  font-size: 13px;
+  letter-spacing: 0.42em;
+  color: #ffd23f;
+}
+#citymap header strong {
+  font:
+    400 clamp(34px, 4.4vw, 60px) / 1 "Rozha One",
+    Georgia,
+    serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fbf3e1;
+  margin-top: 4px;
+}
+
+#citymap .compass {
+  top: 40px;
+  right: 44px;
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+  translate: 0 -18px;
+  filter: drop-shadow(0 3px 8px #000a);
+}
+#citymap .compass circle {
+  fill: #0f1517cc;
+  stroke: #fbf3e155;
+  stroke-width: 1.5;
+}
+#citymap .compass .north {
+  fill: #ffd23f;
+}
+#citymap .compass .south {
+  fill: #fbf3e166;
+}
+#citymap .compass text {
+  fill: #fbf3e1;
+  font: 700 13px var(--ui-font);
+  text-anchor: middle;
+}
+
+#citymap .legend {
+  right: 40px;
+  top: 50%;
+  translate: 24px -50%;
+  display: grid;
+  gap: 11px;
+  padding: 16px 20px 16px 18px;
+  background: linear-gradient(90deg, #0d1214cc, #0d1214e6);
+  border-right: 2px solid #ffd23f;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: #f3ecdc;
+}
+#citymap.open .legend {
+  translate: 0 -50%;
+}
+#citymap .legend div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+#citymap .legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+}
+#citymap .legend .you {
+  border-radius: 0;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+}
+#citymap .legend .car {
+  background: #ffcb50;
+}
+#citymap .legend .cop {
+  background: linear-gradient(90deg, #ff3b30 50%, #2f6bff 50%);
+}
+#citymap .legend .fare {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffa94d, #5ad8c6);
+}
+#citymap .legend .pin {
+  background: #ffd23f;
+  border-radius: 50% 50% 50% 0;
+  rotate: -45deg;
+  box-shadow:
+    inset 0 0 0 3px #ffd23f,
+    inset 0 0 0 6px #141a1c;
+}
+
+#citymap .scale {
+  left: 40px;
+  bottom: 40px;
+  translate: 0 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: #f3ecdc;
+  text-shadow: 0 1px 4px #000;
+}
+#citymap .scale i {
+  display: block;
+  width: var(--len, 100px);
+  height: 7px;
+  border: 2px solid #f3ecdc;
+  border-top: 0;
+  box-shadow: 0 1px 3px #0009;
+  transition: width 0.25s var(--ease-out);
+}
+
+#citymap footer {
+  left: 50%;
+  bottom: 34px;
+  translate: -50% 18px;
+  display: flex;
+  gap: 22px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  text-shadow: 0 1px 6px #000;
+}
+#citymap.open footer {
+  translate: -50% 0;
+}
+
+@media (max-width: 760px) {
+  #citymap .legend {
+    display: none;
+  }
+  #citymap footer {
+    gap: 12px;
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #citymap :is(header, .compass, .legend, .scale, footer) {
+    translate: none !important;
+  }
+}
