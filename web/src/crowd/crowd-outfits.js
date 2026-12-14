@@ -7,7 +7,7 @@
 //   bottom  trousers, jeans, salwar or pyjama
 //   drape   sari, dupatta or cap colour
 //   mask    garment pieces and body bands (see PIECES)
-//   pattern 0 plain, 1 checks, 2 stripes, 3 small print
+//   pattern 0 plain, 1 checks, 2 stripes, 3 small print, or police kit index
 //   sleeve  0 short sleeves (bare forearms), 1 full sleeves
 //   shoe    0 dark leather .. 1 light sandals
 //   skin    0 wheatish .. 1 deep brown
@@ -21,6 +21,7 @@ export const PIECES = {
   phone: 16, // phone in hand
   belt: 32, // dark belt at the waist
   pallu: 64, // sari pallu across the chest and bare midriff
+  uniform: 128, // police shirt atlas, shoulder patch and cap trim
 };
 
 export const SARI = [
@@ -49,15 +50,27 @@ export const JEANS = [0x2c3e5c, 0x3c5577, 0x1f2a3c, 0x232326];
 export const KURTA = [
   0xf4f0e4, 0xefe3c4, 0xe7b04a, 0xb9d3e0, 0xd9e5d2, 0xc06b2a,
 ];
-export const KHAKI = 0xb39b6a;
-export const POLICE_CAP = 0x1f2742;
+// Sampled from the plain cloth between details in police.webp, after
+// applying the same exposure as the shirt in uniformColour.
+export const POLICE_KITS = [
+  { top: 0x967046, bottom: 0x91714c, drape: 0x222d46, sleeve: 0 },
+  { top: 0x976f42, bottom: 0x967953, drape: 0xa78353, sleeve: 1 },
+  { top: 0x96734c, bottom: 0x99805a, drape: 0x293448, sleeve: 0 },
+];
+
+// Draw without replacement within one plaza. Consume one random number
+// per officer so changing the kits doesn't reshuffle the rest of the city.
+function policeKit(rnd, remaining) {
+  if (!remaining.length) remaining.push(...POLICE_KITS.keys());
+  return remaining.splice(Math.floor(rnd() * remaining.length), 1)[0];
+}
 
 const pick = (rnd, list) => list[Math.floor(rnd() * list.length) % list.length];
 
 /** Dress one person. rnd() returns [0, 1). */
 export function dress(
   rnd,
-  { female = false, role = null, child = false } = {},
+  { female = false, role = null, child = false, kits = null } = {},
 ) {
   const P = PIECES;
   const skin = Math.min(1, rnd() * 0.85 + rnd() * 0.25);
@@ -70,17 +83,17 @@ export function dress(
     shoe: rnd() * 0.5,
     mask: 0,
   };
-  if (role === "police" && !child)
+  if (role === "police" && !child) {
+    const pattern = policeKit(rnd, kits ?? []);
     return {
       ...base,
       kind: "police",
-      top: KHAKI,
-      bottom: KHAKI,
-      drape: POLICE_CAP,
-      mask: P.cap | P.belt,
-      sleeve: rnd() < 0.5 ? 0 : 1,
+      ...POLICE_KITS[pattern],
+      pattern,
+      mask: P.cap | P.belt | P.uniform,
       shoe: 0,
     };
+  }
   const r = rnd();
   if (female) {
     if (r < (child ? 0.15 : 0.46)) {

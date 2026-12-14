@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
+import { policeJeep } from "../../src/districts/gateway-police.js";
 import {
   createGateway,
   height,
@@ -18,6 +19,28 @@ const scene = new T.Scene();
 const t0 = performance.now();
 const g = await createGateway(scene);
 const buildMs = performance.now() - t0;
+
+test("patrol SUV keeps its tread on the plaza and maps all four panel textures", () => {
+  const maps = Object.fromEntries(
+    ["boleroSide", "boleroRear", "boleroNose", "boleroRim"].map((k) => [
+      k,
+      new T.Texture(),
+    ]),
+  );
+  const car = policeJeep(maps);
+  const bounds = new T.Box3().setFromObject(car);
+  assert.ok(Math.abs(bounds.min.y) < 0.002);
+  assert.ok(bounds.min.z >= -2.2 && bounds.max.z <= 2.25);
+  assert.ok(car.children.length <= 10);
+  for (const map of Object.values(maps)) {
+    const mesh = car.children.find((m) => m.material.map === map);
+    assert.ok(mesh);
+    const { position, uv, normal } = mesh.geometry.attributes;
+    assert.equal(position.count, uv.count);
+    assert.ok(uv.array.every((n) => n >= 0 && n <= 1));
+    assert.ok(normal.array.every(Number.isFinite));
+  }
+});
 
 test("createGateway returns the integration contract", () => {
   for (const k of ["height", "clear", "update"]) assert.equal(typeof g[k], "function");

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { createFall } from "./fall.js";
+import { fitArms, fitCap, UNIFORM, CAP_COLOUR } from "./police.js";
 import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
 import { createSim, POSE, ACTIVE } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
@@ -228,7 +229,7 @@ const BODY_COLOR =
  float H=stand;
  float bare=clamp(1.-vZone.x-vZone.y-vZone.z-vZone.w,0.,1.);
  float topW=smoothstep(.3,.7,vZone.x),foreW=smoothstep(.3,.7,vZone.y),legW=smoothstep(.3,.7,vZone.z),footW=smoothstep(.3,.7,vZone.w);
- float mask=vStyle.x,kind=vStyle.y,sleeve=vStyle.z;
+ float mask=floor(vStyle.x+.5),kind=floor(vStyle.y+.5),sleeve=vStyle.z;
  vec3 skin=skinTone(vBottom.w)*clamp(val/skinRef,.45,1.5);
  // Hair and brows: dark texels on the head.
  float headPart=step(.8*H,garment.y)*bare;
@@ -236,7 +237,8 @@ const BODY_COLOR =
  vec3 hair=mix(vec3(.012,.01,.009),vec3(.32,.3,.28),vExtra.y)*(.6+val*4.);
  float chroma=(tex.r-tex.b)/(tex.r+.03);
  float skinM=bare*smoothstep(.15,.4,chroma)*(1.-hairM);
- vec3 top=weave(vColor.rgb,kind,garment,vExtra.z)*mix(1.,clamp(fold,.8,1.2),.6)*.95;
+ bool police=bit(mask,128.)>.5;
+ vec3 top=weave(vColor.rgb,police?0.:kind,garment,vExtra.z)*mix(1.,clamp(fold,.8,1.2),.6)*.95;
  vec3 bottom=vBottom.rgb*fold*.95;
  vec3 shoe=mix(vec3(.035,.025,.02),vec3(.25,.15,.08),vStyle.w)*fold;
  vec3 c=mix(tex*vec3(.9,.82,.76),skin,skinM);
@@ -265,13 +267,15 @@ const BODY_COLOR =
   c=mix(c,skin,mid*(1.-band));
   c=mix(c,weave(vDrape.rgb,kind,garment,vExtra.z)*fold,band);
  }
- if(bit(mask,32.)>.5){
+ if(!police && bit(mask,32.)>.5){
   float belt=smoothstep(.555*H,.56*H,garment.y)*(1.-smoothstep(.585*H,.59*H,garment.y));
   c=mix(c,vec3(.04,.025,.015)*fold,belt*max(topW,legW));
  }
+ if(police)c=uniformColour(c,garment,kind,fold,vColor.rgb);
  diffuseColor.rgb=c;`;
 
 const GARMENT_VERTEX = `
+attribute vec3 capRest;
 attribute vec4 gAttr;attribute vec4 oBottom;attribute vec4 oDrape;attribute vec4 oStyle;attribute vec4 oExtra;
 varying vec4 vG;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 float bit(float m,float b){return mod(floor(m/b),2.);}
@@ -281,8 +285,13 @@ const GARMENT_HIDE = `
   float piece=gAttr.x,mask=oStyle.x;
   float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):piece<4.5?bit(mask,16.):1.;
   if(on<.5)transformed=vec3(0.,-50.,0.);
+  else if(piece==3.){
+   float glance=oExtra.w;
+   transformed.xz+=glance*vec2(capRest.z,-capRest.x)-.5*glance*glance*capRest.xz;
+  }
  }`;
 const GARMENT_FRAGMENT = `
+uniform sampler2D policeAtlas;
 varying vec4 vG;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 `;
 const GARMENT_COLOR =
@@ -309,7 +318,9 @@ const GARMENT_COLOR =
   c*=.90+.1*sin(u*6.283*9.+t)+.04*cos(u*6.283*17.);
   c*=1.-.33*smoothstep(.947,.958,t)*(1.-smoothstep(.968,.983,t));
  } else if(piece<3.5){
-  c*=t>.99?.7:1.;
+  if(vStyle.x>=128.){
+   ${CAP_COLOUR}
+  } else c*=vG.w>.5?.7:1.;
  } else if(piece>4.5){
   c=mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
  } else {
@@ -328,12 +339,27 @@ const GARMENT_COLOR =
 
 export async function loadCrowd(id) {
   const path = "/crowd/" + id;
-  const [buffer, map] = await Promise.all([
+  const [buffer, map, policeAtlas, twill] = await Promise.all([
     fetch(
       path + ".bin" + (typeof window === "undefined" ? "" : "?v=25-picnic"),
     ).then((r) => r.arrayBuffer()),
     new T.TextureLoader().loadAsync(path + ".jpg"),
+    id === "a46bc9"
+      ? new T.TextureLoader().loadAsync("/crowd/police.webp")
+      : null,
+    id === "a46bc9"
+      ? new T.TextureLoader().loadAsync("/crowd/police-twill.webp")
+      : null,
   ]);
+  if (policeAtlas) {
+    twill.colorSpace = T.SRGBColorSpace;
+    twill.flipY = false;
+    twill.wrapS = T.RepeatWrapping;
+    twill.anisotropy = 4;
+    policeAtlas.flipY = false;
+    policeAtlas.colorSpace = T.SRGBColorSpace;
+    policeAtlas.anisotropy = 4;
+  }
   map.flipY = false;
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
@@ -353,11 +379,13 @@ export async function loadCrowd(id) {
   const bodyPos = Array.from({ length: F }, () =>
     metres(take(Int16Array, n * 3)),
   );
-  const gIndex = new T.BufferAttribute(take(Uint16Array, ma), 1);
+  let gIndex = new T.BufferAttribute(take(Uint16Array, ma), 1);
   const gAttr = new T.BufferAttribute(take(Float32Array, na * 4), 4);
   const gPos = Array.from({ length: F }, () =>
     metres(take(Int16Array, na * 3)),
   );
+  if (id === "a46bc9") gIndex = fitCap(gIndex, gAttr, gPos);
+  const capRest = new T.BufferAttribute(gPos[0], 3);
   holdCamera(
     bodyPos[POSE.photo],
     gPos[POSE.photo],
@@ -427,6 +455,7 @@ export async function loadCrowd(id) {
     const g = new T.BufferGeometry();
     g.setIndex(gIndex);
     g.setAttribute("gAttr", gAttr);
+    g.setAttribute("capRest", capRest);
     g.setAttribute("position", new T.BufferAttribute(p, 3));
     g.computeVertexNormals();
     return g;
@@ -437,6 +466,8 @@ export async function loadCrowd(id) {
   const uniforms = {
     stand: { value: height },
     skinRef: { value: SKIN_REF[id] },
+    policeAtlas: { value: policeAtlas ?? map },
+    twill: { value: twill ?? map },
   };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -454,6 +485,7 @@ export async function loadCrowd(id) {
         );
     s.fragmentShader =
       BODY_FRAGMENT +
+      UNIFORM +
       s.fragmentShader.replace("#include <color_fragment>", BODY_COLOR);
   };
   mat.customProgramCacheKey = () => "crowd-body";
@@ -462,6 +494,7 @@ export async function loadCrowd(id) {
     side: T.DoubleSide,
   });
   gMat.onBeforeCompile = (s) => {
+    s.uniforms.policeAtlas = uniforms.policeAtlas;
     s.vertexShader =
       GARMENT_VERTEX +
       s.vertexShader
@@ -495,6 +528,22 @@ export async function loadCrowd(id) {
   return { frames, garments, mat, gMat, gDepth, height };
 }
 
+// Share the scan's textures and garment buffers, keeping per-instance
+// attributes independent for the fitted uniform.
+export function policeModel(scan) {
+  const frames = fitArms(scan.frames);
+  weldNormals(frames);
+  morphs(frames);
+  const garments = scan.garments.map((source) => {
+    const g = new T.BufferGeometry();
+    g.setIndex(source.index);
+    g.attributes = { ...source.attributes };
+    g.morphAttributes = source.morphAttributes;
+    return g;
+  });
+  return { ...scan, frames, garments };
+}
+
 // Children reuse the adult scans with a larger head, scaled about the neck.
 const CHILD_HEAD = `
 vec3 childHead(vec3 p){
@@ -511,11 +560,13 @@ vec3 childHead(vec3 p){
 
 export async function populate(scene, sites, shadow, movers) {
   const models = await Promise.all(["a46bc9", "acf520"].map(loadCrowd));
+  const officer = models.length;
   let seed = 7431;
   const rnd = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sim = createSim({ rnd });
   const agents = sim.agents;
+  const kits = [];
   const dummy = new T.Object3D();
   const linear = (hex) => new T.Color(hex);
   function outfit(o) {
@@ -535,7 +586,7 @@ export async function populate(scene, sites, shadow, movers) {
     const model =
       role === "police" ? 0 : female != null ? +female : rnd() < 0.48 ? 1 : 0;
     child ??= KID_ROLES.has(role) && agents.length > 0 && rnd() < 0.09;
-    const o = dress(rnd, { female: model === 1, role, child });
+    const o = dress(rnd, { female: model === 1, role, child, kits });
     if (phone) o.mask |= PIECES.phone;
     const measured = stature(rnd, model === 1, child);
     // Both hands must clear the stall counter even on shorter characters.
@@ -589,7 +640,7 @@ export async function populate(scene, sites, shadow, movers) {
       stand: who.o.mask & PIECES.phone ? POSE.phone : POSE.talk,
       canPhone: !who.child,
     });
-    a.model = who.model;
+    a.model = who.o.kind === "police" ? officer : who.model;
     a.girth = who.girth;
     a.look3 = outfit(who.o);
     a.extra = [who.child ? 1 : 0, who.o.hair, rnd(), 0];
@@ -958,6 +1009,8 @@ export async function populate(scene, sites, shadow, movers) {
     });
   }
   const batches = [];
+  if (agents.some((a) => a.model === officer))
+    models.push(policeModel(models[0]));
   const batchOf = models.map(() => []);
   for (const [
     model,

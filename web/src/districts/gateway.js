@@ -443,6 +443,10 @@ function textures() {
     hull: "/gateway/hull.jpg",
     planks: "/gateway/planks.jpg",
     facade: "/gateway/palace.jpg",
+    boleroNose: "/gateway/bolero-nose.webp",
+    boleroSide: "/gateway/bolero-side.webp",
+    boleroRim: "/gateway/bolero-rim.webp",
+    boleroRear: "/gateway/bolero-rear.webp",
   };
   return Promise.all(
     Object.entries(list).map(([k, url]) =>
@@ -1759,7 +1763,7 @@ export async function createGateway(scene) {
   }
   // Patrol SUV by the sea-wall barricades.
   {
-    const jeep = policeJeep();
+    const jeep = policeJeep(tx);
     jeep.position.set(JEEP[0], PLAZA, JEEP[1]);
     jeep.rotation.y = JEEP[2];
     root.add(jeep);

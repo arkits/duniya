@@ -2,7 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
-import { populate, POSE } from "../../src/crowd/crowd.js";
+import {
+  loadCrowd,
+  policeModel,
+  populate,
+  POSE,
+} from "../../src/crowd/crowd.js";
 
 // Load the crowd bakes from public/ without a browser.
 const root = new URL("../../public", import.meta.url);
@@ -14,6 +19,85 @@ globalThis.fetch = async (url) => {
   };
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
+
+test("fitted police arms leave the chest, fingers and civilian scan intact", async () => {
+  const scan = await loadCrowd("a46bc9");
+  const rest = scan.frames[0].attributes.position.clone();
+  const fitted = policeModel(scan);
+  assert.deepEqual(scan.frames[0].attributes.position.array, rest.array);
+  assert.notEqual(
+    fitted.frames[0].attributes.zone,
+    scan.frames[0].attributes.zone,
+  );
+  for (const [pose, frame] of fitted.frames.entries()) {
+    const source = scan.frames[pose].attributes.position;
+    const { position, normal, patternPoint } = frame.attributes;
+    assert.ok(position.array.every(Number.isFinite));
+    assert.ok(normal.array.every(Number.isFinite));
+    assert.equal(patternPoint, fitted.frames[0].attributes.position);
+    let changed = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (
+        source.getX(i) === position.getX(i) &&
+        source.getY(i) === position.getY(i) &&
+        source.getZ(i) === position.getZ(i)
+      )
+        continue;
+      // The inside of the left sleeve comes within 116 mm of centre.
+      assert.ok(
+        Math.abs(rest.getX(i)) > 0.11 &&
+          rest.getY(i) > 0.945 &&
+          rest.getY(i) < 1.35,
+      );
+      changed++;
+    }
+    assert.ok(changed > 300, `pose ${pose} must reshape both sleeves`);
+  }
+});
+
+test("the cap encloses the scalp in every police pose", async () => {
+  const { frames, garments } = await loadCrowd("a46bc9");
+  const rest = frames[0].attributes.position;
+  const attrs = garments[0].attributes.gAttr;
+  let band = 0;
+  while (band < attrs.count && attrs.getX(band) !== 3) band++;
+  assert.ok(band < attrs.count);
+  const ray = new T.Raycaster();
+  const material = new T.MeshBasicMaterial({ side: T.DoubleSide });
+  for (const frame of [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, POSE.flinch]) {
+    const cap = new T.Mesh(garments[frame], material);
+    const point = (i) =>
+      new T.Vector3().fromBufferAttribute(
+        cap.geometry.attributes.position,
+        band + i,
+      );
+    // Shoot from the centre of the lower band through each scalp vertex.
+    // Ignore the visor so it can't conceal a hole in the crown.
+    const centre = point(0).lerp(point(10), 0.5);
+    const up = point(21).lerp(point(31), 0.5).sub(centre).normalize();
+    let samples = 0;
+    for (let i = 0; i < rest.count; i++) {
+      if (rest.getY(i) < 1.735) continue;
+      const dir = new T.Vector3()
+        .fromBufferAttribute(frames[frame].attributes.position, i)
+        .sub(centre);
+      if (dir.dot(up) < 0.006) continue;
+      const radius = dir.length();
+      ray.set(centre, dir.normalize());
+      const hit = ray
+        .intersectObject(cap, false)
+        .find(
+          ({ face }) => attrs.getX(face.a) === 3 && attrs.getW(face.a) === 0,
+        );
+      assert.ok(
+        hit && hit.distance > radius + 0.001,
+        `pose ${frame}, vertex ${i}`,
+      );
+      samples++;
+    }
+    assert.ok(samples > 100);
+  }
+});
 
 const flat = (people = [], extra = {}) => ({
   clear: (x, z, r = 0.3) =>

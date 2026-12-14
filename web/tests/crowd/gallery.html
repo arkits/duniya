@@ -16,7 +16,7 @@
       // Every baked crowd frame side by side, both scans, dressed.
       //   /tests/crowd/gallery.html?frames=3,15&yaw=0.5&mask=0&kind=sari
       import * as T from "three";
-      import { loadCrowd } from "/src/crowd/crowd.js";
+      import { loadCrowd, policeModel } from "/src/crowd/crowd.js";
       import { dress } from "/src/crowd/crowd-outfits.js";
       const q = new URLSearchParams(location.search);
       const renderer = new T.WebGLRenderer({ antialias: true });
@@ -40,7 +40,11 @@
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       scene.add(floor);
-      const models = await Promise.all(["a46bc9", "acf520"].map(loadCrowd));
+      const police = q.get("kind") === "police";
+      const models = police
+        ? [policeModel(await loadCrowd("a46bc9"))]
+        : await Promise.all(["a46bc9", "acf520"].map(loadCrowd));
+      const kits = [];
       const list = (q.get("frames") ?? "")
         .split(",")
         .filter(Boolean)
@@ -55,10 +59,16 @@
         for (const [col, f] of frames.entries()) {
           let o;
           for (let k = 0; k < 400; k++) {
-            o = dress(rnd, { female: row === 1 });
+            o = dress(rnd, {
+              female: row === 1,
+              role: police ? "police" : null,
+              kits,
+            });
             if (!q.get("kind") || o.kind === q.get("kind")) break;
           }
-          const mask = q.has("mask") ? +q.get("mask") : o.mask | 16;
+          const mask = q.has("mask")
+            ? +q.get("mask")
+            : o.mask | (police ? 0 : 16);
           for (const [geo, mat] of [
             [m.frames[f], m.mat],
             [m.garments[f], m.gMat],
