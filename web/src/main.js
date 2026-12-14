@@ -19,6 +19,7 @@ import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { drive } from "./vehicles/physics.js";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
+import { stage, track, finishLoading } from "./loading.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -47,6 +48,7 @@ renderer.toneMappingExposure = 1.03;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const loader = new GLTFLoader();
+stage("Hailing the kaali-peelis");
 const [
   taxi,
   auto,
@@ -73,14 +75,14 @@ const [
     "motorbike",
     "tempo",
   ]
-    .map((n) => loader.loadAsync("/" + n + ".glb"))
+    .map((n) => track(loader.loadAsync("/" + n + ".glb")))
     .concat(
-      world(scene, architecture()),
-      Promise.all(
+      track(world(scene, architecture())),
+      track(Promise.all(
         ["trucker", "jeans", "leather"].map((name) =>
           new T.TextureLoader().loadAsync("/" + name + ".jpg"),
         ),
-      ),
+      )),
     ),
 );
 for (const texture of textiles) {
@@ -98,10 +100,11 @@ tempo.scene.traverse((o) => {
   }
 });
 const puddles = wetAsphalt(scene);
+stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
-  createSeaLink(scene),
-  createChowpatty(scene),
-  createGateway(scene),
+  track(createSeaLink(scene)),
+  track(createChowpatty(scene)),
+  track(createGateway(scene)),
 ]);
 const sites = { sealink, chowpatty, gateway };
 const coast = waterfront(sites, {
@@ -109,7 +112,8 @@ const coast = waterfront(sites, {
   clear: (q, r) => canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
 });
 // Set-piece arenas sit far outside the city and bring their own ground.
-const arenas = await loadArenas();
+stage("Clearing the arenas");
+const arenas = await track(loadArenas());
 let currentArena = null;
 const groundAt = (x, z, r) => {
   const a = arenaAt(arenas, x, z);
@@ -560,7 +564,9 @@ function settle(car) {
   car.rotation.x = Math.atan2(front - back, 2.6);
 }
 settle(motorcycle);
-const updateCrowd = await populate(scene, sites, shadow, movers);
+stage("Waking the commuters");
+const updateCrowd = await track(populate(scene, sites, shadow, movers));
+stage("Switching on the street lights");
 const places = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
   Digit3: { name: "Sea Link", key: "sealink", drive: true },
@@ -947,7 +953,7 @@ function frame(now) {
   fares.update(dt, active === motorcycle ? null : active, speed);
   hud(pos);
   render(currentArena?.instance.evening ?? sun.userData.evening.value);
-  $("load")?.remove();
+  finishLoading();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
