@@ -196,6 +196,10 @@ for x in (1, -1):
     blob((0.55 * x, 0.55, 3.1), (0.5, 0.45, 0.5))  # glutes
     blob((0.95 * x, -0.1, 4.6), (0.3, 0.45, 0.6))  # lats
 blob((0, 0.3, 5.5), (0.95, 0.62, 0.55))  # trapezius hump
+for x in (1, -1):
+    blob((0.55 * x, -0.25, 5.75), (0.45, 0.4, 0.35))  # neck slabs
+    blob((0.85 * x, -0.45, 4.35), (0.25, 0.3, 0.45))  # serratus
+    blob((0.7 * x, -0.35, 3.75), (0.35, 0.35, 0.35))  # obliques
 capsule((0, -0.05, 5.45), (0, -0.5, 6.0), 0.52)
 # arms and legs
 for s, x in (("L", 1), ("R", -1)):
@@ -206,6 +210,7 @@ for s, x in (("L", 1), ("R", -1)):
     fa, fb = B(f"forearm.{s}", 0), B(f"forearm.{s}", 1)
     capsule(fa, fa.lerp(fb, 0.45), 0.42)
     capsule(fa.lerp(fb, 0.4), fb, 0.3)
+    blob(fa.lerp(fb, 0.3) + Vector((0.12 * x, -0.12, 0)), (0.36, 0.34, 0.5))  # forearm flexors
     hb = B(f"hand.{s}", 0).lerp(B(f"hand.{s}", 1), 0.45)
     blob(hb, (0.3, 0.34, 0.36))
     ta, tb = B(f"thigh.{s}", 0), B(f"thigh.{s}", 1)
@@ -386,6 +391,18 @@ tail = new_obj("Tail", tube([B("tail1", 0), B("tail1", 1), B("tail2", 1), B("tai
 skin_weights(tail, ["tail1", "tail2", "tail3"])
 parts["Skin"].append(tail)
 
+# ---------------------------------------------------------------- claws
+# Hooked talons curl out over each fist's knuckles.
+for s, x in (("L", 1), ("R", -1)):
+    ha, hb = B(f"hand.{s}", 0), B(f"hand.{s}", 1)
+    down = (hb - ha).normalized()
+    fwd = Vector((0, -1, 0))
+    side = down.cross(fwd).normalized()
+    for k in range(4):
+        root = ha.lerp(hb, 0.7) + fwd * 0.32 + side * ((k - 1.5) * 0.15)
+        path = [root, root + fwd * 0.22 + down * 0.08, root + fwd * 0.3 + down * 0.3, root + fwd * 0.18 + down * 0.5]
+        add(new_obj("Claw", tube(path, [0.075, 0.06, 0.04, 0.012], 6), "Horn"), "Horn", f"hand.{s}")
+
 # ---------------------------------------------------------------- hooves
 for s, x in (("L", 1), ("R", -1)):
     for k in (-1, 1):
@@ -430,7 +447,7 @@ for s, x in (("L", 1), ("R", -1)):
 belt = prim("cylinder", (0, 0.08, 3.42), (1.1, 0.88, 0.16), vertices=32)
 add(belt, "Bronze", "hips")
 add(prim("torus", (0, 0.08, 3.27), (1.11, 0.89, 1), major_radius=1, minor_radius=0.05, major_segments=32, minor_segments=6), "Bronze", "hips")
-buckle = prim("cylinder", (0, -0.88, 3.4), (0.34, 0.1, 0.38), (math.radians(90), 0, 0), vertices=6)
+buckle = prim("cylinder", (0, -0.9, 3.38), (0.42, 0.12, 0.46), (math.radians(90), 0, 0), vertices=6)
 add(buckle, "Bronze", "hips")
 for x in (1, -1):  # buckle: brow horns, eye sockets, fangs
     add(prim("cone", (0.22 * x, -0.98, 3.68), (1, 1, 1), (0, 0.8 * x, 0), vertices=6, radius1=0.06, depth=0.22), "Bronze", "hips")
