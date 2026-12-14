@@ -353,47 +353,6 @@ function premierKit(reflection, atlas) {
   plate(0, 0.511, -2.195, 0.462, 0.117, 0, Math.PI);
   return mesh();
 }
-function omniKit(reflection, atlas) {
-  const { box, bar, mesh, plate, glass } = bodyKit(reflection, atlas);
-  // The low-resolution van scan has its front grille and lamps baked into
-  // the albedo. A fitted bull bar, lenses and blades restore the profile.
-  box(0, 0.722, -1.88, 0.806, 0.435, 0.079, enamel, 0.036);
-  for (let i = -3; i <= 3; i++)
-    box(0, 0.778 + i * 0.037, -1.927, 0.707, 0.013, 0.014, steel);
-  plate(0, 0.584, -1.932, 0.451, 0.101, 4, Math.PI);
-  for (const s of [-1, 1]) {
-    const w = s * 0.541;
-    box(w, 0.753, -1.768, 0.233, 0.217, 0.167, enamel, 0.035);
-    box(w, 0.77, -1.854, 0.189, 0.139, 0.029, 0xc7c5b6, 0.012);
-    box(w, 0.675, -1.846, 0.186, 0.037, 0.024, amber, 0.008);
-    for (let i = -3; i <= 3; i++)
-      box(w + 0.023 * i, 0.772, -1.87, 0.005, 0.123, 0.008, steel);
-    bar([s * 0.273, 0.417, -1.941], [s * 0.273, 1.113, -1.942], 0.025, steel);
-    bar([s * 0.273, 1.113, -1.942], [s * 0.238, 1.19, -1.928], 0.024, steel);
-  }
-  bar([-0.243, 1.19, -1.928], [0.243, 1.19, -1.928], 0.023, steel);
-  bar([-0.512, 0.48, -1.922], [0.512, 0.48, -1.922], 0.036, seal);
-  glass((u, v) => {
-    const x = (u - 0.5) * (1.18 - 0.137 * v);
-    return [
-      x,
-      1.132 + 0.468 * v,
-      1.864 - 0.103 * v - 0.064 * v * v - 0.305 * x * x,
-    ];
-  });
-  box(0, 0.748, 1.862, 0.602, 0.204, 0.072, enamel, 0.034);
-  plate(0, 0.754, 1.902, 0.51, 0.129, 4);
-  box(0, 0.882, 1.88, 0.449, 0.031, 0.031, chrome, 0.011);
-  box(0, 0.401, 1.89, 1.478, 0.112, 0.128, seal, 0.035);
-  bar([-0.712, 0.424, 1.955], [0.712, 0.424, 1.955], 0.014, steel);
-  for (const s of [-1, 1]) {
-    box(s * 0.632, 0.731, 1.81, 0.153, 0.418, 0.172, enamel, 0.03);
-    box(s * 0.632, 0.818, 1.896, 0.11, 0.106, 0.017, amber, 0.007);
-    box(s * 0.632, 0.892, 1.891, 0.11, 0.037, 0.02, steel);
-    box(s * 0.632, 0.749, 1.898, 0.12, 0.014, 0.01, chrome);
-  }
-  return mesh();
-}
 function autoKit(reflection, atlas) {
   const { box, plate, bar, ring, mesh } = bodyKit(reflection, atlas);
   for (const s of [-1, 1]) {
@@ -535,8 +494,15 @@ export function fitCoachwork(models, reflection) {
       continue;
     }
     const isPremier = !!scene.getObjectByName("Premier");
+    // The van's trim and carrier are already fitted in the GLB. They use
+    // the same packed metal/roughness UVs as the roadster.
+    const vanTrim = scene.getObjectByName("Omni") && metalwork(reflection);
     let isAuto = false;
     scene.traverse((o) => {
+      if (vanTrim && o.material?.name === "OmniHardware") {
+        o.geometry.setAttribute("finish", o.geometry.getAttribute("uv"));
+        o.material = vanTrim;
+      }
       if (o.material?.name === "623e28") isAuto = true;
       if (isPremier && o.material?.name === "a71512") o.position.z += 0.032;
       if (!o.isMesh || !o.name.startsWith("Wheel")) return;
@@ -560,6 +526,5 @@ export function fitCoachwork(models, reflection) {
         o.material.forceSinglePass = true;
       });
     }
-    if (scene.getObjectByName("Omni")) scene.add(omniKit(reflection, atlas));
   }
 }

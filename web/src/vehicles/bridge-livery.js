@@ -31,6 +31,8 @@ const red = new T.MeshStandardMaterial({
 
 export function dressBridgeVehicle(root) {
   if (!root?.isObject3D || root.userData.height !== OMNI_HEIGHT) return null;
+  const shell = root.getObjectByName("Omni")?.geometry;
+  if (!shell) return null;
   if (!isPatrol(omnis++)) return null;
   root.traverse((o) => {
     if (!o.isMesh || o.material?.name !== "OmniPaint") return;
@@ -41,9 +43,12 @@ export function dressBridgeVehicle(root) {
     o.material.map = null;
     o.material.color.set(0xeeeeea);
   });
-  const box = new T.Box3().setFromObject(root),
-    size = box.getSize(new T.Vector3()),
-    top = box.max.y - root.position.y;
+  const carrier = root.getObjectByName("RoofRack");
+  if (carrier) carrier.visible = false;
+  // Fit the light bar and stripes to the shell in local space. Mirrors,
+  // ground shadows and the van's road heading must not move the stripes.
+  shell.computeBoundingBox();
+  const top = shell.boundingBox.max.y;
   const bar = new T.Group();
   const add = (mat, w, h, d, x, y, z) => {
     const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
@@ -59,7 +64,7 @@ export function dressBridgeVehicle(root) {
   bar.position.set(0, top - 0.01, -0.2);
   root.add(bar);
   // Blue band along both flanks.
-  const half = Math.min(size.x, size.z) / 2 + 0.005;
+  const half = 0.772;
   for (const s of [-1, 1]) {
     const band = new T.Mesh(new T.PlaneGeometry(2.6, 0.12), stripe);
     band.position.set(s * half, 0.82, 0);

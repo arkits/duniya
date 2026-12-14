@@ -85,7 +85,9 @@ Optimized models and image-generated textures are included in `public`. The [cre
 
 From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus starts parked and cannot be driven.
 
-To rebuild the Sketchfab taxis and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.
+Run `node scripts/omni.mjs` from `web/` to rebuild the [Omni taxi](docs/omni.jpg), including its cabin and paint atlas. The game fits the shared wheels to the four axle pivots. The Sea Link patrol variant replaces the luggage carrier with a light bar.
+
+To rebuild the Sketchfab Premier taxi and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.
 
 Kabir's [editable Blender scene](scripts/kabir/Kabir.blend) contains his T-pose, armature, skin weights, blink shape keys and packed texture. The [character sheet](docs/mocks/Gemini_Generated_Image_9t7nt69t7nt69t7n.jpeg) is a visual reference only. The build reads the existing commuter's head and eye geometry, subdivides and reshapes the face, then bakes [new skin](scripts/kabir/skin.png), procedural eyes and the clothing patterns into one atlas. The sleeve and leg wraps each close along the inside seam. See the [skin texture notes](scripts/kabir/skin.md) for provenance.
 

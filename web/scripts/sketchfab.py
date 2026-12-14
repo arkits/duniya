@@ -42,7 +42,6 @@ for key, name in [
     ("a3f451", "residency"),
     ("4066fe", "chawl"),
     ("134ead", "hospital"),
-    ("f40f5a", "omni"),
 ]:
     o = read(key)
     # Bake duplicate material references down to a single slot per texture.
@@ -140,42 +139,3 @@ ink.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = 
 t.data.materials.append(ink)
 b.ops.object.convert(target="MESH")
 save("premier")
-
-o = read("f40f5a")
-o.name = "Omni"
-bm = bmesh.new()
-bm.from_mesh(o.data)
-remove = []
-for f in bm.faces:
-    x, y, z = f.calc_center_median()
-    if (
-        abs(y) > 0.162
-        and (x - (0.324 if x > 0 else -0.411)) ** 2 + (z + 0.215) ** 2 < 0.114**2
-    ):
-        remove.append(f)
-bmesh.ops.delete(bm, geom=remove, context="FACES")
-bm.to_mesh(o.data)
-bm.free()
-o.data.transform(
-    Matrix.Translation((0, 0, 0.327 * 2.74))
-    @ Matrix.Rotation(math.pi / 2, 4, "Z")
-    @ Matrix.Scale(2.74, 4)
-)
-o.data.materials[0].name = "OmniPaint"
-b.ops.import_scene.gltf(filepath=os.path.abspath("public/kaali.glb"))
-for w in list(b.context.scene.objects):
-    if w == o:
-        continue
-    if not w.name.startswith("Wheel"):
-        b.data.objects.remove(w, do_unlink=True)
-        continue
-    w.location.x = math.copysign(0.659, w.location.x)
-    w.location.y = (0.324 if w.location.y > 0 else -0.411) * 2.74
-for side in [-1, 1]:
-    box(
-        "a71512",
-        (0.45, 0.01, 0.003),
-        (side * 0.633, -1.874, 0.653),
-        (0.093, 0.065, 0.18),
-    )
-save("omni")

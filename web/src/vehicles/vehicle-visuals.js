@@ -76,7 +76,8 @@ export function finishVehicles(renderer, scene, models) {
       if (m.name === "43545a") {
         m.metalness = 0.48;
         m.transparent = true;
-        m.opacity = 0.53;
+        // The van has open frames with a pane on each side of the cabin.
+        m.opacity = o.name === "Windows" ? 0.4 : 0.53;
         m.depthWrite = false;
         o.castShadow = false;
       }

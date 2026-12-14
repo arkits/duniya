@@ -14,7 +14,7 @@ test("neighbouring shops never repeat their interior", () => {
     for (let i = 1; i < bays.length; i++) assert.notEqual(bays[i], bays[i - 1]);
   }
 });
-test("both Sketchfab vehicles have four wheel pivots, textured bodies and brake lights", async () => {
+test("the Premier and Omni have four wheel pivots, textured bodies and brake lights", async () => {
   for (const name of ["premier", "omni"]) {
     const data = await readFile(
       new URL("../../public/models/" + name + ".glb", import.meta.url),

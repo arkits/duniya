@@ -4,6 +4,8 @@ Bark Brown 01 by Rob Tuytel, Poly Haven (CC0)
 https://polyhaven.com/a/bark_brown_01
 bark.jpg uses the 1K diffuse scan.
 
+The Omni taxi body, cabin, trim and livery were built for Duniya with scripts/omni.mjs.
+
 The following models were downloaded from Sketchfab under Creative Commons Attribution 4.0.
 https://creativecommons.org/licenses/by/4.0/
 The artists retain rights in their original work. Adaptations for Duniya are described below.
@@ -12,11 +14,6 @@ Indian mumbai kali pili taxi 3d model ftu by Sunny khude 3d model
 https://sketchfab.com/sunnykhude
 https://sketchfab.com/models/c47209917cad45b5ab96e7e10ce5de37
 premier.glb — Reduced polygon count, adjusted scale and orientation, fitted articulated wheels, rear lamps and registration plate.
-
-Omni car taxi mumbai taxi Kali pili fts 3d by Sunny khude 3d model
-https://sketchfab.com/sunnykhude
-https://sketchfab.com/models/f40f5ac7d9a540ddb68813b490e617d3
-omni.glb — Changed scale and orientation and fitted articulated wheels and rear lamps.
 
 Asia Building by Solarliu
 https://sketchfab.com/jacky15621419
