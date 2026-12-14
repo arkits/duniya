@@ -31,3 +31,26 @@ test("the Premier and Omni have four wheel pivots, textured bodies and brake lig
     );
   }
 });
+test("shop awnings vary but always clear a walking head", async () => {
+  const { awningAt, AWNING_STRIPS, AWNING_WALL } =
+    await import("../../src/world/shop-layout.js");
+  const colours = new Set(),
+    pitches = new Set(),
+    depths = new Set();
+  for (let seed = -200; seed < 400; seed++) {
+    const { pitch, depth, strips } = awningAt(seed);
+    assert.deepEqual(awningAt(seed), { pitch, depth, strips });
+    assert.equal(strips.length, AWNING_STRIPS);
+    pitches.add(pitch);
+    depths.add(depth);
+    const lip = AWNING_WALL.height - Math.sin(pitch) * depth;
+    for (const { fabric, drop } of strips) {
+      colours.add(fabric);
+      assert.ok(lip - drop > 1.9, "valance hangs too low at seed " + seed);
+    }
+    // The front edge stays off the kerb-side street furniture.
+    assert.ok(AWNING_WALL.offset + Math.cos(pitch) * depth < 7.75);
+  }
+  assert.ok(colours.size >= 12);
+  assert.ok(pitches.size >= 3 && depths.size >= 3);
+});

@@ -2,7 +2,7 @@ import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
 import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
-import { shopAt } from "./shop-layout.js";
+import { AWNING_STRIPS, AWNING_WALL, awningAt, shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
 import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "../render/atmosphere.js";
@@ -632,33 +632,41 @@ export async function world(
                 ((r === pi / 2 && i < 2) || (r === -pi / 2 && i > 0)) &&
                 shop !== 2
               ) {
-                const roll = new T.Quaternion().setFromEuler(
-                  new T.Euler(0.235, r, 0, "YXZ"),
+                const { pitch, depth, strips } = awningAt(
+                  (u > 0 ? 1 : 0) + 3 * l + 5 * k + 7 * i + 11 * j + 13 * shop,
                 );
-                for (let strip = 0; strip < 18; strip++) {
-                  const dx = u + (strip - 8.5) * 0.32;
-                  // Faded canvas stripes; some shops use a plain sheet.
-                  const plain = (l + k + j) % 4 === 1;
-                  const fabric =
-                    strip % 2 === 0 && !plain
-                      ? 0xe0cb9f
-                      : [0x9f3e30, 0x4a705c, 0xb5482a, 0x2e5a85][
-                          (shop + l + j + 4) % 4
-                        ];
+                const roll = new T.Quaternion().setFromEuler(
+                  new T.Euler(pitch, r, 0, "YXZ"),
+                );
+                // Hang every sheet from the same wall line and let it reach out and down.
+                const mid = AWNING_WALL.offset + (Math.cos(pitch) * depth) / 2;
+                const lip = AWNING_WALL.offset + Math.cos(pitch) * depth;
+                const lipY = AWNING_WALL.height - Math.sin(pitch) * depth;
+                strips.forEach(({ fabric, trim, drop }, strip) => {
+                  const dx = u + (strip - (AWNING_STRIPS - 1) / 2) * 0.32;
                   put(
                     cube,
                     masonry,
                     fabric,
-                    a + Math.sin(r) * 6.99,
-                    2.53,
+                    a + Math.sin(r) * mid,
+                    AWNING_WALL.height - (Math.sin(pitch) * depth) / 2,
                     b - Math.sin(r) * dx,
                     0.32,
                     0.047,
-                    1.27,
+                    depth,
                     roll,
                   );
-                  face(dx, 2.31, 7.6, 0.32, 0.16, 0.037, fabric);
-                }
+                  if (drop)
+                    face(
+                      dx,
+                      lipY + 0.01 - drop / 2,
+                      lip - 0.01,
+                      0.32,
+                      drop,
+                      0.037,
+                      trim,
+                    );
+                });
               }
               face(u, 0.174, 6.28, 5.72, 0.145, 0.58, 0xa6a099);
               if (shop === 1 || shop === 3) {
