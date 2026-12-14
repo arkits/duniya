@@ -1,0 +1,56 @@
+DUNIYA  /  MODEL CREDITS
+
+The following models were downloaded from Sketchfab under Creative Commons Attribution 4.0.
+https://creativecommons.org/licenses/by/4.0/
+The artists retain rights in their original work. Adaptations for Duniya are described below.
+
+Indian mumbai kali pili taxi 3d model ftu by Sunny khude 3d model
+https://sketchfab.com/sunnykhude
+https://sketchfab.com/models/c47209917cad45b5ab96e7e10ce5de37
+premier.glb — Reduced polygon count, adjusted scale and orientation, fitted articulated wheels, rear lamps and registration plate.
+
+Omni car taxi mumbai taxi Kali pili fts 3d by Sunny khude 3d model
+https://sketchfab.com/sunnykhude
+https://sketchfab.com/models/f40f5ac7d9a540ddb68813b490e617d3
+omni.glb — Changed scale and orientation and fitted articulated wheels and rear lamps.
+
+Asia Building by Solarliu
+https://sketchfab.com/jacky15621419
+https://sketchfab.com/models/a3f45195b01f48ff9f687d3ceac52b82
+residency.glb — Merged materials and meshes, adjusted size and tint, placed on a retail podium.
+
+Indian Style Building by Shahalam
+https://sketchfab.com/rihuwamidorikuro
+https://sketchfab.com/models/4066feb6fe1240e2b6f3710f243d5031
+chawl.glb — Adjusted size and tint, placed on a retail podium.
+
+Hinduja Hospital, Mumbai by alokhirekhan
+https://sketchfab.com/alokhirekhan
+https://sketchfab.com/models/134ead0fc04544159323db8bb8b5bc81
+hospital.glb — Adjusted scale and placed on a retail podium.
+
+Character adapted from the Ready Player Me Three.js example, with custom hair, clothing adjustments and a canvas sling bag.
+https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/readyplayer.me.glb
+Walking, running and idle animations retargeted from Xbot.
+https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Xbot.glb
+
+Eric Rigged 001 by Renderpeople
+https://sketchfab.com/renderpeople
+https://sketchfab.com/models/a46bc9f67aaa415bb4f3241eef900e7f
+
+Carla Rigged 001 by Renderpeople
+https://sketchfab.com/renderpeople
+https://sketchfab.com/models/acf520f450d14dd799f98a6fede3edf5
+
+Crowd adaptations under CC BY 4.0. Rescaled, posed and animated, with clothing colour variations.
+https://creativecommons.org/licenses/by/4.0/
+
+Indian Man by Nodeaxis Interactive
+https://sketchfab.com/ar.jethin
+https://sketchfab.com/models/aa1cb70d9c4f4573a3ff7ae0a5bf82dd
+Kabir — Rescaled and retargeted skeleton, remodelled clothing, accessories and hair, custom baked textures.
+
+Modern Indian Woman by Nodeaxis Interactive
+https://sketchfab.com/ar.jethin
+https://sketchfab.com/models/830d8ed3236a4221862290b81807f408
+Mira — Rescaled and retargeted skeleton, custom jacket, trousers, boots, hair, accessories and textures.

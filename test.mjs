@@ -1,0 +1,105 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  args: ["--use-angle=metal", "--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1200, height: 720 } });
+  const errors = [];
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  await p.goto(process.env.GAME_URL || "http://127.0.0.1:5173/");
+  await p.waitForSelector("#load", { state: "detached", timeout: 30000 });
+  const snap = async (name) =>
+    p.screenshot({ path: "/tmp/duniya-" + name + ".jpg" });
+  await p.waitForTimeout(750);
+  await snap("start");
+  await p.keyboard.press("Space");
+  await p.waitForTimeout(180);
+  await snap("jump");
+  await p.waitForTimeout(750);
+  await p.keyboard.press("r");
+  await p.keyboard.press("e");
+  await p.locator("#fares.on").filter({ hasText: "FOR HIRE" }).waitFor();
+  await p.keyboard.press("f");
+  await p.locator("#fares.on").filter({ hasText: "PICKUP" }).waitFor();
+  await p.waitForTimeout(400);
+  await snap("pickup");
+  await p.keyboard.down("w");
+  await p.waitForFunction(
+    () => parseInt(document.querySelector("#speed").textContent) > 80,
+  );
+  await p.keyboard.up("w");
+  await snap("drive");
+  await p.keyboard.down("Space");
+  await p.waitForFunction(
+    () => parseInt(document.querySelector("#speed").textContent) === 0,
+  );
+  await p.keyboard.up("Space");
+  await p.keyboard.press("e");
+  await p.waitForFunction(
+    () => document.querySelector("#speed").textContent === "",
+  );
+  await p.waitForSelector("#fares.on", { state: "detached" });
+  await p.keyboard.press("r");
+  await p.keyboard.down("Shift");
+  await p.keyboard.down("w");
+  await p.waitForTimeout(1500);
+  await snap("run");
+  await p.keyboard.up("w");
+  await p.keyboard.up("Shift");
+  await p.mouse.move(600, 400);
+  await p.mouse.down();
+  await p.mouse.move(340, 410, { steps: 4 });
+  await p.mouse.up();
+  await snap("sea");
+  const travel = async (key, district) => {
+    await p.keyboard.press(key);
+    await p.waitForFunction(
+      (name) => document.querySelector("#street").textContent === name,
+      district,
+    );
+    await p.evaluate(() => new Promise(requestAnimationFrame));
+  };
+  for (const character of ["Kabir", "Mira"]) {
+    await travel("1", "Fort District");
+    if (character === "Mira") await p.keyboard.press("c");
+    await p.locator('#hud[data-character="' + character + '"]').waitFor();
+    await travel("2", "Girgaum Chowpatty");
+    await p.keyboard.press("Space");
+    await p.waitForTimeout(320);
+    await snap(character + "-beach");
+    await travel("4", "Apollo Bunder");
+    await snap(character + "-gateway");
+    await travel("3", "Bandra–Worli Sea Link");
+    assert.equal(await p.locator("#fares.on").count(), 0);
+    assert.ok(await p.locator("#objective").isVisible());
+    await p.keyboard.down("w");
+    await p.waitForFunction(
+      () => parseInt(document.querySelector("#speed").textContent) > 65,
+    );
+    await p.keyboard.up("w");
+    await snap(character + "-bike");
+    await p.keyboard.down("Space");
+    await p.waitForFunction(
+      () => parseInt(document.querySelector("#speed").textContent) === 0,
+    );
+    await p.keyboard.up("Space");
+    await p.keyboard.press("e");
+    await p.waitForFunction(
+      () => document.querySelector("#speed").textContent === "",
+    );
+    await p.keyboard.press("e");
+    await p.waitForFunction(
+      () => document.querySelector("#speed").textContent !== "",
+    );
+    await travel("1", "Fort District");
+    await p.waitForSelector("#enter:not(:empty)");
+  }
+  assert.deepEqual(errors, []);
+  console.log("Passed game smoke test");
+} finally {
+  await browser.close();
+}

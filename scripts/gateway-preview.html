@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Gateway preview</title>
+    <style>
+      body { margin: 0; overflow: hidden; background: #ded6c9; }
+      #info { position: fixed; left: 8px; top: 8px; font: 12px monospace; color: #222; background: #fff8; padding: 4px 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="info"></div>
+    <script type="module">
+      // Standalone preview of gateway.js: ?view=spawn|aerial|jetty|taj|arch|sea
+      // Drag to look, WASD/QE to fly, shift = fast.
+      import * as T from "three";
+      import { setupAtmosphere } from "/atmosphere.js";
+      import { createGateway } from "/gateway.js";
+      const renderer = new T.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.03;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFShadowMap;
+      document.body.appendChild(renderer.domElement);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera(51, innerWidth / innerHeight, 0.08, 1050);
+      const sun = setupAtmosphere(scene, {});
+      const gw = await createGateway(scene);
+      const views = {
+        spawn: [gw.spawn.x, 1.7 + gw.height(gw.spawn.x, gw.spawn.z), gw.spawn.z, gw.spawn.yaw, -0.02],
+        aerial: [-20, 70, -40, 0.75, -0.55],
+        jetty: [-80, 0.6, -210, Math.PI, 0.12],
+        taj: [-75, 1.7, -168, -0.66, 0.16],
+        arch: [-80, 1.7, -146, 0, 0.18],
+        sea: [-122, 3, -95, -2.2, 0.05],
+        side: [-120, 12, -160, -Math.PI / 2, 0.0],
+      };
+      const params = new URLSearchParams(location.search);
+      const v = views[params.get("view") || "spawn"];
+      camera.position.set(v[0], v[1], v[2]);
+      let yaw = v[3], pitch = v[4];
+      const keys = {};
+      onkeydown = (e) => (keys[e.key.toLowerCase()] = true);
+      onkeyup = (e) => (keys[e.key.toLowerCase()] = false);
+      let drag = null;
+      onpointerdown = (e) => (drag = [e.clientX, e.clientY]);
+      onpointerup = () => (drag = null);
+      onpointermove = (e) => {
+        if (!drag) return;
+        yaw -= (e.clientX - drag[0]) * 0.004;
+        pitch = Math.max(-1.4, Math.min(1.4, pitch - (e.clientY - drag[1]) * 0.004));
+        drag = [e.clientX, e.clientY];
+      };
+      const clock = new T.Clock();
+      window.__frames = 0;
+      renderer.setAnimationLoop(() => {
+        const dt = Math.min(clock.getDelta(), 0.1);
+        const sp = (keys.shift ? 40 : 10) * dt;
+        const f = new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)),
+          r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        if (keys.w) camera.position.addScaledVector(f, sp);
+        if (keys.s) camera.position.addScaledVector(f, -sp);
+        if (keys.d) camera.position.addScaledVector(r, sp);
+        if (keys.a) camera.position.addScaledVector(r, -sp);
+        if (keys.e) camera.position.y += sp;
+        if (keys.q) camera.position.y -= sp;
+        camera.rotation.set(pitch, yaw, 0, "YXZ");
+        gw.update(dt, clock.elapsedTime);
+        const target = params.get("view") === "aerial" ? new T.Vector3(-60, 0, -130) : camera.position;
+        sun.position.copy(target).add(sun.userData.offset);
+        sun.target.position.copy(target);
+        if (params.get("view") === "aerial") {
+          Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, far: 400 });
+          sun.shadow.camera.updateProjectionMatrix();
+        }
+        renderer.render(scene, camera);
+        window.__frames++;
+        document.getElementById("info").textContent =
+          `${camera.position.x.toFixed(1)}, ${camera.position.y.toFixed(1)}, ${camera.position.z.toFixed(1)} yaw ${yaw.toFixed(2)} | calls ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`;
+      });
+      onresize = () => {
+        renderer.setSize(innerWidth, innerHeight);
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+      };
+    </script>
+  </body>
+</html>

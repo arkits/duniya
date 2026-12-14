@@ -1,0 +1,6 @@
+Downloaded from Sketchfab, CC Attribution 4.0 (credit required in public/credits.txt if used):
+dl/aa1cb7.glb  "Indian Man" by Nodeaxis Interactive  https://sketchfab.com/ar.jethin  https://sketchfab.com/models/aa1cb70d9c4f4573a3ff7ae0a5bf82dd
+dl/05c240.glb  "Rigged Female Character: Leather Jacket & Boots" by Massimo Javer  https://sketchfab.com/b5b60dce05b24a7c8de1d8f172f946  https://sketchfab.com/models/05c240d89fb34089ad6491ba9499ad0c
+dl/830d8e.glb  "Modern Indian Woman" by Nodeaxis Interactive  https://sketchfab.com/ar.jethin  https://sketchfab.com/models/830d8ed3236a4221862290b81807f408
+dl/a46bc9.glb  "Eric Rigged 001" by Renderpeople  https://sketchfab.com/renderpeople  https://sketchfab.com/models/a46bc9f67aaa415bb4f3241eef900e7f
+dl/acf520.glb  "Carla Rigged 001" by Renderpeople  https://sketchfab.com/renderpeople  https://sketchfab.com/models/acf520f450d14dd799f98a6fede3edf5

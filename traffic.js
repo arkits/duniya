@@ -1,0 +1,508 @@
+// Left-hand NPC traffic on the street grid drawn by world.js.
+//
+// The grid is a set of junction nodes (avenue x × street z). Cars drive along
+// "lane" segments between stop lines and through "turn" segments (quadratic
+// Béziers) inside junctions. A car must reserve a junction before entering it;
+// reservations only coexist when the movements cannot cross, and conflicting
+// waiters are served first-come, first-served. Everything else (queues, parked
+// cars, the player) is handled by looking ahead along the car's own path.
+//
+// No three.js import: the module only moves the Object3D roots it is given, so it
+// can be tested in plain Node with stub roots.
+
+export const DEFAULTS = {
+  avenues: [0, 72, 144, 216], // north–south roads (world.js `roads`)
+  streets: [-252, -168, -84, 0, 84, 168, 252], // east–west roads, every 84
+  count: 22, // pool size; every car is reused when culled
+  lane: 2.1, // lane centre offset from the road centre line (inner lanes)
+  junction: 10, // lane segments end this far from a junction centre
+  cruise: [9.5, 13], // per-car lane speed range, m/s
+  turnSpeed: { straight: 11, left: 4.6, right: 6 },
+  accel: 3.2,
+  brake: 5, // comfortable deceleration used for planning
+  hardBrake: 13, // what a car may actually use when it has to
+  look: 32, // max look-ahead along the path, m
+  margin: 1.4, // gap kept to whatever is ahead, m
+  visible: 150, // matches the old traffic draw distance
+  cull: 175, // beyond this, a car is recycled
+  spawn: [95, 150], // respawn ring around the player
+  firstSpawn: [20, 150], // initial fill (hidden behind the loading screen)
+  stuckTime: 14, // recycle a car stopped this long if the player is far
+  // Areas where cars are never spawned: the initial taxi lane / smoke-test strip.
+  keepOut: [{ minX: -10, maxX: -3.4, minZ: -32, maxZ: 34 }],
+  seed: 1931,
+};
+
+const RADIUS = 0.95; // half width of a car capsule (main.js roadClear uses 1.87)
+const DIRS = [
+  [0, -1], // 0 north (-z)
+  [1, 0], // 1 east
+  [0, 1], // 2 south
+  [-1, 0], // 3 west
+];
+const leftOf = (d) => (d + 3) % 4; // left-hand traffic: lanes sit left of travel
+const rightOf = (d) => (d + 1) % 4;
+const opposite = (d) => (d + 2) % 4;
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+}
+
+// Quadratic Bézier with an arc-length table so speed along it is uniform.
+const SAMPLES = 16;
+export function makeCurve(x0, z0, x1, z1, x2, z2) {
+  const ts = [0],
+    cum = [0];
+  let px = x0,
+    pz = z0,
+    len = 0;
+  for (let k = 1; k <= SAMPLES; k++) {
+    const t = k / SAMPLES,
+      u = 1 - t,
+      x = u * u * x0 + 2 * u * t * x1 + t * t * x2,
+      z = u * u * z0 + 2 * u * t * z1 + t * t * z2;
+    len += Math.hypot(x - px, z - pz);
+    ts.push(t);
+    cum.push(len);
+    px = x;
+    pz = z;
+  }
+  return {
+    len,
+    // Writes position and unit tangent at arc length s into out.
+    at(s, out) {
+      s = Math.max(0, Math.min(len, s));
+      let k = 1;
+      while (k < SAMPLES && cum[k] < s) k++;
+      const span = cum[k] - cum[k - 1] || 1,
+        t = ts[k - 1] + ((s - cum[k - 1]) / span) * (ts[k] - ts[k - 1]),
+        u = 1 - t;
+      out.x = u * u * x0 + 2 * u * t * x1 + t * t * x2;
+      out.z = u * u * z0 + 2 * u * t * z1 + t * t * z2;
+      const dx = u * (x1 - x0) + t * (x2 - x1),
+        dz = u * (z1 - z0) + t * (z2 - z1),
+        n = Math.hypot(dx, dz) || 1;
+      out.dx = dx / n;
+      out.dz = dz / n;
+      return out;
+    },
+  };
+}
+
+// Two turns may share a junction when their paths cannot cross.
+export function compatible(a, b) {
+  if (a.din === b.din) return true; // same approach: plain following
+  if (a.din === opposite(b.din))
+    return a.move !== "right" && b.move !== "right";
+  return a.move === "left" && b.move === "left"; // tight left corners never meet
+}
+
+function segDist2(px, pz, o) {
+  // squared distance from (px,pz) to obstacle o's centre segment
+  const vx = o.ax * 2,
+    vz = o.az * 2,
+    wx = px - (o.x - o.ax),
+    wz = pz - (o.z - o.az),
+    l2 = vx * vx + vz * vz;
+  const t = l2 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / l2)) : 0;
+  const dx = wx - t * vx,
+    dz = wz - t * vz;
+  return dx * dx + dz * dz;
+}
+
+export function createTraffic(vehicle, options = {}) {
+  const cfg = { ...DEFAULTS, ...options };
+  const rand = cfg.random ?? seeded(cfg.seed);
+  const X = cfg.avenues,
+    Z = cfg.streets,
+    L = cfg.lane,
+    J = cfg.junction;
+  const lanes = new Map(),
+    turns = new Map(),
+    occupants = new Map(); // junction key -> Set of cars inside / reserved
+  let clock = 0,
+    started = false;
+
+  const hasNode = (i, j) => i >= 0 && i < X.length && j >= 0 && j < Z.length;
+
+  function lane(i, j, d) {
+    const key = i + "," + j + "," + d;
+    let seg = lanes.get(key);
+    if (seg) return seg;
+    const [dx, dz] = DIRS[d],
+      [lx, lz] = DIRS[leftOf(d)],
+      ti = i + dx,
+      tj = j + dz;
+    const x0 = X[i] + dx * J + lx * L,
+      z0 = Z[j] + dz * J + lz * L,
+      x2 = X[ti] - dx * J + lx * L,
+      z2 = Z[tj] - dz * J + lz * L;
+    const curve = makeCurve(x0, z0, (x0 + x2) / 2, (z0 + z2) / 2, x2, z2);
+    seg = { kind: "lane", key, i, j, ti, tj, d, curve, len: curve.len };
+    lanes.set(key, seg);
+    return seg;
+  }
+
+  function turn(i, j, din, dout) {
+    const key = i + "," + j + "," + din + "," + dout;
+    let seg = turns.get(key);
+    if (seg) return seg;
+    const cx = X[i],
+      cz = Z[j],
+      [ax, az] = DIRS[din],
+      [bx, bz] = DIRS[dout],
+      [lax, laz] = DIRS[leftOf(din)],
+      [lbx, lbz] = DIRS[leftOf(dout)];
+    const x0 = cx - ax * J + lax * L,
+      z0 = cz - az * J + laz * L,
+      x2 = cx + bx * J + lbx * L,
+      z2 = cz + bz * J + lbz * L;
+    const move =
+      dout === din ? "straight" : dout === leftOf(din) ? "left" : "right";
+    // Control point: where the two lane centre lines meet.
+    const x1 = move === "straight" ? (x0 + x2) / 2 : cx + (lax + lbx) * L,
+      z1 = move === "straight" ? (z0 + z2) / 2 : cz + (laz + lbz) * L;
+    const curve = makeCurve(x0, z0, x1, z1, x2, z2);
+    seg = {
+      kind: "turn",
+      key,
+      node: i + "," + j,
+      din,
+      dout,
+      move,
+      curve,
+      len: curve.len,
+      limit: cfg.turnSpeed[move],
+      exit: lane(i, j, dout),
+    };
+    turns.set(key, seg);
+    return seg;
+  }
+
+  // Pick the next movement at the end of a lane (no U-turns).
+  function chooseTurn(seg) {
+    const options = [];
+    for (let d = 0; d < 4; d++) {
+      if (
+        d === opposite(seg.d) ||
+        !hasNode(seg.ti + DIRS[d][0], seg.tj + DIRS[d][1])
+      )
+        continue;
+      const w = d === seg.d ? 5 : d === leftOf(seg.d) ? 3 : 2;
+      options.push([d, w]);
+    }
+    let r = rand() * options.reduce((a, [, w]) => a + w, 0);
+    for (const [d, w] of options)
+      if ((r -= w) <= 0) return turn(seg.ti, seg.tj, seg.d, d);
+    return turn(seg.ti, seg.tj, seg.d, options[options.length - 1][0]);
+  }
+
+  function allLanes() {
+    const out = [];
+    for (let i = 0; i < X.length; i++)
+      for (let j = 0; j < Z.length; j++)
+        for (let d = 0; d < 4; d++)
+          if (hasNode(i + DIRS[d][0], j + DIRS[d][1])) out.push(lane(i, j, d));
+    return out;
+  }
+  const laneList = allLanes();
+
+  const traffic = Array.from({ length: cfg.count }, (_, id) => {
+    const small = id % 4 < 2;
+    const root = vehicle(0, 0, 0, small);
+    const half = root.userData?.half ?? (small ? 0.65 : 1.19);
+    const car = {
+      root,
+      id,
+      small,
+      half,
+      cruise: cfg.cruise[0] + rand() * (cfg.cruise[1] - cfg.cruise[0]),
+      live: false,
+      seg: null,
+      s: 0,
+      v: 0,
+      plan: [],
+      turn: null, // reserved turn segment
+      waitKey: null,
+      waitSince: -1,
+      stuck: 0,
+    };
+    hide(car);
+    return car;
+  });
+
+  function hide(car) {
+    release(car);
+    car.live = false;
+    car.seg = null;
+    car.plan = [];
+    car.v = 0;
+    car.root.visible = false;
+    car.root.position.set(0, -1000, 0); // far away for roadClear's distance test
+  }
+
+  function release(car) {
+    if (car.turn) occupants.get(car.turn.node)?.delete(car);
+    car.turn = null;
+    car.waitKey = null;
+    car.waitSince = -1;
+  }
+
+  function reserve(car, t) {
+    let set = occupants.get(t.node);
+    if (!set) occupants.set(t.node, (set = new Set()));
+    set.add(car);
+    car.turn = t;
+    car.waitKey = null;
+    car.waitSince = -1;
+  }
+
+  // ---- Obstacles: capsules for parked/player cars, traffic, and the walker ----
+  const obstacles = [];
+  function capsule(root, half, r, owner) {
+    const a = root.rotation.y;
+    return {
+      x: root.position.x,
+      z: root.position.z,
+      ax: -Math.sin(a) * half,
+      az: -Math.cos(a) * half,
+      r,
+      owner,
+    };
+  }
+  function gatherObstacles(pos, cars, active) {
+    obstacles.length = 0;
+    for (const t of traffic)
+      if (t.live) obstacles.push(capsule(t.root, t.half, RADIUS, t));
+    for (const c of cars)
+      obstacles.push(capsule(c, c.userData?.half ?? 1.19, RADIUS, null));
+    if (active && !cars.includes(active))
+      obstacles.push(
+        capsule(active, active.userData?.half ?? 1.19, RADIUS, null),
+      );
+    if (!active)
+      obstacles.push({
+        x: pos.x,
+        z: pos.z,
+        ax: 0,
+        az: 0,
+        r: 0.55,
+        owner: null,
+      });
+  }
+
+  const tmp = { x: 0, z: 0, dx: 0, dz: 0 };
+  // Point at distance `ahead` beyond the car's position along its planned path.
+  function pathPoint(car, ahead, out) {
+    let s = car.s + ahead,
+      seg = car.seg,
+      k = 0;
+    while (s > seg.len && k < car.plan.length) {
+      s -= seg.len;
+      seg = car.plan[k++];
+    }
+    return seg.curve.at(s, out);
+  }
+
+  // How far the car's nose can advance before touching something.
+  function freeDistance(car, look) {
+    const reach = look + car.half + 8,
+      near = [];
+    const p = car.root.position;
+    for (const o of obstacles) {
+      if (o.owner === car) continue;
+      if (Math.abs(o.x - p.x) < reach && Math.abs(o.z - p.z) < reach)
+        near.push(o);
+    }
+    if (!near.length) return look;
+    for (let d = 0; d <= look; d += 0.75) {
+      pathPoint(car, car.half + d, tmp);
+      for (const o of near) {
+        const r = RADIUS + o.r;
+        if (segDist2(tmp.x, tmp.z, o) < r * r) return d;
+      }
+    }
+    return look;
+  }
+
+  // Is a segment stretch free of non-reserved obstacles (parked cars, player,
+  // traffic that is not about to move off)?
+  // `node`: junction whose own occupants are ignored (reservations cover them).
+  function stretchClear(seg, from, to, self, node) {
+    for (let s = from; s <= to; s += 1) {
+      seg.curve.at(s, tmp);
+      for (const o of obstacles) {
+        if (o.owner === self) continue;
+        if (o.owner && (o.owner.v > 3 || o.owner.turn?.node === node)) continue;
+        const r = RADIUS + o.r + (o.owner ? 0 : 0.3);
+        if (segDist2(tmp.x, tmp.z, o) < r * r) return false;
+      }
+    }
+    return true;
+  }
+
+  function canEnter(car, t) {
+    for (const o of occupants.get(t.node) ?? [])
+      if (o !== car && !compatible(t, o.turn)) return false;
+    const mine = car.waitSince < 0 ? clock : car.waitSince;
+    for (const o of traffic) {
+      if (o === car || !o.live || o.waitKey !== t.node) continue;
+      const older =
+        o.waitSince < mine || (o.waitSince === mine && o.id < car.id);
+      if (older && !compatible(t, o.plan[0])) return false;
+    }
+    // Do not enter a box that is physically blocked or whose exit is full.
+    return (
+      stretchClear(t, 0, t.len, car, t.node) &&
+      stretchClear(t.exit, 0, 2 * (car.half + RADIUS) + 3, car, t.node)
+    );
+  }
+
+  function extendPlan(car) {
+    if (car.seg.kind === "lane" && !car.plan.length) {
+      const t = chooseTurn(car.seg);
+      car.plan.push(t, t.exit);
+    }
+  }
+
+  function place(car) {
+    const p = car.seg.curve.at(car.s, tmp);
+    car.root.position.set(p.x, 0.015, p.z);
+    car.root.rotation.y = Math.atan2(-p.dx, -p.dz);
+  }
+
+  function inKeepOut(x, z) {
+    return cfg.keepOut.some(
+      (b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ,
+    );
+  }
+
+  function trySpawn(car, pos, cars, [minR, maxR]) {
+    if(pos.x<X[0]-maxR-J||pos.x>X[X.length-1]+maxR+J)return false;
+    for (let attempt = 0; attempt < (cfg.spawnAttempts ?? 40); attempt++) {
+      const seg = laneList[Math.floor(rand() * laneList.length)];
+      if (seg.len < 24) continue;
+      const s = 4 + rand() * (seg.len - 18);
+      const p = seg.curve.at(s, tmp),
+        dist = Math.hypot(p.x - pos.x, p.z - pos.z);
+      if (dist < minR || dist > maxR || inKeepOut(p.x, p.z)) continue;
+      const clear =
+        traffic.every(
+          (o) =>
+            !o.live ||
+            o === car ||
+            Math.hypot(o.root.position.x - p.x, o.root.position.z - p.z) >
+              (cfg.spacing ?? 14),
+        ) &&
+        cars.every(
+          (c) =>
+            Math.hypot(c.position.x - p.x, c.position.z - p.z) >
+            (c.userData?.parkedBus ? 6.9 : (cfg.parkClearance ?? 9)),
+        );
+      if (!clear) continue;
+      release(car);
+      car.live = true;
+      car.seg = seg;
+      car.s = s;
+      car.plan = [];
+      car.v = car.cruise * 0.75;
+      car.stuck = 0;
+      extendPlan(car);
+      place(car);
+      car.root.visible = dist < cfg.visible;
+      return true;
+    }
+    return false;
+  }
+
+  function drive(car, dt) {
+    const seg = car.seg;
+    if (car.turn && seg === car.turn.exit && car.s > car.half + RADIUS + 1)
+      release(car);
+
+    let target = seg.kind === "lane" ? car.cruise : seg.limit;
+    const B = cfg.brake;
+    if (seg.kind === "lane") {
+      const next = car.plan[0],
+        rem = seg.len - car.s;
+      target = Math.min(target, Math.sqrt(next.limit ** 2 + 2 * B * rem));
+      if (!car.turn) {
+        const stop = rem - car.half - RADIUS - 0.4;
+        if (stop < (car.v * car.v) / (2 * B) + 2.5) {
+          if (canEnter(car, next)) reserve(car, next);
+          else {
+            if (car.waitKey !== next.node) {
+              car.waitKey = next.node;
+              car.waitSince = clock;
+            }
+            target = Math.min(target, Math.sqrt(2 * B * Math.max(0, stop)));
+          }
+        }
+      }
+    }
+    const look = Math.min(cfg.look, (car.v * car.v) / (2 * B) + 12),
+      free = freeDistance(car, look);
+    target = Math.min(
+      target,
+      Math.sqrt(2 * B * Math.max(0, free - cfg.margin)),
+    );
+    if (free < 0.4) target = 0;
+
+    car.v =
+      target > car.v
+        ? Math.min(target, car.v + cfg.accel * dt)
+        : Math.max(target, car.v - cfg.hardBrake * dt);
+    car.stuck = car.v < 0.3 ? car.stuck + dt : 0;
+
+    car.s += car.v * dt;
+    while (car.s > car.seg.len) {
+      car.s -= car.seg.len;
+      car.seg = car.plan.shift();
+      if (car.seg.kind === "turn" && car.turn !== car.seg) {
+        release(car);
+        reserve(car, car.seg); // overshot the stop line: claim it anyway
+      }
+      extendPlan(car);
+    }
+    place(car);
+  }
+
+  function update(dt, pos, cars = [], active = null) {
+    dt = Math.min(dt, 0.1);
+    clock += dt;
+    gatherObstacles(pos, cars, active);
+    if (!started) {
+      started = true;
+      for (const [i, car] of traffic.entries())
+        trySpawn(
+          car,
+          pos,
+          cars,
+          i < (cfg.nearCount ?? 6) && cfg.nearSpawn ? cfg.nearSpawn : cfg.firstSpawn,
+        );
+      gatherObstacles(pos, cars, active);
+    }
+
+    let spawns = 2; // spread respawn work over frames
+    for (const car of traffic) {
+      if (!car.live) {
+        if (spawns-- > 0) trySpawn(car, pos, cars, cfg.spawn);
+        continue;
+      }
+      drive(car, dt);
+      const p = car.root.position,
+        dist = Math.hypot(p.x - pos.x, p.z - pos.z);
+      const stale = car.stuck > cfg.stuckTime && dist > 45;
+      if (dist > cfg.cull || stale) {
+        if (!trySpawn(car, pos, cars, cfg.spawn)) hide(car);
+      } else car.root.visible = dist < cfg.visible;
+    }
+  }
+
+  function reset(){
+    for(const car of traffic)hide(car);
+    started=false;
+  }
+  return { traffic, update, reset, lanes: laneList, occupants };
+}

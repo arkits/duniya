@@ -1,0 +1,163 @@
+import * as T from "three";
+import { fitCoachwork } from "./coachwork.js";
+
+// One shared street-level reflection probe. Render before adding dynamic actors.
+export function finishVehicles(renderer, scene, models) {
+  const target = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
+  const probe = new T.CubeCamera(0.25, 950, target);
+  probe.position.set(73, 1.45, 21);
+  probe.update(renderer, scene);
+  const pmrem = new T.PMREMGenerator(renderer);
+  const reflection = pmrem.fromCubemap(target.texture).texture;
+  target.dispose();
+  pmrem.dispose();
+  fitCoachwork(models, reflection);
+  for (const model of models)
+    model.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (
+        o.name === "Body" ||
+        m.name === "a73829" ||
+        m.name === "e3d3b2" ||
+        m.name === "43545a" ||
+        m.name === "19181b" ||
+        m.name === "24262a" ||
+        m.name === "e6a21a" ||
+        m.name === "PremierPaint" ||
+        m.name === "OmniPaint"
+      ) {
+        m.onBeforeCompile = weather;
+        m.customProgramCacheKey = () => m.name;
+      }
+      if (o.name === "Windows" || m.name === "324859") {
+        m.envMap = reflection;
+        m.envMapIntensity = 1.4;
+      }
+      if (m.name === "a9aaab") {
+        m.metalness = 0.86;
+        m.roughness = 0.188;
+      }
+      if (m.name === "19181b") {
+        m.color.set(0x292927);
+        m.roughness = 0.85;
+      }
+      if (m.name === "43545a") m.color.set(0x485c69);
+      if (m.name === "e6a21a") m.color.set(0xf1b938);
+      if (m.name === "324859") {
+        m.envMap = reflection;
+        m.envMapIntensity = 2.15;
+        m.metalness = 0.68;
+        m.roughness = 0.12;
+        m.color.set(0x4b5150);
+      }
+      if (m.name === "PremierPaint" || m.name === "OmniPaint") {
+        m.envMap = reflection;
+        m.envMapIntensity = 1.24;
+        m.roughness = 0.29;
+        m.metalness = 0.24;
+        if (m.map) m.map.anisotropy = 8;
+      }
+      if (["43545a", "24262a", "e6a21a", "a9aaab"].includes(m.name)) {
+        m.envMap = reflection;
+        m.envMapIntensity = m.name === "43545a" ? 1.7 : 1.15;
+        m.roughness = m.name === "43545a" ? 0.075 : 0.215;
+      }
+      if (m.name === "43545a") {
+        m.metalness = 0.48;
+        m.transparent = true;
+        m.opacity = 0.53;
+        m.depthWrite = false;
+        o.castShadow = false;
+      }
+      if (m.name === "24262a") m.metalness = 0.42;
+    });
+}
+// Object-space grime sticks to the shell while the car moves. Film on the
+// lower sills and a finer mist higher up also break up specular highlights.
+function weather(shader) {
+  shader.vertexShader =
+    "varying vec3 panelPos;\n" +
+    shader.vertexShader.replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\npanelPos=position;",
+    );
+  shader.fragmentShader =
+    `varying vec3 panelPos;
+ float speckle(vec3 p){
+   p=fract(p*vec3(.1031,.11369,.13787));
+   p+=dot(p,p.yzx+19.19);
+   return fract((p.x+p.y)*p.z);
+ }\n` +
+    shader.fragmentShader
+      .replace(
+        "#include <map_fragment>",
+        `
+ #include <map_fragment>
+ vec3 p=panelPos;
+ float grains=speckle(floor(p*344.));
+ float spots=speckle(floor(p*109.));
+ float track=speckle(floor(p*vec3(45.,1.9,42.)));
+ float soil=.52*(1.-smoothstep(.2,.84,p.y))+.14*track;
+ float dirt=(.12+.5*grains+.29*spots)*(.07+soil);
+ diffuseColor.rgb*=.93+.16*grains-.15*track*spots;
+ float black=1.-smoothstep(.01,.11,diffuseColor.r);
+ diffuseColor.rgb+=vec3(.012,.014,.016)*black;
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.159,.123,.083),dirt*.58);
+ `,
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `
+ #include <roughnessmap_fragment>
+ roughnessFactor=clamp(roughnessFactor+.56*dirt,.1,.94);
+ `,
+      );
+}
+const forward = new T.Vector3(),
+  delta = new T.Vector3();
+export function animateVehicle(root) {
+  const wheels = [],
+    lights = [];
+  root.traverse((o) => {
+    if (o.name.startsWith("Wheel")) {
+      o.rotation.order = "YXZ";
+      wheels.push(o);
+    }
+    if (o.isMesh && ["a71512", "e83727", "ec2521"].includes(o.material.name)) {
+      o.material = o.material.clone();
+      o.material.emissive.set(0xff2108);
+      lights.push(o.material);
+    }
+  });
+  const last = root.position.clone();
+  let heading = root.rotation.y;
+  return (dt, braking) => {
+    const distance = delta
+      .subVectors(root.position, last)
+      .dot(forward.set(0, 0, -1).applyQuaternion(root.quaternion));
+    const turn = root.rotation.y - heading;
+    last.copy(root.position);
+    heading = root.rotation.y;
+    if (!root.visible) return;
+    const angle =
+      Math.abs(distance) > 0.001
+        ? T.MathUtils.clamp(
+            Math.atan((2.4 * Math.sin(turn)) / distance),
+            -0.55,
+            0.55,
+          )
+        : 0;
+    for (const wheel of wheels) {
+      wheel.rotation.x -= distance / wheel.position.y;
+      if (wheel.position.z < 0)
+        wheel.rotation.y = T.MathUtils.damp(
+          wheel.rotation.y,
+          root.userData.physics?.steer ?? angle,
+          13,
+          dt,
+        );
+    }
+    for (const m of lights) m.emissiveIntensity = braking ? 2.4 : 0.085;
+  };
+}
