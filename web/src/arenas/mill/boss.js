@@ -4,6 +4,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { sculptAsura } from "./sculpt.js";
 
 // 3D cellular cracks evaluated on the bind-pose position so they stay glued
 // to the skin while it animates.
@@ -35,7 +36,7 @@ float vnoise(vec3 p){
 function lavaMaterial(base, { scale, width, glow, uniforms }) {
   const m = new T.MeshStandardMaterial({
     color: base,
-    roughness: 0.62,
+    roughness: 0.53,
     metalness: 0.05,
     emissive: 0xffffff,
   });
@@ -60,16 +61,16 @@ ${CRACKS}`,
         `#include <map_fragment>
 vec3 bp = vBind * ${scale.toFixed(3)};
 float warp = vnoise(bp*1.7);
-float edge = cellEdge(bp + warp*0.6);
+float edge = cellEdge(bp + warp*0.6 + 0.085 * vnoise(bp*11.0));
 float fine = cellEdge(bp*2.7 + 3.1);
 float crack = 1.0 - smoothstep(0.0, ${width.toFixed(3)}, edge);
 crack = max(crack, (1.0 - smoothstep(0.0, ${(width * 0.5).toFixed(3)}, fine)) * smoothstep(0.6, 0.75, vnoise(bp*0.9+7.0)));
 // cracks run hot in bands and fade out elsewhere
 crack *= smoothstep(0.35, 0.6, vnoise(bp*0.55 + 2.0));
 // the face stays mostly dark: fissures concentrate on chest, arms and legs
-crack *= mix(1.0, 0.08, smoothstep(5.3, 5.9, vBind.y));
+crack *= mix(1.0, 0.08, smoothstep(5.3, 5.9, vBind.y) * (1.0 - smoothstep(.6,1.3,abs(vBind.x))));
 float grain = vnoise(vBind*14.0)*0.5 + vnoise(vBind*41.0)*0.5;
-diffuseColor.rgb *= 0.65 + 0.55*grain;
+diffuseColor.rgb *= 0.35 + 1.32*grain;
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05,0.02,0.01), crack*0.8);`,
       )
       .replace(
@@ -81,7 +82,7 @@ roughnessFactor = mix(roughnessFactor, 0.9, crack) - grain*0.12;`,
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float flick = 0.75 + 0.25*sin(pulse*2.0 + vBind.y*3.0 + warp*6.0);
-totalEmissiveRadiance = vec3(1.0,0.32,0.05) * crack * ${glow.toFixed(2)} * heat * flick;`,
+totalEmissiveRadiance = vec3(1.0,0.155,0.014) * crack * ${glow.toFixed(2)} * heat * flick;`,
       );
   };
   m.customProgramCacheKey = () => "mill-lava-" + scale + width + glow;
@@ -90,8 +91,9 @@ totalEmissiveRadiance = vec3(1.0,0.32,0.05) * crack * ${glow.toFixed(2)} * heat 
 
 function patinaMaterial() {
   const m = new T.MeshStandardMaterial({
-    color: 0xb88a4a,
-    metalness: 1,
+    color: 0xfff7ec,
+    vertexColors: true,
+    metalness: 0.72,
     roughness: 0.34,
   });
   m.onBeforeCompile = (s) => {
@@ -123,28 +125,29 @@ roughnessFactor += pat*0.25 + etch*0.3;`,
   return m;
 }
 
-export async function loadBoss(url) {
-  // own loader: the boss GLB is meshopt-compressed
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+export async function loadBoss(
+  url,
+  loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
+) {
   const gltf = await loader.loadAsync(url);
   const root = gltf.scene;
   const uniforms = { heat: { value: 1 }, pulse: { value: 0 } };
   const maceUniforms = { heat: { value: 0.35 }, pulse: uniforms.pulse };
   const mats = {
-    Skin: lavaMaterial(0x3b3b3e, {
+    Skin: lavaMaterial(0x55545a, {
       scale: 1.05,
-      width: 0.032,
-      glow: 2.6,
+      width: 0.036,
+      glow: 3.45,
       uniforms,
     }),
-    Iron: lavaMaterial(0x6a5446, {
+    Iron: lavaMaterial(0x665550, {
       scale: 2.2,
-      width: 0.04,
-      glow: 4,
+      width: 0.061,
+      glow: 6,
       uniforms: maceUniforms,
     }),
-    Bronze: patinaMaterial(),
-    Horn: new T.MeshStandardMaterial({ color: 0x6e655a, roughness: 0.45 }),
+    Gilt: patinaMaterial(),
+    Hide: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.52 }),
     Hair: new T.MeshStandardMaterial({
       color: 0x2a1f17,
       roughness: 0.85,
@@ -155,12 +158,11 @@ export async function loadBoss(url) {
       roughness: 0.95,
       side: T.DoubleSide,
     }),
-    Eyes: new T.MeshBasicMaterial({ color: new T.Color(6, 2.2, 0.5) }),
+    Eyes: new T.MeshBasicMaterial({ color: new T.Color(8, 0.47, 0.01) }),
     Steel: new T.MeshStandardMaterial({
-      color: 0x9a948c,
-      metalness: 0.85,
-      roughness: 0.26,
-      emissive: 0x401006,
+      color: 0x807d7b,
+      metalness: 0.68,
+      roughness: 0.34,
       envMapIntensity: 1.6,
     }),
     Wood: new T.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.75 }),
@@ -172,13 +174,46 @@ export async function loadBoss(url) {
     o.receiveShadow = true;
     o.frustumCulled = false;
     const name = o.material?.name;
-    if (mats[name]) o.material = mats[name];
+    // The original shoulder plates, horns and eyes are superseded by the
+    // relief sculpt, and the off-hand blade moves to the upper pair.
+    if (["Bronze", "Horn", "Eyes", "Steel"].includes(name)) o.visible = false;
+    else if (mats[name]) o.material = mats[name];
+    if (name === "Wood") {
+      const { skinIndex } = o.geometry.attributes;
+      const grip = o.skeleton.bones.findIndex((b) => b.name === "handR");
+      o.geometry.setIndex(
+        Array.from(o.geometry.index.array).filter(
+          (i) => skinIndex.getX(i) === grip,
+        ),
+      );
+    }
   });
+  const animateArms = sculptAsura(root, mats);
 
   const mixer = new T.AnimationMixer(root);
   const clips = Object.fromEntries(gltf.animations.map((c) => [c.name, c]));
   const actions = {};
   for (const [name, clip] of Object.entries(clips)) {
+    // Widen the narrow planted stance at the thighs. Apply to every
+    // source key once, before the mixer interpolates or cross-fades it.
+    for (const track of clip.tracks) {
+      const side =
+        track.name === "thighL.quaternion"
+          ? 1
+          : track.name === "thighR.quaternion"
+            ? -1
+            : 0;
+      if (!side) continue;
+      const spread = new T.Quaternion().setFromAxisAngle(
+        new T.Vector3(0, 0, 1),
+        side * 0.144,
+      );
+      const q = new T.Quaternion();
+      for (let i = 0; i < track.values.length; i += 4)
+        q.fromArray(track.values, i)
+          .premultiply(spread)
+          .toArray(track.values, i);
+    }
     const a = mixer.clipAction(clip);
     if (["Slam", "Stomp", "Stagger", "Death"].includes(name)) {
       a.setLoop(T.LoopOnce, 1);
@@ -228,6 +263,7 @@ export async function loadBoss(url) {
     },
     update(dt, t, { state, timer, impactIn, hit }) {
       mixer.update(dt);
+      animateArms(dt, t, state, impactIn);
       uniforms.pulse.value = t;
       // fissures flare while winding up and when struck
       const flare = state === "stagger" ? 0.5 : 1;
@@ -239,8 +275,8 @@ export async function loadBoss(url) {
       maceUniforms.heat.value =
         state === "slam"
           ? 0.4 + 1.6 * Math.max(0, 1 - (impactIn ?? 9) / 1.4)
-          : 0.35;
-      glow.intensity = 7 * uniforms.heat.value + 3 * Math.sin(t * 2.1) ** 2;
+          : 0.88;
+      glow.intensity = 3.6 * uniforms.heat.value + 1.1 * Math.sin(t * 2.1) ** 2;
     },
   };
 }

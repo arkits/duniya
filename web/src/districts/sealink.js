@@ -788,12 +788,13 @@ function paintDecals() {
   g.fillText("SLOW", 640, 128);
   g.font = "bold 170px Arial";
   g.fillText("80", 896, 132);
-  wearPaint(g, 0, 0, 1024, 256, r, 2600);
-  // Worn speckles must stay transparent, so knock alpha back where dark.
-  const img = g.getImageData(0, 0, 1024, 256),
-    d = img.data;
-  for (let k = 0; k < d.length; k += 4) if (d[k] < 150) d[k + 3] = 0;
-  g.putImageData(img, 0, 0);
+  // The arrow stretches to six metres. Short chips in the direction of
+  // travel keep it legible without punching large square holes in the paint.
+  g.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 3900; i++) {
+    g.fillStyle = `rgba(0,0,0,${0.12 + r() * 0.46})`;
+    g.fillRect(r() * 1024, r() * 256, 0.6 + r() * 2.2, 0.35 + r() * 0.9);
+  }
   return c;
 }
 
@@ -1241,7 +1242,7 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         roughness: 0.85,
       }),
       null,
-      1.9,
+      1.42,
     ),
     land: hazy(
       new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),

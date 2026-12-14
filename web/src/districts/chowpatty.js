@@ -12,6 +12,7 @@
 import * as T from "three";
 import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
+import { cookingSteam, steamSource } from "./chowpatty-steam.js";
 import { CAUSEWAYS, WALL_FACE, deckHeight } from "./sealink.js";
 import { armourWashGLSL } from "./tetrapod.js";
 import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.js";
@@ -643,9 +644,7 @@ export async function createChowpatty(scene) {
       std({
         map: sandMap,
         normalMap: sandN,
-        normalScale: new T.Vector2(0.5, 0.5),
-        bumpMap: sandMap,
-        bumpScale: 0.1,
+        normalScale: new T.Vector2(0.29, 0.29),
         roughness: 0.96,
         color: 0xffffff,
       }),
@@ -658,31 +657,34 @@ export async function createChowpatty(scene) {
               vec2 p=vWorld.xz;
               float big=texture2D(map,p*.031+.37).g;
               float mid=texture2D(map,p*.083).r;
-              diffuseColor.rgb*=vec3(1.28,1.31,1.38)*(1.04+.57*big*mid);
+              // Keep noisy grains subordinate to the ripples and footfalls.
+              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.28,.16),.32);
+              diffuseColor.rgb*=vec3(.95,1.07,1.24)*(.96+.43*big*mid);
               float berm=1.-smoothstep(.15,.45,abs(vWorld.x+21.23));
               diffuseColor.rgb*=1.-.51*berm;
               // trampled darker band near the promenade
               float trod=1.-smoothstep(1.,9.,(${KERB_X.toFixed(2)})-vWorld.x);
-              float granules=fbm3(p*28.);
-              diffuseColor.rgb*=(1.-.1*trod)*(.88+.22*granules);
-              float ridges=texture2D(map,p*.148+vec2(.001,0.)).r;
-              float valleys=texture2D(map,p*.148-vec2(.001,0.)).r;
-              diffuseColor.rgb*=clamp(1.+(ridges-valleys)*.9,.7,1.3);
+              float phase=p.x*29.+p.y*5.+7.*vn(p*.92)+3.*vn(p*2.);
+              float ridges=sin(phase)+.27*sin(phase*2.);
+              wind=(1.-trod)*(1.-smoothstep(.03,.16,length(fwidth(p))))*
+                smoothstep(.25,.72,vn(p*.51))*ridges;
+              diffuseColor.rgb*=(1.-.14*trod)*(1.+.07*wind);
               // trodden footprints: soft pits with a raised rim, densest on
               // the dry sand, fading out where the swash smooths the beach
               float fpFade=1.-smoothstep(.05,.2,length(fwidth(p)));
               foot=fpFade>0.?footprints(p)*fpFade:vec3(0.);
-              diffuseColor.rgb*=1.+.3*clamp(foot.x,-1.,.5);
               // dusk: the warm albedo reads greyer and darker under the sky
               float lum=dot(diffuseColor.rgb,vec3(.3,.55,.15));
-              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(lum)*vec3(1.06,.97,.86),.16*night)*(1.-.12*night);
+              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(lum)*vec3(.94,.97,1.13),.31*night)*(1.-.16*night);
               // damp band: darker, cooler, smoother for ~9 m above the waterline
-              float sx=mix(-35.,-58.+2.6*sin(p.y*.043+.6)+1.4*sin(p.y*.11+2.1),min(smoothstep(10.,48.,p.y),smoothstep(241.,203.,p.y)));
+              float sx=mix(-35.,-58.+2.6*sin(p.y*.043+.6)+1.4*sin(p.y*.11+2.1),min(smoothstep(10.,48.,p.y),1.-smoothstep(203.,241.,p.y)));
               float damp=1.-smoothstep(1.,9.5+2.*fbm3(p*.21),vWorld.x-sx);
               damp*=.75+.25*fbm3(p*.9);
               diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.66,.64),damp);dampR=damp;
               float swash=${SEA_Y.toFixed(2)}+.12+.115*sin(time*.91+p.y*.13+sin(p.y*.259))+.033*sin(time*1.1+p.y*1.12);
               wet=1.-smoothstep(swash-.02,swash+.55,vWorld.y);
+              foot*=1.-max(wet,damp*.8);
+              diffuseColor.rgb*=1.+.59*clamp(foot.x,-1.,.5);
               float sheen=1.-smoothstep(swash-.02,swash+.12,vWorld.y);
               diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.5,.47),wet);
               diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.9),sheen*.5);
@@ -696,32 +698,45 @@ export async function createChowpatty(scene) {
             "#include <normal_fragment_maps>",
             `#include <normal_fragment_maps>
             {
-              float amp=.085*(1.-.7*dampR)*(1.-wet);
-              normal=normalize(normal+(viewMatrix*vec4(-foot.y*amp,0.,-foot.z*amp,0.)).xyz);
+              normal=normalize(mix(normal,nonPerturbedNormal,.88*wet)+
+                (viewMatrix*vec4(-foot.y*.026+wind*.13*(1.-dampR),0.,-foot.z*.026,0.)).xyz);
             }`,
           )
           .replace(
             "void main() {",
             `uniform float time;
-            // h, dh/dx, dh/dz of scattered elliptical foot pits (0.5 m cells)
+            // Soft heel and forefoot impressions, each with a displaced rim.
+            vec3 pit(vec2 q, vec2 radii){
+              vec2 dv=q/(radii*radii);
+              float e=dot(q,dv);
+              float a=exp(-e),b=exp(-.42*e);
+              return vec3(.43*b-a,2.*dv*(a-.1806*b));
+            }
             vec3 footprints(vec2 p){
-              vec2 i=floor(p/.5);vec3 acc=vec3(0.);
-              for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
-                vec2 c=i+vec2(a,b);
-                float r1=hh(c),r2=hh(c+17.3),r3=hh(c+41.7);
-                if(r3<.12)continue;
-                vec2 ax=vec2(cos(r1*6.283),sin(r1*6.283)),ay=vec2(-ax.y,ax.x);
-                vec2 q=p-(c+vec2(r1,r2))*.5;
-                float u=dot(q,ax),v=dot(q,ay);
-                float e=u*u/.024+v*v/.009;
-                float w1=exp(-e),w2=exp(-.4*e),d=.45+.55*r3;
-                float dhde=d*(w1-.14*w2);
-                acc+=vec3(-d*(w1-.35*w2),dhde*(ax*2.*u/.024+ay*2.*v/.009));
+              vec3 acc=vec3(0.);
+              // Three overlapping paths; stagger alternate feet across each
+              // line of travel. A slight meander keeps groups from marching.
+              for(int i=0;i<3;i++){
+                float angle=i==0?.07:i==1?-.38:1.9;
+                vec2 along=vec2(sin(angle),cos(angle)),across=vec2(along.y,-along.x);
+                vec2 t=vec2(dot(p,across),dot(p,along))+float(i)*5.18;
+                float lane=floor(t.x/1.35);
+                float stepLength=.49+.18*hh(vec2(lane,angle));
+                float stepId=floor(t.y/stepLength+hh(vec2(lane,5.)));
+                vec2 id=vec2(lane,stepId);
+                float r=hh(id+angle),side=mod(stepId,2.)*2.-1.;
+                float x=(lane+.5)*1.35+.27*sin(stepId*.24+lane*9.)+side*.105;
+                vec2 q=vec2(t.x-x,(fract(t.y/stepLength+hh(vec2(lane,5.)))-.5)*stepLength);
+                if(abs(q.x)>.23||r<.27)continue;
+                q.x-=q.y*(.14*side+.34*r-.17);
+                vec3 h=pit(q-vec2(0.,.055),vec2(.062,.089))+
+                  .92*pit(q+vec2(0.,.077),vec2(.051,.055));
+                acc+=vec3(h.x,across*h.y+along*h.z)*(.51+.49*r);
               }
               return acc;
             }
             void main() {
-            float wet=0.,dampR=0.;vec3 foot=vec3(0.);`,
+            float wet=0.,dampR=0.,wind=0.;vec3 foot=vec3(0.);`,
           );
       },
     );
@@ -986,7 +1001,7 @@ export async function createChowpatty(scene) {
         }
         float runup(float z,float t){return ${SEA_Y.toFixed(2)}+.12+.115*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12);}
         float surfY(float o,float z,float t){
-          float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.26+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
+          float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.46+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
           return mix(sea,runup(z,t),smoothstep(-2.5,.5,o));
         }\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader
@@ -1023,7 +1038,7 @@ export async function createChowpatty(scene) {
           vec2 bp=vW.xz*vec2(3.6,2.4)+vec2(-time*.35,0.)+l*1.6;
           float cells=awCells(bp),fine=awCells(bp*2.7+3.1);
           float edge=(1.-smoothstep(.0,.105,depth))*cover;
-          float crest=smoothstep(.22,.87,vCrest)*smoothstep(.33,.64,l);
+          float crest=smoothstep(.12,.74,vCrest)*smoothstep(.24,.57,l);
           float trail=smoothstep(.15,.55,vCrest)*smoothstep(.5,.74,l)*mix(.35,1.,cells);
           float sheet=crest*mix(.72,1.,fine);
           float foam=clamp(max(edge*smoothstep(.3,.6,l)*1.4,max(sheet,trail)),0.,1.);
@@ -1035,7 +1050,7 @@ export async function createChowpatty(scene) {
           // sunlit turquoise over the sand, deepening offshore; suspended sand
           // browns the water where the waves stir the bed
           vec3 deepC=vec3(.05,.16,.18),midC=vec3(.12,.30,.29),sandC=vec3(.36,.42,.33);
-          diffuseColor.rgb=mix(deepC,midC,smoothstep(1.6,.5,vDepth));
+          diffuseColor.rgb=mix(deepC,midC,1.-smoothstep(.5,1.6,vDepth));
           diffuseColor.rgb=mix(diffuseColor.rgb,sandC,shallow*shallow);
           diffuseColor.rgb*=1.+.18*(l-.5);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
@@ -1206,6 +1221,7 @@ export async function createChowpatty(scene) {
   // ------------------------------------------------------------ stalls
   const model = createVendorModels(glowy);
   const counters = [];
+  const hotSurfaces = [];
   const lightSpots = []; // candidates for the few real point lights
   for (const s of L.stalls) {
     const { z, W } = s;
@@ -1390,6 +1406,8 @@ export async function createChowpatty(scene) {
     counter.position.set(-15.1, y0 + 1.115, z);
     root.add(counter);
     counters.push(counter);
+    const steam = steamSource(counter, kind);
+    if (steam) hotSurfaces.push(steam);
     // Leave some counters clear for customers on foot.
     const sx = -17.25 - r() * 0.5,
       sz = z + (r() - 0.5) * W;
@@ -2211,10 +2229,12 @@ export async function createChowpatty(scene) {
     brazier.position.set(c.x, gy, c.z);
     brazier.rotation.y = c.z > 160 ? pi : 0;
     root.add(brazier);
+    hotSurfaces.push(steamSource(brazier, "roaster"));
     lightSpots.push(new V(c.x, gy + 1.56, c.z));
     bulbs.push([c.x, gy + 0.75, c.z, 0, 0xff6a1a, 3.2]);
   }
 
+  root.add(cookingSteam(hotSurfaces, uniforms.time));
   // ------------------------------------------------------------ lifeguard tower + warning sign
   {
     const { x, z } = L.tower,

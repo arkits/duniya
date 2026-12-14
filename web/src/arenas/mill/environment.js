@@ -7,6 +7,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   HALL,
+  FIRES,
   BROKEN_TRUSSES,
   ROOF_LEFT,
   MACHINES,
@@ -143,21 +144,24 @@ vec3 hallMask;`,
         "#include <map_fragment>",
         `#include <map_fragment>
 hallMask = texture2D(floorMask, (vHall - hallMin) / hallSize).rgb;
-float wet = smoothstep(0.05, 0.6, hallMask.r);
+float wet = smoothstep(0.08, 0.87, hallMask.r + (diffuseColor.g-.11)*2.0);
+// The galleries shield the outer bays. Modulate the pool of skylight
+// with local soot and damp patches, leaving broken glints in the centre.
+diffuseColor.rgb *= mix(1.0, .26, smoothstep(7.5, 14.2, abs(vHall.x)));
 diffuseColor.rgb *= mix(1.0, 0.18, hallMask.g);
 diffuseColor.rgb *= mix(1.0, 0.62, hallMask.b);
 // damp concrete darkens everywhere under the open roof, standing water most
-diffuseColor.rgb *= mix(0.62, 0.32, wet);`,
+diffuseColor.rgb *= mix(0.49, 0.26, wet);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor * 0.62, 0.035, wet);`,
+roughnessFactor = mix(roughnessFactor * 0.74, .066, wet);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wet));`,
+normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wet*.91));`,
       );
   };
   return m;
@@ -177,6 +181,7 @@ export function buildHall() {
   const plasterMaps = tex.plaster();
   const plasterMat = new T.MeshStandardMaterial({
     ...plasterMaps,
+    color: 0xafa99f,
     roughness: 1,
     bumpScale: 0.9,
   });
@@ -340,7 +345,7 @@ export function buildHall() {
 
   // ---- outside: a bright overcast backdrop seen through the windows
   const backdropMat = new T.MeshBasicMaterial({
-    color: new T.Color(0.62, 0.66, 0.7).multiplyScalar(1.35),
+    color: new T.Color(0.35, 0.395, 0.45),
     fog: false,
   });
   const back = new Batch(0);
@@ -376,7 +381,7 @@ export function buildHall() {
   group.add(
     sil.mesh(
       new T.MeshBasicMaterial({
-        color: new T.Color(0.42, 0.45, 0.48),
+        color: new T.Color(0.078, 0.087, 0.101),
         fog: false,
       }),
       { cast: false, receive: false },
@@ -387,6 +392,9 @@ export function buildHall() {
   const steel = new Batch(2.5);
   for (const c of columns()) {
     steel.column(c.x, c.z, 0, H.wallHeight);
+    steel.box(c.x, 0.166, c.z, 0.79, 0.332, 0.735);
+    for (const y of [0.44, 7.36, 7.75, 9.08])
+      steel.box(c.x, y, c.z, 0.538, 0.098, 0.529);
     // knee braces up into the truss
     steel.beam(
       V(c.x, H.wallHeight - 2.2, c.z),
@@ -398,6 +406,34 @@ export function buildHall() {
       V(c.x + Math.sign(c.x) * 2.2, H.wallHeight + 0.6, c.z),
       0.14,
     );
+  }
+  // Slack drive belts and disconnected loom power feeds hang below
+  // the surviving galleries. Merge them into the structural steel batch.
+  const sag = rand(316);
+  for (const side of [-1, 1]) {
+    const x = side * G.inner;
+    for (let i = 1; i < bayList.length; i++) {
+      const end = bayList[i],
+        start = bayList[i - 1];
+      if (sag() < 0.32) continue;
+      const drop = 0.48 + sag() * 2;
+      for (let wire = 0; wire < 3; wire++) {
+        const y = G.y - 0.46 - wire * 0.093;
+        const line = new T.CatmullRomCurve3([
+          V(x, y, start),
+          V(x + side * 0.26, y - drop - sag() * 0.74, start + 2.52),
+          V(x, y, end),
+        ]);
+        steel.add(new T.TubeGeometry(line, 14, wire ? 0.022 : 0.045, 5));
+      }
+      const cx = x + side * 0.24;
+      steel.add(
+        new T.TorusGeometry(0.478, 0.069, 6, 20)
+          .rotateY(Math.PI / 2)
+          .translate(cx, 6.64, end),
+      );
+      steel.beam(V(cx, 7.8, end), V(cx, 6.64, end), 0.123);
+    }
   }
   for (const z of bayList)
     for (const side of [-1, 1]) {
@@ -711,6 +747,19 @@ export function buildHall() {
     flatShading: true,
   });
   const chunks = [];
+  for (const fire of FIRES) {
+    for (let i = 0; i < 44; i++) {
+      const angle = r() * Math.PI * 2,
+        d = fire.size * (0.2 + r() ** 2 * 1.46),
+        s = 0.039 + r() ** 2 * 0.172;
+      chunks.push([
+        fire.x + Math.cos(angle) * d,
+        s * 0.36,
+        fire.z + Math.sin(angle) * d,
+        s,
+      ]);
+    }
+  }
   for (const h of RUBBLE) {
     const n = Math.round(h.r * 26);
     for (let i = 0; i < n; i++) {
@@ -725,10 +774,10 @@ export function buildHall() {
       ]);
     }
   }
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 610; i++) {
     const x = (r() - 0.5) * 2 * (W - 1.5),
       z = H.minZ + 1 + r() * (H.maxZ - H.minZ - 2),
-      s = 0.04 + r() ** 3 * 0.25;
+      s = 0.025 + r() ** 3 * (Math.abs(x) > 7 ? 0.293 : 0.131);
     chunks.push([x, s * 0.4, z, s]);
   }
   const rubble = new T.InstancedMesh(chunkGeo, chunkMat, chunks.length);
@@ -743,6 +792,14 @@ export function buildHall() {
       V(s * (0.8 + r() * 0.6), s * (0.5 + r() * 0.4), s),
     );
     rubble.setMatrixAt(i, m4);
+    rubble.setColorAt(
+      i,
+      new T.Color().setRGB(
+        0.35 + r() * 0.8,
+        0.295 + r() * 0.52,
+        0.266 + r() * 0.36,
+      ),
+    );
   });
   rubble.castShadow = rubble.receiveShadow = true;
   group.add(rubble);

@@ -6,33 +6,33 @@ Duniya is a desktop Three.js game set in a fictional Mumbai. Explore 18 city blo
 
 From the repository root, run `npm ci` with a recent version of Node.js, then `npm run dev`. The root scripts forward to this `web` workspace, and every command below also works from inside `web/`. Open the URL printed by Vite in a WebGL 2 browser. The HDR pipeline uses floating-point render targets. A desktop GPU is recommended. Run `npm run build` to produce the static site in `web/dist`. No API token or Blender installation is needed to play.
 
-| Input | Action |
-| --- | --- |
-| 1 | [Fort District](docs/fort-street.jpg) with a taxi in reach |
-| 2 | [Girgaum Chowpatty](docs/chowpatty.jpg) at dusk |
-| 3 | [Bandra–Worli Sea Link](docs/sea-link.jpg) on a motorcycle |
-| 4 | [Gateway of India](docs/gateway.jpg) at Apollo Bunder |
-| 5 | Boss arena: flooded temple, Asuri Taraka |
-| 6 | Boss arena: Marine Drive in a monsoon storm, Asura Vritra |
-| 7 | Boss arena: derelict textile mill, Asura Mahishasura |
-| J / click, O or Q | Attack, and dodge or evade, inside a boss arena |
-| C | Switch between Kabir and [Mira](docs/mira.jpg) while standing or walking |
-| WASD | Walk relative to the camera, or accelerate, reverse and steer |
-| Shift | Sprint |
-| Mouse drag | Orbit the camera |
-| V | Toggle first and third person outside arenas |
-| Q / H | Draw or switch weapons on foot in the city / holster |
-| Right mouse drag | Aim while a weapon is equipped |
-| Left click or J | Fire the Tara pistol once per press, or hold for automatic fire with the Vaayu SMG |
-| R while armed | Reload the equipped weapon |
-| Left / right arrows | Orbit horizontally on foot |
-| Mouse wheel | Zoom between a full-body view and a close-up on foot |
-| G | Wave while standing still and unarmed outside an arena |
-| E | Enter the closest parked taxi or auto-rickshaw, ride a bicycle, motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
-| F | Request or cancel a fare in a taxi or auto-rickshaw |
-| Space | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving |
-| Arrow keys | Drive and steer while in a vehicle |
-| R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles |
+| Input                      | Action                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1                          | [Fort District](docs/fort-street.jpg) with a taxi in reach                                                                                      |
+| 2                          | [Girgaum Chowpatty](docs/chowpatty.jpg) at dusk                                                                                                 |
+| 3                          | [Bandra–Worli Sea Link](docs/sea-link.jpg) on a motorcycle                                                                                      |
+| 4                          | [Gateway of India](docs/gateway.jpg) at Apollo Bunder                                                                                           |
+| 5                          | Boss arena: flooded temple, Asuri Taraka                                                                                                        |
+| 6                          | Boss arena: Marine Drive in a monsoon storm, Asura Vritra                                                                                       |
+| 7                          | Boss arena: derelict textile mill, Asura Mahishasura                                                                                            |
+| J / click, O or Q          | Attack, and dodge or evade, inside a boss arena                                                                                                 |
+| C                          | Switch between Kabir and [Mira](docs/mira.jpg) while standing or walking                                                                        |
+| WASD                       | Walk relative to the camera, or accelerate, reverse and steer                                                                                   |
+| Shift                      | Sprint                                                                                                                                          |
+| Mouse drag                 | Orbit the camera                                                                                                                                |
+| V                          | Toggle first and third person outside arenas                                                                                                    |
+| Q / H                      | Draw or switch weapons on foot in the city / holster                                                                                            |
+| Right mouse drag           | Aim while a weapon is equipped                                                                                                                  |
+| Left click or J            | Fire the Tara pistol once per press, or hold for automatic fire with the Vaayu SMG                                                              |
+| R while armed              | Reload the equipped weapon                                                                                                                      |
+| Left / right arrows        | Orbit horizontally on foot                                                                                                                      |
+| Mouse wheel                | Zoom between a full-body view and a close-up on foot                                                                                            |
+| G                          | Wave while standing still and unarmed outside an arena                                                                                          |
+| E                          | Enter the closest parked taxi or auto-rickshaw, ride a bicycle, motorcycle or scooter, steal a slow or waiting vehicle from traffic, or get out |
+| F                          | Request or cancel a fare in a taxi or auto-rickshaw                                                                                             |
+| Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving                                                 |
+| Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |
+| R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                 |
 
 The counter beside your earnings displays rendered frames per second. It samples half a second of real time and starts over when you return to the tab.
 
@@ -64,22 +64,22 @@ Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jp
 
 The game code lives in `src/`, grouped by area. The tests in `tests/` follow the same folders.
 
-| Folder | Contents |
-| --- | --- |
-| `src/main.js` | Entry point, input, game loop and loading |
-| `src/world/` | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground |
-| `src/districts/` | Chowpatty, Gateway of India and the Sea Link |
-| `src/physics/` | Spatial grid, rigid-body contacts, pedestrian impacts and recovery |
-| `src/vehicles/` | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals |
-| `src/player/` | Camera, jump, motorcycle rider, clothing and animation retargeting |
-| `src/crowd/` | Pedestrian decisions, group activities, commuter routes, instancing and outfits |
-| `src/render/` | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
-| `src/gameplay/` | Taxi and auto-rickshaw fares |
-| `src/arenas/` | Self-contained boss arenas |
-| `labs/` | Character lab pages |
-| `scripts/` | Blender and Node asset builds, previews and screenshot capture |
-| `public/` | Shipped models, textures and credits |
-| `docs/` | Gameplay screenshots and reference art |
+| Folder           | Contents                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `src/main.js`    | Entry point, input, game loop and loading                                                |
+| `src/world/`     | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground       |
+| `src/districts/` | Chowpatty, Gateway of India and the Sea Link                                             |
+| `src/physics/`   | Spatial grid, rigid-body contacts, pedestrian impacts and recovery                       |
+| `src/vehicles/`  | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals          |
+| `src/player/`    | Camera, jump, motorcycle rider, clothing and animation retargeting                       |
+| `src/crowd/`     | Pedestrian decisions, group activities, commuter routes, instancing and outfits          |
+| `src/render/`    | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
+| `src/gameplay/`  | Taxi and auto-rickshaw fares                                                             |
+| `src/arenas/`    | Self-contained boss arenas                                                               |
+| `labs/`          | Character lab pages                                                                      |
+| `scripts/`       | Blender and Node asset builds, previews and screenshot capture                           |
+| `public/`        | Shipped models, textures and credits                                                     |
+| `docs/`          | Gameplay screenshots and reference art                                                   |
 
 ## World and rendering
 
@@ -88,7 +88,8 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 - `trees.js` grows rain trees, desi badam, gulmohar and copperpod at [Apollo Bunder](docs/gateway-trees.jpg) and in Fort. All four grow on [Mumbai’s Lok Bhavan grounds](https://lokbhavan.maharashtra.gov.in/en/flora-and-fauna/). Run `node scripts/tree-texture.mjs` from `web/` to rebuild the leaf and flower atlas.
 - `atmosphere.js`, `monsoon.js` and `film.js` handle coastal haze, animated water, reflected puddles, HDR rendering, contact shading and glare. Vehicle paint and glass use a shared street reflection probe.
 - `crowd.js` animates groups of pedestrians using instanced geometry and baked poses. `crowd-ai.js` coordinates walkers, conversations, photo groups, avoidance and recovery. `commuters.js` steers the separately skinned shoppers and walkers in Fort. `retarget.js`, `wardrobe.js` and `rider.js` handle the two playable rigs, clothing materials and motorcycle poses. `jump.js`, `grounding.js` and `camera.js` handle jumps, individual boot placement and camera clearance. `locomotion.js` uses the Unreal pawn’s acceleration, braking and air control with the web game’s walking and running speeds.
-- `film.js` runs the post stack in `render/post/`: ambient occlusion, bloom, composite with height haze and per-location grades (`render/post/grades.js`, Unreal-style parameters), FXAA, lens and fitted soft shadows. Add `?quality=low` to the URL for slower GPUs.
+- `film.js` combines ambient occlusion, bloom, height haze, sun shafts, district colour grades and a final lens pass. High quality uses temporal anti-aliasing and two sun shadow maps. For slower GPUs, `?quality=low` uses FXAA and one shadow map. Compare AA modes with `?aa=taa`, `?aa=fxaa` or `?aa=off`. Use `?off=cascade` to isolate the cost of distant shadows.
+- The driving HUD estimates the gear and rev counter from vehicle speed. The scooter shows drive and the bicycle shows speed only. These readings leave the handling model unchanged.
 - `src/arenas/registry.js` defines the contract for self-contained set pieces. Each arena in `src/arenas/<key>/` brings its own ground, lighting, HUD and fight rules. The rules are plain functions with no three.js import, so they can be tested and ported to another engine.
 - `vehicles/physics.js` and `vehicles/collisions.js` handle grip, steering, braking and road clearance. `physics/solver.js` resolves ground-plane contacts using vehicle capsules, mass, yaw inertia and friction. It sweeps cars against pedestrians between frames, passes impacts to the crowd and drives knockdowns on the individual rigs. Road height and slope come from the terrain. `traffic.js` routes a pool of 52 vehicles through left-hand lanes using junction reservations. `bridge-traffic.js` manages a separate pool of 68 vehicles. `coachwork.js` and `vehicle-visuals.js` add trim, articulated wheels and brake lights.
 

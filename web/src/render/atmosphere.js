@@ -4,6 +4,7 @@
 import * as T from "three";
 import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.js";
 import { armourWashGLSL } from "../districts/tetrapod.js";
+import { aerial, aerialWeights } from "./aerial.js";
 
 // Direction *towards* the sun: west of the avenue, ~35° up (mid
 // afternoon). Sun light position = player position + SUN_OFFSET.
@@ -190,7 +191,12 @@ void main(){
   float sparkle=smoothstep(.7,.94,noise(p*vec2(.9,6.)+time*.36));
   float strand=pow(.5+.5*sin(angle*132.+g.x*4.),10.);
   col+=evening*vec3(.76,.4,.19)*sparkle*strand*smoothstep(0.,.16,eye.y);
-  col+=vec3(.42,.32,.2)*smoothstep(.74,.99,dot(normalize(r.xz),normalize(SUN.xz)))*(.04+sparkle)*(1.-evening);
+  // At grazing angles a pixel covers many wavelets. Blend their glints
+  // into a sun path rather than letting subpixel highlights flicker away.
+  float azimuth=dot(normalize(r.xz+vec2(1.e-6)),normalize(SUN.xz));
+  float glitter=mix(sparkle,.12+.08*noise(p*.082+time*.09),smoothstep(.14,2.,fp));
+  float sunPath=smoothstep(.76,.995,azimuth)*smoothstep(.006,.05,eye.y);
+  col+=vec3(1.,.82,.57)*sunPath*(.12+glitter*2.25)*(1.-evening);
   col+=(1.-evening)*${v3(SUN_TINT)}*(pow(s,900.)*14.+pow(s,90.)*.5);
   // Deck shadow and pier shadows beneath the sea link (deck along z=0, x -36..-805).
   float along=-p.x;
@@ -301,7 +307,9 @@ export function setupAtmosphere(
   const dayFog = new T.Color(0xe3d4c1),
     duskFog = new T.Color(0x715d70);
   const daySun = new T.Color(0xffe0b6),
-    duskSun = new T.Color(0xffb995);
+    duskSun = new T.Color(0xb5cfff);
+  const dayBounce = bounce.color.clone(),
+    duskBounce = new T.Color(0xd8def6);
   const shoreSun = new T.Vector3(60, 32, 19),
     linkSun = new T.Vector3(-45, 30, 54),
     fortSun = new T.Vector3(-6, 35, -61);
@@ -315,6 +323,7 @@ export function setupAtmosphere(
     const harbour = smooth(-pos.x, 9, 40) * smooth(-pos.z, 12, 64);
     evening.value = night;
     Object.assign(zones, { night, bridge, harbour });
+    Object.assign(aerial, aerialWeights(zones));
     beach?.setNight(0.07 + 0.93 * night);
     scene.fog.color.copy(dayFog).lerp(duskFog, night);
     scene.fog.density =
@@ -323,7 +332,8 @@ export function setupAtmosphere(
     // (roughly 3:1 key to fill, like a clear afternoon).
     scene.environmentIntensity = 0.6 - 0.32 * night;
     fill.intensity = 0.44 - 0.24 * night;
-    bounce.intensity = 0.62 + 0.28 * night;
+    bounce.color.copy(dayBounce).lerp(duskBounce, night);
+    bounce.intensity = 0.62 + 0.16 * night;
     sun.color.copy(daySun).lerp(duskSun, night);
     sun.intensity = 4.75 - 4.3 * night;
     sun.userData.offset

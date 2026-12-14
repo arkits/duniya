@@ -443,13 +443,21 @@ export default {
           vfx.marker.material.uniforms.progress.value = telegraph(fight);
 
         // electric arcs: weapons, arms, upper hands to the sky
+        const hands = boss.hands();
+        for (const [i, halo] of env.handLights.entries()) {
+          halo.visible = fight.phase !== "down";
+          halo.position.copy(hands[i]);
+          halo.position.y += 0.38;
+          halo.material.opacity =
+            0.57 + 0.19 * Math.sin(t * 15) + 0.24 * boss.U.charge.value;
+        }
         arcTimer -= dt;
         if (arcTimer <= 0 && fight.phase !== "down") {
           arcTimer = 0.064;
           const charge = boss.U.charge.value;
           const jitter = (r) =>
             new T.Vector3().randomDirection().multiplyScalar(r);
-          for (const palm of boss.hands()) {
+          for (const palm of hands) {
             const skyward = palm
               .clone()
               .add(
@@ -459,7 +467,7 @@ export default {
                   -2.5,
                 ),
               );
-            vfx.arc(palm, skyward, 0.107, undefined, 0.136, 0.23);
+            vfx.arc(palm, skyward, 0.115, undefined, 0.157, 0.18);
             if (Math.random() < 0.39 + charge * 0.44)
               vfx.arc(
                 skyward,

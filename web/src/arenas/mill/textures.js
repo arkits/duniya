@@ -159,7 +159,13 @@ export function floorMask() {
       const wx = HALL.minX + (x + 0.5) / sx,
         wz = HALL.minZ + (y + 0.5) / sx;
       const nv = warp[(y % n) * n + (x % n)];
-      const wet = Math.min(1, Math.max(0, wetness(wx + (nv - 0.5) * 2.5, wz)));
+      const chop = warp[((y * 6) % n) * n + ((x * 6) % n)] - 0.5;
+      const wet = T.MathUtils.clamp(
+        wetness(wx + (nv - 0.5) * 3, wz + chop * 1.8) * (0.83 + chop * 0.9) +
+          (nv - 0.56) * 1.9,
+        0,
+        1,
+      );
       let soot = 0;
       for (const f of FIRES)
         soot = Math.max(
@@ -182,6 +188,8 @@ export function floorMask() {
     h,
   );
   const t = texture(c, { srgb: false, aniso: 4 });
+  // Row zero represents minZ, which is sampled at v=0 in floorMaterial.
+  t.flipY = false;
   t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
   return t;
 }
@@ -282,17 +290,29 @@ export function windowGrid(seed = 61, cols = 4, rows = 6) {
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
       const roll = r();
-      if (roll < 0.35) continue; // broken out
-      const g = 150 + r() * 50;
-      ctx.fillStyle = `rgba(${g},${g + 6},${g + 4},${roll < 0.5 ? 0.35 : 0.72})`;
-      ctx.fillRect(i * pw, j * ph, pw, ph);
-      if (roll < 0.5) {
-        ctx.strokeStyle = "rgba(40,40,40,0.6)";
-        ctx.beginPath();
-        ctx.moveTo(i * pw + r() * pw, j * ph);
-        ctx.lineTo(i * pw + r() * pw, (j + 1) * ph);
-        ctx.stroke();
-      }
+      if (roll < 0.15) continue;
+      const g = 72 + r() * 70;
+      ctx.save();
+      ctx.translate(i * pw, j * ph);
+      ctx.beginPath();
+      ctx.moveTo(0, ph);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(pw, 0);
+      if (roll < 0.49) {
+        // Splintered panes retain shards along the top and left edges.
+        for (let k = 0; k <= 7; k++)
+          ctx.lineTo(pw * (1 - k * 0.112), ph * (0.08 + r() * 0.43));
+        ctx.lineTo(pw * 0.32, ph * 0.7);
+        ctx.lineTo(pw * 0.09, ph * 0.62);
+      } else ctx.lineTo(pw, ph);
+      ctx.closePath();
+      ctx.fillStyle = `rgba(${g},${g + 6},${g + 4},${0.58 + r() * 0.36})`;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = "rgba(39,28,16,.11)";
+      for (let k = 0; k < 45; k++)
+        ctx.fillRect(r() * pw, 0, r() * 3, (0.1 + r() * 0.9) * ph);
+      ctx.restore();
     }
   ctx.fillStyle = "#1d1a17";
   for (let i = 0; i <= cols; i++) ctx.fillRect(i * pw - 4, 0, 8, h);

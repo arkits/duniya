@@ -183,6 +183,31 @@ export default {
         pitch: SPAWN.pitch,
       },
       height: () => 0,
+      frameCamera(cam, pos, boom) {
+        // Pull back as the bull closes so its wind-up stays in frame.
+        // The mouse wheel can still override the combat composition.
+        const distance = Math.hypot(
+          pos.x - ORIGIN.x - fight.boss.x,
+          pos.z - ORIGIN.z - fight.boss.z,
+        );
+        const near = 1 - T.MathUtils.smoothstep(distance, 3, 10.5);
+        const zoom = T.MathUtils.smoothstep(cam.fov, 23, 49);
+        const narrow = 1 - T.MathUtils.smoothstep(cam.aspect, 0.86, 1.42);
+        cam.translateZ((3.84 + near * 2.72 + narrow * 1.26 - boom.dist) * zoom);
+        cam.position.y += (0.478 + near * 0.91) * zoom;
+        cam.rotateX((0.016 + near * 0.084) * zoom);
+        // Keep the near plane inside the hall when retreating to a wall.
+        cam.position.x = T.MathUtils.clamp(
+          cam.position.x,
+          ORIGIN.x + HALL.minX + 0.42,
+          ORIGIN.x + HALL.maxX - 0.42,
+        );
+        cam.position.z = T.MathUtils.clamp(
+          cam.position.z,
+          ORIGIN.z + HALL.minZ + 0.42,
+          ORIGIN.z + HALL.maxZ - 0.42,
+        );
+      },
       clear(pos, r) {
         const { x, z } = local(pos);
         return walkable(x, z, r, HALL, obs) && outsideBoss(fight, x, z, r);

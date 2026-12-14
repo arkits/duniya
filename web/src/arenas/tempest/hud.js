@@ -1,26 +1,49 @@
 import { COAST } from "./fight.js";
-import { BOSS, RINGS } from "./layout.js";
+import { BOSS, RINGS, buildings, WALL_BREAKS, zToAngle } from "./layout.js";
+
+const blocks = buildings();
 
 export function drawCoast(c, x, z, yaw, fight) {
   c.save();
-  c.fillStyle = "#303438";
+  c.fillStyle = "#43494c";
   c.fillRect(0, 0, 400, 400);
   c.translate(200, 200);
   c.rotate(yaw);
   c.scale(3.64, 3.64);
   c.translate(-x, -z);
+  c.lineWidth = 0.9;
+  c.fillStyle = "#2b3239";
+  c.strokeStyle = "#18252a";
+  for (const b of blocks) {
+    if (Math.abs(b.x - x) > 95 || Math.abs(b.z - z) > 95) continue;
+    c.save();
+    c.translate(b.x, b.z);
+    c.rotate(b.a);
+    c.fillRect(-b.d / 2, -b.w / 2, b.d, b.w);
+    c.strokeRect(-b.d / 2, -b.w / 2, b.d, b.w);
+    c.restore();
+  }
   for (const [r, color] of [
-    [RINGS.road, "#6a6660"],
+    [RINGS.road + 1, "#1d272b"],
+    [RINGS.road, "#626568"],
     [RINGS.walk + 1, "#312e2a"],
     [RINGS.walk, "#895451"],
     [RINGS.walk - 3, "#6b716f"],
     [RINGS.wall + 1, "#262d33"],
-    [RINGS.wall, "#18404c"],
+    [RINGS.wall, "#3a5663"],
+    [RINGS.wall - 3, "#182f3a"],
   ]) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(COAST.cx, 0, r, 0, Math.PI * 2);
     c.fill();
+  }
+  c.lineWidth = 2.4;
+  c.strokeStyle = "#507c87";
+  for (const [z0, z1] of WALL_BREAKS) {
+    c.beginPath();
+    c.arc(COAST.cx, 0, RINGS.wall, zToAngle(z1), zToAngle(z0));
+    c.stroke();
   }
   c.lineWidth = 0.4;
   c.strokeStyle = "#cef2ff28";
@@ -32,6 +55,21 @@ export function drawCoast(c, x, z, yaw, fight) {
     c.lineTo(250, i);
   }
   c.stroke();
+  if (fight.strike) {
+    c.strokeStyle = "#ffc380";
+    c.fillStyle = "#ff724676";
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.arc(
+      fight.strike.x,
+      fight.strike.z,
+      fight.config.strikeRadius,
+      0,
+      Math.PI * 2,
+    );
+    c.fill();
+    c.stroke();
+  }
   if (fight.wave) {
     c.strokeStyle = "#cdf9ff";
     c.lineWidth = 1.8;
@@ -40,7 +78,7 @@ export function drawCoast(c, x, z, yaw, fight) {
     c.stroke();
   }
   if (fight.phase !== "down") {
-    const k = Math.min(1, 47 / Math.hypot(BOSS.x - x, BOSS.z - z));
+    const k = Math.min(1, 37 / Math.hypot(BOSS.x - x, BOSS.z - z));
     c.translate(x + (BOSS.x - x) * k, z + (BOSS.z - z) * k);
     c.rotate(-yaw);
     c.fillStyle = "#d65b44";
@@ -65,14 +103,35 @@ export function drawCoast(c, x, z, yaw, fight) {
   }
   c.restore();
   c.save();
+  const beam = c.createLinearGradient(200, 200, 200, 8);
+  beam.addColorStop(0, "#47d8cd63");
+  beam.addColorStop(1, "#47d8cd00");
+  c.fillStyle = beam;
+  c.beginPath();
+  c.moveTo(200, 200);
+  c.lineTo(40, 0);
+  c.lineTo(360, 0);
+  c.fill();
+  const northX = 200 + 168 * Math.sin(yaw),
+    northY = 200 - 168 * Math.cos(yaw);
+  c.beginPath();
+  c.arc(northX, northY, 20, 0, Math.PI * 2);
+  c.fillStyle = "#171f25";
+  c.strokeStyle = "#a8bac3";
+  c.lineWidth = 2;
+  c.fill();
+  c.stroke();
+  c.font = 'bold 26px "Rajdhani", sans-serif';
+  c.textAlign = "center";
   c.fillStyle = "#e6f4ff";
+  c.fillText("N", northX, northY + 9);
   c.strokeStyle = "#0b1c20";
   c.lineWidth = 3;
   c.beginPath();
-  c.moveTo(200, 179);
-  c.lineTo(217, 218);
-  c.lineTo(200, 209);
-  c.lineTo(183, 218);
+  c.moveTo(200, 182);
+  c.lineTo(214, 215);
+  c.lineTo(200, 206);
+  c.lineTo(186, 215);
   c.closePath();
   c.fill();
   c.stroke();
@@ -91,16 +150,12 @@ const CSS = `
  clip-path:polygon(0 50%,2.2% 0,97.8% 0,100% 50%,97.8% 100%,2.2% 100%);
  filter:drop-shadow(0 0 4px #000)}
 #tempest-hud .barwrap{position:relative}
-#tempest-hud .caps{position:absolute;left:-1.8vw;right:-1.8vw;top:-.55vw;height:2.65vw;pointer-events:none}
-#tempest-hud .caps i{position:absolute;top:0;width:4vw;height:2.65vw;background:linear-gradient(135deg,#3d4143,#afb5b8 26%,#20272c 29%,#939b9d 39%,#232529 44%,#acb7bc 48%,#191d21 59%,#797f85);
- clip-path:polygon(0 50%,23% 29%,38% 0,41% 22%,66% 3%,57% 28%,100% 38%,58% 48%,100% 62%,55% 68%,62% 93%,39% 76%,38% 100%,20% 71%)}
-#tempest-hud .caps i:last-child{right:0;transform:scaleX(-1)}
-#tempest-hud .caps i:first-child{left:0}
+#tempest-hud .caps{position:absolute;left:0;top:-.725vw;width:100%;height:3vw;filter:drop-shadow(0 1px 2px #000)}
 #tempest-hud .track{position:absolute;inset:.3vw 1.1vw;background:#1a0b0b;box-shadow:inset 0 0 4px #000}
 #tempest-hud .lag{position:absolute;inset:0;width:100%;background:#e8d6c2;opacity:.75;transition:width .8s ease .35s}
 #tempest-hud .fill{position:absolute;inset:0;border-right:2px solid #ffd7ae;width:100%;background:linear-gradient(#993939,#630b10 38%,#b41e1c 85%,#620c13);box-shadow:0 0 10px #ff2a2088}
 #tempest-hud .icons{display:flex;gap:.35vw;margin:.55vw 0 0 3.1vw}
-#tempest-hud .icons b{width:1.55vw;height:1.55vw;background:linear-gradient(#b4231d,#6e0d0b);border:1px solid #2a0605;box-shadow:0 0 0 1px #d9443a77;display:grid;place-items:center}
+#tempest-hud .icons b{width:1.55vw;height:1.84vw;background:linear-gradient(#8e2925,#310d0e);border:1px solid #d57868;box-shadow:inset 0 0 4px #000;display:grid;place-items:center;clip-path:polygon(0 0,100% 0,100% 77%,50% 100%,0 77%)}
 #tempest-hud .icons svg{width:72%;height:72%;fill:#ffd9cf}
 #tempest-hud .slot{position:absolute;top:calc(5% + clamp(18px,1.75vw,30px) + 1.5vw);right:2.6%;width:8.6vw;height:3.3vw;
  background:linear-gradient(90deg,#0d1114aa,#0d1114e6);border:1px solid #9aa6ad66;display:grid;place-items:center}
@@ -155,7 +210,22 @@ export function createHud(name) {
   el.innerHTML = `
 <div class="boss"><div class="name">${name}</div>
  <div class="barwrap"><div class="frame"><div class="track"><div class="lag"></div><div class="fill"></div></div></div>
- <div class="caps"><i></i><i></i></div></div>
+ <svg class="caps" aria-hidden="true" viewBox="0 0 736 48">
+  <defs>
+   <linearGradient id="tempest-rim" x2="0" y2="100%">
+    <stop stop-color="#e9f0f4"/><stop offset=".23" stop-color="#525865"/>
+    <stop offset=".51" stop-color="#bac7cd"/><stop offset=".56" stop-color="#29313c"/>
+    <stop offset="1" stop-color="#9da4ab"/>
+   </linearGradient>
+   <g id="tempest-wing" stroke="#10181e" fill="url(#tempest-rim)" stroke-width="1.4">
+    <path d="M2 24Q18 20 25 4L43 11Q53 13 42 3L68 11Q75 14 70 5L104 14H43L28 10 15 24 29 38 46 35H114L84 40 89 37Q69 36 54 44L58 39Q37 38 26 45Q19 31 2 24Z"/>
+    <path d="M13 24 30 9 44 14 35 24 43 34 29 39Z"/>
+    <path d="M20 24 32 14 27 24 31 34Z" fill="#233040"/>
+    <path d="M304 35H368V47Q355 38 338 43Q337 39 304 35Z"/>
+   </g>
+  </defs>
+  <use href="#tempest-wing"/><use href="#tempest-wing" transform="translate(736 0) scale(-1 1)"/>
+ </svg></div>
  <div class="icons">${["bolt", "wave", "storm", "rage", "cross"].map((k) => `<b>${icon[k]}</b>`).join("")}</div>
 </div>
 <div class="slot">${icon.trident}<div class="charge"><i></i></div></div>

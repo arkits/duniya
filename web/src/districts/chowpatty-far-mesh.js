@@ -85,26 +85,31 @@ export function createFarShore(uniforms, seaY) {
         if(abs(n.y)<.5){
           vec2 t=normalize(vec2(-n.z,n.x));
           float u=dot(vW.xz,t), v=vW.y-(${(seaY + QUAY).toFixed(2)})-.6;
-          vec2 c=vec2(u/3.4,v/3.25);
+          // Vary storey height and bay widths per building. Some are long
+          // horizontal office strips, others have narrow apartment windows.
+          float style=fract(vPar.z*71.19);
+          vec2 c=vec2(u/(2.55+style*1.43),v/(3.05+.58*vPar.z));
           vec2 id=floor(c), f=fract(c);
           vec2 fw=fwidth(c);
-          vec2 lo=smoothstep(vec2(.16,.22)-fw,vec2(.16,.22)+fw,f);
-          vec2 hi=1.-smoothstep(vec2(.84,.80)-fw,vec2(.84,.80)+fw,f);
+          vec2 margin=mix(vec2(.065,.27),vec2(.26,.17),style);
+          vec2 lo=smoothstep(margin-fw,margin+fw,f);
+          vec2 hi=1.-smoothstep(1.-margin-fw,1.-margin+fw,f);
           float pane=lo.x*lo.y*hi.x*hi.y;
           float r=fh(vec3(id,vPar.z*311.+floor(dot(n.xz,vec2(1.,2.))*3.)));
           float r2=fh(vec3(id.yx*1.37,vPar.z*97.));
           // floors light up in runs, not salt-and-pepper
           float run=fh(vec3(floor(id.x/3.),id.y,vPar.z*53.));
-          float lit=step(r,vPar.x*(.55+.9*run));
+          float occupied=fh(vec3(id.y,vPar.z*123.,4.));
+          float lit=step(r,vPar.x*(.22+1.14*run)*(.53+.9*occupied));
           lit*=step(.5,v)*step(v,vPar.w-1.5);
           vec3 warm=mix(vec3(1.,.55,.22),vec3(1.,.74,.42),r2);
           vec3 cool=mix(vec3(.7,.8,1.),vec3(.95,.95,.8),r2)*.8;
           vec3 col=mix(cool,warm,step(r2,vPar.y));
-          float b=.55+1.1*fh(vec3(id*1.7,vPar.z));
+          float b=.24+1.04*fh(vec3(id*1.7,vPar.z));
           // far away the grid is below a pixel: use its average instead
           float fine=smoothstep(.35,.9,max(fw.x,fw.y));
           float avg=vPar.x*.6*.3;
-          glow=col*b*mix(lit*pane,avg,fine)*.8;
+          glow=mix(col*b*lit*pane,vec3(.89,.73,.56)*avg,fine)*.76;
           base=mix(base,base*.6+vec3(.012,.016,.03),pane*(1.-fine));
           // street-level shopfronts
           float shop=(1.-step(4.2,v+.6))*step(.4,fh(vec3(floor(u/6.),vPar.z,7.)));
@@ -301,9 +306,9 @@ export function createSkyGrade(uniforms) {
         vec3 d=normalize(vD);
         float y=max(d.y,0.);
         float west=.5+.5*dot(normalize(d.xz+1e-4),vec2(-.8,-.6));
-        vec3 zen=vec3(.5,.52,.74);
-        vec3 mid=vec3(.78,.72,.86);
-        vec3 hor=mix(vec3(1.1,.92,.8),vec3(1.28,.98,.66),west);
+        vec3 zen=vec3(.48,.65,.77);
+        vec3 mid=vec3(.76,.98,.85);
+        vec3 hor=mix(vec3(1.1,1.06,.8),vec3(1.28,1.23,.66),west);
         vec3 m=mix(hor,mid,smoothstep(.0,.14,y));
         m=mix(m,zen,smoothstep(.12,.6,y));
         m=mix(vec3(1.),m,night*smoothstep(-.02,.01,d.y));

@@ -84,8 +84,8 @@ export function tetrapods(seed = 11) {
       const z = z0 + (z1 - z0) * (0.25 + 0.5 * k);
       list.push({
         ...polar(RINGS.wallSea - 0.6 - k * 1.2, zToAngle(z)),
-        y: 0.15 - k * 0.5,
-        scale: 0.85,
+        y: -0.63 - k * 0.49,
+        scale: 0.73,
         rot: [r() * 6.28, r() * 6.28, r() * 6.28],
       });
     }
@@ -135,13 +135,75 @@ export function buildings(seed = 3) {
   row(RINGS.road + 8, 6, 14, 30, 3, ARC.from, ARC.to + 0.12);
   row(RINGS.road + 60, 60, 29, 78, 10, ARC.from + 0.05, ARC.to + 0.2);
   row(RINGS.road + 220, 260, 40, 170, 16, Math.PI * 1.2, Math.PI * 1.55);
+  // Staggered residential towers above the low seafront blocks.
+  for (const [z, h, w] of [
+    [-138, 32, 16],
+    [-205, 31, 17],
+    [-267, 63, 21],
+    [-332, 51, 18],
+    [-428, 48, 25],
+  ]) {
+    const a = zToAngle(z);
+    list.push({
+      ...polar(RINGS.road + 45, a),
+      a,
+      h,
+      w,
+      d: 16,
+      hue: r(),
+      lit: 0.22,
+      seed: Math.floor(r() * 1000),
+    });
+  }
   return list;
+}
+
+// Facades (0), concrete setbacks and service cores (1), red obstruction
+// lights (2) share one instance buffer, including in the puddle reflection.
+export function skyline(seed = 3) {
+  const parts = [];
+  for (const b of buildings(seed)) {
+    const block = (y, d, h, w, kind, along = 0, depth = 0) => {
+      parts.push({
+        ...b,
+        y,
+        d,
+        h,
+        w,
+        kind,
+        x: b.x + Math.cos(b.a) * depth - Math.sin(b.a) * along,
+        z: b.z + Math.sin(b.a) * depth + Math.cos(b.a) * along,
+      });
+    };
+    block(0, b.d, b.h, b.w, 0);
+    const side = b.seed % 2 ? 1 : -1;
+    const width = b.w * (0.17 + (b.seed % 7) * 0.03);
+    const offset = side * (b.w - width) * 0.34;
+    const roof = b.h + 1.3 + b.h * 0.042;
+    block(b.h, b.d * 0.54, roof - b.h, width, 1, offset);
+    if (b.h < 25) continue;
+    block(
+      0,
+      b.d * 0.3,
+      b.h * 0.82,
+      b.w * 0.28,
+      0,
+      side * b.w * 0.32,
+      -b.d * 0.54,
+    );
+    block(b.h - 0.6, b.d + 0.65, 0.65, b.w + 0.65, 1);
+    if (b.h > 42 && b.seed % 3 !== 0) {
+      block(roof, 0.26, 3.6, 0.26, 1, offset);
+      block(roof + 3.6, 0.52, 0.52, 0.52, 2, offset);
+    }
+  }
+  return parts;
 }
 
 // Where storms have smashed the parapet (arena-local z ranges near the spawn).
 export const WALL_BREAKS = Object.freeze([
   [-33, -28.5],
-  [-5.35, -1.12],
+  [2.1, 6.6],
   [13, 15.5],
 ]);
 export const zToAngle = (z) => Math.PI - Math.asin(z / COAST.r);

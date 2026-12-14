@@ -4,6 +4,7 @@ import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { AWNING_STRIPS, AWNING_WALL, awningAt, shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
+import { roadWear } from "./road-wear.js";
 import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "../render/atmosphere.js";
 import { createCableMesh } from "../districts/sealink-cables.js";
@@ -211,12 +212,16 @@ export async function world(
     };
     if (mat.roughnessMap === repair) {
       const projectRoad = mat.onBeforeCompile;
+      const wear = roadWear();
       mat.onBeforeCompile = (shader) => {
         projectRoad(shader);
+        shader.uniforms.roadWear = { value: wear };
+        shader.fragmentShader =
+          "uniform sampler2D roadWear;\n" + shader.fragmentShader;
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-          roughnessFactor=clamp(.55+roughnessFactor*.4+.2*grit-.12*trench*step(.55,h1),.5,.96);`,
+          roughnessFactor=clamp(.55+roughnessFactor*.4+.2*grit-.12*trench*step(.55,h1)-.28*oil,.32,.96);`,
         );
       };
     }
@@ -344,6 +349,12 @@ export async function world(
       // Polished wheel paths and oil drips down the centre of each lane.
       float track=smoothstep(.14,.64,abs(mod(lane+.14,1.86)-.93));
       diffuseColor.rgb*=mix(.82,1.,track);
+      // Skew the wear tile against the street grid and break up the edges
+      // with the underlying aggregate. Fresh repairs seal over older cracks.
+      vec2 damage=texture2D(roadWear,(coord+vec2(.17*coord.y,-.17*coord.x))/19.7).rg;
+      float oil=damage.g*smoothstep(.03,.19,grit+.05)*(.48+.52*track);
+      diffuseColor.rgb*=1.-.71*damage.r*(1.-.82*trench);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.43,.48),oil);
       diffuseColor.rgb*=.66+.34*smoothstep(.0,.79,abs(lane-8.));
       // Dust gathers in the channels at the edge of the road.
       diffuseColor.rgb+=vec3(.052,.035,.016)*debris*grit;

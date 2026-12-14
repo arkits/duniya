@@ -6,6 +6,8 @@ import { createCityMap } from "./gameplay/city-map.js";
 import { createPauseMenu } from "./gameplay/pause-menu.js";
 import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
+import { setAerialCity } from "./render/aerial.js";
+import { upgradeGroundFiltering } from "./render/filtering.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
 import { createSeaLink } from "./districts/sealink.js";
 import { createGateway } from "./districts/gateway.js";
@@ -70,6 +72,7 @@ import {
 import { repair } from "./vehicles/damage.js";
 import { createImpactFx } from "./vehicles/impact-fx.js";
 import { createDamageHud } from "./vehicles/damage-hud.js";
+import { createInstruments } from "./vehicles/instruments.js";
 import { righten } from "./physics/tipping.js";
 import { drive, specFor } from "./vehicles/physics.js";
 import { createPhysics } from "./physics/solver.js";
@@ -182,7 +185,7 @@ tempo.scene.traverse((o) => {
     o.material.envMapIntensity = 1.4;
   }
 });
-const puddles = wetAsphalt(scene);
+const puddles = wetAsphalt(scene, camera);
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
   track(createSeaLink(scene)),
@@ -359,6 +362,7 @@ async function changePlayer() {
   alternate.root.rotation.copy(player.root.rotation);
   player.root.visible = false;
   [player, alternate] = [alternate, player];
+  render.resetHistory("character");
   p = player.root.position;
   $("hud").dataset.character = player.root.name;
   player.root.visible = true;
@@ -1050,6 +1054,7 @@ const crashFx = createImpactFx(scene, {
   },
 });
 const drawDamage = createDamageHud($("damage"));
+const drawInstruments = createInstruments($("speed"));
 stage("Waking the commuters");
 const fort = {
   height: groundHeight,
@@ -1213,6 +1218,7 @@ function teleport(code) {
   resetMotion();
   if (!place.drive) player.root.rotation.y = s.yaw + pi;
   chase.reset();
+  render.resetHistory("teleport");
 }
 onkeydown = (e) => {
   if (cityMap.open) {
@@ -1261,6 +1267,7 @@ onkeydown = (e) => {
   }
   if (e.code === "KeyV" && !currentArena) {
     firstPerson.toggle();
+    render.resetHistory("view");
     pitch = clampPitch(pitch);
   }
   if (e.code === "Space" && !active) {
@@ -1276,6 +1283,7 @@ onkeydown = (e) => {
 };
 // Back to the starting taxi in Fort (R, 1, or after being busted).
 function restart(full) {
+  render.resetHistory("restart");
   sidearms.reset();
   clearWanted();
   lookTime = 0;
@@ -1473,10 +1481,7 @@ function hud(pos) {
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
   }
-  const speedLabel = active
-    ? Math.round(Math.abs(speed) * 3.6) + " <span>KM/H</span>"
-    : "";
-  if ($("speed").innerHTML !== speedLabel) $("speed").innerHTML = speedLabel;
+  drawInstruments(active, speed);
   const streetLabel =
     {
       sealink: "Bandra–Worli Sea Link",
@@ -1538,11 +1543,6 @@ function hud(pos) {
   if (prompt) pinPrompt($("enter"), nearest);
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
   if ($("cash").textContent !== cash) $("cash").textContent = cash;
-  if (active)
-    $("speed").style.setProperty(
-      "--dial",
-      Math.min(270, Math.abs(speed) * 7.2) + "deg",
-    );
   const c = map;
   if (currentArena) {
     // Arenas are not on the city map: let them draw their own or show none.
@@ -1652,6 +1652,7 @@ function paintBlips(c, unit) {
   fares.drawMap(c);
 }
 const render = createFilm(renderer, scene, camera);
+upgradeGroundFiltering(renderer, scene);
 const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
@@ -1768,6 +1769,7 @@ function frame(now) {
     currentArena = arena;
     if (arena) sidearms.clear();
     currentArena?.instance.enter?.();
+    setAerialCity(!arena);
   }
   puddles.visible = !arena && pos.x > -62;
   if (arena)

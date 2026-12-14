@@ -448,9 +448,15 @@ export function createLightShaft(x, top, z, radius, floor) {
         ${NOISE}
         void main(){
           float edge = pow(abs(dot(vN, vV)), 2.0);
-          float n = fbm(vec2(vUv.x * 14.0, vUv.y * 3.0 + time * 0.08));
-          float a = edge * smoothstep(0.0, 0.5, vUv.y) * (0.5 + 0.7 * n) * 0.09;
-          gl_FragColor = vec4(vec3(1.0, 0.96, 0.88) * a*.65, 1.0);
+          // The roots break the skylight into long narrow rays. Sampling on
+          // a circle avoids a hard seam where the shaft UV wraps around.
+          float theta = vUv.x * 6.283185;
+          vec2 circle = vec2(cos(theta),sin(theta));
+          float rays = fbm(circle*5. + time*.017);
+          float dust = fbm(circle*14.+vec2(0.,vUv.y*5.-time*.1));
+          float a = edge * smoothstep(.01,.69,vUv.y) *
+            (.027+.124*smoothstep(.31,.82,rays)) * (.55+dust);
+          gl_FragColor = vec4(vec3(.86, .9, 1.) * a, 1.);
         }`,
     }),
   );
@@ -462,7 +468,7 @@ export function createLightShaft(x, top, z, radius, floor) {
 export function createMist(width, length, y, z) {
   const uniforms = {
     time: { value: 0 },
-    tint: { value: new T.Color(0.5, 0.25, 0.18) },
+    tint: { value: new T.Color(0.69, 0.12, 0.084) },
   };
   const mesh = new T.Mesh(
     new T.PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(0, y, z),
@@ -477,7 +483,7 @@ export function createMist(width, length, y, z) {
         void main(){
           float n = fbm(vP.xz * 0.35 + vec2(time * 0.05, time * 0.03));
           float m = fbm(vP.xz * 0.9 - vec2(time * 0.08, 0.0));
-          float a = smoothstep(0.45, 0.85, n * 0.7 + m * 0.4) * 0.12;
+          float a = smoothstep(0.37, 0.85, n * 0.7 + m * 0.4) * 0.17;
           gl_FragColor = vec4(tint * a, 1.0);
         }`,
     }),

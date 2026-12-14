@@ -2,7 +2,8 @@ import * as T from "three";
 import { createAO } from "./post/ao.js";
 import { createBloom } from "./post/bloom.js";
 import { createComposite } from "./post/composite.js";
-import { createAA } from "./post/aa.js";
+import { createAA, resolveAAMode } from "./post/aa.js";
+import { createTAA } from "./post/taa.js";
 import { createLens } from "./post/lens.js";
 import { createSunShadows } from "./post/shadows.js";
 import { resolveQuality } from "./post/pass.js";
@@ -12,9 +13,14 @@ import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.js";
 // Frame pipeline: the scene renders into a multisampled linear HDR target,
 // then half-res ambient occlusion, a bloom mip chain, one composite (AO,
 // aerial haze, bloom, exposure, ACES, grade, vignette) into an 8-bit display
-// target, FXAA, and a lens pass (sharpen, fringe, grain) to the screen.
-// Every stage lives in post/ behind createX(renderer, { quality }).
+// target, anti-aliasing, and a lens pass (sharpen, fringe, grain) to the
+// screen. Every stage lives in post/ behind createX(renderer, { quality }).
 // Quality: options.quality or ?quality=low|high (default high).
+// Anti-aliasing: options.aa or ?aa=taa|fxaa|off (default taa on high, fxaa
+// on low). Under TAA the camera is jittered for the scene, AO and composite
+// passes, and the resolved history feeds the lens pass directly.
+// render.resetHistory(reason) drops TAA history (teleports, scene switches);
+// camera cuts, resizes and stalls are also detected on their own.
 export function createFilm(renderer, scene, camera, options = {}) {
   const quality = resolveQuality(options.quality);
   const high = quality === "high";
@@ -31,16 +37,24 @@ export function createFilm(renderer, scene, camera, options = {}) {
     minFilter: T.LinearFilter,
     magFilter: T.LinearFilter,
   });
-  const graded = new T.WebGLRenderTarget(1, 1, {
-    depthBuffer: false,
-    minFilter: T.LinearFilter,
-    magFilter: T.LinearFilter,
-  });
+  const aaMode = resolveAAMode(options.aa, quality);
+  const taa = aaMode === "taa" ? createTAA(renderer, { quality }) : null;
+  const graded =
+    aaMode === "fxaa"
+      ? new T.WebGLRenderTarget(1, 1, {
+          depthBuffer: false,
+          minFilter: T.LinearFilter,
+          magFilter: T.LinearFilter,
+        })
+      : null;
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
   const composite = createComposite(renderer);
-  const aa = createAA(renderer, { quality });
-  const lens = createLens(renderer, { quality, lens: LENS });
+  const aa = graded ? createAA(renderer, { quality }) : null;
+  const lens = createLens(renderer, {
+    quality,
+    lens: taa ? { ...LENS, sharpen: 0.38 } : LENS,
+  });
   const timer = createGpuTimer(renderer);
   if (/[?&]debug=ao/.test(globalThis.location?.search ?? ""))
     composite.uniforms.debugView.value = 1;
@@ -70,7 +84,8 @@ export function createFilm(renderer, scene, camera, options = {}) {
     height = h;
     frame.setSize(w, h);
     display.setSize(w, h);
-    graded.setSize(w, h);
+    graded?.setSize(w, h);
+    taa?.setSize(w, h);
     ao.setSize(w, h);
     bloom.setSize(w, h);
     u.aoPixel.value.set(1 / Math.ceil(w / 2), 1 / Math.ceil(h / 2));
@@ -97,12 +112,22 @@ export function createFilm(renderer, scene, camera, options = {}) {
     u.vignette.value = LENS.vignette;
   }
 
-  return function render(dusk = 0) {
+  function render(dusk = 0) {
     renderer.getDrawingBufferSize(size);
     if (size.x !== width || size.y !== height) resize(size.x, size.y);
     if (!off.has("fit")) shadows?.update();
     grade(dusk);
+    if (!taa) return draw();
+    // Jitter only after the shadow fit, which reads the camera frustum.
+    taa.begin(camera, width, height);
+    try {
+      draw();
+    } finally {
+      taa.end(camera);
+    }
+  }
 
+  function draw() {
     timer.begin("scene");
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
@@ -132,11 +157,19 @@ export function createFilm(renderer, scene, camera, options = {}) {
     timer.end();
 
     timer.begin("aa+lens");
-    renderer.setRenderTarget(graded);
-    aa.render(display.texture, width, height);
-
+    let out = display.texture;
+    if (taa) out = taa.resolve(display.texture, frame.depthTexture, camera);
+    else if (graded) {
+      renderer.setRenderTarget(graded);
+      aa.render(display.texture, width, height);
+      out = graded.texture;
+    }
     renderer.setRenderTarget(null);
-    lens.render(graded.texture, width, height);
+    lens.render(out, width, height);
     timer.end();
-  };
+  }
+
+  render.aa = aaMode;
+  render.resetHistory = (reason) => taa?.reset(reason);
+  return render;
 }

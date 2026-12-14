@@ -7,13 +7,14 @@ import { createBreakers } from "./breakers.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
+import { clipHorizontalReflection } from "../../render/reflection.js";
 import { COAST } from "./fight.js";
 import {
   ARC,
   RINGS,
   SEA_LEVEL,
   WALL_TOP,
-  buildings,
+  skyline,
   debris,
   lamps,
   LIT_LAMPS,
@@ -107,23 +108,30 @@ function skyDome(U) {
     vertexShader: `varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec3 vDir;
-uniform float time,flash;uniform vec3 flashDir;
+uniform float time,flash,surge;uniform vec3 flashDir,bossPos,camLocal;
 uniform sampler2D cloudMap;
 ${NOISE_GLSL}
 void main(){
  vec3 d=normalize(vDir);
  float h=asin(d.y);
  float az=atan(d.x,-d.z);
- vec2 uv=vec2(.5+(az-.67)*.63662,(h+.061)*1.39);
+ vec2 uv=vec2(.5+(az-.67)*.63662,(h+.11)*1.39);
  float vapor=fbm4(uv*6.+vec2(.024*time,0.));
  uv+=vec2(.011*sin(time*.23)+.033*vapor,.02*vapor);
  vec3 cloud=texture2D(cloudMap,uv).rgb;
- vec3 mist=vec3(.096,.13,.14)+vec3(.043,.02,.008)*max(0.,-d.x);
+ vec3 mist=vec3(.091,.124,.145)+vec3(.051,.025,.008)*max(0.,-d.x);
  cloud=mix(cloud,vec3(dot(cloud,vec3(.23,.56,.21))),.28);
-vec3 col=mix(mist,cloud*vec3(.73,.755,.71),smoothstep(-.03,.24,h));
- col=mix(col,vec3(.031,.048,.055),smoothstep(.58,1.38,h));
+ // A low, backlit cloud shelf over Vritra. The higher layer catches sheet
+ // lightning through gaps in the lower scud as the surge gathers.
+ vec3 anchor=normalize(bossPos+vec3(0.,16.,0.)-camLocal);
+ float window=pow(max(0.,dot(anchor,d)),14.);
+ float light=(.07+.025*sin(time*3.1)+.3*surge)*window;
+ vec3 storm=mix(vec3(.016,.027,.037),cloud*vec3(.63,.69,.74),.66+.25*window);
+ storm+=vec3(.52,.77,1.)*light*(.23+vapor+smoothstep(.025,.24,cloud.g));
+ vec3 col=mix(mist,storm,smoothstep(-.022,.18,h));
+ col=mix(col,vec3(.031,.048,.055),smoothstep(.395,1.15,h));
  float spark=pow(max(0.,dot(d,normalize(flashDir))),6.);
- col+=flash*(vec3(.45,.65,.9)*spark*(.14+1.9*vapor)+vec3(.024,.04,.068));
+ col+=flash*(vec3(.45,.65,.9)*spark*(.09+vapor+1.4*cloud.g)+vec3(.024,.04,.068));
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -145,10 +153,15 @@ vec3 col=mix(mist,cloud*vec3(.73,.755,.71),smoothstep(-.03,.24,h));
 function seaGeometry() {
   const radii = [],
     angles = [];
-  for (let i = 0; i <= 110; i++)
-    radii.push(COAST.r + 0.6 - (i / 110) ** 1.9 * 760);
-  for (let j = -60; j <= 150; j++)
-    angles.push(Math.PI + Math.sign(j) * (Math.abs(j) / 40) ** 1.5 * 0.24);
+  // Concentrate the budget where the breakers silhouette against the bay.
+  for (let i = 0; i <= 144; i++) {
+    const u = i / 144;
+    radii.push(COAST.r + 0.6 - 64 * u - 696 * u ** 4);
+  }
+  for (let j = -128; j <= 228; j++) {
+    const u = Math.abs(j) / 80;
+    angles.push(Math.PI + Math.sign(j) * (0.106 * u + 0.064 * u ** 3));
+  }
   const pos = [],
     idx = [];
   for (const a of angles)
@@ -192,7 +205,7 @@ float swell(vec2 p,out vec2 g){
  float A[5];A[0]=.7;A[1]=.4;A[2]=.28;A[3]=.18;A[4]=.1;
  // swell steepens as it runs into the shallows by the wall
  float wd=coast.z-length(p-coast.xy);
- float shoal=1.+.5*exp(-max(0.,wd)/14.);
+ float shoal=1.22+.47*exp(-max(0.,wd)/14.);
  float S[5];S[0]=.9;S[1]=1.1;S[2]=1.45;S[3]=1.9;S[4]=2.6;
  for(int i=0;i<5;i++){
   vec2 dir=normalize(W[i].xy);float k=W[i].z;
@@ -200,15 +213,19 @@ float swell(vec2 p,out vec2 g){
   float s=sin(ph);
   float c=cos(ph);
   // sharpen crests
-  float sh=pow(.5+.5*s,1.6)*2.-1.;
+  float peak=.5+.5*s;
+  float sh=pow(peak,1.85)*2.-.8;
   h+=A[i]*sh*shoal;
-  g+=A[i]*c*k*dir*1.3*shoal;
+  g+=A[i]*c*k*dir*1.85*pow(peak,.85)*shoal;
  }
  // titan's surge: water mounds up around him while a wave is telegraphed
  float db=length(p-bossPos.xz);
  h+=surge*3.2*exp(-db*db/500.);
- // pinned flat where the grid tucks under the wall
- h*=smoothstep(-.6,1.5,wd);
+ // Break the lip before it reaches the coping. The flood shader carries
+ // that water over the top, even when the surge towers over the titan.
+ float apron=smoothstep(0.,5.5,wd);
+ h*=apron;
+ g*=apron;
  return h;
 }`,
       )
@@ -239,7 +256,7 @@ vec2 sp=vLocal.xz;
 float wallDist=coast.z-length(sp-coast.xy);
 float streak=fbm4(sp*vec2(.35,.12)+vec2(time*.25,0.));
 float churn=fbm4(sp*.22+vec2(time*.12,time*.05));
-float foam=smoothstep(.8,1.6,vCrest+streak*.9)*smoothstep(.25,.65,churn);
+float foam=smoothstep(.73,1.48,vCrest+streak*.83)*smoothstep(.19,.56,churn);
 // breaker lines rolling in to the wall, and broken white water against it
 float roll=sin(wallDist*.42+time*2.3+streak*5.);
 float breakers=smoothstep(.55,.95,roll)*exp(-wallDist*.045)*smoothstep(.3,.6,churn+streak*.4);
@@ -250,12 +267,14 @@ float db=length(sp-bossPos.xz);
 foam=clamp(foam+exp(-db*db/90.)*smoothstep(.3,.6,streak+.2),0.,1.);
 vec2 flow=sp+vec2(time*1.32,time*.25)+vec2(churn,streak)*1.56;
 vec3 water=texture2D(whitecaps,flow*.041).rgb*.74+texture2D(whitecaps,sp*.119+vec2(.04*time,-.06*time)).rgb*.49;
-foam*=smoothstep(.028,.26,water.g+.08*streak);
-diffuseColor.rgb=mix(water*.66,vec3(.35,.46,.5),foam*.91);`,
+foam*=smoothstep(.018,.225,water.g+.115*streak);
+float lip=smoothstep(.56,1.37,vCrest+.31*churn);
+vec3 swellColor=mix(vec3(.006,.013,.019),vec3(.026,.081,.088),lip);
+diffuseColor.rgb=mix(swellColor+water*.42,vec3(.33,.43,.47)*(.46+water.g+.36*churn),foam);`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        `float roughnessFactor=mix(.55,.78,foam);`,
+        `float roughnessFactor=mix(.31,.7,foam);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -270,7 +289,9 @@ diffuseColor.rgb=mix(water*.66,vec3(.35,.46,.5),foam*.91);`,
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-totalEmissiveRadiance+=diffuseColor.rgb*.64+flash*vec3(.05,.07,.1)*(.3+foam);`,
+float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
+totalEmissiveRadiance+=diffuseColor.rgb*.65+flash*vec3(.05,.07,.1)*(.3+foam)
+ +vec3(.043,.064,.078)*grazing*(1.-foam);`,
       );
   };
   return m;
@@ -327,7 +348,7 @@ float ang=atan(rel.y,rel.x);ang+=ang<0.?6.2831853:0.;
 float along=ang*coast.z;
 // breaches let the sea pour further inland
 float gap=0.;
-for(int i=0;i<4;i++)gap=max(gap,smoothstep(.006,0.,max(gaps[i].x-ang,ang-gaps[i].y)));
+for(int i=0;i<4;i++)gap=max(gap,1.-smoothstep(0.,.006,max(gaps[i].x-ang,ang-gaps[i].y)));
 // swash: sheets advance and drain on a slow beat, staggered along the wall
 float beat=.5+.5*sin(time*.85+along*.06+sin(along*.13)*2.);
 float reach=1.9+gap*3.1+beat*(2.5+gap*1.6)+fbm4(vec2(along*.15,time*.2))*2.5;
@@ -336,10 +357,15 @@ float sheet=1.-smoothstep(reach-1.8,reach,edge);
 vec2 fp=vec2(along*.9,inl*1.4-time*1.6*(.4+beat));
 vec2 drift=vec2(inl-time*.35,along*.77)+.6*vec2(fbm4(fp),fbm4(fp+3.));
 vec3 froth=texture2D(whitecaps,drift*.106).rgb;
-float lace=smoothstep(.054,.49,froth.g);
+float plume=gap*(1.-smoothstep(.1,4.6,inl))*(.64+.36*beat);
+froth+=texture2D(whitecaps,drift*.247+vec2(-time*.17,.1)).rgb*plume;
+float lace=smoothstep(.028,.40,froth.g);
 lace=max(lace,(1.-smoothstep(0.,.58,abs(edge-reach+.7)))*min(1.,froth.g*3.));
-diffuseColor.rgb=mix(froth,vec3(.49,.6,.61),lace*.76);
-diffuseColor.a=sheet*(.28+.54*lace);
+float bore=1.-smoothstep(.0,.58,abs(edge-reach+1.1));
+lace=max(lace,bore*smoothstep(.01,.26,froth.g+.08*beat));
+lace=max(lace,plume*(.16+.6*froth.g));
+diffuseColor.rgb=mix(froth+vec3(.013,.026,.031),vec3(.49,.6,.61),lace*.74);
+diffuseColor.a=sheet*(.38+.56*lace);
 float laceR=lace;`,
       )
       .replace(
@@ -357,6 +383,67 @@ float laceR=lace;`,
   return mesh;
 }
 
+// Trickles run over the coping and down to the wash. Reuse the wall profile
+// and exactly its unbroken spans, so no curtain hangs over an open breach.
+function overflow(U, spans) {
+  const pieces = [];
+  for (const [start, end] of spans) {
+    const lo = Math.max(start, Math.PI - 0.12),
+      hi = Math.min(end, Math.PI + 0.12);
+    if (hi <= lo) continue;
+    const g = sweep(
+      [
+        [0.045, 0.01],
+        [0.018, WALL_TOP - 0.075],
+        [-0.039, WALL_TOP + 0.012],
+        [-0.68, WALL_TOP + 0.012],
+      ],
+      lo,
+      hi,
+      RINGS.wall,
+      Math.ceil((hi - lo) * 720),
+    );
+    pieces.push(g);
+  }
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      time: U.time,
+      whitecaps: U.whitecaps,
+      flash: U.flash,
+      surge: U.surge,
+    },
+    vertexShader: `
+      varying vec2 flow;
+      void main(){
+        flow=uv*4.;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `
+      uniform sampler2D whitecaps;
+      uniform float time,flash,surge;
+      varying vec2 flow;
+      ${NOISE_GLSL}
+      void main(){
+        float x=flow.x;
+        float band=vnoise(vec2(x*.42,time*.49));
+        float streak=vnoise(vec2(x*12.,flow.y*1.9+time*2.6));
+        vec3 tex=texture2D(whitecaps,vec2(x*.39,flow.y*.23+time*.55)).rgb;
+        float cascade=smoothstep(.6,.91,band+.28*surge+streak*.14);
+        float toe=1.-smoothstep(.0,.21,flow.y);
+        float a=(.03+.42*cascade+.24*toe)*(1.-smoothstep(.66,1.34,flow.y));
+        vec3 col=mix(vec3(.064,.093,.11),vec3(.49,.68,.71),tex.g*.75+streak*.31+toe*.28);
+        gl_FragColor=vec4(col+flash*.14,a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const sheet = new T.Mesh(mergeGeometries(pieces), mat);
+  sheet.renderOrder = 2;
+  return sheet;
+}
+
 function windowMaterial() {
   return new T.ShaderMaterial({
     fog: true,
@@ -367,7 +454,7 @@ varying vec3 vFace;varying vec3 vN;varying vec4 vInfo;
 #include <fog_pars_vertex>
 void main(){
  vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
- vFace=(position+vec3(0.,.5,0.))*sc;vN=normal;vInfo=info;
+ vFace=position*sc;vN=normal;vInfo=info;
  vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(position,1.);
  gl_Position=projectionMatrix*mvPosition;
  #include <fog_vertex>
@@ -378,19 +465,31 @@ varying vec3 vFace;varying vec3 vN;varying vec4 vInfo;
 #include <fog_pars_fragment>
 void main(){
  vec3 col=vec3(.013,.02,.023)*(1.+vInfo.y*.6);
- if(abs(vN.y)<.5){
+ if(abs(vN.y)<.5 && vInfo.w<.5){
   vec2 f=abs(vN.x)>.5?vec2(vFace.z,vFace.y):vec2(vFace.x,vFace.y);
   vec2 t=f/vec2(24.,26.)+floor(vec2(vInfo.z*.17,vInfo.z*.63))/8.;
  vec3 base=texture2D(facade,t).rgb;
  float light=smoothstep(.033,.21,base.r-base.b);
- col=base*(.53+.41*vInfo.y)*(.71+.29*abs(vN.x))+light*vec3(.7,.36,.14);
- col+=vec3(.012,.009,.006)*(1.-smoothstep(0.,9.,f.y));
+ // Broken strips of lit flats and concrete balcony slabs, scaled in metres.
+ vec2 apartment=floor(f/vec2(3.25,3.1));
+ float occupied=fract(sin(dot(apartment+vInfo.z,vec2(15.34,37.12)))*241.59);
+ float balcony=1.-smoothstep(.02,.063+fwidth(f.y)*.19,abs(fract(f.y/3.1)-.11));
+ col=base*(.48+.36*vInfo.y)*(.56+.44*abs(vN.x));
+ col+=light*mix(vec3(.63,.34,.15),vec3(.39,.46,.5),step(.66,occupied))*(.5+occupied);
+ col*=1.-.33*balcony;
+ col+=vec3(.046,.032,.018)*(1.-smoothstep(0.,9.,f.y));
  }
+ if(vInfo.w>1.5)col=vec3(.84,.06,.027);
  col+=flash*vec3(.02,.025,.035);
+ // Let distant windows fade into the same mist as the horizon instead of
+ // turning the entire back row into a flat, opaque silhouette.
+ #ifdef FOG_EXP2
+   float haze=1.-exp(-.78*fogDensity*fogDensity*vFogDepth*vFogDepth);
+   col=mix(col,fogColor,haze*.84);
+ #endif
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
- #include <fog_fragment>
 }`,
   });
 }
@@ -460,8 +559,9 @@ function glowTexture() {
   const x = c.getContext("2d");
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.15, "rgba(255,255,255,.55)");
-  g.addColorStop(0.45, "rgba(255,255,255,.12)");
+  g.addColorStop(0.085, "rgba(255,255,255,.27)");
+  g.addColorStop(0.22, "rgba(255,255,255,.074)");
+  g.addColorStop(0.48, "rgba(255,255,255,.017)");
   g.addColorStop(1, "rgba(255,255,255,0)");
   x.fillStyle = g;
   x.fillRect(0, 0, 64, 64);
@@ -534,6 +634,7 @@ export function createEnvironment({ origin, maps }) {
     normalMap: C.normalMap,
     roughness: 1,
     color: 0xeee1cf,
+    normalScale: new T.Vector2(0.58, 0.58),
   });
   const kerb = new T.Mesh(
     sweep(
@@ -586,7 +687,9 @@ export function createEnvironment({ origin, maps }) {
   );
   let from = ARC.from;
   const pieces = [];
+  const spans = [];
   for (const [g0, g1] of gaps) {
+    spans.push([from, g0]);
     pieces.push(
       sweep(
         parapet,
@@ -599,6 +702,7 @@ export function createEnvironment({ origin, maps }) {
     pieces.push(sweep(breach, g0, g1, RINGS.wall, 6));
     from = g1;
   }
+  spans.push([from, ARC.to]);
   pieces.push(
     sweep(parapet, from, ARC.to, RINGS.wall, Math.round((ARC.to - from) * 700)),
   );
@@ -606,17 +710,30 @@ export function createEnvironment({ origin, maps }) {
   wall.castShadow = wall.receiveShadow = true;
   group.add(wall);
   // Broken parapet blocks tipped into each breach.
-  const brokenGeo = new T.BoxGeometry(1, 1, 1);
+  const brokenGeo = new T.DodecahedronGeometry(0.71);
+  // Flatten the slabs but leave their chipped ends and corners exposed.
+  const fragment = brokenGeo.attributes.position;
+  for (let i = 0; i < fragment.count; i++) {
+    fragment.setXYZ(
+      i,
+      T.MathUtils.clamp(fragment.getX(i), -0.52, 0.52),
+      T.MathUtils.clamp(fragment.getY(i), -0.32, 0.32),
+      T.MathUtils.clamp(fragment.getZ(i), -0.56, 0.56),
+    );
+  }
+  brokenGeo.computeVertexNormals();
   const broken = new T.InstancedMesh(brokenGeo, concrete, gaps.length * 3);
   gaps.forEach(([g0, g1], i) => {
     for (let k = 0; k < 3; k++) {
       const a = g0 + ((g1 - g0) * (k + 0.5)) / 3;
-      const p = polar(RINGS.wall - 0.4 + (k % 2) * 0.6, a);
-      q.setFromEuler(e.set(0.35 * (k - 1), -a + 0.4 * (k - 1), 0.5 - 0.3 * k));
+      const p = polar(RINGS.wall - 0.17 + (k % 2) * 0.61, a);
+      q.setFromEuler(
+        e.set(0.47 * (1 - k), -a + 0.53 * (k - 1), 0.34 - 0.22 * k),
+      );
       m.compose(
-        v.set(p.x, 0.05 + 0.1 * k, p.z),
+        v.set(p.x, k === 1 ? -0.09 : 0.08, p.z),
         q,
-        s.set(0.75, WALL_TOP + 0.1, 1.3 + 0.3 * k),
+        s.set(0.97, WALL_TOP, 1.18 + 0.15 * k),
       );
       broken.setMatrixAt(i * 3 + k, m);
     }
@@ -625,7 +742,7 @@ export function createEnvironment({ origin, maps }) {
   group.add(broken);
 
   // Sheet of sea water surging through the breaches and over the promenade.
-  group.add(floodSheet(U, gaps));
+  group.add(floodSheet(U, gaps), overflow(U, spans));
 
   // Tetrapods.
   const tp = tetrapods();
@@ -674,11 +791,11 @@ export function createEnvironment({ origin, maps }) {
     L.length,
   );
   const heads = new T.InstancedMesh(
-    new T.BoxGeometry(0.9, 0.22, 0.42),
+    new T.BoxGeometry(0.65, 0.14, 0.36),
     new T.MeshStandardMaterial({
       color: 0x111111,
       emissive: SODIUM,
-      emissiveIntensity: 26,
+      emissiveIntensity: 14,
     }),
     L.length,
   );
@@ -701,8 +818,8 @@ export function createEnvironment({ origin, maps }) {
     new T.BufferGeometry().setFromPoints(headPos),
     new T.PointsMaterial({
       map: glowTexture(),
-      color: new T.Color(1.0, 0.55, 0.22).multiplyScalar(2.2),
-      size: 9.6,
+      color: new T.Color(1.0, 0.51, 0.19).multiplyScalar(1.55),
+      size: 14.8,
       sizeAttenuation: true,
       transparent: true,
       depthWrite: false,
@@ -710,6 +827,22 @@ export function createEnvironment({ origin, maps }) {
     }),
   );
   group.add(glow);
+  // The same soft falloff as the street lamps, in cold electric blue. Depth
+  // testing lets the titan's fingers mask the glow as his hands close.
+  const chargeGlow = new T.SpriteMaterial({
+    map: glow.material.map,
+    color: new T.Color(1.1, 2.8, 5.2),
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+  const handLights = Array.from({ length: 2 }, () => {
+    const halo = new T.Sprite(chargeGlow);
+    halo.scale.setScalar(9.7);
+    halo.renderOrder = 5;
+    group.add(halo);
+    return halo;
+  });
   // Rain-lit cones under the near lamps.
   const coneGeo = new T.ConeGeometry(4.2, 8.4, 24, 1, true);
   coneGeo.translate(0, -4.2, 0);
@@ -741,16 +874,16 @@ void main(){float edge=pow(abs(dot(vN,vV)),1.1);gl_FragColor=vec4(vec3(1.,.55,.2
   });
 
   // City along the crescent.
-  const B = buildings();
+  const B = skyline();
   const box = new T.BoxGeometry(1, 1, 1);
   box.translate(0, 0.5, 0);
   const city = new T.InstancedMesh(box, windowMaterial(), B.length);
   const info = new Float32Array(B.length * 4);
   B.forEach((b, i) => {
     q.setFromAxisAngle(new T.Vector3(0, 1, 0), -b.a);
-    m.compose(v.set(b.x, -0.12, b.z), q, s.set(b.d, b.h, b.w));
+    m.compose(v.set(b.x, b.y - 0.12, b.z), q, s.set(b.d, b.h, b.w));
     city.setMatrixAt(i, m);
-    info.set([b.lit, b.hue, b.seed, 0], i * 4);
+    info.set([b.lit, b.hue, b.seed, b.kind], i * 4);
   });
   city.geometry = box.clone();
   city.geometry.setAttribute("info", new T.InstancedBufferAttribute(info, 4));
@@ -795,7 +928,7 @@ void main(){
  vec2 uv=vUv.xy/vUv.w+vec2(rip*.006,rip*.012);
  vec3 r=texture2D(tDiffuse,uv).rgb;
  float fres=.25+.75*pow(1.-clamp(v.y/d,0.,1.),3.);
- gl_FragColor=vec4(r*.53,w*fres*.75*(1.-smoothstep(40.,60.,d)));
+ gl_FragColor=vec4(r*.72,w*fres*.83*(1.-smoothstep(40.,60.,d)));
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }`,
@@ -809,13 +942,27 @@ void main(){
   group.add(puddles);
   // Sprites and additive volumes don't survive the low-res mirror pass (point
   // sizes are in screen pixels); hide them while the reflection renders.
-  const noMirror = [glow, ...cones, createBreakers(group, maps, U)];
+  const noMirror = [
+    glow,
+    ...handLights,
+    ...cones,
+    createBreakers(group, maps, U),
+  ];
   const mirror = puddles.onBeforeRender;
-  puddles.onBeforeRender = function (...args) {
+  puddles.onBeforeRender = function (renderer, scene, main, ...args) {
     const was = noMirror.map((o) => o.visible);
     for (const o of noMirror) o.visible = false;
-    mirror.apply(this, args);
-    noMirror.forEach((o, i) => (o.visible = was[i]));
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = function (r, s, cam, ...rest) {
+      before.call(this, r, s, cam, ...rest);
+      clipHorizontalReflection(puddles, puddles.position.y, cam, main);
+    };
+    try {
+      mirror.call(this, renderer, scene, main, ...args);
+    } finally {
+      scene.onBeforeRender = before;
+      noMirror.forEach((o, i) => (o.visible = was[i]));
+    }
   };
 
   // Ambient for a storm night: cold sky fill, a whisper of sodium bounce.
@@ -829,6 +976,7 @@ void main(){
     sky,
     hemi,
     lampLights: lights,
+    handLights,
     puddles,
     noMirror,
     update(dt, t) {

@@ -1,10 +1,44 @@
 // HDR -> display composite: ambient occlusion, aerial perspective (height fog
-// with sun-direction inscattering), bloom, exposure / white balance, ACES
+// with sun-direction inscattering, long-range scattering and screen-space sun
+// shafts in the city), bloom, exposure / white balance, ACES
 // tone mapping and a parametric colour grade. Writes sRGB-encoded colour with
 // luma in alpha for the anti-aliasing pass. Each block corresponds to a UE
 // post-process volume setting (see post/grades.js).
 import * as T from "three";
 import { depthDefines, fullscreen, VIEW_POS_GLSL } from "./pass.js";
+import { aerial } from "../aerial.js";
+
+const SHAFT_STEPS = 10;
+
+/**
+ * Pure: screen position of the sun and how strongly to draw shafts.
+ * @param {T.Vector3} sunDir world direction towards the sun (unit)
+ * @param {T.Matrix4} camWorld camera matrixWorld
+ * @param {T.Matrix4} proj camera projection matrix
+ * @returns {{ uv: T.Vector2, facing: number }} facing 0 = sun behind/aside
+ */
+export function sunScreen(
+  sunDir,
+  camWorld,
+  proj,
+  out = { uv: new T.Vector2(), facing: 0 },
+) {
+  const e = camWorld.elements;
+  // world -> view rotation is the transpose of the camera's rotation.
+  const x = e[0] * sunDir.x + e[1] * sunDir.y + e[2] * sunDir.z,
+    y = e[4] * sunDir.x + e[5] * sunDir.y + e[6] * sunDir.z,
+    z = e[8] * sunDir.x + e[9] * sunDir.y + e[10] * sunDir.z;
+  const len = Math.hypot(x, y, z) || 1;
+  const fwd = -z / len;
+  out.facing = T.MathUtils.smoothstep(fwd, 0.15, 0.6);
+  if (fwd <= 1e-3) return (out.uv.set(0.5, 2), out);
+  const p = proj.elements;
+  const cx = p[0] * x + p[4] * y + p[8] * z,
+    cy = p[1] * x + p[5] * y + p[9] * z,
+    w = p[3] * x + p[7] * y + p[11] * z;
+  out.uv.set(cx / w / 2 + 0.5, cy / w / 2 + 0.5);
+  return out;
+}
 
 export function createComposite(renderer) {
   const u = {
@@ -22,6 +56,9 @@ export function createComposite(renderer) {
     hazeSun: { value: new T.Vector3(1, 0.7, 0.4) },
     haze: { value: new T.Vector4(0.003, 0.03, 20, 6) }, // density, falloff, start, sunPower
     hazeOpacity: { value: 0.85 },
+    sunUv: { value: new T.Vector2(0.5, 2) },
+    shafts: { value: 0 }, // 0 disables the shaft march entirely
+    aerialDepth: { value: 0 },
     bloomMix: { value: 0.05 },
     bloomLevels: { value: 6 },
     exposure: { value: 1 },
@@ -41,11 +78,11 @@ export function createComposite(renderer) {
     u,
     `${VIEW_POS_GLSL}
 uniform sampler2D source,depth,ao,bloom;
-uniform vec2 aoPixel;
+uniform vec2 aoPixel,sunUv;
 uniform mat4 camWorld;
 uniform vec3 sunDir,hazeColor,hazeSun,wb,lift,gamma,gain,shadowTint,highlightTint;
 uniform vec4 haze;
-uniform float debugView,camY,hazeOpacity,bloomMix,bloomLevels,exposure,contrast,saturation,aoStrength,vignette,aspect;
+uniform float shafts,aerialDepth,debugView,camY,hazeOpacity,bloomMix,bloomLevels,exposure,contrast,saturation,aoStrength,vignette,aspect;
 
 // Bilateral upsample of the half-res AO (r) using its stored distance (g).
 float occlusion(vec2 uv,float z){
@@ -59,6 +96,20 @@ float occlusion(vec2 uv,float z){
     sum+=s.r*w;wsum+=w;
   }
   return sum/wsum;
+}
+// Fraction of open sky along the screen ray towards the sun: buildings and
+// trees between the pixel and the sun cut it into shafts. Off-screen samples
+// clamp to the border, which is sky above the skyline in street views.
+float sunOpen(vec2 uv){
+  vec2 to=sunUv-uv;
+  float l=length(to*vec2(aspect,1.));
+  vec2 st=to*(min(l,.5)/max(l,1e-4))/float(STEPS);
+  float j=ign(gl_FragCoord.xy),open=0.;
+  for(int i=0;i<STEPS;i++){
+    vec2 s=clamp(uv+st*(float(i)+j),0.,1.);
+    open+=step(nearness(texture2D(depth,s).r),1e-5);
+  }
+  return open/float(STEPS);
 }
 // three.js ACESFilmicToneMapping (Hill's RRT+ODT fit), identical look.
 vec3 RRTAndODTFit(vec3 v){vec3 a=v*(v+.0245786)-.000090537;vec3 b=v*(.983729*v+.4329510)+.238081;return a/b;}
@@ -93,8 +144,25 @@ void main(){
   float density=haze.x*exp(-haze.y*max(camY,0.));
   float amount=(1.-exp(-density*max(dist-haze.z,0.)*line))*hazeOpacity*(sky?.7:1.);
   float mu=max(dot(dir,sunDir),0.);
-  vec3 fogCol=hazeColor+hazeSun*(.55*pow(mu,haze.w)+.9*pow(mu,haze.w*6.));
+  float glow=pow(mu,haze.w);
+  // Sun shafts: air lit through gaps glows, air in a building's shadow
+  // doesn't. Only towards the sun, and only for the air in front of the pixel.
+  float open=1.,shaft=0.;
+  if(shafts>0.&&glow>.02){
+    open=sunOpen(v);
+    float air=sky?1.:1.-exp(-dist*.012);
+    shaft=shafts*air*glow;
+  }
+  vec3 fogCol=hazeColor+hazeSun*(.55*glow+.9*pow(mu,haze.w*6.))*mix(1.,open,.6*min(shafts,1.));
   c=mix(c,fogCol,amount);
+  c+=hazeSun*shaft*open*.32;
+  // Long-range scattering: distant facades lose saturation and contrast to
+  // the haze so streets read in depth (city only).
+  if(aerialDepth>0.&&!sky){
+    float far=aerialDepth*(1.-exp(-max(dist-60.,0.)*.004));
+    vec3 veil=mix(vec3(luma(c)),c,.55);
+    c=mix(c,mix(veil,fogCol,.35),far*.6);
+  }
   // Bloom: energy-conserving mix of the blurred chain.
   c=mix(c,texture2D(bloom,v).rgb/bloomLevels,bloomMix);
   // Exposure and white balance in scene-linear, then the filmic curve.
@@ -116,7 +184,20 @@ void main(){
   g=clamp(g,0.,1.);
   gl_FragColor=vec4(g,sqrt(luma(g)));
 }`,
-    { defines: depthDefines(renderer) },
+    { defines: { ...depthDefines(renderer), STEPS: SHAFT_STEPS } },
   );
-  return { uniforms: u, render: (renderer) => pass.render(renderer) };
+  const proj = new T.Matrix4(),
+    sun = { uv: u.sunUv.value, facing: 0 };
+  function render(renderer) {
+    // City-only effects; arenas (aerial.city = 0) keep their own look.
+    const city = aerial.city;
+    if (city > 0) {
+      proj.copy(u.projInv.value).invert();
+      sunScreen(u.sunDir.value, u.camWorld.value, proj, sun);
+    } else sun.facing = 0;
+    u.shafts.value = city * aerial.shafts * sun.facing;
+    u.aerialDepth.value = city * aerial.depth;
+    pass.render(renderer);
+  }
+  return { uniforms: u, render };
 }

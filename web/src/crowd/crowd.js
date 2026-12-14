@@ -1,6 +1,13 @@
 import * as T from "three";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { ridingHelmet } from "../player/helmet.js";
+import { shadeFabric } from "../player/fabric.js";
+import {
+  createCrowdDetail,
+  distant,
+  distantFrames,
+  sharedPanels,
+} from "./detail.js";
 import { createFall } from "./fall.js";
 import {
   chooseFace,
@@ -122,7 +129,7 @@ const BODY_FRAGMENT =
 varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
 uniform float stand;uniform float skinRef;
 float bit(float m,float b){return mod(floor(m/b),2.);}
-vec3 skinTone(float t){return mix(vec3(.5,.27,.155),vec3(.13,.055,.028),t);}
+vec3 skinTone(float t){return mix(vec3(.437,.252,.17),vec3(.117,.054,.035),t);}
 vec3 weave(vec3 c,float kind,vec3 g,float seed){
  vec2 q=vec2(g.x+g.z*.6,g.y);
  if(kind>4.5){
@@ -513,6 +520,11 @@ export async function loadCrowd(id) {
       BODY_FRAGMENT +
       UNIFORM +
       s.fragmentShader.replace("#include <color_fragment>", BODY_COLOR);
+    shadeFabric(
+      s,
+      "vec2(garment.x + .62 * garment.z, garment.y) * 3. + vExtra.z",
+      "max(max(topW,legW),sleeve * vZone.y)",
+    );
   };
   mat.customProgramCacheKey = () => "crowd-body";
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
@@ -552,6 +564,7 @@ export async function loadCrowd(id) {
     s.fragmentShader =
       GARMENT_FRAGMENT +
       s.fragmentShader.replace("#include <color_fragment>", GARMENT_COLOR);
+    shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)");
   };
   gMat.customProgramCacheKey = () => "crowd-garment";
   const gDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
@@ -1145,6 +1158,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const batches = [];
   if (agents.some((a) => a.model === officer))
     models.push(policeModel(models[0]));
+  const updateDetail = await createCrowdDetail(commuters);
   const batchOf = models.map(() => []);
   for (const [
     model,
@@ -1152,11 +1166,12 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   ] of models.entries()) {
     const count = agents.filter((p) => p.model === model).length;
     if (!count) continue;
-    for (const pose of SHOWN) {
-      const mesh = new T.InstancedMesh(frames[pose], mat, count);
+    const farFrames = updateDetail && distantFrames(frames);
+    const batch = (pose, body, garment) => {
+      const mesh = new T.InstancedMesh(body, mat, count);
       // Allocate the morph texture before the first visibility pass reduces
       // mesh.count. A whole district can be offscreen on the first frame.
-      const keys = frames[pose].morphAttributes.position?.length;
+      const keys = body.morphAttributes.position?.length;
       if (keys)
         mesh.setMorphAt(0, { morphTargetInfluences: Array(keys).fill(0) });
       mesh.setColorAt(0, new T.Color());
@@ -1165,14 +1180,13 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       mesh.name = "Residents";
       mesh.count = 0;
       mesh.visible = false;
-      const attrs = instanced(frames[pose], count);
+      const attrs = instanced(body, count);
       // The garments share the body's per-instance data.
-      const cloth = new T.InstancedMesh(garments[pose], gMat, count);
+      const cloth = new T.InstancedMesh(garment, gMat, count);
       cloth.instanceMatrix = mesh.instanceMatrix;
       cloth.instanceColor = mesh.instanceColor;
       cloth.morphTexture = mesh.morphTexture;
-      for (const [k, a] of Object.entries(attrs))
-        garments[pose].setAttribute(k, a);
+      for (const [k, a] of Object.entries(attrs)) garment.setAttribute(k, a);
       mesh.customDepthMaterial = models[model].depth;
       cloth.customDepthMaterial = gDepth;
       cloth.frustumCulled = false;
@@ -1183,7 +1197,13 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       scene.add(mesh, cloth);
       const b = { mesh, cloth, pose, attrs, n: 0, keys: keys ?? 0 };
       batches.push(b);
-      batchOf[model][pose] = b;
+      return b;
+    };
+    for (const pose of SHOWN) {
+      const far =
+        farFrames && batch(pose, farFrames[pose], sharedPanels(garments[pose]));
+      const near = batch(pose, frames[pose], garments[pose]);
+      batchOf[model][pose] = { near, far };
     }
   }
   // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
@@ -1381,6 +1401,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   }
   function updateCrowd(dt, pos, camera, view, driving) {
     elapsed += dt;
+    updateDetail?.(camera);
     for (const [a, transition] of changing) {
       transition.elapsed += dt;
       const t = T.MathUtils.smoothstep(
@@ -1441,7 +1462,10 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         T.MathUtils.smoothstep(d, 78 ** 2, 104 ** 2),
         1 - T.MathUtils.smoothstep(lens, 0.14 ** 2, 0.63 ** 2),
       );
-      const b = fall?.batch ?? batchOf[a.model][a.pose];
+      const level = batchOf[a.model][a.pose];
+      a.distant = distant(lens, a.distant);
+      const b =
+        fall?.batch ?? (a.distant && level?.far ? level.far : level?.near);
       if (!b) continue;
       const i = fall ? 0 : b.n++;
       a.dt = dt;

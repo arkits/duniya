@@ -3,6 +3,7 @@
 // and the red shockwave band. All coordinates are arena-local.
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
+import { clipHorizontalReflection } from "../../render/reflection.js";
 import { HALL } from "./layout.js";
 
 const SLOTS = 24;
@@ -113,6 +114,13 @@ const shader = {
       float edge=abs(length(p-glow.xy)-1.05);
       if(torchLight>0.){
         col+=vec3(.3,.27,.245)*smoothstep(.16,.36,length(g))*exp(-edge*edge*1.8);
+        // The submerged sandstone picks up broken bands of light through
+        // the two crossing wave trains. The glancing reflection masks them.
+        vec2 q=p+n.xz*.54;
+        float caustic=sin(q.x*7.7+q.y*3.1+time*.83)+sin(q.y*9.2-time*1.1);
+        float focus=1.-smoothstep(.015,.20+fwidth(caustic),abs(caustic));
+        float pool=exp(-dot(p-glow.xy,p-glow.xy)*.077);
+        col+=vec3(.084,.036,.018)*focus*pool*(1.-fres)*(1.-smoothstep(9.,18.,dist));
       }else{
         float glint=smoothstep(.09,.32,length(g));
         col+=vec3(.39,.31,.69)*glint*exp(-edge*edge*.42)*glow.w;
@@ -157,31 +165,8 @@ export function createWater(renderer, basin = HALL) {
   let slot = 0;
   return {
     mesh: water,
-    // Reflector writes a conventional OpenGL near plane. For reversed Z
-    // the near plane maps to w and the far corner to zero. Reconstruct the
-    // scaled plane from its view-space equation before the reflection draw.
     clipReflection(cam, main) {
-      if (!main.reversedDepth || cam !== water.getReflectionCamera(main))
-        return;
-      const plane = new T.Plane(
-        new T.Vector3(0, 1, 0),
-        -basin.water,
-      ).applyMatrix4(cam.matrixWorldInverse);
-      const { x, y, z } = plane.normal,
-        w = plane.constant;
-      const p = cam.projectionMatrix.elements,
-        source = main.projectionMatrix.elements;
-      const scale =
-        1 /
-        ((x * (Math.sign(x) + p[8])) / p[0] +
-          (y * (Math.sign(y) + p[9])) / p[5] -
-          z +
-          (w * source[10]) / source[14]);
-      p[2] = -x * scale;
-      p[6] = -y * scale;
-      p[10] = -1 - z * scale;
-      p[14] = -w * scale;
-      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      clipHorizontalReflection(water, basin.water, cam, main);
     },
     /** Start a ripple ring at arena-local (x, z). */
     ripple(x, z, strength, time) {

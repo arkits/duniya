@@ -1,0 +1,180 @@
+// Temporal anti-aliasing on the display-referred image. The scene, AO and
+// composite render with a sub-pixel Halton jitter (taa-state.js); this pass
+// reprojects last frame's resolved image through the depth buffer and the
+// previous camera, rejects stale history and blends. UE: r.AntiAliasingMethod
+// = TemporalAA, with r.TemporalAA.Upsampling off.
+//
+// Per pixel:
+// - Depth dilation: reproject with the nearest depth of the 3x3 block so
+//   foreground silhouettes carry their own motion instead of the sky's.
+// - Two history candidates. A follows the camera (the static world); B stays
+//   on screen (things that move with the camera: the player, the car being
+//   driven, held weapons). History alpha stores each pixel's view depth, and
+//   whichever candidate agrees with the expected depth wins.
+// - Depth disagreement (disocclusion, other moving objects) lowers
+//   confidence: tighter colour clipping and a faster blend. A clip of the
+//   history to the current 3x3 colour distribution (variance box in YCoCg,
+//   bounded by min/max) catches what depth misses.
+// - The current frame is resampled with a jitter-aware Gaussian, so pixels
+//   that drop their history do not wobble with the jitter.
+// - Catmull-Rom history sampling (high quality) keeps motion sharp.
+import * as T from "three";
+import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
+import { createTemporalState } from "./taa-state.js";
+
+export const TAA_GLSL = `${VIEW_POS_GLSL}
+uniform sampler2D current,depth,history;
+uniform vec2 pixel,jitter;
+uniform mat4 camWorld,prevView,prevProj;
+uniform float historyValid;
+
+vec3 toYCoCg(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
+vec3 fromYCoCg(vec3 c){return vec3(c.x+c.y-c.z,c.x+c.z,c.x-c.y-c.z);}
+float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+
+// Pull h toward the box centre until it lies inside [lo, hi].
+vec3 clipBox(vec3 h,vec3 lo,vec3 hi){
+  vec3 c=.5*(hi+lo),e=.5*(hi-lo)+1e-4,d=h-c,a=abs(d/e);
+  float m=max(a.x,max(a.y,a.z));
+  return m>1.?c+d/m:h;
+}
+
+#ifdef BICUBIC
+// Five-tap Catmull-Rom (corner taps dropped), from bilinear fetches.
+vec3 historyAt(vec2 uv){
+  vec2 pos=uv/pixel,c=floor(pos-.5)+.5,f=pos-c;
+  vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+  vec2 w12=w1+w2,t0=(c-1.)*pixel,t3=(c+2.)*pixel,t12=(c+w2/w12)*pixel;
+  float a=w12.x*w0.y,b=w0.x*w12.y,m=w12.x*w12.y,r=w3.x*w12.y,s=w12.x*w3.y;
+  vec3 h=texture2D(history,vec2(t12.x,t0.y)).rgb*a+texture2D(history,vec2(t0.x,t12.y)).rgb*b
+    +texture2D(history,t12).rgb*m+texture2D(history,vec2(t3.x,t12.y)).rgb*r
+    +texture2D(history,vec2(t12.x,t3.y)).rgb*s;
+  return max(h/(a+b+m+r+s),0.);
+}
+#else
+vec3 historyAt(vec2 uv){return texture2D(history,uv).rgb;}
+#endif
+
+void main(){
+  // Current neighbourhood: colour moments, bounds, jitter-aware resample,
+  // nearest depth.
+  vec3 m1=vec3(0.),m2=vec3(0.),lo=vec3(1e4),hi=vec3(-1e4),cur=vec3(0.);
+  float wsum=0.,near=-1.;
+  vec2 best=v;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 o=vec2(float(i),float(j)),uv=v+o*pixel;
+    vec3 s=texture2D(current,uv).rgb,y=toYCoCg(s);
+    m1+=y;m2+=y*y;lo=min(lo,y);hi=max(hi,y);
+    // Texel o holds the unjittered image at o - jitter.
+    vec2 d=o-jitter;
+    float w=exp(-3.7*dot(d,d));
+    cur+=s*w;wsum+=w;
+    float n=nearness(texture2D(depth,uv).r);
+    if(n>near){near=n;best=uv;}
+  }
+  cur/=wsum;
+  vec3 vp=viewPosAt(best,fromNearness(near));
+  float z=-vp.z;
+  if(historyValid<.5){gl_FragColor=vec4(cur,z);return;}
+
+  // Candidate A: camera reprojection of the nearest surface.
+  vec4 wp=camWorld*vec4(vp,1.),pv=prevView*wp,pc=prevProj*pv;
+  vec2 puv=pc.xy/pc.w*.5+.5+(v-best);
+  float expectZ=-pv.z;
+  bool inside=pc.w>0.&&all(greaterThanEqual(puv,vec2(0.)))&&all(lessThanEqual(puv,vec2(1.)));
+  float eA=inside?abs(texture2D(history,puv).a-expectZ)/max(expectZ,1e-3):1e3;
+  // Candidate B: the same screen position.
+  vec4 hB=texture2D(history,v);
+  float eB=abs(hB.a-z)/max(z,1e-3);
+  // A wins unless it clearly fails: on a road seen from a moving car the
+  // depth under a fixed screen point barely changes, so B would also pass.
+  bool useB=eA>.03&&eB<eA*.5;
+  vec3 hist=useB?hB.rgb:historyAt(puv);
+  float err=useB?eB:eA;
+  float motion=useB?0.:length((puv-v)/pixel);
+
+  float conf=1.-smoothstep(.03,.15,err);
+  vec3 mu=m1/9.,sig=sqrt(max(m2/9.-mu*mu,0.));
+  float g=mix(.75,1.25,conf);
+  vec3 h=fromYCoCg(clipBox(toYCoCg(hist),max(lo,mu-g*sig),min(hi,mu+g*sig)));
+
+  // Blend weight of the current frame: low when still, higher in motion
+  // (resampling blur) and when the history is doubtful.
+  float alpha=mix(.08,.2,clamp(motion/6.,0.,1.));
+  // Motion across a nearly constant-depth plane (e.g. traffic and moving
+  // limbs) can pass both depth tests. Respond quickly to a colour change
+  // beyond local jitter noise, while retaining history on static wires.
+  float changed=abs(luma(cur)-luma(hist))-.65*sig.x;
+  alpha=mix(.78,alpha,conf);
+  alpha=max(alpha,.6*smoothstep(.035,.18,changed));
+  if(!useB&&!inside)alpha=1.;
+  // Luma weighting keeps bright specks from flickering through the blend.
+  float wc=alpha/(1.+luma(cur)),wh=(1.-alpha)/(1.+luma(h));
+  gl_FragColor=vec4((cur*wc+h*wh)/(wc+wh),z);
+}`;
+
+export function createTAA(renderer, { quality = "high", now } = {}) {
+  const history = [target(), target()];
+  const u = {
+    current: { value: null },
+    depth: { value: null },
+    history: { value: null },
+    pixel: { value: new T.Vector2() },
+    jitter: { value: new T.Vector2() },
+    projInv: { value: new T.Matrix4() },
+    camWorld: { value: new T.Matrix4() },
+    prevView: { value: new T.Matrix4() },
+    prevProj: { value: new T.Matrix4() },
+    historyValid: { value: 0 },
+  };
+  const pass = fullscreen(u, TAA_GLSL, {
+    defines: {
+      ...depthDefines(renderer),
+      ...(quality === "high" ? { BICUBIC: "" } : {}),
+    },
+  });
+  const state = createTemporalState(now ? { now } : {});
+  let index = 0;
+
+  return {
+    state,
+    get texture() {
+      return history[index].texture;
+    },
+    setSize(w, h) {
+      for (const t of history) t.setSize(w, h);
+      u.pixel.value.set(1 / w, 1 / h);
+      state.reset("resize");
+    },
+    /** Drop history next frame (teleport, scene switch, cutscene). */
+    reset(reason) {
+      state.reset(reason);
+    },
+    /** Jitter the camera; call before rendering the scene. */
+    begin(camera, w, h) {
+      return state.begin(camera, w, h);
+    },
+    /** Resolve into the next history target; returns its texture. */
+    resolve(currentTexture, depthTexture, camera) {
+      const read = history[index],
+        write = history[index ^ 1];
+      u.current.value = currentTexture;
+      u.depth.value = depthTexture;
+      u.history.value = read.texture;
+      u.jitter.value.copy(state.jitter);
+      u.projInv.value.copy(state.projInv);
+      u.camWorld.value.copy(camera.matrixWorld);
+      u.prevView.value.copy(state.prevView);
+      u.prevProj.value.copy(state.prevProj);
+      u.historyValid.value = state.historyValid ? 1 : 0;
+      renderer.setRenderTarget(write);
+      pass.render(renderer);
+      index ^= 1;
+      return write.texture;
+    },
+    /** Restore the camera's projection and remember this frame. */
+    end(camera) {
+      state.end(camera);
+    },
+  };
+}

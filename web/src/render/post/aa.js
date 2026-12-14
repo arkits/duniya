@@ -1,11 +1,24 @@
-// Post anti-aliasing on the display-referred image: FXAA (three's port of
-// Lottes' algorithm) with gentler sub-pixel blending so textures stay crisp.
-// Geometry edges are already multisampled in the HDR pass; this pass removes
-// the remaining shader / alpha-test / thin-wire crawl. UE equivalent:
-// r.AntiAliasingMethod (FXAA) on top of MSAA.
+// Anti-aliasing on the display-referred image. High quality uses temporal AA
+// (post/taa.js) on top of the multisampled HDR pass; low quality, or
+// ?aa=fxaa, uses FXAA: three's port of Lottes' algorithm with gentler
+// sub-pixel blending so textures stay crisp. UE: r.AntiAliasingMethod.
 import * as T from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
+
+export const AA_MODES = ["taa", "fxaa", "off"];
+
+/**
+ * "taa" | "fxaa" | "off" from an option, else ?aa= in the page URL, else the
+ * quality default (taa on high, fxaa on low).
+ */
+export function resolveAAMode(mode, quality = "high", search) {
+  if (AA_MODES.includes(mode)) return mode;
+  const q = search ?? globalThis.location?.search ?? "";
+  const m = /[?&]aa=(\w+)/.exec(q)?.[1];
+  if (AA_MODES.includes(m)) return m;
+  return quality === "high" ? "taa" : "fxaa";
+}
 
 export function createAA(renderer, { quality = "high" } = {}) {
   const material = new T.ShaderMaterial({

@@ -73,16 +73,16 @@ const FLAME = /* glsl */ `
 void main(){
   vec2 p = vUv;
   float t = time * (1.6 + fract(vSeed) * 0.8);
-  float n = fbm2(vec2(p.x * 3.2 + vSeed, p.y * 2.4 - t * 1.9));
-  float n2v = fbm2(vec2(p.x * 6.0 - vSeed, p.y * 5.0 - t * 3.1));
-  float w = 1.0 - abs(p.x - 0.5) * 2.0 * (1.0 + p.y * 1.8);
-  float shape = w - p.y * 0.85 + (n - 0.5) * 0.9 + (n2v - 0.5) * 0.35;
-  shape *= smoothstep(0.0, 0.12, p.y);
-  float a = clamp(shape * 2.4, 0.0, 1.0);
-  float fade = vLife < 0.0 ? 0.0 : (1.0 - vLife * vLife) * smoothstep(0.0, 0.08, vLife + 0.02);
-  vec3 col = mix(vec3(0.9, 0.12, 0.01), vec3(1.0, 0.45, 0.08), smoothstep(0.1, 0.7, a));
-  col = mix(col, vec3(1.0, 0.8, 0.45), smoothstep(0.85, 1.0, a));
-  gl_FragColor = vec4(col * a * fade * 0.9, 1.0);
+  float wind = fbm2(vec2(p.x * 2.1 + vSeed, p.y * 1.8 - t));
+  p.x += (wind-.52)*p.y*.85;
+  float curl = fbm2(vec2(p.x * 9.0 - vSeed,p.y*4.7-t*2.15));
+  float d = length(vec2((p.x-.5)*2.25,p.y*1.02));
+  float heat = 1.0-d + (curl-.55)*1.8 + (wind-.55)*.54;
+  float fade = (1.0-vLife*vLife) * (1.0-smoothstep(.74,1.,vUv.y))
+    * (1.0-smoothstep(.31,.5,abs(vUv.x-.5))) * smoothstep(0.0,.049,p.y);
+  vec3 col = mix(vec3(.91,.071,.009),vec3(1.7,.49,.058),smoothstep(.26,.74,heat));
+  col += vec3(.94,.65,.32) * smoothstep(.84,1.31,heat);
+  gl_FragColor = vec4(col * smoothstep(.09,.53,heat) * fade * .63,1.);
 }`;
 
 // Rolling fireball puff for the mace impact: hot core, orange body, ragged edge.
@@ -106,7 +106,7 @@ void main(){
   vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * (vUv - 0.5) + 0.5;
   float d = texture2D(puff, q).a;
   float fade = smoothstep(0.0, 0.25, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife));
-  gl_FragColor = vec4(tint, d * fade * 0.55);
+  gl_FragColor = vec4(tint, d * fade * 0.335);
 }`;
 
 export function createVFX(group, { fogColor }) {
@@ -146,11 +146,11 @@ void main(){
   float z = cam.z + (fract(s.z - cam.z / ${span.toFixed(1)}) - 0.5) * ${span.toFixed(1)};
   float speed = 13.0 + s.y * 4.0;
   float y = ${top.toFixed(1)} - mod(s.y * ${top.toFixed(1)} + time * speed, ${top.toFixed(1)});
-  vec3 p = vec3(x + 0.04 * y, y + tip * 0.55, z + 0.02 * y);
+  vec3 p = vec3(x + 0.083 * y, y + tip * (0.115 + .231 * s.x), z + 0.02 * y);
   // only under the open roof, inside the hall
   float inside = step(abs(x), open) * step(${HALL.minZ.toFixed(1)} + 1.0, z) * step(z, ${HALL.maxZ.toFixed(1)} - 1.0);
   float dist = length(p - cam);
-  vA = inside * (0.1 + 0.25 * tip) * smoothstep(${(span / 2).toFixed(1)}, 4.0, dist);
+  vA = inside * (0.04 + 0.123 * tip) * (1.0-smoothstep(4.0,${(span / 2).toFixed(1)}, dist)) * smoothstep(1.0,4.0,dist);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`,
     fragmentShader: /* glsl */ `
@@ -185,8 +185,8 @@ void main(){
   vPhase = fract(s.y * 7.0 + time * (1.6 + s.y));
   float inside = step(abs(x), open);
   vec4 mv = modelViewMatrix * vec4(x, 0.02, z, 1.0);
-  vA = inside * smoothstep(12.0, 3.0, -mv.z);
-  gl_PointSize = (1.0 + vPhase * 9.0) * 300.0 / max(1.0, -mv.z) * 0.06;
+  vA = inside * (1.0-smoothstep(3.0,12.0,-mv.z));
+  gl_PointSize = (1.0 + vPhase * 7.0) * 300.0 / max(1.0, -mv.z) * 0.035;
   gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: /* glsl */ `
@@ -195,7 +195,7 @@ void main(){
   vec2 c = gl_PointCoord - 0.5; c.y *= 2.6;
   float d = length(c) * 2.0;
   float ring = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.85, 1.0, d));
-  float a = ring * vA * (1.0 - vPhase) * 0.5;
+  float a = ring * vA * (1.0 - vPhase) * 0.245;
   if (a < 0.01) discard;
   gl_FragColor = vec4(0.85, 0.88, 0.92, a);
 }`,
@@ -205,7 +205,7 @@ void main(){
   root.add(splashes);
 
   // ---------------------------------------------------------------- fires
-  const FLAMES_PER_FIRE = 7,
+  const FLAMES_PER_FIRE = 11,
     FIRE_SLOTS = FIRES.length + 8;
   const flames = billboards(FIRE_SLOTS * FLAMES_PER_FIRE, FLAME, {
     blending: T.AdditiveBlending,
@@ -218,7 +218,7 @@ void main(){
     for (let k = 0; k < FLAMES_PER_FIRE; k++) {
       const i = slot * FLAMES_PER_FIRE + k;
       const a = (k / FLAMES_PER_FIRE) * Math.PI * 2 + slot;
-      const rr = k === 0 ? 0 : f.size * (0.35 + 0.35 * ((k * 0.618) % 1));
+      const rr = k === 0 ? 0 : f.size * (0.24 + 0.74 * ((k * 0.618) % 1));
       flames.offset.setXYZ(
         i,
         f.x + Math.cos(a) * rr,
@@ -227,7 +227,11 @@ void main(){
       );
       const s =
         f.size * (k === 0 ? 1.35 : 0.6 + 0.35 * Math.abs(Math.sin(k * 7.1)));
-      flames.size.setXY(i, s * 1.35, s * 1.75);
+      flames.size.setXY(
+        i,
+        s * 1.11,
+        s * (1.18 + 0.52 * Math.sin(k * 3.4 + slot)),
+      );
       flames.life.setX(i, 0.2);
     }
     flames.offset.needsUpdate =
@@ -244,7 +248,7 @@ void main(){
   let nextDynamic = FIRES.length;
 
   const fireLights = FIRES.filter((f) => f.light).map((f) => {
-    const l = new T.PointLight(0xff7a30, 18 * f.size, 9 + f.size * 6, 1.7);
+    const l = new T.PointLight(0xff7a30, 12 * f.size, 6 + f.size * 6, 1.7);
     l.position.set(f.x, 0.6 + f.size * 0.5, f.z);
     l.userData.base = l.intensity;
     root.add(l);
@@ -275,7 +279,7 @@ attribute float seed; uniform float time; varying float vA;
 void main(){
   float life = fract(seed * 13.7 + time * (0.12 + seed * 0.18));
   float fromFire = step(0.001, position.y);
-  float h = life * mix(9.0, 6.0 + position.y * 6.0, fromFire);
+  float h = life * mix(9.0, 2.0 + position.y * 4.0, fromFire);
   float spread = mix(1.5, 0.3 + position.y, fromFire) * (0.3 + life * 1.6);
   vec3 p = vec3(position.x, 0.0, position.z);
   p.x += sin(seed * 40.0 + time * 1.3 + life * 6.0) * spread + life * 1.2;
@@ -283,7 +287,7 @@ void main(){
   p.y = mix(1.5 + seed * 6.0 + h * 0.4, 0.2 + h, fromFire);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vA = (1.0 - life) * smoothstep(0.0, 0.08, life) * (0.6 + 0.4 * sin(time * 9.0 + seed * 50.0));
-  gl_PointSize = (1.0 + seed * 1.6) * 26.0 / max(0.6, -mv.z);
+  gl_PointSize = min(6., (1.0 + seed * 1.6) * 26.0 / max(0.6, -mv.z));
   gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: /* glsl */ `
@@ -339,6 +343,9 @@ void main(){
   smokeState.forEach((p) => {
     respawnSmoke(p);
     p.age = Math.random();
+    p.x += p.vx * p.age * p.dur;
+    p.y += p.rise * p.age * p.dur;
+    p.z += p.vz * p.age * p.dur;
   });
 
   // ---------------------------------------------------------------- impact pools

@@ -17,7 +17,7 @@ export const HALL = {
 };
 
 export const BOSS_START = { x: -0.6, z: -1.2 };
-export const SPAWN = { x: 0.6, z: 9.2, yaw: 0.02, pitch: -0.15 };
+export const SPAWN = { x: 0.6, z: 9.2, yaw: 0.35, pitch: -0.15 };
 
 /** z positions of the column / truss bays. */
 export function bays(hall = HALL) {
@@ -83,9 +83,10 @@ export const FALLEN_BEAMS = [
 
 // Small fires burning on the wet floor (radius scales the flames).
 export const FIRES = [
-  { x: 4.8, z: 4.4, size: 0.7, light: true },
+  { x: 2.23, z: 2.83, size: 0.69, light: true },
+  { x: -4.41, z: 1.32, size: 0.87, light: true },
   { x: 10.6, z: -3.5, size: 0.55, light: false },
-  { x: -7.5, z: -9, size: 0.85, light: true },
+  { x: -7.5, z: -9, size: 0.85, light: false },
   { x: 3, z: -24, size: 1.1, light: true },
   { x: -9, z: 12, size: 0.5, light: false },
   { x: 8.8, z: -28, size: 0.6, light: false },

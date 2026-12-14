@@ -98,8 +98,8 @@ export default {
     // Fire: torches, braziers and small shrine offerings.
     const fires = [
       ...hall.torches.map((p) => ({ ...p, size: 0.5 })),
-      ...hall.braziers.map((p) => ({ ...p, size: 0.85 })),
-      ...hall.shrineFires.map((p) => ({ ...p, size: 0.3 })),
+      ...hall.braziers.map((p) => ({ ...p, size: 1.08 })),
+      ...hall.shrineFires.map((p) => ({ ...p, size: 0.42 })),
     ];
     const flames = createFlames(fires, maps.fire);
     const embers = createEmbers([...hall.torches, ...hall.braziers], 12);
@@ -170,17 +170,17 @@ export default {
     const bounce = new T.PointLight(0xffefda, 33, 8);
     bounce.position.set(0.6, 3.7, 6.5);
     group.add(bounce, present, present.target, present2, present2.target);
-    const fill = new T.HemisphereLight(0xfff8ec, 0xb8927e, 0.98);
-    const rim = new T.DirectionalLight(0xffe7d7, 1.04);
+    const fill = new T.HemisphereLight(0xe9efff, 0xb56758, 0.81);
+    const rim = new T.DirectionalLight(0xffdfce, 1.22);
     rim.position.set(0, 6, -20);
     rim.target.position.set(0, 0, 0);
     group.add(key, key.target, fill, rim, rim.target);
 
-    const vaultLight = new T.PointLight(0xfff1d5, 75, 10);
+    const vaultLight = new T.PointLight(0xe6efff, 68, 10);
     vaultLight.position.set(0, 7.5, -9);
     group.add(vaultLight);
     const envMap = templeEnvironment(renderer);
-    const fog = new T.FogExp2(0x65554a, 0.03);
+    const fog = new T.FogExp2(0x642f32, 0.036);
     const hud = createHud(BOSS_NAME);
     const wielder = createWielder(createAxe(maps));
 
@@ -538,7 +538,7 @@ export default {
         halos.forEach(
           (sprite, i) =>
             (sprite.material.opacity =
-              0.118 + 0.023 * Math.sin(t * 9 + i * 1.6)),
+              0.145 + 0.035 * Math.sin(t * 9 + i * 1.6)),
         );
         flames.update(t);
         embers.update(t);

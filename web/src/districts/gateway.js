@@ -152,7 +152,7 @@ solidCircles.push([FLAG[0], FLAG[1], 0.35]);
 // ───────────────────────────── ground queries ──────────────────────────────
 /** Walkable ground height at (x, z); SEA where there is only water. */
 export function height(x, z) {
-  for (let i = PLINTH.length; i--; )
+  for (let i = PLINTH.length; i--;)
     if (inRect(PLINTH[i][0], x, z)) return PLINTH[i][1];
   const s = STEPS;
   if (x >= s.x0 && x <= s.x1 && z < s.z0 && z >= s.z0 - s.run * s.n) {
@@ -193,7 +193,11 @@ export function clear(x, z, r = 0.35) {
 }
 
 const yawTo = (x, z, tx, tz) => Math.atan2(-(tx - x), -(tz - z));
-export const SPAWN = { x: -93, z: -90, yaw: yawTo(-93, -90, -80, -160) - 0.023 };
+export const SPAWN = {
+  x: -93,
+  z: -90,
+  yaw: yawTo(-93, -90, -80, -160) - 0.023,
+};
 
 // Deterministic pedestrian anchors in the busy spots of the plaza.
 let seed = 1911;
@@ -222,8 +226,20 @@ export const PEOPLE = (() => {
   };
   const atGate = (x, z) => yawTo(x, z, GATE.x, GATE.z);
   // Small groups of visitors give the waterside and the cart a sense of scale.
-  for (const [x,z] of [[-96,-95.6],[-95.1,-96.8],[-94.8,-95.3],[-96.3,-101.2],[-95,-104],[-93,-108.3],[-92,-108.1],[-85.7,-96.1],[-85.7,-94.3],[-84.1,-101.2],[-82.6,-103.3]]) {
-    tryAdd(x,z,yawTo(x,z,x<-92?-98:-86,-99));
+  for (const [x, z] of [
+    [-96, -95.6],
+    [-95.1, -96.8],
+    [-94.8, -95.3],
+    [-96.3, -101.2],
+    [-95, -104],
+    [-93, -108.3],
+    [-92, -108.1],
+    [-85.7, -96.1],
+    [-85.7, -94.3],
+    [-84.1, -101.2],
+    [-82.6, -103.3],
+  ]) {
+    tryAdd(x, z, yawTo(x, z, x < -92 ? -98 : -86, -99));
   }
   cluster(-88, -128, 8, 8);
   cluster(-80, -141, 7, 9, atGate); // photographers in front of the arch
@@ -236,8 +252,10 @@ export const PEOPLE = (() => {
   cluster(-55, -200, 4, 3, (x, z) => yawTo(x, z, -80, z));
   for (let z = -165; z < -40; z += 9.7) tryAdd(-98.6, z + rnd() * 3, PI / 2);
   for (let x = -94; x < -20; x += 14) tryAdd(x + rnd() * 3, -25.2, PI);
-  for (let z = -205; z > -230; z -= 2.6) tryAdd(-80 + (z % 2 ? 1.6 : -1.6), z, rnd() * 6);
-  for (const [x, z] of CARTS) tryAdd(x + 1.7, z + 0.6, yawTo(x + 1.7, z + 0.6, x, z));
+  for (let z = -205; z > -230; z -= 2.6)
+    tryAdd(-80 + (z % 2 ? 1.6 : -1.6), z, rnd() * 6);
+  for (const [x, z] of CARTS)
+    tryAdd(x + 1.7, z + 0.6, yawTo(x + 1.7, z + 0.6, x, z));
   return out;
 })();
 
@@ -246,7 +264,17 @@ const _q = new T.Quaternion(),
   _e = new T.Euler(),
   _v = new T.Vector3(),
   _s = new T.Vector3();
-function M(x = 0, y = 0, z = 0, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
+function M(
+  x = 0,
+  y = 0,
+  z = 0,
+  ry = 0,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+  rx = 0,
+  rz = 0,
+) {
   return new T.Matrix4().compose(
     _v.set(x, y, z),
     _q.setFromEuler(_e.set(rx, ry, rz, "YXZ")),
@@ -277,8 +305,9 @@ function worldUV(g) {
     for (let k = 0; k < 3; k++) {
       const o = i + k * 3,
         j = (o / 3) * 2;
-      if (Math.abs(ny) > 0.72 || h < 1e-6) (uv[j] = p[o]), (uv[j + 1] = -p[o + 2]);
-      else (uv[j] = (p[o] * -nz + p[o + 2] * nx) / h), (uv[j + 1] = p[o + 1]);
+      if (Math.abs(ny) > 0.72 || h < 1e-6)
+        ((uv[j] = p[o]), (uv[j + 1] = -p[o + 2]));
+      else ((uv[j] = (p[o] * -nz + p[o + 2] * nx) / h), (uv[j + 1] = p[o + 1]));
     }
   }
 }
@@ -292,11 +321,15 @@ class Batch {
   add(geo, m, { world = this.world, color } = {}) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     for (const k of Object.keys(g.attributes))
-      if (!["position", "normal", "uv", "color"].includes(k)) g.deleteAttribute(k);
+      if (!["position", "normal", "uv", "color"].includes(k))
+        g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
     const count = g.attributes.position.count;
     if (!g.attributes.uv)
-      g.setAttribute("uv", new T.BufferAttribute(new Float32Array(count * 2), 2));
+      g.setAttribute(
+        "uv",
+        new T.BufferAttribute(new Float32Array(count * 2), 2),
+      );
     if (m) g.applyMatrix4(m);
     if (world) worldUV(g);
     if (this.colors) {
@@ -353,25 +386,41 @@ function archHalf(a, hs, cx, y) {
 }
 const toV2 = (pts) => pts.map(([x, y]) => new T.Vector2(x, y));
 function archFill(u0, a, hs, cx, y0) {
-  return new T.Shape(toV2([[u0 + a, y0], ...archPts(u0, a, hs, cx), [u0 - a, y0]]));
+  return new T.Shape(
+    toV2([[u0 + a, y0], ...archPts(u0, a, hs, cx), [u0 - a, y0]]),
+  );
 }
 function archRing(u0, a1, a2, hs, cx, y0) {
   const outer = archPts(u0, a2, hs, cx),
     inner = archPts(u0, a1, hs, cx).reverse();
   return new T.Shape(
-    toV2([[u0 + a2, y0], ...outer, [u0 - a2, y0], [u0 - a1, y0], ...inner, [u0 + a1, y0]]),
+    toV2([
+      [u0 + a2, y0],
+      ...outer,
+      [u0 - a2, y0],
+      [u0 - a1, y0],
+      ...inner,
+      [u0 + a1, y0],
+    ]),
   );
 }
 const extrude = (shape, depth, seg = 6) =>
-  new T.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: seg });
+  new T.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+    curveSegments: seg,
+  });
 
 // Tube following an arch (label moulding), with short drops below springing.
 function archTube(u0, a, hs, cx, w, r, drop = 0.5) {
-  const pts = archPts(u0, a, hs, cx, 14).map(([x, y]) => new T.Vector3(x, y, w));
+  const pts = archPts(u0, a, hs, cx, 14).map(
+    ([x, y]) => new T.Vector3(x, y, w),
+  );
   pts.unshift(new T.Vector3(u0 + a, hs - drop, w));
   pts.push(new T.Vector3(u0 - a, hs - drop, w));
   const path = new T.CurvePath();
-  for (let i = 1; i < pts.length; i++) path.add(new T.LineCurve3(pts[i - 1], pts[i]));
+  for (let i = 1; i < pts.length; i++)
+    path.add(new T.LineCurve3(pts[i - 1], pts[i]));
   return new T.TubeGeometry(path, pts.length * 2, r, 6, false);
 }
 
@@ -403,7 +452,8 @@ const finialProfile = [
 ];
 function scaleUV(g, su, sv) {
   const uv = g.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
   return g;
 }
 
@@ -515,25 +565,57 @@ function materials(tx) {
       S({
         map: rep(tx.ashlar, 1 / 4),
         bumpMap: rep(tx.bump, 1 / 4),
-        bumpScale: 1.6,
-        color: 0xe0c8a9,
+        bumpScale: 0.58,
+        color: 0xf2f1e9,
         roughness: 0.9,
       }),
     ),
-    trim: S({ map: rep(tx.ashlar, 1 / 4), bumpMap: rep(tx.bump, 1 / 4), bumpScale: 0.64, color: 0xe8d3b7, roughness: 0.85 }),
-    carve: S({ map: tx.frieze ?? null, color: 0xd8b491, roughness: 0.9 }),
+    trim: S({
+      map: rep(tx.ashlar, 1 / 4),
+      bumpMap: rep(tx.bump, 1 / 4),
+      bumpScale: 0.37,
+      color: 0xfffcf4,
+      roughness: 0.85,
+    }),
+    carve: S({
+      map: tx.frieze ?? null,
+      bumpMap: tx.frieze ?? null,
+      bumpScale: 0.11,
+      color: 0xf5ebd8,
+      roughness: 0.9,
+    }),
     jali: S({
-      map: tx.jali ?? null,
+      map: rep(tx.jali, 0.68),
+      bumpMap: rep(tx.jali, 0.68),
+      bumpScale: 0.065,
       alphaTest: 0.5,
       side: T.DoubleSide,
       color: 0xf2e4cf,
       roughness: 0.9,
     }),
     dark: S({ color: 0x1b1611, roughness: 1 }),
-    lobby: S({ color: 0x2a2018, emissive: 0x6b4520, emissiveIntensity: 0.45, roughness: 1 }),
-    basalt: antiTile(S({ map: rep(tx.basalt, 1 / 3), color: 0xe8e4dc, roughness: 0.92 })),
+    lobby: S({
+      color: 0x2a2018,
+      emissive: 0x6b4520,
+      emissiveIntensity: 0.45,
+      roughness: 1,
+    }),
+    basalt: antiTile(
+      S({ map: rep(tx.basalt, 1 / 3), color: 0xe8e4dc, roughness: 0.92 }),
+    ),
     wet: S({ map: rep(tx.basalt, 1 / 3), color: 0x6d7357, roughness: 0.55 }),
-    paving: antiTile(S({ map: rep(tx.paving, 1 / 3.4,1/5.1),bumpMap:rep(tx.paving,1/3.4,1/5.1),bumpScale:.075, color:0xc6cbd0, roughness: 0.79 }), 0.061, 0.78, 1.12),
+    paving: antiTile(
+      S({
+        map: rep(tx.paving, 1 / 3.4, 1 / 5.1),
+        bumpMap: rep(tx.paving, 1 / 3.4, 1 / 5.1),
+        bumpScale: 0.064,
+        color: 0xbfcdd9,
+        roughness: 0.79,
+      }),
+      0.061,
+      0.78,
+      1.12,
+    ),
     band: S({
       map: rep(tx.basalt, 1 / 3),
       color: 0xa8a39b,
@@ -556,7 +638,12 @@ function materials(tx) {
     gilt: S({ color: 0xc8a050, metalness: 0.75, roughness: 0.35 }),
     iron: S({ color: 0x23272a, metalness: 0.55, roughness: 0.5 }),
     steel: S({ color: 0x9da3a6, metalness: 0.6, roughness: 0.42 }),
-    glass: S({ color: 0xfff1d6, emissive: 0xffd49a, emissiveIntensity: 0.55, roughness: 0.3 }),
+    glass: S({
+      color: 0xfff1d6,
+      emissive: 0xffd49a,
+      emissiveIntensity: 0.55,
+      roughness: 0.3,
+    }),
     hull: S({ map: rep(tx.hull, 1 / 3, 1 / 3), roughness: 0.55 }),
     hullDark: S({ color: 0x1e2b3c, roughness: 0.6 }),
     blue: S({ color: 0x2c5f9c, roughness: 0.5 }),
@@ -571,24 +658,55 @@ function materials(tx) {
   };
   // The camera's local shadow map cannot cover the full 200 m promenade.
   // Derive architectural occlusion from portico depth and cornice overhang.
-  for (const key of ["stone","carve","trim","jali","paving","band","facade"]) {
+  for (const key of [
+    "stone",
+    "carve",
+    "trim",
+    "jali",
+    "paving",
+    "band",
+    "facade",
+  ]) {
     const mat = m[key];
     const compile = mat.onBeforeCompile;
     const cacheKey = mat.customProgramCacheKey();
-    mat.customProgramCacheKey = () => "harbour-ao-" + cacheKey;
+    mat.customProgramCacheKey = () => "harbour-ao-" + key + cacheKey;
     mat.onBeforeCompile = (s, renderer) => {
       compile.call(mat, s, renderer);
-      s.vertexShader = "varying vec3 masonryP;\n" + s.vertexShader.replace(
-        "#include <project_vertex>", `
+      s.vertexShader =
+        "varying vec3 masonryP;\n" +
+        s.vertexShader.replace(
+          "#include <project_vertex>",
+          `
           vec4 localPoint = vec4(transformed,1.);
           #ifdef USE_INSTANCING
             localPoint = instanceMatrix * localPoint;
           #endif
           masonryP = (modelMatrix*localPoint).xyz;
           #include <project_vertex>
-        `);
-      s.fragmentShader = "varying vec3 masonryP;\n" + GRIME + s.fragmentShader.replace(
-        "#include <color_fragment>", `#include <color_fragment>
+        `,
+        );
+      if (key === "paving") {
+        // Twelve courses per tile. Change the local weathering in broad
+        // patches, with dampness lingering longest in the porous joints.
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+          float row=floor(vMapUv.y*12.);
+          float slab=gHash(vec2(floor(vMapUv.x*5.+.5*mod(row,2.)),row));
+          float rain=gNoise(masonryP.xz*.27)+.35*gNoise(masonryP.xz*1.2);
+          float joint=1.-smoothstep(.027,.12,diffuseColor.g);
+          float wet=smoothstep(.77,1.11,rain+.14*joint);
+          diffuseColor.rgb *= mix(vec3(.84,.87,.91),vec3(1.12,1.08,1.02),slab)*(1.-.19*wet);
+          roughnessFactor=clamp(.72+.18*slab-.34*wet+.12*joint,.38,.97);`,
+        );
+      }
+      s.fragmentShader =
+        "varying vec3 masonryP;\n" +
+        GRIME +
+        s.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
         vec3 gp = abs(masonryP-vec3(-80., .59, -160.));
         float y = masonryP.y - .59;
         ${key === "paving" ? "" : "if (gp.x < 18. && gp.z < 11.5) diffuseColor.rgb *= grime(masonryP, y);"}
@@ -615,7 +733,8 @@ function materials(tx) {
           float stoneShadow = max(gp.x-15.5,gp.z-8.5);
           diffuseColor.rgb *= .36+.64*smoothstep(.0,4.,stoneShadow);
         }
-        `);
+        `,
+        );
     };
   }
   return m;
@@ -656,12 +775,16 @@ function buildGateway(B) {
           [-15, -7, 14.3],
           [-7, -4, 19.4],
         ]) {
-      const sh = new T.Shape(toV2([...archPts(0, 2, 5.0, -0.7), [-2, top], [2, top]]));
+      const sh = new T.Shape(
+        toV2([...archPts(0, 2, 5.0, -0.7), [-2, top], [2, top]]),
+      );
       B.stone.add(extrude(sh, x1 - x0), mul(base, M(x0, 0, 0, PI / 2)));
     }
   }
   {
-    const sh = new T.Shape(toV2([...archPts(0, 4, 8.2, -1.4), [-4, 19.4], [4, 19.4]]));
+    const sh = new T.Shape(
+      toV2([...archPts(0, 4, 8.2, -1.4), [-4, 19.4], [4, 19.4]]),
+    );
     B.stone.add(extrude(sh, 16), mul(base, M(0, 0, -8)));
     // Ribbed soffit: transverse ribs under the main vault.
     for (let z = -6; z <= 6; z += 3) {
@@ -679,31 +802,78 @@ function buildGateway(B) {
       ? [{ u: 0, a: 4, hs: 8.2, cx: -1.4, n: 3, y0: 0 }]
       : [{ u: 0, a: 2, hs: 5.0, cx: -0.7, n: 2, y0: 0 }];
     const niches = long
-      ? [-11, 11].map((u) => ({ u, a: 0.95, hs: 4, cx: -0.33, n: 2, y0: 0, blind: 1 }))
-      : [-5, 5].map((u) => ({ u, a: 0.62, hs: 3.4, cx: -0.21, n: 1, y0: 0, blind: 1 }));
+      ? [-11, 11].map((u) => ({
+          u,
+          a: 0.95,
+          hs: 4,
+          cx: -0.33,
+          n: 2,
+          y0: 0,
+          blind: 1,
+        }))
+      : [-5, 5].map((u) => ({
+          u,
+          a: 0.62,
+          hs: 3.4,
+          cx: -0.21,
+          n: 1,
+          y0: 0,
+          blind: 1,
+        }));
     const windows = long
       ? [
-          ...[-11, 11].map((u) => ({ u, a: 1.3, hs: 10, cx: -0.45, n: 2, y0: 7.0 })),
+          ...[-11, 11].map((u) => ({
+            u,
+            a: 1.3,
+            hs: 10,
+            cx: -0.45,
+            n: 2,
+            y0: 7.0,
+          })),
         ]
       : [
           { u: 0, a: 1.0, hs: 10.2, cx: -0.35, n: 2, y0: 9.2 },
-          ...[-5, 5].map((u) => ({ u, a: 0.45, hs: 9.4, cx: -0.16, n: 1, y0: 8.1 })),
+          ...[-5, 5].map((u) => ({
+            u,
+            a: 0.45,
+            hs: 9.4,
+            cx: -0.16,
+            n: 1,
+            y0: 8.1,
+          })),
         ];
     const notches = [...mains, ...niches].sort((p, q) => p.u - q.u);
     // Skin outline with notches for ground-level openings, holes for windows.
     const out = [[-W, 0]];
     for (const o of notches) {
       const A = o.a + o.n * T_ORDER;
-      out.push([o.u - A, 0], ...archPts(o.u, A, o.hs, o.cx).reverse(), [o.u + A, 0]);
+      out.push([o.u - A, 0], ...archPts(o.u, A, o.hs, o.cx).reverse(), [
+        o.u + A,
+        0,
+      ]);
     }
     out.push([W, 0]);
-    if (long) out.push([W, 14.3], [7, 14.3], [7, 19.4], [-7, 19.4], [-7, 14.3], [-W, 14.3]);
+    if (long)
+      out.push(
+        [W, 14.3],
+        [7, 14.3],
+        [7, 19.4],
+        [-7, 19.4],
+        [-7, 14.3],
+        [-W, 14.3],
+      );
     else out.push([W, 14.3], [-W, 14.3]);
     const skin = new T.Shape(toV2(out));
     for (const o of windows) {
       const A = o.a + o.n * T_ORDER;
       skin.holes.push(
-        new T.Path(toV2([[o.u + A, o.y0], ...archPts(o.u, A, o.hs, o.cx), [o.u - A, o.y0]])),
+        new T.Path(
+          toV2([
+            [o.u + A, o.y0],
+            ...archPts(o.u, A, o.hs, o.cx),
+            [o.u - A, o.y0],
+          ]),
+        ),
       );
     }
     B.stone.add(extrude(skin, SK, 8), F);
@@ -712,47 +882,132 @@ function buildGateway(B) {
     for (const o of [...notches, ...windows]) {
       for (let j = 0; j < o.n; j++) {
         const front = SK - 0.24 * (o.n - j);
-        const ring = archRing(o.u, o.a + j * T_ORDER, o.a + (j + 1) * T_ORDER, o.hs, o.cx, o.y0);
+        const ring = archRing(
+          o.u,
+          o.a + j * T_ORDER,
+          o.a + (j + 1) * T_ORDER,
+          o.hs,
+          o.cx,
+          o.y0,
+        );
         B.stone.add(extrude(ring, front), F);
-        B.trim.add(archTube(o.u, o.a + (j + 1) * T_ORDER, o.hs, o.cx, front, 0.055, 0), F);
+        B.trim.add(
+          archTube(o.u, o.a + (j + 1) * T_ORDER, o.hs, o.cx, front, 0.055, 0),
+          F,
+        );
       }
       const A = o.a + o.n * T_ORDER;
-      B.trim.add(archTube(o.u, A + 0.14, o.hs, o.cx, SK + 0.06, 0.11, o.y0 > 0 ? 0.6 : 0.9), F);
+      B.trim.add(
+        archTube(
+          o.u,
+          A + 0.14,
+          o.hs,
+          o.cx,
+          SK + 0.06,
+          0.11,
+          o.y0 > 0 ? 0.6 : 0.9,
+        ),
+        F,
+      );
       if (o.blind || o.y0 > 0) {
-        B.dark.add(new T.ShapeGeometry(archFill(o.u, o.a, o.hs, o.cx, o.y0)), mul(F, M(0, 0, 0.02)));
+        B.dark.add(
+          new T.ShapeGeometry(archFill(o.u, o.a, o.hs, o.cx, o.y0)),
+          mul(F, M(0, 0, 0.02)),
+        );
       }
       if (o.y0 > 0) {
-        B.jali.add(new T.ShapeGeometry(archFill(o.u, o.a, o.hs, o.cx, o.y0)), mul(F, M(0, 0, 0.3)), {
-          world: false,
-        });
-        B.trim.box(o.u - A - 0.15, o.u + A + 0.15, o.y0 - 0.16, o.y0, 0, SK + 0.18, F); // sill
+        B.jali.add(
+          new T.ShapeGeometry(archFill(o.u, o.a, o.hs, o.cx, o.y0)),
+          mul(F, M(0, 0, 0.3)),
+          {
+            world: false,
+          },
+        );
+        B.trim.box(
+          o.u - A - 0.15,
+          o.u + A + 0.15,
+          o.y0 - 0.16,
+          o.y0,
+          0,
+          SK + 0.18,
+          F,
+        ); // sill
+        // Projecting ribs divide the perforated screen into bays. Terminate
+        // the ribs against the pointed opening, including the short faces.
+        if (o.a > 0.7) {
+          for (const side of [-1, 1]) {
+            const x = o.a * 0.39,
+              u = o.u + side * x;
+            const top = o.hs + Math.sqrt((o.a - o.cx) ** 2 - (x - o.cx) ** 2);
+            B.trim.box(u - 0.048, u + 0.048, o.y0, top, 0.24, 0.45, F);
+          }
+          for (let y = o.y0 + 0.84; y <= o.hs + 0.4; y += 0.87) {
+            const span = archHalf(o.a, o.hs, o.cx, y);
+            B.trim.box(
+              o.u - span,
+              o.u + span,
+              y - 0.039,
+              y + 0.039,
+              0.25,
+              0.437,
+              F,
+            );
+          }
+        }
+      } else if (long && !o.blind) {
+        // A stepped band of individual projecting voussoirs picks up side
+        // light around the main opening. Leave thin mortar joints between.
+        const inner = archPts(o.u, A + 0.25, o.hs, o.cx, 18);
+        const outer = archPts(o.u, A + 0.54, o.hs, o.cx, 18);
+        for (let j = 1; j < inner.length; j++) {
+          const corners = toV2([
+            inner[j - 1],
+            inner[j],
+            outer[j],
+            outer[j - 1],
+          ]);
+          const centre = corners
+            .reduce((p, q) => p.add(q), new T.Vector2())
+            .multiplyScalar(0.25);
+          for (const corner of corners) corner.lerp(centre, 0.06);
+          const depth = j === 18 || j === 19 ? 0.21 : 0.115;
+          B.trim.add(
+            extrude(new T.Shape(corners), depth),
+            mul(F, M(0, 0, SK - 0.025)),
+          );
+        }
       }
     }
 
     // Sandstone lintels and projecting corbel capitals on the main arch.
     if (long) {
       for (let s of [-1, 1]) {
-        for (let x of [4.25,4.58,4.91]) {
-          const u = s*x, w = .24+(x-4.25);
-          B.trim.box(u-.14,u+.14,8.12,8.27,w-.19,w+.1,F);
-          B.trim.box(u-.17,u+.17,8.27,8.39,w-.16,w+.13,F);
-          B.trim.box(u-.20,u+.20,8.39,8.45,w-.12,w+.16,F);
+        for (let x of [4.25, 4.58, 4.91]) {
+          const u = s * x,
+            w = 0.24 + (x - 4.25);
+          B.trim.box(u - 0.14, u + 0.14, 8.12, 8.27, w - 0.19, w + 0.1, F);
+          B.trim.box(u - 0.17, u + 0.17, 8.27, 8.39, w - 0.16, w + 0.13, F);
+          B.trim.box(u - 0.2, u + 0.2, 8.39, 8.45, w - 0.12, w + 0.16, F);
         }
-        for (let y=0.92;y<6.21;y+=1.08) {
-          const u = s*8.31;
-          B.trim.box(u-.18,u+.18,y,y+.12,.78,.97,F);
+        for (let y = 0.92; y < 6.21; y += 1.08) {
+          const u = s * 8.31;
+          B.trim.box(u - 0.18, u + 0.18, y, y + 0.12, 0.78, 0.97, F);
         }
       }
       // Broad central inscription panel backed by a stone slab.
-      B.stone.box(-5.97,5.97,16.69,19.26,SK-.15,SK+.13,F);
-      for (const y of [16.69,19.26]) {
-        B.trim.box(-6.13,6.13,y-.09,y+.09,SK,SK+.29,F);
-        B.trim.box(-6.13,6.13,y-.17,y+.17,SK,SK+.21,F);
+      B.stone.box(-5.97, 5.97, 16.69, 19.26, SK - 0.15, SK + 0.13, F);
+      for (const y of [16.69, 19.26]) {
+        B.trim.box(-6.13, 6.13, y - 0.09, y + 0.09, SK, SK + 0.29, F);
+        B.trim.box(-6.13, 6.13, y - 0.17, y + 0.17, SK, SK + 0.21, F);
       }
-      for (const s of [-1,1]) {
-        const u = s*5.96;
-        B.trim.box(u-.12,u+.12,16.73,19.2,SK,SK+.23,F);
-        for(let j=0;j<6;j++) B.trim.add(new T.TorusGeometry(.135,.032,5,12),mul(F,M(s*5.58,17.05+j*.373,SK+.161)));
+      for (const s of [-1, 1]) {
+        const u = s * 5.96;
+        B.trim.box(u - 0.12, u + 0.12, 16.73, 19.2, SK, SK + 0.23, F);
+        for (let j = 0; j < 6; j++)
+          B.trim.add(
+            new T.TorusGeometry(0.135, 0.032, 5, 12),
+            mul(F, M(s * 5.58, 17.05 + j * 0.373, SK + 0.161)),
+          );
       }
     }
     // Horizontal bands, interrupted by openings.
@@ -804,13 +1059,20 @@ function buildGateway(B) {
       );
       B.trim.box(uL, uR, 15.15, 15.28, SK - 0.6, SK, F);
       for (let u = uL + 0.45; u < uR - 0.3; u += 0.9)
-        B.stone.add(extrude(merlonShape(1), 0.3), mul(F, M(u, 15.28, SK - 0.45)));
+        B.stone.add(
+          extrude(merlonShape(1), 0.3),
+          mul(F, M(u, 15.28, SK - 0.45)),
+        );
     }
     if (long) {
       // Central attic: frieze, corbels, cornice and carved parapet.
-      B.carve.add(scaleUV(new T.PlaneGeometry(14, 0.8), 3.5, 1), mul(F, M(0, 15.4, SK + 0.04)), {
-        world: false,
-      });
+      B.carve.add(
+        scaleUV(new T.PlaneGeometry(14, 0.8), 3.5, 1),
+        mul(F, M(0, 15.4, SK + 0.04)),
+        {
+          world: false,
+        },
+      );
       B.trim.box(-7.2, 7.2, 14.9, 15.0, 0, SK + 0.12, F);
       for (let u = -6.75; u <= 6.8; u += 0.45) {
         B.trim.box(u - 0.09, u + 0.09, 15.85, 16.25, 0, SK + 0.48, F);
@@ -819,48 +1081,119 @@ function buildGateway(B) {
       B.trim.box(-7.6, 7.6, 16.25, 16.6, 0, SK + 0.68, F);
       B.trim.box(-7.3, 7.3, 19.4, 19.72, 0, SK + 0.42, F);
       for (let u = -6.5; u <= 6.6; u += 1.0)
-        B.stone.add(extrude(merlonShape(1.25), 0.36), mul(F, M(u, 19.72, SK - 0.4)));
+        B.stone.add(
+          extrude(merlonShape(1.25), 0.36),
+          mul(F, M(u, 19.72, SK - 0.4)),
+        );
       // Spandrel roundels either side of the main arch.
       for (const s of [-1, 1]) {
         const disc = new T.CircleGeometry(0.72, 24);
         const uv = disc.attributes.uv,
           p = disc.attributes.position;
         for (let i = 0; i < uv.count; i++)
-          uv.setXY(i, 0.125 + (p.getX(i) / 0.72) * 0.105, 0.54 + (p.getY(i) / 0.72) * 0.38);
-        B.carve.add(disc, mul(F, M(s * 5.35, 12.4, SK + 0.05, 0, 0.94, 0.94, 1)), { world: false });
-        B.trim.add(new T.TorusGeometry(0.72, 0.065, 6, 28), mul(F, M(s * 5.35, 12.4, SK + 0.05)));
+          uv.setXY(
+            i,
+            0.125 + (p.getX(i) / 0.72) * 0.105,
+            0.54 + (p.getY(i) / 0.72) * 0.38,
+          );
+        B.carve.add(
+          disc,
+          mul(F, M(s * 5.35, 12.4, SK + 0.05, 0, 0.94, 0.94, 1)),
+          { world: false },
+        );
+        B.trim.add(
+          new T.TorusGeometry(0.72, 0.065, 6, 28),
+          mul(F, M(s * 5.35, 12.4, SK + 0.05)),
+        );
       }
       // Balconies under the wing windows.
       for (const u0 of [-11, 11]) {
         B.trim.box(u0 - 2.1, u0 + 2.1, 6.6, 6.82, 0, SK + 0.85, F);
         for (let k = -1; k <= 1; k++) {
-          B.trim.box(u0 + k * 1.6 - 0.12, u0 + k * 1.6 + 0.12, 5.9, 6.6, SK, SK + 0.25, F);
-          B.trim.box(u0 + k * 1.6 - 0.1, u0 + k * 1.6 + 0.1, 6.2, 6.6, SK + 0.25, SK + 0.6, F);
+          B.trim.box(
+            u0 + k * 1.6 - 0.12,
+            u0 + k * 1.6 + 0.12,
+            5.9,
+            6.6,
+            SK,
+            SK + 0.25,
+            F,
+          );
+          B.trim.box(
+            u0 + k * 1.6 - 0.1,
+            u0 + k * 1.6 + 0.1,
+            6.2,
+            6.6,
+            SK + 0.25,
+            SK + 0.6,
+            F,
+          );
         }
         for (let u = u0 - 1.95; u <= u0 + 1.96; u += 0.26)
-          B.trim.add(new T.CylinderGeometry(0.045, 0.06, 0.55, 6), mul(F, M(u, 7.1, SK + 0.72)));
+          B.trim.add(
+            new T.CylinderGeometry(0.045, 0.06, 0.55, 6),
+            mul(F, M(u, 7.1, SK + 0.72)),
+          );
         B.trim.box(u0 - 2.05, u0 + 2.05, 7.38, 7.48, SK + 0.6, SK + 0.84, F);
         for (const s of [-1, 1])
-          B.trim.box(u0 + s * 2.0 - 0.06, u0 + s * 2.0 + 0.06, 6.82, 7.38, SK, SK + 0.84, F);
+          B.trim.box(
+            u0 + s * 2.0 - 0.06,
+            u0 + s * 2.0 + 0.06,
+            6.82,
+            7.38,
+            SK,
+            SK + 0.84,
+            F,
+          );
       }
       // Blank panels and inscription tablet between niches and the turrets.
       for (const s of [-1, 1]) {
         B.trim.box(s * 8.1 - 0.06, s * 8.1 + 0.06, 0.72, 6.3, SK, SK + 0.1, F);
-        B.trim.box(s * 13.9 - 0.06, s * 13.9 + 0.06, 0.72, 6.3, SK, SK + 0.1, F);
+        B.trim.box(
+          s * 13.9 - 0.06,
+          s * 13.9 + 0.06,
+          0.72,
+          6.3,
+          SK,
+          SK + 0.1,
+          F,
+        );
       }
       B.trim.box(-3.2, 3.2, 17.05, 17.1, SK, SK + 0.05, F);
     } else {
       for (const s of [-1, 1]) {
-        B.trim.box(s * 3.0 - 0.07, s * 3.0 + 0.07, 0.72, 12.6, SK, SK + 0.12, F);
-        B.trim.box(s * 7.0 - 0.07, s * 7.0 + 0.07, 0.72, 12.6, SK, SK + 0.12, F);
+        B.trim.box(
+          s * 3.0 - 0.07,
+          s * 3.0 + 0.07,
+          0.72,
+          12.6,
+          SK,
+          SK + 0.12,
+          F,
+        );
+        B.trim.box(
+          s * 7.0 - 0.07,
+          s * 7.0 + 0.07,
+          0.72,
+          12.6,
+          SK,
+          SK + 0.12,
+          F,
+        );
       }
     }
   }
 
   // Octagonal turret shafts at the corners of the central block, with chhatris.
   const kiosk = (F, r) => {
-    B.stone.add(new T.CylinderGeometry(r * 1.2, r * 1.25, 0.8, 8), mul(F, M(0, 0.4, 0, PI / 8)));
-    B.trim.add(new T.CylinderGeometry(r * 1.3, r * 1.3, 0.12, 8), mul(F, M(0, 0.86, 0, PI / 8)));
+    B.stone.add(
+      new T.CylinderGeometry(r * 1.2, r * 1.25, 0.8, 8),
+      mul(F, M(0, 0.4, 0, PI / 8)),
+    );
+    B.trim.add(
+      new T.CylinderGeometry(r * 1.3, r * 1.3, 0.12, 8),
+      mul(F, M(0, 0.86, 0, PI / 8)),
+    );
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * PI;
       B.stone.add(
@@ -871,16 +1204,44 @@ function buildGateway(B) {
       const a2 = a + PI / 8;
       B.trim.add(
         new T.TorusGeometry(r * 0.36, r * 0.045, 4, 10, PI),
-        mul(F, M(Math.cos(a2) * r * 0.93, 0.92 + r * 1.62, Math.sin(a2) * r * 0.93, -a2 + PI / 2)),
+        mul(
+          F,
+          M(
+            Math.cos(a2) * r * 0.93,
+            0.92 + r * 1.62,
+            Math.sin(a2) * r * 0.93,
+            -a2 + PI / 2,
+          ),
+        ),
       );
     }
-    B.dark.add(new T.CylinderGeometry(r * 0.45, r * 0.45, r * 2.1, 8), mul(F, M(0, 0.92 + r * 1.05, 0)));
+    B.dark.add(
+      new T.CylinderGeometry(r * 0.45, r * 0.45, r * 2.1, 8),
+      mul(F, M(0, 0.92 + r * 1.05, 0)),
+    );
     const top = 0.92 + r * 2.1;
-    B.trim.add(new T.CylinderGeometry(r * 1.0, r * 1.55, 0.32, 8), mul(F, M(0, top + 0.16, 0, PI / 8)));
-    B.stone.add(new T.CylinderGeometry(r * 1.02, r * 1.02, 0.34, 8), mul(F, M(0, top + 0.49, 0, PI / 8)));
+    B.trim.add(
+      new T.CylinderGeometry(r * 1.0, r * 1.55, 0.32, 8),
+      mul(F, M(0, top + 0.16, 0, PI / 8)),
+    );
+    B.stone.add(
+      new T.CylinderGeometry(r * 1.02, r * 1.02, 0.34, 8),
+      mul(F, M(0, top + 0.49, 0, PI / 8)),
+    );
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * PI + PI / 8;
-      B.stone.add(extrude(merlonShape(0.42), 0.1), mul(F, M(Math.cos(a) * r * 1.05, top + 0.66, Math.sin(a) * r * 1.05, -a + PI / 2)));
+      B.stone.add(
+        extrude(merlonShape(0.42), 0.1),
+        mul(
+          F,
+          M(
+            Math.cos(a) * r * 1.05,
+            top + 0.66,
+            Math.sin(a) * r * 1.05,
+            -a + PI / 2,
+          ),
+        ),
+      );
     }
     const dome = lathe(onionProfile(r * 0.98, r * 1.9), 16, 18);
     B.stone.add(dome, mul(F, M(0, top + 0.66, 0)));
@@ -892,12 +1253,18 @@ function buildGateway(B) {
         mul(F, M(0, top + 0.72, 0, a, 1, 1.75, 1)),
       );
     }
-    B.gilt.add(lathe(finialProfile, 10), mul(F, M(0, top + 0.66 + r * 1.88, 0, 0, r * 0.9, r * 0.9, r * 0.9)));
+    B.gilt.add(
+      lathe(finialProfile, 10),
+      mul(F, M(0, top + 0.66 + r * 1.88, 0, 0, r * 0.9, r * 0.9, r * 0.9)),
+    );
   };
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const at = mul(base, M(sx * 7, 0, sz * 8.95));
-      B.stone.add(new T.CylinderGeometry(0.82, 0.82, 19.4, 8), mul(at, M(0, 9.7, 0, PI / 8)));
+      B.stone.add(
+        new T.CylinderGeometry(0.82, 0.82, 19.4, 8),
+        mul(at, M(0, 9.7, 0, PI / 8)),
+      );
       for (const [y, h, r] of [
         [0.3, 0.6, 1.08],
         [0.62, 0.12, 1.0],
@@ -908,12 +1275,21 @@ function buildGateway(B) {
         [16.4, 0.36, 1.02],
         [19.55, 0.3, 1.02],
       ])
-        B.trim.add(new T.CylinderGeometry(r, r, h, 8), mul(at, M(0, y, 0, PI / 8)));
+        B.trim.add(
+          new T.CylinderGeometry(r, r, h, 8),
+          mul(at, M(0, y, 0, PI / 8)),
+        );
       // Fluting strips on the shaft.
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * 2 * PI + PI / 8;
-        B.trim.add(new T.BoxGeometry(0.08, 5.5, 0.08), mul(at, M(Math.cos(a) * 0.79, 3.5, Math.sin(a) * 0.79)));
-        B.trim.add(new T.BoxGeometry(0.08, 5.8, 0.08), mul(at, M(Math.cos(a) * 0.79, 9.6, Math.sin(a) * 0.79)));
+        B.trim.add(
+          new T.BoxGeometry(0.08, 5.5, 0.08),
+          mul(at, M(Math.cos(a) * 0.79, 3.5, Math.sin(a) * 0.79)),
+        );
+        B.trim.add(
+          new T.BoxGeometry(0.08, 5.8, 0.08),
+          mul(at, M(Math.cos(a) * 0.79, 9.6, Math.sin(a) * 0.79)),
+        );
       }
       kiosk(mul(at, M(0, 19.7, 0)), 1.05);
     }
@@ -921,7 +1297,10 @@ function buildGateway(B) {
   for (const sx of [-1, 1])
     for (const sz of [-1, 1]) {
       const at = mul(base, M(sx * 15.45, 0, sz * 8.45));
-      B.stone.add(new T.CylinderGeometry(0.62, 0.62, 15.3, 8), mul(at, M(0, 7.65, 0, PI / 8)));
+      B.stone.add(
+        new T.CylinderGeometry(0.62, 0.62, 15.3, 8),
+        mul(at, M(0, 7.65, 0, PI / 8)),
+      );
       for (const [y, h, r] of [
         [0.3, 0.6, 0.85],
         [6.45, 0.3, 0.76],
@@ -929,20 +1308,46 @@ function buildGateway(B) {
         [14.1, 0.4, 0.82],
         [15.35, 0.16, 0.78],
       ])
-        B.trim.add(new T.CylinderGeometry(r, r, h, 8), mul(at, M(0, y, 0, PI / 8)));
-      B.stone.add(lathe(onionProfile(0.55, 1.2), 12, 14), mul(at, M(0, 15.43, 0)));
-      B.gilt.add(lathe(finialProfile, 8), mul(at, M(0, 16.6, 0, 0, 0.55, 0.55, 0.55)));
+        B.trim.add(
+          new T.CylinderGeometry(r, r, h, 8),
+          mul(at, M(0, y, 0, PI / 8)),
+        );
+      B.stone.add(
+        lathe(onionProfile(0.55, 1.2), 12, 14),
+        mul(at, M(0, 15.43, 0)),
+      );
+      B.gilt.add(
+        lathe(finialProfile, 8),
+        mul(at, M(0, 16.6, 0, 0, 0.55, 0.55, 0.55)),
+      );
     }
 
   // Plinth: three stepped platforms in grey basalt, paved tops.
   for (const [[x0, x1, z0, z1], top] of PLINTH) {
     B.basalt.box(x0, x1, PLAZA - 0.02, top - 0.02, z0, z1);
-    B.paving.add(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), M((x0 + x1) / 2, top, (z0 + z1) / 2));
+    B.paving.add(
+      new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2),
+      M((x0 + x1) / 2, top, (z0 + z1) / 2),
+    );
   }
   // Step nosings.
   for (const [[x0, x1, z0, z1], top] of PLINTH) {
-    B.basalt.box(x0 - 0.03, x1 + 0.03, top - 0.06, top + 0.005, z0 - 0.03, z0 + 0.12);
-    B.basalt.box(x0 - 0.03, x1 + 0.03, top - 0.06, top + 0.005, z1 - 0.12, z1 + 0.03);
+    B.basalt.box(
+      x0 - 0.03,
+      x1 + 0.03,
+      top - 0.06,
+      top + 0.005,
+      z0 - 0.03,
+      z0 + 0.12,
+    );
+    B.basalt.box(
+      x0 - 0.03,
+      x1 + 0.03,
+      top - 0.06,
+      top + 0.005,
+      z1 - 0.12,
+      z1 + 0.03,
+    );
   }
 }
 
@@ -998,7 +1403,10 @@ function buildTaj(B) {
     B.stone.box(x0, x1, y1, y1 + 0.9, z0 - 0.1, z0 + 0.35);
     B.stone.box(x1 - 0.35, x1 + 0.1, y1, y1 + 0.9, z0, z1);
     for (let z = z0 + 0.5; z < z1 - 0.3; z += 1.1)
-      B.stone.add(extrude(merlonShape(0.95), 0.3), M(x0 + 0.1, y1 + 0.9, z, -PI / 2));
+      B.stone.add(
+        extrude(merlonShape(0.95), 0.3),
+        M(x0 + 0.1, y1 + 0.9, z, -PI / 2),
+      );
     for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.1) {
       B.stone.add(extrude(merlonShape(0.95), 0.3), M(x, y1 + 0.9, z1 - 0.2));
       B.stone.add(extrude(merlonShape(0.95), 0.3), M(x, y1 + 0.9, z0 - 0.1));
@@ -1012,13 +1420,45 @@ function buildTaj(B) {
       B.trim.box(x0, x0 + 1.1, y - 0.12, y, zc - 1.25, zc + 1.25);
       B.trim.box(x0, x0 + 0.08, y, y + 0.12, zc - 1.2, zc + 1.2);
       for (let z = zc - 1.1; z <= zc + 1.11; z += 0.2)
-        B.trim.add(new T.CylinderGeometry(0.028, 0.036, 0.72, 5), M(x0 + 0.06, y + 0.48, z));
-      for (const s of [-1, 1]) B.trim.box(x0, x0 + 1.1, y, y + 0.98, zc + s * 1.2 - 0.05, zc + s * 1.2 + 0.05);
-      B.trim.box(x0 - 0.04, x0 + 0.14, y + 0.86, y + 0.96, zc - 1.25, zc + 1.25);
+        B.trim.add(
+          new T.CylinderGeometry(0.028, 0.036, 0.72, 5),
+          M(x0 + 0.06, y + 0.48, z),
+        );
+      for (const s of [-1, 1])
+        B.trim.box(
+          x0,
+          x0 + 1.1,
+          y,
+          y + 0.98,
+          zc + s * 1.2 - 0.05,
+          zc + s * 1.2 + 0.05,
+        );
+      B.trim.box(
+        x0 - 0.04,
+        x0 + 0.14,
+        y + 0.86,
+        y + 0.96,
+        zc - 1.25,
+        zc + 1.25,
+      );
       // Slim brackets under the balcony.
       for (const s of [-1, 0, 1]) {
-        B.trim.box(x0 + 0.55, x0 + 1.1, y - 0.42, y - 0.12, zc + s * 1.05 - 0.05, zc + s * 1.05 + 0.05);
-        B.trim.box(x0 + 0.85, x0 + 1.1, y - 0.62, y - 0.42, zc + s * 1.05 - 0.05, zc + s * 1.05 + 0.05);
+        B.trim.box(
+          x0 + 0.55,
+          x0 + 1.1,
+          y - 0.42,
+          y - 0.12,
+          zc + s * 1.05 - 0.05,
+          zc + s * 1.05 + 0.05,
+        );
+        B.trim.box(
+          x0 + 0.85,
+          x0 + 1.1,
+          y - 0.62,
+          y - 0.42,
+          zc + s * 1.05 - 0.05,
+          zc + s * 1.05 + 0.05,
+        );
       }
     }
 
@@ -1029,13 +1469,19 @@ function buildTaj(B) {
   const L = 58; // along -z from z=-184
   const arches = arc.map((z) => -184 - z).sort((a, b) => a - b);
   for (const u of arches)
-    out.push([u - 1.2, 0], ...archPts(u, 1.2, 3.0, -0.42).reverse(), [u + 1.2, 0]);
+    out.push([u - 1.2, 0], ...archPts(u, 1.2, 3.0, -0.42).reverse(), [
+      u + 1.2,
+      0,
+    ]);
   out.push([L, 0], [L, 5.5], [0, 5.5]);
   // shape u runs along -z: rotate +90° about y so shape x → world -z, extrusion → +x
   const F = M(-48, G0, -184, PI / 2);
   B.basalt.add(extrude(new T.Shape(toV2(out)), 0.6), F);
   for (const u of arches) {
-    B.trim.add(extrude(archRing(u, 1.2, 1.42, 3.0, -0.42, 0), 0.75), mul(F, M(0, 0, -0.08)));
+    B.trim.add(
+      extrude(archRing(u, 1.2, 1.42, 3.0, -0.42, 0), 0.75),
+      mul(F, M(0, 0, -0.08)),
+    );
     B.trim.add(archTube(u, 1.48, 3.0, -0.42, 0.7, 0.07, 0.5), F);
     B.trim.box(u - 1.62, u - 1.38, 0, 5.4, -0.05, 0.75, F); // pilasters between arches
   }
@@ -1049,40 +1495,87 @@ function buildTaj(B) {
   B.facade.box(-46, -16, G0, GF, -184.6, -184);
 
   // Projecting bays, recessed sash glazing and painted cast iron guards.
-  for(const x of [-43.5,-36,-26,-18.8]){
-    for(let i=0;i<5;i++){
-      const y=GF+i*3.6;
-      B.trim.box(x-1.78,x+1.78,y,y+.16,-184.1,-182.95);
-      B.dark.box(x-1.49,x+1.49,y+.16,y+2.77,-184,-183.94);
-      for(const s of [-1,0,1]){
-        B.trim.box(x+s*1.5-.078,x+s*1.5+.078,y+.16,y+3.6,-184,-183.14);
-        B.trim.box(x+s*1.5-.14,x+s*1.5+.14,y+2.83,y+3.19,-184,-183.11);
+  for (const x of [-43.5, -36, -26, -18.8]) {
+    for (let i = 0; i < 5; i++) {
+      const y = GF + i * 3.6;
+      B.trim.box(x - 1.78, x + 1.78, y, y + 0.16, -184.1, -182.95);
+      B.dark.box(x - 1.49, x + 1.49, y + 0.16, y + 2.77, -184, -183.94);
+      for (const s of [-1, 0, 1]) {
+        B.trim.box(
+          x + s * 1.5 - 0.078,
+          x + s * 1.5 + 0.078,
+          y + 0.16,
+          y + 3.6,
+          -184,
+          -183.14,
+        );
+        B.trim.box(
+          x + s * 1.5 - 0.14,
+          x + s * 1.5 + 0.14,
+          y + 2.83,
+          y + 3.19,
+          -184,
+          -183.11,
+        );
       }
-      for(let j=-7;j<=7;j++) B.basalt.box(x+j*.203-.024,x+j*.203+.024,y+.16,y+.95,-183.18,-183.12);
-      B.trim.box(x-1.61,x+1.61,y+.95,y+1.04,-183.23,-183.06);
+      for (let j = -7; j <= 7; j++)
+        B.basalt.box(
+          x + j * 0.203 - 0.024,
+          x + j * 0.203 + 0.024,
+          y + 0.16,
+          y + 0.95,
+          -183.18,
+          -183.12,
+        );
+      B.trim.box(x - 1.61, x + 1.61, y + 0.95, y + 1.04, -183.23, -183.06);
     }
-    B.trim.box(x-1.86,x+1.86,TOP,TOP+.34,-184,-182.85);
+    B.trim.box(x - 1.86, x + 1.86, TOP, TOP + 0.34, -184, -182.85);
   }
   // Domes.
   const onion = (x, z, y, r, h, ribs = 12) => {
-    B.dome.add(scaleUV(lathe(onionProfile(r, h), 28, 26), ribs / 8, 3), M(x, y, z), { world: false });
-    B.gilt.add(lathe(finialProfile, 10), M(x, y + h - 0.05, z, 0, r * 0.38, r * 0.38, r * 0.38));
+    B.dome.add(
+      scaleUV(lathe(onionProfile(r, h), 28, 26), ribs / 8, 3),
+      M(x, y, z),
+      { world: false },
+    );
+    B.gilt.add(
+      lathe(finialProfile, 10),
+      M(x, y + h - 0.05, z, 0, r * 0.38, r * 0.38, r * 0.38),
+    );
   };
   const chhatri = (x, z, y, r) => {
-    B.stone.add(new T.CylinderGeometry(r * 1.15, r * 1.2, 0.5, 8), M(x, y + 0.25, z, PI / 8));
+    B.stone.add(
+      new T.CylinderGeometry(r * 1.15, r * 1.2, 0.5, 8),
+      M(x, y + 0.25, z, PI / 8),
+    );
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * PI;
-      B.trim.add(new T.CylinderGeometry(r * 0.08, r * 0.08, r * 1.9, 5), M(x + Math.cos(a) * r, y + 0.5 + r * 0.95, z + Math.sin(a) * r));
+      B.trim.add(
+        new T.CylinderGeometry(r * 0.08, r * 0.08, r * 1.9, 5),
+        M(x + Math.cos(a) * r, y + 0.5 + r * 0.95, z + Math.sin(a) * r),
+      );
     }
-    B.dark.add(new T.CylinderGeometry(r * 0.5, r * 0.5, r * 1.9, 8), M(x, y + 0.5 + r * 0.95, z));
-    B.trim.add(new T.CylinderGeometry(r * 1.0, r * 1.45, 0.25, 8), M(x, y + 0.5 + r * 1.9 + 0.12, z, PI / 8));
+    B.dark.add(
+      new T.CylinderGeometry(r * 0.5, r * 0.5, r * 1.9, 8),
+      M(x, y + 0.5 + r * 0.95, z),
+    );
+    B.trim.add(
+      new T.CylinderGeometry(r * 1.0, r * 1.45, 0.25, 8),
+      M(x, y + 0.5 + r * 1.9 + 0.12, z, PI / 8),
+    );
     onion(x, z, y + 0.75 + r * 1.9, r * 0.95, r * 1.9, 8);
   };
   // Corner towers: octagonal drum, onion dome, corner chhatris.
   for (const zc of [-188.5, -237.5]) {
     const y = G0 + 29.4;
-    B.facade.add(new T.CylinderGeometry(3.6, 3.6, 2.6, 8), M(-43.5, y + 1.3, zc, PI / 8));
-    B.trim.add(new T.CylinderGeometry(3.9, 3.9, 0.35, 8), M(-43.5, y + 2.75, zc, PI / 8));
+    B.facade.add(
+      new T.CylinderGeometry(3.6, 3.6, 2.6, 8),
+      M(-43.5, y + 1.3, zc, PI / 8),
+    );
+    B.trim.add(
+      new T.CylinderGeometry(3.9, 3.9, 0.35, 8),
+      M(-43.5, y + 2.75, zc, PI / 8),
+    );
     onion(-43.5, zc, y + 2.9, 3.7, 7.4, 16);
     for (const [dx, dz] of [
       [-4, -4],
@@ -1095,47 +1588,94 @@ function buildTaj(B) {
   // The east wing returns around the arrival court. Recessed arches,
   // deep balcony reveals and a projecting cupola continue the sea façade.
   B.basalt.box(-34.7, -16.5, G0, GF, -184.1, -150.2);
-  for (const [x, z, w, a] of [[-36, -166.9, 34, -PI / 2], [-26.8,-150.2,20.5,0]]) {
+  for (const [x, z, w, a] of [
+    [-36, -166.9, 34, -PI / 2],
+    [-26.8, -150.2, 20.5, 0],
+  ]) {
     const F = M(x, G0, z, a);
-    B.trim.box(-w/2,w/2,5.13,5.58,-.45,.42,F);
-    for (let u=-w/2+1.68;u<w/2;u+=3.4) {
-      B.lobby.box(u-1.66,u+1.66,0,5.13,-.3,-.24,F);
-      B.trim.add(extrude(archRing(u,1.36,1.58,3,-.2,0),.42), F);
-      B.trim.box(u-1.77,u-1.51,0,5.14,-.3,.38,F);
-      B.trim.box(u-1.87,u-1.41,2.8,3.1,-.25,.45,F);
-      B.dark.box(u-.05,u+.05,.06,3.97,-.22,-.14,F);
-      B.dark.box(u-1.3,u+1.3,2.9,3.0,-.22,-.14,F);
+    B.trim.box(-w / 2, w / 2, 5.13, 5.58, -0.45, 0.42, F);
+    for (let u = -w / 2 + 1.68; u < w / 2; u += 3.4) {
+      B.lobby.box(u - 1.66, u + 1.66, 0, 5.13, -0.3, -0.24, F);
+      B.trim.add(extrude(archRing(u, 1.36, 1.58, 3, -0.2, 0), 0.42), F);
+      B.trim.box(u - 1.77, u - 1.51, 0, 5.14, -0.3, 0.38, F);
+      B.trim.box(u - 1.87, u - 1.41, 2.8, 3.1, -0.25, 0.45, F);
+      B.dark.box(u - 0.05, u + 0.05, 0.06, 3.97, -0.22, -0.14, F);
+      B.dark.box(u - 1.3, u + 1.3, 2.9, 3.0, -0.22, -0.14, F);
     }
   }
-  for(const z of [-154.4,-164.5,-172,-180.5]){
-    const plane=z===-154.4?-37.1:z===-172?-36.7:-35.6;
-    for(let i=0;i<5;i++) {
-      const y=GF+i*3.6;
-      B.trim.box(plane-.68,plane,y,y+.16,z-1.66,z+1.66);
-      B.window.box(plane-.07,plane,y+.16,y+2.8,z-1.44,z+1.44);
-      for(const t of [-1,0,1]){
-        B.trim.box(plane-.58,plane,y+.16,y+3.6,z+t*1.45-.07,z+t*1.45+.07);
-        B.trim.box(plane-.62,plane,y+2.82,y+3.2,z+t*1.45-.15,z+t*1.45+.15);
+  for (const z of [-154.4, -164.5, -172, -180.5]) {
+    const plane = z === -154.4 ? -37.1 : z === -172 ? -36.7 : -35.6;
+    for (let i = 0; i < 5; i++) {
+      const y = GF + i * 3.6;
+      B.trim.box(plane - 0.68, plane, y, y + 0.16, z - 1.66, z + 1.66);
+      B.window.box(plane - 0.07, plane, y + 0.16, y + 2.8, z - 1.44, z + 1.44);
+      for (const t of [-1, 0, 1]) {
+        B.trim.box(
+          plane - 0.58,
+          plane,
+          y + 0.16,
+          y + 3.6,
+          z + t * 1.45 - 0.07,
+          z + t * 1.45 + 0.07,
+        );
+        B.trim.box(
+          plane - 0.62,
+          plane,
+          y + 2.82,
+          y + 3.2,
+          z + t * 1.45 - 0.15,
+          z + t * 1.45 + 0.15,
+        );
       }
-      B.trim.box(plane-.7,plane,y+.83,y+.94,z-1.6,z+1.6);
-      for(let j=-7;j<8;j++) B.iron.box(plane-.6,plane-.54,y+.14,y+.83,z+j*.21-.03,z+j*.21+.03);
+      B.trim.box(plane - 0.7, plane, y + 0.83, y + 0.94, z - 1.6, z + 1.6);
+      for (let j = -7; j < 8; j++)
+        B.iron.box(
+          plane - 0.6,
+          plane - 0.54,
+          y + 0.14,
+          y + 0.83,
+          z + j * 0.21 - 0.03,
+          z + j * 0.21 + 0.03,
+        );
     }
   }
-  B.trim.add(new T.CylinderGeometry(3.8,3.9,1,8),M(-32.9,27.48,-154.4,PI/8));
-  onion(-32.9,-154.4,27.92,3.74,6.74,16);
-  for (const s of [-1,1]) chhatri(-32.9+s*3.5,-150.8,27.75,.69);
+  B.trim.add(
+    new T.CylinderGeometry(3.8, 3.9, 1, 8),
+    M(-32.9, 27.48, -154.4, PI / 8),
+  );
+  onion(-32.9, -154.4, 27.92, 3.74, 6.74, 16);
+  for (const s of [-1, 1]) chhatri(-32.9 + s * 3.5, -150.8, 27.75, 0.69);
   // Central dome on an octagonal drum, lantern on top.
   {
     const x = -35.5,
       z = -213,
       y = G0 + 30.5;
-    B.facade.add(new T.CylinderGeometry(7.6, 7.6, 6.2, 8), M(x, y + 3.1, z, PI / 8));
-    B.trim.add(new T.CylinderGeometry(8.1, 8.1, 0.45, 8), M(x, y + 0.1, z, PI / 8));
-    B.trim.add(new T.CylinderGeometry(8.05, 8.05, 0.6, 8), M(x, y + 6.2, z, PI / 8));
+    B.facade.add(
+      new T.CylinderGeometry(7.6, 7.6, 6.2, 8),
+      M(x, y + 3.1, z, PI / 8),
+    );
+    B.trim.add(
+      new T.CylinderGeometry(8.1, 8.1, 0.45, 8),
+      M(x, y + 0.1, z, PI / 8),
+    );
+    B.trim.add(
+      new T.CylinderGeometry(8.05, 8.05, 0.6, 8),
+      M(x, y + 6.2, z, PI / 8),
+    );
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * PI + PI / 8;
-      B.stone.add(extrude(merlonShape(1.1), 0.3), M(x + Math.cos(a) * 7.7, y + 6.5, z + Math.sin(a) * 7.7, -a + PI / 2));
-      B.trim.add(new T.CylinderGeometry(0.4, 0.4, 6.2, 8), M(x + Math.cos(a - PI / 8) * 7.65, y + 3.1, z + Math.sin(a - PI / 8) * 7.65));
+      B.stone.add(
+        extrude(merlonShape(1.1), 0.3),
+        M(x + Math.cos(a) * 7.7, y + 6.5, z + Math.sin(a) * 7.7, -a + PI / 2),
+      );
+      B.trim.add(
+        new T.CylinderGeometry(0.4, 0.4, 6.2, 8),
+        M(
+          x + Math.cos(a - PI / 8) * 7.65,
+          y + 3.1,
+          z + Math.sin(a - PI / 8) * 7.65,
+        ),
+      );
     }
     onion(x, z, y + 6.5, 7.3, 11.8, 24);
     // Lantern.
@@ -1143,7 +1683,10 @@ function buildTaj(B) {
     B.stone.add(new T.CylinderGeometry(1.25, 1.35, 0.4, 8), M(x, ly + 0.2, z));
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * PI;
-      B.trim.add(new T.CylinderGeometry(0.08, 0.08, 1.6, 5), M(x + Math.cos(a) * 1.1, ly + 1.2, z + Math.sin(a) * 1.1));
+      B.trim.add(
+        new T.CylinderGeometry(0.08, 0.08, 1.6, 5),
+        M(x + Math.cos(a) * 1.1, ly + 1.2, z + Math.sin(a) * 1.1),
+      );
     }
     B.dark.add(new T.CylinderGeometry(0.7, 0.7, 1.6, 8), M(x, ly + 1.2, z));
     onion(x, z, ly + 2.0, 1.3, 2.6, 8);
@@ -1163,7 +1706,11 @@ function buildTaj(B) {
     [-227.5, 9],
   ]) {
     const roof = new T.ConeGeometry(1, 1, 4, 1, false, PI / 4);
-    B.dome.add(scaleUV(roof, 6, 2), M(-29, TOP + 2.4, zc, 0, 13 / Math.SQRT2 * 1.0, 4.6, len / Math.SQRT2), { world: false });
+    B.dome.add(
+      scaleUV(roof, 6, 2),
+      M(-29, TOP + 2.4, zc, 0, (13 / Math.SQRT2) * 1.0, 4.6, len / Math.SQRT2),
+      { world: false },
+    );
   }
 }
 
@@ -1171,10 +1718,16 @@ function buildTaj(B) {
 function buildWaterfront(B, inst) {
   // Paved surfaces.
   for (const [x0, x1, z0, z1] of LAND)
-    B.paving.add(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), M((x0 + x1) / 2, PLAZA, (z0 + z1) / 2));
+    B.paving.add(
+      new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2),
+      M((x0 + x1) / 2, PLAZA, (z0 + z1) / 2),
+    );
   // Dark basalt border bands and a grid of joints across the plaza.
   const strip = (x0, x1, z0, z1) =>
-    B.band.add(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), M((x0 + x1) / 2, PLAZA + 0.003, (z0 + z1) / 2));
+    B.band.add(
+      new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2),
+      M((x0 + x1) / 2, PLAZA + 0.003, (z0 + z1) / 2),
+    );
   for (let x = -88; x < -14; x += 18) strip(x - 0.2, x + 0.2, -176.8, -25.2);
   for (let z = -142; z < -26; z += 18) strip(-98.8, -14, z - 0.2, z + 0.2);
   // Radiating approach to the arch.
@@ -1210,17 +1763,19 @@ function buildWaterfront(B, inst) {
       const u = (i / piers) * len;
       B.trim.box(u - 0.3, u + 0.3, 0, 1.2, -0.3, 0.3, F);
       B.trim.box(u - 0.34, u + 0.34, 1.2, 1.28, -0.34, 0.34, F);
-      B.trim.box(u-.325,u+.325,.12,.19,-.325,.325,F);
-      B.trim.box(u-.315,u+.315,1.13,1.18,-.315,.315,F);
-      B.trim.box(u-.285,u+.285,1.28,1.32,-.285,.285,F);
-      for(const sign of [-1,1]){
-        const z=sign*.308;
-        B.basalt.box(u-.175,u+.175,.45,.94,z-.01,z+.01,F);
-        B.trim.box(u-.15,u+.15,.48,.91,z-.018,z+.018,F);
+      B.trim.box(u - 0.325, u + 0.325, 0.12, 0.19, -0.325, 0.325, F);
+      B.trim.box(u - 0.315, u + 0.315, 1.13, 1.18, -0.315, 0.315, F);
+      B.trim.box(u - 0.285, u + 0.285, 1.28, 1.32, -0.285, 0.285, F);
+      for (const sign of [-1, 1]) {
+        const z = sign * 0.308;
+        B.basalt.box(u - 0.175, u + 0.175, 0.45, 0.94, z - 0.01, z + 0.01, F);
+        B.trim.box(u - 0.15, u + 0.15, 0.48, 0.91, z - 0.018, z + 0.018, F);
       }
       if (i < piers)
         for (let k = 1, n = Math.floor(len / piers / 0.31); k < n; k++)
-          balusters.push(mul(F, M(u + 0.3 + ((len / piers - 0.6) * k) / n, 0.5, 0)));
+          balusters.push(
+            mul(F, M(u + 0.3 + ((len / piers - 0.6) * k) / n, 0.5, 0)),
+          );
     }
   };
   rail(-99.72, -177.4, -99.72, -24.3);
@@ -1262,14 +1817,38 @@ function buildWaterfront(B, inst) {
     B.basalt.box(s.x0, s.x1, top - 0.05, top + 0.004, z0 - 0.04, z0 + 0.1);
   }
   for (const x of [s.x0 - 0.45, s.x1]) {
-    B.basalt.box(x, x + 0.45, -3.2, PLAZA + 0.9, s.z0 - s.run * s.n - 0.2, s.z0);
-    B.trim.box(x - 0.04, x + 0.49, PLAZA + 0.9, PLAZA + 1.0, s.z0 - s.run * s.n - 0.24, s.z0);
+    B.basalt.box(
+      x,
+      x + 0.45,
+      -3.2,
+      PLAZA + 0.9,
+      s.z0 - s.run * s.n - 0.2,
+      s.z0,
+    );
+    B.trim.box(
+      x - 0.04,
+      x + 0.49,
+      PLAZA + 0.9,
+      PLAZA + 1.0,
+      s.z0 - s.run * s.n - 0.24,
+      s.z0,
+    );
   }
   // Floating pontoon jetty: steel box, teak deck, bollards, rails, fenders.
   for (const [x0, x1, z0, z1] of PONTOON) {
     B.steel.box(x0, x1, -2.0, PONTOON_Y - 0.05, z0, z1);
-    B.wood.add(new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2), M((x0 + x1) / 2, PONTOON_Y, (z0 + z1) / 2));
-    B.paint.box(x0 - 0.05, x1 + 0.05, PONTOON_Y - 0.22, PONTOON_Y - 0.02, z0 - 0.05, z1 + 0.05);
+    B.wood.add(
+      new T.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-PI / 2),
+      M((x0 + x1) / 2, PONTOON_Y, (z0 + z1) / 2),
+    );
+    B.paint.box(
+      x0 - 0.05,
+      x1 + 0.05,
+      PONTOON_Y - 0.22,
+      PONTOON_Y - 0.02,
+      z0 - 0.05,
+      z1 + 0.05,
+    );
   }
   const posts = [];
   for (const x of [-83, -77])
@@ -1277,14 +1856,21 @@ function buildWaterfront(B, inst) {
       if (z > -202 && z < -194) continue; // boarding gaps beside the ferries
       posts.push([x + (x < -80 ? 0.1 : -0.1), z]);
     }
-  for (const [x, z] of posts) B.iron.add(new T.CylinderGeometry(0.035, 0.035, 1.0, 6), M(x, PONTOON_Y + 0.5, z));
+  for (const [x, z] of posts)
+    B.iron.add(
+      new T.CylinderGeometry(0.035, 0.035, 1.0, 6),
+      M(x, PONTOON_Y + 0.5, z),
+    );
   for (const x of [-82.9, -77.1])
     for (const [z0, z1] of [
       [-210, -202],
       [-194, -186],
     ])
       for (const y of [0.5, 0.98])
-        B.iron.add(new T.CylinderGeometry(0.025, 0.025, z1 - z0, 6).rotateX(PI / 2), M(x, PONTOON_Y + y, (z0 + z1) / 2));
+        B.iron.add(
+          new T.CylinderGeometry(0.025, 0.025, z1 - z0, 6).rotateX(PI / 2),
+          M(x, PONTOON_Y + y, (z0 + z1) / 2),
+        );
   for (const [x, z] of [
     [-82.6, -203],
     [-82.6, -193],
@@ -1294,35 +1880,91 @@ function buildWaterfront(B, inst) {
     [-70.5, -213],
     [-80, -215.6],
   ]) {
-    B.iron.add(lathe([[0.001, 0], [0.18, 0], [0.14, 0.08], [0.12, 0.3], [0.2, 0.38], [0.2, 0.45], [0.001, 0.47]], 10), M(x, PONTOON_Y, z));
+    B.iron.add(
+      lathe(
+        [
+          [0.001, 0],
+          [0.18, 0],
+          [0.14, 0.08],
+          [0.12, 0.3],
+          [0.2, 0.38],
+          [0.2, 0.45],
+          [0.001, 0.47],
+        ],
+        10,
+      ),
+      M(x, PONTOON_Y, z),
+    );
   }
   for (const [x0, x1, z0, z1] of PONTOON) {
     for (let z = z0 + 1; z < z1; z += 3)
       for (const x of [x0 - 0.18, x1 + 0.18])
-        B.rubber.add(new T.TorusGeometry(0.32, 0.12, 6, 12), M(x, PONTOON_Y - 0.35, z, PI / 2));
+        B.rubber.add(
+          new T.TorusGeometry(0.32, 0.12, 6, 12),
+          M(x, PONTOON_Y - 0.35, z, PI / 2),
+        );
   }
   // Tyre fenders on the sea wall where boats moor.
   for (let z = -170; z < -30; z += 6.5)
-    B.rubber.add(new T.TorusGeometry(0.34, 0.13, 6, 12), M(-100.55, -0.6, z, PI / 2));
+    B.rubber.add(
+      new T.TorusGeometry(0.34, 0.13, 6, 12),
+      M(-100.55, -0.6, z, PI / 2),
+    );
   // Mooring rings in the steps' cheek walls.
   for (const x of [-96.5, -63.5])
-    for (const z of [-180, -183]) B.iron.add(new T.TorusGeometry(0.16, 0.025, 4, 10), M(x, -0.6, z, PI / 2));
+    for (const z of [-180, -183])
+      B.iron.add(
+        new T.TorusGeometry(0.16, 0.025, 4, 10),
+        M(x, -0.6, z, PI / 2),
+      );
 
   // Ticket booth near the top of the steps.
   {
     const [x0, x1, z0, z1] = BOOTH;
     B.trim.box(x0, x1, PLAZA, PLAZA + 0.3, z0, z1);
-    B.blue.box(x0 + 0.1, x1 - 0.1, PLAZA + 0.3, PLAZA + 1.1, z0 + 0.1, z1 - 0.1);
-    B.window.box(x0 + 0.05, x1 - 0.05, PLAZA + 1.1, PLAZA + 2.0, z0 + 0.05, z1 - 0.05);
+    B.blue.box(
+      x0 + 0.1,
+      x1 - 0.1,
+      PLAZA + 0.3,
+      PLAZA + 1.1,
+      z0 + 0.1,
+      z1 - 0.1,
+    );
+    B.window.box(
+      x0 + 0.05,
+      x1 - 0.05,
+      PLAZA + 1.1,
+      PLAZA + 2.0,
+      z0 + 0.05,
+      z1 - 0.05,
+    );
     for (const [x, z] of [
       [x0 + 0.12, z0 + 0.12],
       [x1 - 0.12, z0 + 0.12],
       [x0 + 0.12, z1 - 0.12],
       [x1 - 0.12, z1 - 0.12],
     ])
-      B.paint.box(x - 0.08, x + 0.08, PLAZA + 1.1, PLAZA + 2.05, z - 0.08, z + 0.08);
-    B.blue.box(x0 - 0.3, x1 + 0.3, PLAZA + 2.05, PLAZA + 2.3, z0 - 0.3, z1 + 0.3);
-    B.dome.add(scaleUV(new T.ConeGeometry(2.6, 1.0, 4, 1, false, PI / 4), 3, 1), M((x0 + x1) / 2, PLAZA + 2.8, (z0 + z1) / 2), { world: false });
+      B.paint.box(
+        x - 0.08,
+        x + 0.08,
+        PLAZA + 1.1,
+        PLAZA + 2.05,
+        z - 0.08,
+        z + 0.08,
+      );
+    B.blue.box(
+      x0 - 0.3,
+      x1 + 0.3,
+      PLAZA + 2.05,
+      PLAZA + 2.3,
+      z0 - 0.3,
+      z1 + 0.3,
+    );
+    B.dome.add(
+      scaleUV(new T.ConeGeometry(2.6, 1.0, 4, 1, false, PI / 4), 3, 1),
+      M((x0 + x1) / 2, PLAZA + 2.8, (z0 + z1) / 2),
+      { world: false },
+    );
   }
 }
 
@@ -1331,19 +1973,56 @@ function lampTemplates() {
   const iron = new Batch({ world: false }),
     glass = new Batch({ world: false });
   // Turned base mouldings, cast fluting and collars under the globe sockets.
-  for (const [y,r] of [[.115,.286],[.205,.21],[.54,.193],[.715,.126],[.88,.106],[3.68,.088]])
-    iron.add(new T.TorusGeometry(r,.017,6,18), M(0,y,0,0,1,1,1,PI/2));
-  for(let k=0;k<12;k++){
-    const a=k*PI/6;
-    iron.add(new T.CylinderGeometry(.012,.017,1.02,6),M(.074*Math.sin(a),1.48,.074*Math.cos(a)));
+  for (const [y, r] of [
+    [0.115, 0.286],
+    [0.205, 0.21],
+    [0.54, 0.193],
+    [0.715, 0.126],
+    [0.88, 0.106],
+    [3.68, 0.088],
+  ])
+    iron.add(
+      new T.TorusGeometry(r, 0.017, 6, 18),
+      M(0, y, 0, 0, 1, 1, 1, PI / 2),
+    );
+  for (let k = 0; k < 12; k++) {
+    const a = (k * PI) / 6;
+    iron.add(
+      new T.CylinderGeometry(0.012, 0.017, 1.02, 6),
+      M(0.074 * Math.sin(a), 1.48, 0.074 * Math.cos(a)),
+    );
   }
   // Victorian cast-iron column with a three-globe crown.
-  iron.add(lathe([[0.001, 0], [0.3, 0], [0.3, 0.12], [0.22, 0.2], [0.2, 0.55], [0.13, 0.7], [0.1, 0.95], [0.001, 0.95]], 12));
+  iron.add(
+    lathe(
+      [
+        [0.001, 0],
+        [0.3, 0],
+        [0.3, 0.12],
+        [0.22, 0.2],
+        [0.2, 0.55],
+        [0.13, 0.7],
+        [0.1, 0.95],
+        [0.001, 0.95],
+      ],
+      12,
+    ),
+  );
   iron.add(new T.CylinderGeometry(0.065, 0.08, 3.0, 10), M(0, 2.45, 0));
-  for (const y of [1.0, 2.0, 3.0, 3.85]) iron.add(new T.TorusGeometry(0.085, 0.03, 5, 12), M(0, y, 0, 0, 1, 1, 1, PI / 2));
-  iron.add(new T.CylinderGeometry(0.03, 0.03, 1.3, 6).rotateZ(PI / 2), M(0, 3.75, 0));
+  for (const y of [1.0, 2.0, 3.0, 3.85])
+    iron.add(
+      new T.TorusGeometry(0.085, 0.03, 5, 12),
+      M(0, y, 0, 0, 1, 1, 1, PI / 2),
+    );
+  iron.add(
+    new T.CylinderGeometry(0.03, 0.03, 1.3, 6).rotateZ(PI / 2),
+    M(0, 3.75, 0),
+  );
   for (const s of [-1, 1]) {
-    iron.add(new T.TorusGeometry(0.16, 0.022, 4, 10, PI), M(s * 0.5, 3.6, 0, 0, 1, 1, 1, 0, s > 0 ? PI : 0));
+    iron.add(
+      new T.TorusGeometry(0.16, 0.022, 4, 10, PI),
+      M(s * 0.5, 3.6, 0, 0, 1, 1, 1, 0, s > 0 ? PI : 0),
+    );
     iron.add(new T.CylinderGeometry(0.07, 0.04, 0.12, 8), M(s * 0.62, 3.83, 0));
     glass.add(new T.SphereGeometry(0.17, 12, 8), M(s * 0.62, 4.04, 0));
     iron.add(new T.ConeGeometry(0.09, 0.12, 8), M(s * 0.62, 4.26, 0));
@@ -1363,26 +2042,41 @@ function cartTemplates() {
   wood.box(-0.9, 0.9, 0.95, 1.0, -0.55, 0.55);
   // Hot snack cart with a brass urn, metal tins, chai glasses and a
   // hinged timber crate of oranges. Hand rails and spoked castors below.
-  glass.add(new T.CylinderGeometry(.175,.186,.44,18),M(-.51,1.235,0));
-  for (const y of [1.04,1.4,1.465]) iron.add(new T.TorusGeometry(.18,.011,6,18),M(-.51,y,0,0,1,1,1,PI/2));
-  iron.add(new T.CylinderGeometry(.068,.194,.082,18),M(-.51,1.49,0));
-  iron.add(new T.SphereGeometry(.042,8,5), M(-.51,1.55,0));
-  for (let i=0;i<5;i++){
-    const x = -.15+i*.175;
-    glass.add(new T.CylinderGeometry(.075,.065,.18,12),M(x,1.1,-.36));
-    iron.add(new T.CylinderGeometry(.078,.078,.012,12),M(x,1.197,-.36));
+  glass.add(new T.CylinderGeometry(0.175, 0.186, 0.44, 18), M(-0.51, 1.235, 0));
+  for (const y of [1.04, 1.4, 1.465])
+    iron.add(
+      new T.TorusGeometry(0.18, 0.011, 6, 18),
+      M(-0.51, y, 0, 0, 1, 1, 1, PI / 2),
+    );
+  iron.add(new T.CylinderGeometry(0.068, 0.194, 0.082, 18), M(-0.51, 1.49, 0));
+  iron.add(new T.SphereGeometry(0.042, 8, 5), M(-0.51, 1.55, 0));
+  for (let i = 0; i < 5; i++) {
+    const x = -0.15 + i * 0.175;
+    glass.add(new T.CylinderGeometry(0.075, 0.065, 0.18, 12), M(x, 1.1, -0.36));
+    iron.add(
+      new T.CylinderGeometry(0.078, 0.078, 0.012, 12),
+      M(x, 1.197, -0.36),
+    );
   }
-  for(const z of [-.19,.41]) wood.box(-.23,.72,1.,1.13,z-.019,z+.019);
-  for(const x of [-.23,.72]) wood.box(x-.02,x+.02,1.,1.13,-.19,.41);
-  for(let i=0;i<4;i++) wood.box(-.85,.85,.56+i*.095,.63+i*.095,.5,.534);
-  for (const x of [-.8,0,.8]) for (const z of [-.51,.51])
-    iron.box(x-.025,x+.025,.55,.95,z-.028,z+.028);
+  for (const z of [-0.19, 0.41])
+    wood.box(-0.23, 0.72, 1, 1.13, z - 0.019, z + 0.019);
+  for (const x of [-0.23, 0.72])
+    wood.box(x - 0.02, x + 0.02, 1, 1.13, -0.19, 0.41);
+  for (let i = 0; i < 4; i++)
+    wood.box(-0.85, 0.85, 0.56 + i * 0.095, 0.63 + i * 0.095, 0.5, 0.534);
+  for (const x of [-0.8, 0, 0.8])
+    for (const z of [-0.51, 0.51])
+      iron.box(x - 0.025, x + 0.025, 0.55, 0.95, z - 0.028, z + 0.028);
   iron.box(-1.5, -0.85, 0.85, 0.89, -0.3, -0.26);
   iron.box(-1.5, -0.85, 0.85, 0.89, 0.26, 0.3);
   for (const x of [-0.5, 0.5])
     for (const z of [-0.57, 0.57]) {
       iron.add(new T.TorusGeometry(0.28, 0.03, 5, 16), M(x, 0.3, z));
-      for (let k = 0; k < 4; k++) iron.add(new T.BoxGeometry(0.02, 0.52, 0.02), M(x, 0.3, z, 0, 1, 1, 1, 0, (k * PI) / 4));
+      for (let k = 0; k < 4; k++)
+        iron.add(
+          new T.BoxGeometry(0.02, 0.52, 0.02),
+          M(x, 0.3, z, 0, 1, 1, 1, 0, (k * PI) / 4),
+        );
     }
   iron.add(new T.CylinderGeometry(0.02, 0.02, 1.4, 6), M(0.75, 1.65, 0));
   // Striped umbrella.
@@ -1398,28 +2092,66 @@ function cartTemplates() {
   cone.setAttribute("color", new T.BufferAttribute(cols, 3));
   canopy.add(cone, M(0.75, 2.55, 0));
   const goods = new Batch({ world: false, colors: true });
-  for(let k=0;k<12;k++){
-    const a=(k+.5)*PI/6;
-    canopy.add(new T.BoxGeometry(.638,.14,.018),M(.75+1.205*Math.sin(a),2.27,1.205*Math.cos(a),a),
-      {color:k%2?A:Bc});
-    iron.add(new T.CylinderGeometry(.009,.009,1.31,5),M(.75+.596*Math.sin(a),2.53,.596*Math.cos(a),a,1,1,1,-1.228));
+  for (let k = 0; k < 12; k++) {
+    const a = ((k + 0.5) * PI) / 6;
+    canopy.add(
+      new T.BoxGeometry(0.638, 0.14, 0.018),
+      M(0.75 + 1.205 * Math.sin(a), 2.27, 1.205 * Math.cos(a), a),
+      { color: k % 2 ? A : Bc },
+    );
+    iron.add(
+      new T.CylinderGeometry(0.009, 0.009, 1.31, 5),
+      M(
+        0.75 + 0.596 * Math.sin(a),
+        2.53,
+        0.596 * Math.cos(a),
+        a,
+        1,
+        1,
+        1,
+        -1.228,
+      ),
+    );
   }
-  const oranges = [0xd29339,0x9f3621,0xc1551f,0xd9772c,0x7c8d3b];
-  const sphere = new T.IcosahedronGeometry(.063,1);
-  for (let layer=0;layer<3;layer++) for (let i=0;i<7-layer;i++) for(let j=0;j<4-layer;j++)
-    goods.add(sphere,M(-.134+(i+layer*.5)*.124,1.065+layer*.098,-.08+(j+layer*.5)*.122),{color:oranges[(i*3+j*7+layer)%5]});
-  return { wood: wood.geometry(), iron: iron.geometry(), glass: glass.geometry(), canopy: canopy.geometry(), goods: goods.geometry() };
+  const oranges = [0xd29339, 0x9f3621, 0xc1551f, 0xd9772c, 0x7c8d3b];
+  const sphere = new T.IcosahedronGeometry(0.063, 1);
+  for (let layer = 0; layer < 3; layer++)
+    for (let i = 0; i < 7 - layer; i++)
+      for (let j = 0; j < 4 - layer; j++)
+        goods.add(
+          sphere,
+          M(
+            -0.134 + (i + layer * 0.5) * 0.124,
+            1.065 + layer * 0.098,
+            -0.08 + (j + layer * 0.5) * 0.122,
+          ),
+          { color: oranges[(i * 3 + j * 7 + layer) % 5] },
+        );
+  return {
+    wood: wood.geometry(),
+    iron: iron.geometry(),
+    glass: glass.geometry(),
+    canopy: canopy.geometry(),
+    goods: goods.geometry(),
+  };
 }
 
 function barrierTemplate() {
   const b = new Batch({ world: false });
   // One 2.3 m crowd-control module along +z.
-  const tube = (y, len) => b.add(new T.CylinderGeometry(0.022, 0.022, len, 6).rotateX(PI / 2), M(0, y, 1.15));
+  const tube = (y, len) =>
+    b.add(
+      new T.CylinderGeometry(0.022, 0.022, len, 6).rotateX(PI / 2),
+      M(0, y, 1.15),
+    );
   tube(1.08, 2.24);
   tube(0.24, 2.24);
-  for (const z of [0.04, 2.26]) b.add(new T.CylinderGeometry(0.024, 0.024, 1.08, 6), M(0, 0.6, z));
-  for (let z = 0.2; z < 2.2; z += 0.15) b.add(new T.CylinderGeometry(0.009, 0.009, 0.84, 4), M(0, 0.66, z));
-  for (const z of [0.1, 2.2]) b.add(new T.BoxGeometry(0.62, 0.03, 0.05), M(0, 0.04, z));
+  for (const z of [0.04, 2.26])
+    b.add(new T.CylinderGeometry(0.024, 0.024, 1.08, 6), M(0, 0.6, z));
+  for (let z = 0.2; z < 2.2; z += 0.15)
+    b.add(new T.CylinderGeometry(0.009, 0.009, 0.84, 4), M(0, 0.66, z));
+  for (const z of [0.1, 2.2])
+    b.add(new T.BoxGeometry(0.62, 0.03, 0.05), M(0, 0.04, z));
   return b.geometry();
 }
 
@@ -1442,12 +2174,21 @@ function ferryTemplates() {
     sh.lineTo((Bm / 2) * s, (-L / 2) * s);
     sh.lineTo((Bm / 2) * s, (L / 2 - 4.5) * s);
     sh.quadraticCurveTo((Bm / 2) * s, (L / 2 - 1.2) * s, 0, (L / 2) * s);
-    sh.quadraticCurveTo((-Bm / 2) * s, (L / 2 - 1.2) * s, (-Bm / 2) * s, (L / 2 - 4.5) * s);
+    sh.quadraticCurveTo(
+      (-Bm / 2) * s,
+      (L / 2 - 1.2) * s,
+      (-Bm / 2) * s,
+      (L / 2 - 4.5) * s,
+    );
     sh.closePath();
     return sh;
   };
   // Extruded plan shapes stand up via rotateX(-90°): shape y → -z, extrusion → +y.
-  const up = (g, y) => g.rotateX(-PI / 2).rotateY(PI).translate(0, y, 0);
+  const up = (g, y) =>
+    g
+      .rotateX(-PI / 2)
+      .rotateY(PI)
+      .translate(0, y, 0);
   parts.hullDark.add(up(extrude(plan(0.95), 0.9, 10), -0.7));
   parts.hull.add(up(extrude(plan(1), 1.45, 10), 0.2));
   parts.blue.add(up(extrude(plan(1.012), 0.22, 10), 1.05));
@@ -1456,13 +2197,15 @@ function ferryTemplates() {
   // Main cabin.
   parts.paint.box(-1.95, 1.95, 1.6, 3.75, -6.1, 4.2);
   parts.window.box(-1.98, 1.98, 2.45, 3.2, -5.8, 3.9);
-  for (let z = -5.6; z <= 3.8; z += 0.94) parts.paint.box(-2.01, 2.01, 2.45, 3.2, z - 0.06, z + 0.06);
+  for (let z = -5.6; z <= 3.8; z += 0.94)
+    parts.paint.box(-2.01, 2.01, 2.45, 3.2, z - 0.06, z + 0.06);
   parts.blue.box(-2.0, 2.0, 3.3, 3.48, -6.12, 4.22);
   parts.window.box(-1.4, 1.4, 2.4, 3.3, 4.19, 4.22);
   // Upper deck, railings, canopy and wheelhouse.
   parts.paint.box(-2.12, 2.12, 3.75, 3.9, -6.4, 4.7);
   for (let z = -6.3; z <= 4.6; z += 1.09)
-    for (const x of [-2.05, 2.05]) parts.paint.box(x - 0.03, x + 0.03, 3.9, 4.85, z - 0.03, z + 0.03);
+    for (const x of [-2.05, 2.05])
+      parts.paint.box(x - 0.03, x + 0.03, 3.9, 4.85, z - 0.03, z + 0.03);
   for (const x of [-2.05, 2.05]) {
     parts.paint.box(x - 0.04, x + 0.04, 4.82, 4.88, -6.35, 4.65);
     parts.paint.box(x - 0.02, x + 0.02, 4.35, 4.39, -6.35, 4.65);
@@ -1484,55 +2227,98 @@ function ferryTemplates() {
   parts.paint.add(new T.CylinderGeometry(0.04, 0.05, 2.8, 6), M(0, 6.9, 4.0));
   parts.orange.add(new T.BoxGeometry(0.02, 0.35, 0.55), M(0, 8.0, 3.7));
   // Wheelhouse mullions, rescue rings, roof brow and foredeck rail.
-  for(const x of [-1.25,-.62,0,.62,1.25]) {
-    parts.paint.box(x-.05,x+.05,4.69,5.28,4.62,4.67);
-    parts.paint.box(x-.046,x+.046,2.4,3.29,4.21,4.25);
+  for (const x of [-1.25, -0.62, 0, 0.62, 1.25]) {
+    parts.paint.box(x - 0.05, x + 0.05, 4.69, 5.28, 4.62, 4.67);
+    parts.paint.box(x - 0.046, x + 0.046, 2.4, 3.29, 4.21, 4.25);
   }
-  parts.hullDark.box(-1.49,1.49,5.36,5.45,4.58,4.91);
-  for(const s of [-1,1]){
-    parts.orange.add(new T.TorusGeometry(.29,.065,7,18),M(s*.93,4.29,4.72));
-    for(let i=0;i<3;i++){
-      const z=4.62+i*1.2,x=s*(1.83-.58*i);
-      parts.paint.box(x-.024,x+.024,1.76,2.53,z-.023,z+.023);
-      parts.hullDark.box(x-.067,x+.067,1.76,1.9,z-.065,z+.065);
+  parts.hullDark.box(-1.49, 1.49, 5.36, 5.45, 4.58, 4.91);
+  for (const s of [-1, 1]) {
+    parts.orange.add(
+      new T.TorusGeometry(0.29, 0.065, 7, 18),
+      M(s * 0.93, 4.29, 4.72),
+    );
+    for (let i = 0; i < 3; i++) {
+      const z = 4.62 + i * 1.2,
+        x = s * (1.83 - 0.58 * i);
+      parts.paint.box(x - 0.024, x + 0.024, 1.76, 2.53, z - 0.023, z + 0.023);
+      parts.hullDark.box(x - 0.067, x + 0.067, 1.76, 1.9, z - 0.065, z + 0.065);
     }
-    parts.paint.add(new T.CylinderGeometry(.024,.024,2.95,6).rotateX(PI/2),M(1.21*s,2.54,5.87,-s*.46));
+    parts.paint.add(
+      new T.CylinderGeometry(0.024, 0.024, 2.95, 6).rotateX(PI / 2),
+      M(1.21 * s, 2.54, 5.87, -s * 0.46),
+    );
   }
-  parts.orange.box(-.8,.8,3.45,3.63,4.205,4.287);
+  parts.orange.box(-0.8, 0.8, 3.45, 3.63, 4.205, 4.287);
   // Benches visible on the upper deck.
-  for (let z = -5.5; z < 2.5; z += 1.3) parts.wood.box(-1.2, 1.2, 4.2, 4.3, z - 0.2, z + 0.2);
+  for (let z = -5.5; z < 2.5; z += 1.3)
+    parts.wood.box(-1.2, 1.2, 4.2, 4.3, z - 0.2, z + 0.2);
   // Support the bench seats with powder-coated legs and teak back slats.
-  for(let z=-5.5;z<2.5;z+=1.3){
-    for(const x of [-.95,.95]){
-      parts.hullDark.box(x-.036,x+.036,3.9,4.26,z+.09,z+.16);
-      parts.hullDark.box(x-.036,x+.036,3.9,4.7,z-.23,z-.16);
+  for (let z = -5.5; z < 2.5; z += 1.3) {
+    for (const x of [-0.95, 0.95]) {
+      parts.hullDark.box(x - 0.036, x + 0.036, 3.9, 4.26, z + 0.09, z + 0.16);
+      parts.hullDark.box(x - 0.036, x + 0.036, 3.9, 4.7, z - 0.23, z - 0.16);
     }
-    for(const y of [4.4,4.56]) parts.wood.box(-1.2,1.2,y,y+.119,z-.177,z-.137);
+    for (const y of [4.4, 4.56])
+      parts.wood.box(-1.2, 1.2, y, y + 0.119, z - 0.177, z - 0.137);
   }
-  for(const s of [-1,1]){
-    const x=2.022*s;
-    for(const y of [2.4,3.22]) parts.blue.box(x-.018,x+.018,y,y+.047,-5.89,3.98);
-    for(let z=-5.12;z<3.9;z+=.94){
-      parts.hullDark.box(x-.012,x+.012,2.45,3.2,z-.014,z+.014);
-      parts.paint.box(x-.013,x+.013,3.02,3.054,z-.42,z+.42);
+  for (const s of [-1, 1]) {
+    const x = 2.022 * s;
+    for (const y of [2.4, 3.22])
+      parts.blue.box(x - 0.018, x + 0.018, y, y + 0.047, -5.89, 3.98);
+    for (let z = -5.12; z < 3.9; z += 0.94) {
+      parts.hullDark.box(x - 0.012, x + 0.012, 2.45, 3.2, z - 0.014, z + 0.014);
+      parts.paint.box(x - 0.013, x + 0.013, 3.02, 3.054, z - 0.42, z + 0.42);
     }
-    for(const z of [-3.2,1.4]){
-      parts.orange.add(new T.TorusGeometry(.29,.064,9,28),M(2.09*s,4.39,z,PI/2));
-      for(let i=0;i<4;i++){
-        const a=i*PI/2;
-        parts.paint.add(new T.CylinderGeometry(.068,.068,.092,10),M(2.09*s,4.39+.29*Math.sin(a),z+.29*Math.cos(a),0,1,1,1,-a));
+    for (const z of [-3.2, 1.4]) {
+      parts.orange.add(
+        new T.TorusGeometry(0.29, 0.064, 9, 28),
+        M(2.09 * s, 4.39, z, PI / 2),
+      );
+      for (let i = 0; i < 4; i++) {
+        const a = (i * PI) / 2;
+        parts.paint.add(
+          new T.CylinderGeometry(0.068, 0.068, 0.092, 10),
+          M(
+            2.09 * s,
+            4.39 + 0.29 * Math.sin(a),
+            z + 0.29 * Math.cos(a),
+            0,
+            1,
+            1,
+            1,
+            -a,
+          ),
+        );
       }
     }
-    for(let z=-6;z<=3;z+=2.2){
-      parts.rubber.add(new T.CylinderGeometry(.018,.018,.55,6),M(s*2.23,1.43,z));
-      parts.blue.box(s*2.15-.103,s*2.15+.103,1.6,1.7,z-.071,z+.071);
+    for (let z = -6; z <= 3; z += 2.2) {
+      parts.rubber.add(
+        new T.CylinderGeometry(0.018, 0.018, 0.55, 6),
+        M(s * 2.23, 1.43, z),
+      );
+      parts.blue.box(
+        s * 2.15 - 0.103,
+        s * 2.15 + 0.103,
+        1.6,
+        1.7,
+        z - 0.071,
+        z + 0.071,
+      );
     }
   }
   // Tyre fenders and life rings.
   for (let z = -6; z <= 3; z += 2.2)
-    for (const x of [-2.25, 2.25]) parts.rubber.add(new T.TorusGeometry(0.3, 0.11, 8, 24), M(x, 0.9, z, PI / 2));
+    for (const x of [-2.25, 2.25])
+      parts.rubber.add(
+        new T.TorusGeometry(0.3, 0.11, 8, 24),
+        M(x, 0.9, z, PI / 2),
+      );
   for (const x of [-1.97, 1.97])
-    for (const z of [-3.2, 1.4]) parts.orange.add(new T.TorusGeometry(0.28, 0.07, 6, 14), M(x * 1.01, 2.85, z, PI / 2));
+    for (const z of [-3.2, 1.4])
+      parts.orange.add(
+        new T.TorusGeometry(0.28, 0.07, 6, 14),
+        M(x * 1.01, 2.85, z, PI / 2),
+      );
   const out = {};
   for (const [k, b] of Object.entries(parts)) out[k] = b.geometry();
   return out;
@@ -1551,34 +2337,104 @@ function dinghyTemplate() {
   sh.quadraticCurveTo(-Bm / 2, -L / 4, 0, -L / 2);
   // Open hull: walls are the plan outline minus an inset copy, plus a floor.
   const walls = new T.Shape(sh.getPoints(24));
-  walls.holes.push(new T.Path(sh.getPoints(24).map((p) => p.clone().multiply(new T.Vector2(0.86, 0.93))).reverse()));
-  paint.add(extrude(walls, 0.8, 12).rotateX(-PI / 2).translate(0, -0.2, 0));
-  paint.add(extrude(sh, 0.25, 12).scale(0.9, 0.96, 1).rotateX(-PI / 2).translate(0, -0.3, 0));
-  wood.add(new T.ShapeGeometry(sh, 12).scale(0.84, 0.9, 1).rotateX(-PI / 2).translate(0, -0.02, 0));
-  wood.add(extrude(walls, 0.06, 12).scale(1.02, 1.01, 1).rotateX(-PI / 2).translate(0, 0.6, 0));
-  for (const z of [-1.2, 0.3, 1.5]) wood.box(-0.72, 0.72, 0.36, 0.42, z - 0.12, z + 0.12);
+  walls.holes.push(
+    new T.Path(
+      sh
+        .getPoints(24)
+        .map((p) => p.clone().multiply(new T.Vector2(0.86, 0.93)))
+        .reverse(),
+    ),
+  );
+  paint.add(
+    extrude(walls, 0.8, 12)
+      .rotateX(-PI / 2)
+      .translate(0, -0.2, 0),
+  );
+  paint.add(
+    extrude(sh, 0.25, 12)
+      .scale(0.9, 0.96, 1)
+      .rotateX(-PI / 2)
+      .translate(0, -0.3, 0),
+  );
+  wood.add(
+    new T.ShapeGeometry(sh, 12)
+      .scale(0.84, 0.9, 1)
+      .rotateX(-PI / 2)
+      .translate(0, -0.02, 0),
+  );
+  wood.add(
+    extrude(walls, 0.06, 12)
+      .scale(1.02, 1.01, 1)
+      .rotateX(-PI / 2)
+      .translate(0, 0.6, 0),
+  );
+  for (const z of [-1.2, 0.3, 1.5])
+    wood.box(-0.72, 0.72, 0.36, 0.42, z - 0.12, z + 0.12);
   wood.add(new T.CylinderGeometry(0.04, 0.05, 3.2, 6), M(0, 1.9, 1.0));
   return { paint: paint.geometry(), wood: wood.geometry() };
 }
 
 function pigeonTemplates() {
   const body = new Batch({ world: false, colors: true });
-  body.add(new T.SphereGeometry(1, 8, 6), M(0, 0.11, 0, 0, 0.085, 0.08, 0.15), { color: 0x7d828d });
-  body.add(new T.SphereGeometry(1, 6, 5), M(0, 0.17, 0.11, 0, 0.065, 0.065, 0.07), { color: 0x5d6a6c });
-  body.add(new T.SphereGeometry(1, 6, 5), M(0, 0.23, 0.15, 0, 0.042, 0.044, 0.048), { color: 0x6a6f7c });
-  body.add(new T.ConeGeometry(0.012, 0.04, 4).rotateX(PI / 2), M(0, 0.225, 0.2), { color: 0x2b2522 });
-  body.add(new T.BoxGeometry(0.09, 0.015, 0.11), M(0, 0.1, -0.18, 0, 1, 1, 1, -0.2), { color: 0x4b4f58 });
+  body.add(new T.SphereGeometry(1, 8, 6), M(0, 0.11, 0, 0, 0.085, 0.08, 0.15), {
+    color: 0x7d828d,
+  });
+  body.add(
+    new T.SphereGeometry(1, 6, 5),
+    M(0, 0.17, 0.11, 0, 0.065, 0.065, 0.07),
+    { color: 0x5d6a6c },
+  );
+  body.add(
+    new T.SphereGeometry(1, 6, 5),
+    M(0, 0.23, 0.15, 0, 0.042, 0.044, 0.048),
+    { color: 0x6a6f7c },
+  );
+  body.add(
+    new T.ConeGeometry(0.012, 0.04, 4).rotateX(PI / 2),
+    M(0, 0.225, 0.2),
+    { color: 0x2b2522 },
+  );
+  body.add(
+    new T.BoxGeometry(0.09, 0.015, 0.11),
+    M(0, 0.1, -0.18, 0, 1, 1, 1, -0.2),
+    { color: 0x4b4f58 },
+  );
   for (const s of [-1, 1]) {
-    body.add(new T.SphereGeometry(1,7,4), M(s*.062,.13,-.032,0,.036,.055,.154,-.24), {color:0x92949e});
-    for (let i=0;i<2;i++)
-      body.add(new T.IcosahedronGeometry(1,0),M(s*.092,.122-i*.005,-.045-i*.041,0,.008,.041,.012,-.56),{color:0x303339});
-    body.add(new T.IcosahedronGeometry(.006,0),M(.038*s,.24,.163),{color:0x17110a});
-    body.add(new T.BoxGeometry(.011,.008,.045),M(.03*s,.006,.01),{color:0xa34836});
-    body.add(new T.BoxGeometry(0.008, 0.07, 0.008), M(s * 0.03, 0.035, 0.0), { color: 0xb5524a });
+    body.add(
+      new T.SphereGeometry(1, 7, 4),
+      M(s * 0.062, 0.13, -0.032, 0, 0.036, 0.055, 0.154, -0.24),
+      { color: 0x92949e },
+    );
+    for (let i = 0; i < 2; i++)
+      body.add(
+        new T.IcosahedronGeometry(1, 0),
+        M(
+          s * 0.092,
+          0.122 - i * 0.005,
+          -0.045 - i * 0.041,
+          0,
+          0.008,
+          0.041,
+          0.012,
+          -0.56,
+        ),
+        { color: 0x303339 },
+      );
+    body.add(new T.IcosahedronGeometry(0.006, 0), M(0.038 * s, 0.24, 0.163), {
+      color: 0x17110a,
+    });
+    body.add(new T.BoxGeometry(0.011, 0.008, 0.045), M(0.03 * s, 0.006, 0.01), {
+      color: 0xa34836,
+    });
+    body.add(new T.BoxGeometry(0.008, 0.07, 0.008), M(s * 0.03, 0.035, 0.0), {
+      color: 0xb5524a,
+    });
   }
   // Cambered wing with swept primary feathers, hinged at the shoulder.
   const wing = new T.BufferGeometry();
-  const vertices = [], colors = [], faces = [];
+  const vertices = [],
+    colors = [],
+    faces = [];
   for (let j = 0; j <= 12; j++) {
     const t = j / 12;
     const reach = 0.37 * (1 - (1 - t) ** 1.4);
@@ -1587,14 +2443,31 @@ function pigeonTemplates() {
     const chord = 0.15 + 0.068 * bow - 0.12 * t * t;
     const quill = j % 2 === 0 ? 0.019 : 0;
     vertices.push(
-      reach, 0.047 * bow, leading,
-      reach, 0.055 * bow, leading - chord * 0.38,
-      reach - 0.018 * bow, 0.018 * bow, leading - chord + quill,
+      reach,
+      0.047 * bow,
+      leading,
+      reach,
+      0.055 * bow,
+      leading - chord * 0.38,
+      reach - 0.018 * bow,
+      0.018 * bow,
+      leading - chord + quill,
     );
     const shade = 1 - t * t * 0.56;
-    colors.push(shade, shade, shade, shade * 0.85, shade * 0.89, shade, 0.26, 0.28, 0.33);
+    colors.push(
+      shade,
+      shade,
+      shade,
+      shade * 0.85,
+      shade * 0.89,
+      shade,
+      0.26,
+      0.28,
+      0.33,
+    );
     if (!j) continue;
-    for (const i of [3*j - 3, 3*j - 2]) faces.push(i, i+3, i+1, i+1, i+3, i+4);
+    for (const i of [3 * j - 3, 3 * j - 2])
+      faces.push(i, i + 3, i + 1, i + 1, i + 3, i + 4);
   }
   wing.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
   wing.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -1642,7 +2515,8 @@ export async function createGateway(scene) {
   const root = new T.Group();
   root.name = "gateway";
   const B = {};
-  for (const k of Object.keys(mat)) B[k] = new Batch({ world: !["carve", "jali"].includes(k) });
+  for (const k of Object.keys(mat))
+    B[k] = new Batch({ world: !["carve", "jali"].includes(k) });
   const instanced = [];
   const inst = (matName, geo, matrices, { shadow = true, colors } = {}) => {
     const m = new T.InstancedMesh(geo, mat[matName], matrices.length);
@@ -1665,36 +2539,76 @@ export async function createGateway(scene) {
   for (const [x, z, yaw] of BENCHES) {
     const F = M(x, PLAZA, z, yaw);
     B.trim.box(-1.1, 1.1, 0.38, 0.5, -0.32, 0.32, F);
-    for (const u of [-0.85, 0.85]) B.basalt.box(u - 0.12, u + 0.12, 0, 0.38, -0.25, 0.25, F);
+    for (const u of [-0.85, 0.85])
+      B.basalt.box(u - 0.12, u + 0.12, 0, 0.38, -0.25, 0.25, F);
   }
   // Flagpole with the tricolour (animated in update).
-  B.paint.add(new T.CylinderGeometry(0.05, 0.1, 13, 8), M(FLAG[0], PLAZA + 6.5, FLAG[1]));
-  B.basalt.box(FLAG[0] - 0.4, FLAG[0] + 0.4, PLAZA, PLAZA + 0.5, FLAG[1] - 0.4, FLAG[1] + 0.4);
-  B.gilt.add(new T.SphereGeometry(0.12, 10, 8), M(FLAG[0], PLAZA + 13.1, FLAG[1]));
+  B.paint.add(
+    new T.CylinderGeometry(0.05, 0.1, 13, 8),
+    M(FLAG[0], PLAZA + 6.5, FLAG[1]),
+  );
+  B.basalt.box(
+    FLAG[0] - 0.4,
+    FLAG[0] + 0.4,
+    PLAZA,
+    PLAZA + 0.5,
+    FLAG[1] - 0.4,
+    FLAG[1] + 0.4,
+  );
+  B.gilt.add(
+    new T.SphereGeometry(0.12, 10, 8),
+    M(FLAG[0], PLAZA + 13.1, FLAG[1]),
+  );
 
   // Small wind-blown leaves and paper collect against seams on the plaza.
   {
-    const bits = [], colors = [];
-    const tones = [0x765032,0x81522a,0x64563d,0x3a3125,0xc2b895,0xc4b7a1,0x4c3827];
+    const bits = [],
+      colors = [];
+    const tones = [
+      0x765032, 0x81522a, 0x64563d, 0x3a3125, 0xc2b895, 0xc4b7a1, 0x4c3827,
+    ];
     let seed = 217;
-    const rand = () => (seed=Math.imul(seed,16807)>>>0)/4294967296;
-    for(let n=0;n<102;n++){
-      const x=-98+rand()*68,z=-144+rand()*105;
-      const count=3+rand()*12;
-      for(let i=0;i<count;i++){
-        const size=.024+.044*rand();
-        bits.push(M(x+rand()*1.53,PLAZA+.012,z+rand()*2.11,rand()*PI,size,.004,size*1.8,.08,-.04));
-        colors.push(tones[Math.floor(rand()*tones.length)]);
+    const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
+    for (let n = 0; n < 102; n++) {
+      const x = -98 + rand() * 68,
+        z = -144 + rand() * 105;
+      const count = 3 + rand() * 12;
+      for (let i = 0; i < count; i++) {
+        const size = 0.024 + 0.044 * rand();
+        bits.push(
+          M(
+            x + rand() * 1.53,
+            PLAZA + 0.012,
+            z + rand() * 2.11,
+            rand() * PI,
+            size,
+            0.004,
+            size * 1.8,
+            0.08,
+            -0.04,
+          ),
+        );
+        colors.push(tones[Math.floor(rand() * tones.length)]);
       }
     }
-    inst("paint",new T.IcosahedronGeometry(1),bits,{colors,shadow:false});
+    inst("paint", new T.IcosahedronGeometry(1), bits, {
+      colors,
+      shadow: false,
+    });
   }
   // Lamp pedestals have to be in the batch before merging it.
   const onRail = (kind) => kind < 3;
   for (const [x, z, kind] of LAMPS)
     if (onRail(kind)) {
       B.trim.box(x - 0.34, x + 0.34, PLAZA, PLAZA + 1.22, z - 0.34, z + 0.34);
-      B.trim.box(x - 0.4, x + 0.4, PLAZA + 1.22, PLAZA + 1.32, z - 0.4, z + 0.4);
+      B.trim.box(
+        x - 0.4,
+        x + 0.4,
+        PLAZA + 1.22,
+        PLAZA + 1.32,
+        z - 0.4,
+        z + 0.4,
+      );
     }
   // Merge static batches.
   for (const [k, b] of Object.entries(B)) {
@@ -1702,19 +2616,35 @@ export async function createGateway(scene) {
     if (!g) continue;
     const mesh = new T.Mesh(g, mat[k]);
     // Bake ambient shelter into the stone inside the two vaulted passages.
-    if(["stone","trim","carve","basalt","paving"].includes(k)){
-      const p=g.attributes.position, shade=[];
-      for(let i=0;i<p.count;i++){
-        const dx=Math.abs(p.getX(i)-GATE.x),dz=Math.abs(p.getZ(i)-GATE.z),y=p.getY(i);
-        const enclosure=T.MathUtils.smoothstep(8.95-dz,0,2.4)*T.MathUtils.smoothstep(16.1-dx,0,2.4)*(1-T.MathUtils.smoothstep(y,12.4,14.6));
-        const base=(1-T.MathUtils.smoothstep(y,.25,2.8))*(1-T.MathUtils.smoothstep(Math.max(dx-15,dz-9),0,2.2));
-        const v=(1-.82*enclosure)*(1-.39*base);
-        shade.push(v,v,v);
+    if (["stone", "trim", "carve", "basalt", "paving"].includes(k)) {
+      const p = g.attributes.position,
+        shade = [];
+      for (let i = 0; i < p.count; i++) {
+        const dx = Math.abs(p.getX(i) - GATE.x),
+          dz = Math.abs(p.getZ(i) - GATE.z),
+          y = p.getY(i);
+        const enclosure =
+          T.MathUtils.smoothstep(8.95 - dz, 0, 2.4) *
+          T.MathUtils.smoothstep(16.1 - dx, 0, 2.4) *
+          (1 - T.MathUtils.smoothstep(y, 12.4, 14.6));
+        const base =
+          (1 - T.MathUtils.smoothstep(y, 0.25, 2.8)) *
+          (1 - T.MathUtils.smoothstep(Math.max(dx - 15, dz - 9), 0, 2.2));
+        const v = (1 - 0.82 * enclosure) * (1 - 0.39 * base);
+        shade.push(v, v, v);
       }
-      g.setAttribute("color",new T.Float32BufferAttribute(shade,3));mat[k].vertexColors=true;
+      g.setAttribute("color", new T.Float32BufferAttribute(shade, 3));
+      mat[k].vertexColors = true;
     }
     mesh.name = "gateway-" + k;
-    mesh.castShadow = !["paving", "band", "dark", "lobby", "jali", "wet"].includes(k);
+    mesh.castShadow = ![
+      "paving",
+      "band",
+      "dark",
+      "lobby",
+      "jali",
+      "wet",
+    ].includes(k);
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     root.add(mesh);
@@ -1723,7 +2653,15 @@ export async function createGateway(scene) {
   // Lamps.
   const lamp = lampTemplates();
   const lampM = LAMPS.map(([x, z, kind]) =>
-    M(x, PLAZA + (onRail(kind) ? 1.32 : 0), z, kind === 1 ? PI / 2 : 0, 1, kind === 3 ? 1.12 : 0.9, 1),
+    M(
+      x,
+      PLAZA + (onRail(kind) ? 1.32 : 0),
+      z,
+      kind === 1 ? PI / 2 : 0,
+      1,
+      kind === 3 ? 1.12 : 0.9,
+      1,
+    ),
   );
   inst("iron", lamp.iron, lampM);
   inst("glass", lamp.glass, lampM, { shadow: false });
@@ -1731,7 +2669,9 @@ export async function createGateway(scene) {
   {
     const wire = [],
       bulbs = [];
-    const tops = LAMPS.filter((l) => l[2] === 1 && l[0] < -90).map(([x, z]) => new T.Vector3(x, PLAZA + 1.32 + 3.45, z));
+    const tops = LAMPS.filter((l) => l[2] === 1 && l[0] < -90).map(
+      ([x, z]) => new T.Vector3(x, PLAZA + 1.32 + 3.45, z),
+    );
     tops.sort((a, b) => a.z - b.z);
     for (let i = 1; i < tops.length; i++) {
       const a = tops[i - 1],
@@ -1747,7 +2687,10 @@ export async function createGateway(scene) {
       }
     }
     const lg = new T.BufferGeometry().setFromPoints(wire);
-    const lines = new T.LineSegments(lg, new T.LineBasicMaterial({ color: 0x222222 }));
+    const lines = new T.LineSegments(
+      lg,
+      new T.LineBasicMaterial({ color: 0x222222 }),
+    );
     root.add(lines);
     inst("glass", new T.SphereGeometry(0.06, 6, 4), bulbs, { shadow: false });
   }
@@ -1774,7 +2717,11 @@ export async function createGateway(scene) {
     const ms = [];
     for (const [x, z, yaw, n] of BARRIERS)
       for (let i = 0; i < n; i++)
-        ms.push(Math.abs(yaw) < 0.1 ? M(x, PLAZA, z + i * 2.3) : M(x + i * 2.3, PLAZA, z, yaw));
+        ms.push(
+          Math.abs(yaw) < 0.1
+            ? M(x, PLAZA, z + i * 2.3)
+            : M(x + i * 2.3, PLAZA, z, yaw),
+        );
     inst("steel", g, ms);
   }
   TREES.forEach(([x, z, kind, scale], i) => {
@@ -1809,12 +2756,27 @@ export async function createGateway(scene) {
   const ferryGeo = ferryTemplates();
   const ferries = boats.filter((b) => b.kind === "ferry");
   const dinghies = boats.filter((b) => b.kind === "dinghy");
-  const ferryMeshes = Object.entries(ferryGeo).map(([k, g]) => inst(k, g, ferries.map(() => new T.Matrix4())));
+  const ferryMeshes = Object.entries(ferryGeo).map(([k, g]) =>
+    inst(
+      k,
+      g,
+      ferries.map(() => new T.Matrix4()),
+    ),
+  );
   const dg = dinghyTemplate();
   const dinghyColors = [0x2f7d9b, 0xd9a02b, 0x3f8f4f, 0xc2462b, 0x6d4ea0];
   const dinghyMeshes = [
-    inst("paint", dg.paint, dinghies.map(() => new T.Matrix4()), { colors: dinghies.map((_, i) => dinghyColors[i % 5]) }),
-    inst("wood", dg.wood, dinghies.map(() => new T.Matrix4())),
+    inst(
+      "paint",
+      dg.paint,
+      dinghies.map(() => new T.Matrix4()),
+      { colors: dinghies.map((_, i) => dinghyColors[i % 5]) },
+    ),
+    inst(
+      "wood",
+      dg.wood,
+      dinghies.map(() => new T.Matrix4()),
+    ),
   ];
   const placeBoats = (time) => {
     const m = new T.Matrix4();
@@ -1823,17 +2785,26 @@ export async function createGateway(scene) {
         const t = time + b.phase;
         m.compose(
           _v.set(b.x, SEA + Math.sin(t * 0.9) * 0.08, b.z),
-          _q.setFromEuler(_e.set(Math.sin(t * 0.7) * 0.015, b.yaw + Math.sin(t * 0.21) * 0.01, Math.sin(t * 1.1) * 0.03, "YXZ")),
+          _q.setFromEuler(
+            _e.set(
+              Math.sin(t * 0.7) * 0.015,
+              b.yaw + Math.sin(t * 0.21) * 0.01,
+              Math.sin(t * 1.1) * 0.03,
+              "YXZ",
+            ),
+          ),
           _s.set(1, 1, 1),
         );
         for (const mesh of meshes) mesh.setMatrixAt(i, m);
       });
     set(ferries, ferryMeshes);
     set(dinghies, dinghyMeshes);
-    for (const mesh of [...ferryMeshes, ...dinghyMeshes]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [...ferryMeshes, ...dinghyMeshes])
+      mesh.instanceMatrix.needsUpdate = true;
   };
   placeBoats(0);
-  for (const mesh of [...ferryMeshes, ...dinghyMeshes]) mesh.computeBoundingSphere();
+  for (const mesh of [...ferryMeshes, ...dinghyMeshes])
+    mesh.computeBoundingSphere();
 
   // A carved inscription above the arch. Transparent texels leave the
   // existing sandstone grain visible through the weathered lettering.
@@ -1852,16 +2823,23 @@ export async function createGateway(scene) {
     ];
     lines.forEach((line, i) => {
       ink.fillStyle = "rgba(255,228,186,.62)";
-      ink.fillText(line, 1026, 104+i*93, 1970);
+      ink.fillText(line, 1026, 104 + i * 93, 1970);
       ink.fillStyle = "rgba(43,28,20,.79)";
-      ink.fillText(line, 1024, 100+i*93, 1970);
+      ink.fillText(line, 1024, 100 + i * 93, 1970);
     });
     const words = new T.CanvasTexture(sheet);
     words.colorSpace = T.SRGBColorSpace;
     words.anisotropy = 8;
-    const letters = new T.Mesh(new T.PlaneGeometry(10.62, 2.02),
-      new T.MeshStandardMaterial({map:words, transparent:true, depthWrite:false, roughness:1}));
-    letters.position.set(GATE.x,GATE.y+17.975,GATE.z+9.038);
+    const letters = new T.Mesh(
+      new T.PlaneGeometry(10.62, 2.02),
+      new T.MeshStandardMaterial({
+        map: words,
+        transparent: true,
+        depthWrite: false,
+        roughness: 1,
+      }),
+    );
+    letters.position.set(GATE.x, GATE.y + 17.975, GATE.z + 9.038);
     letters.receiveShadow = true;
     root.add(letters);
   }
@@ -1887,7 +2865,14 @@ export async function createGateway(scene) {
     flagGeo.translate(1.35, 0, 0);
   }
   const flagRest = flagGeo.attributes.position.array.slice();
-  const flag = new T.Mesh(flagGeo, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.8 }));
+  const flag = new T.Mesh(
+    flagGeo,
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+      roughness: 0.8,
+    }),
+  );
   flag.position.set(FLAG[0] + 0.06, PLAZA + 11.9, FLAG[1]);
   flag.rotation.y = -0.6;
   flag.castShadow = true;
@@ -1901,7 +2886,13 @@ export async function createGateway(scene) {
   const { birds } = flock;
   const pigeonColors = birds.map(() => {
     const k = rnd();
-    return k < 0.12 ? 0xf2efe9 : k < 0.3 ? 0x5a4a44 : k < 0.45 ? 0x9a9aa0 : 0xffffff;
+    return k < 0.12
+      ? 0xf2efe9
+      : k < 0.3
+        ? 0x5a4a44
+        : k < 0.45
+          ? 0x9a9aa0
+          : 0xffffff;
   });
   const pigeonBody = inst(
     "pigeon",
@@ -1925,7 +2916,8 @@ export async function createGateway(scene) {
   wings.frustumCulled = false;
   pigeonBody.frustumCulled = false;
   root.add(wings);
-  const bm = new T.Matrix4(), wm = new T.Matrix4();
+  const bm = new T.Matrix4(),
+    wm = new T.Matrix4();
   const pigeonBodyColor = new T.Color();
   const placeBirds = (dt, player) => {
     flock.update(dt, player);
@@ -1988,7 +2980,7 @@ export async function createGateway(scene) {
     update,
     // Chase boom blockers. Ignore low rails, steps, and furniture.
     blocks: [...solidRects.slice(0, 4), TAJ, ANNEX, BOOTH].map(
-      ([x0, x1, z0, z1]) => [x0, z0, x1-x0, z1-z0],
+      ([x0, x1, z0, z1]) => [x0, z0, x1 - x0, z1 - z0],
     ),
     spawn: { ...SPAWN },
     people: PEOPLE.map((p) => ({ ...p })),

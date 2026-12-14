@@ -2,6 +2,7 @@ import * as T from "three";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { commuterFace, hairGrey, FACE_VERTEX, FACE_FRAGMENT } from "./faces.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { shadeFabric } from "../player/fabric.js";
 
 // These skinned Fort pedestrians use a separate rig. Identify the isolated
 // pieces of the formal jacket once, keeping the original skin weights and UVs.
@@ -168,6 +169,11 @@ function fabric(s, shirt, style) {
   diffuseColor.rgb=section>1.5?vec3(.19,.13,.068):section>.5?insert:cloth;
   `,
     );
+  shadeFabric(
+    s,
+    "vec2(cut.x + .64 * cut.z,cut.y) * 3. + style * .21",
+    "1. - step(1.5,section)",
+  );
 }
 
 // Frames and wool cap follow the head bone through the animation mixer.
@@ -255,6 +261,7 @@ export function dressCommuter(
 ) {
   const face = commuterFace(id);
   const tone = new T.Color(skin[id % skin.length]);
+  tone.multiply(new T.Color(0.86, 0.94, 1.04));
   const [coat, shirt, pants] = fabrics[(id * 7) % fabrics.length];
   const stature = (1.54 + ((id * 17) % 37) / 100) / 1.874;
   root.userData.bodySeed = (id * 0.754877 + 0.31) % 1;

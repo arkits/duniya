@@ -34,23 +34,27 @@ export function buildSword() {
   blade.geometry.translate(0, 0, -0.004);
   // the glow climbs from the guard toward the tip
   blade.material.onBeforeCompile = (s) => {
-    s.uniforms.charge = blade.userData.charge = { value: 0 };
+    s.uniforms.charge = blade.userData.charge;
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vH;")
+      .replace("#include <common>", "#include <common>\nvarying vec2 vBlade;")
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvH = position.y;",
+        "#include <begin_vertex>\nvBlade = position.xy;",
       );
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying float vH; uniform float charge;",
+        "#include <common>\nvarying vec2 vBlade; uniform float charge;",
       )
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= (0.35 + 0.65 * smoothstep(0.1, 0.9, vH)) * (1.0 + 2.5 * charge);",
+        `#include <emissivemap_fragment>
+float edge = smoothstep(.009,.026,abs(vBlade.x));
+float heat = smoothstep(.28,1.,vBlade.y);
+totalEmissiveRadiance *= (.036 + edge * .57 + heat * heat * .89) * (1. + 2.5 * charge);`,
       );
   };
+  blade.userData.charge = { value: 0 };
   blade.position.y = 0.11;
   g.add(blade);
   const gold = new T.MeshStandardMaterial({

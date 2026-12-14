@@ -36,18 +36,18 @@ varying float vAlpha;varying vec2 vUv;varying vec3 vP;
 void main(){
  vec3 box=vec3(34.,20.,34.);
  float speed=15.+seed.w*6.;
- vec3 vel=vec3(wind.x,-speed,wind.y);
+ vec3 vel=vec3(wind.x+2.*(seed.z-.5),-speed,wind.y);
  vec3 p=seed.xyz*box+vel*time;
  p=mod(p-camLocal+box*.5,box)-box*.5+camLocal;
  vec3 dir=normalize(vel);
  vec3 view=normalize(camLocal-p);
  vec3 side=normalize(cross(dir,view));
- float len=.34+seed.w*.28;
- vec3 q=p+side*position.x*.008*(1.+length(camLocal-p)*.05)-dir*position.y*len;
+ float len=.18+seed.w*.31;
+ vec3 q=p+side*position.x*.011*(1.+length(camLocal-p)*.052)-dir*position.y*len;
  vP=q;
  vUv=position.xy+vec2(.5,0.);
  float d=length(camLocal-p);
- vAlpha=smoothstep(.6,2.5,d)*(1.-smoothstep(12.,17.,d))*step(seed.w,rainAmount);
+ vAlpha=smoothstep(1.45,3.8,d)*(1.-smoothstep(12.,17.,d))*step(seed.x,rainAmount);
  gl_Position=projectionMatrix*viewMatrix*vec4(q+modelMatrix[3].xyz,1.);
 }`,
     fragmentShader: `
@@ -58,7 +58,7 @@ void main(){
  // drops glint orange near the sodium lamps, white in lightning
  float lit=exp(-length(vP-lampA)/7.)+exp(-length(vP-lampB)/7.);
  vec3 c=vec3(.26,.3,.34)+vec3(1.,.55,.22)*lit*1.2+vec3(1.4,1.6,2.)*flash;
- gl_FragColor=vec4(c*a*.142,1.);
+ gl_FragColor=vec4(c*a*.36,1.);
 }`,
   });
   const mesh = new T.Mesh(g, m);
@@ -281,13 +281,14 @@ void main(){
 uniform sampler2D map;uniform float flash;uniform vec3 lampA,bossPos;
 varying vec2 vUv;varying float vA;varying float vH;varying vec3 vP;varying float vNear;
 void main(){
- float a=texture2D(map,vUv).a*vA*vNear;
+ vec4 spray=texture2D(map,vUv);
+ float a=(spray.a*.23+spray.r*2.55)*vA*vNear;
  if(a<.004)discard;
  // spray picks up the titan's electric glow and the nearest sodium lamp
  vec3 c=vec3(.36,.4,.43)*(.8+.05*vH)+vec3(.9,1.,1.15)*flash*1.5;
  c+=vec3(.25,.45,.9)*.6*exp(-length(vP.xz-bossPos.xz)/10.);
  c+=vec3(1.,.55,.22)*.5*exp(-length(vP-lampA)/9.);
- gl_FragColor=vec4(c,a*.16);
+ gl_FragColor=vec4(c,a*.21);
 }`,
     });
     this.mesh = new T.Mesh(g, m);
@@ -615,8 +616,8 @@ export function createVfx({ group, uniforms: U, origin }) {
         p.x,
         0.2,
         p.z,
-        Math.round(46 * power),
-        6.45 * Math.sqrt(power),
+        Math.round(36 * power),
+        5.15 * Math.sqrt(power),
         2.0,
         1.36 * power,
         new T.Vector3(-0.5, 0, 0),

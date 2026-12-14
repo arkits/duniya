@@ -148,9 +148,10 @@ export function concreteMaps(size = 512, seed = 2) {
   };
 }
 
-// Soft billowing blob for spray and mist sprites.
+// Fine airborne drops in red, a separate soft mist envelope in alpha.
 export function sprayTexture(size = 128) {
   const data = new Uint8Array(size * size * 4);
+  const r = rng(129);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const u = x / size - 0.5,
@@ -163,7 +164,8 @@ export function sprayTexture(size = 128) {
         smoothstep(0.35, 0.8, n + 0.3 * (1 - d)) *
         (0.45 + 0.75 * fine);
       const k = (y * size + x) * 4;
-      data[k] = data[k + 1] = data[k + 2] = 255;
+      const density = Math.max(0, 1 - d) * smoothstep(0.23, 0.71, n);
+      data[k] = r() < density * 0.29 ? 255 : 0;
       data[k + 3] = Math.min(255, a * 260);
     }
   const t = dataTexture(data, size);
