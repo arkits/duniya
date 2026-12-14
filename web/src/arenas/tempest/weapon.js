@@ -202,6 +202,7 @@ export function createWeapon(maps) {
     weapon,
     edge: m.edge,
     gripAngle: 1.968,
+    grip: 0.022,
     trail: {
       base: new T.Vector3(0, 0.14, 0),
       tip: new T.Vector3(0, WEAPON.tip, 0),

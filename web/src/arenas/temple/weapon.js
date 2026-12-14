@@ -153,6 +153,48 @@ function slashTrail(weapon, { base, tip, tint }) {
   return { trail, update };
 }
 
+// Close one finger around the grip axis. Every joint lands on a circle about
+// the axis, so the chain hugs a handle of any radius, turning towards `toward`
+// from the knuckle and drifting `lift` along the axis at each joint.
+function curl([a, b, c], tip, center, along, radius, toward, lift) {
+  const base = at(a);
+  const hub = center
+    .clone()
+    .addScaledVector(along, base.clone().sub(center).dot(along));
+  const out = base.clone().sub(hub);
+  const d = out.length();
+  out.normalize();
+  const side = along.clone().cross(out);
+  if (side.dot(toward) < 0) side.negate();
+  const lengths = [at(b).distanceTo(base), at(c).distanceTo(at(b))];
+  lengths.push(0.85 * lengths[1]);
+  let angle = Math.acos(
+    T.MathUtils.clamp(
+      (d * d + radius * radius - lengths[0] ** 2) / (2 * d * radius),
+      -1,
+      1,
+    ),
+  );
+  const point = (k) =>
+    hub
+      .clone()
+      .addScaledVector(out, radius * Math.cos(angle))
+      .addScaledVector(side, radius * Math.sin(angle))
+      .addScaledVector(along, lift * k);
+  const chord = (l) => 2 * Math.asin(Math.min(1, l / (2 * radius)));
+  aim(a, b, point(1));
+  angle += chord(lengths[1]);
+  aim(b, c, point(2));
+  angle += chord(lengths[2]);
+  rotate(
+    c,
+    new Q().setFromUnitVectors(
+      tip.clone().applyQuaternion(c.getWorldQuaternion(new Q())),
+      point(3).sub(at(c)).normalize(),
+    ),
+  );
+}
+
 export function createWielder({
   axe,
   weapon = axe,
@@ -163,6 +205,7 @@ export function createWielder({
     tint: new T.Color(2.2, 0.48, 0.07),
   },
   gripAngle = 0.58,
+  grip = 0.026,
 }) {
   const slash = slashTrail(weapon, trail);
   let owner,
@@ -170,6 +213,7 @@ export function createWielder({
     fore,
     hand,
     fingers,
+    tips,
     rest = [],
     swing = 1,
     combo = 0;
@@ -189,6 +233,14 @@ export function createWielder({
         b,
         b.quaternion.clone(),
       ]);
+      // The rigs have no fingertip bones. Take each distal bone's axis from
+      // the straight rest pose, in its own frame.
+      tips = fingers.map(([, b, c]) =>
+        at(c)
+          .sub(at(b))
+          .normalize()
+          .applyQuaternion(c.getWorldQuaternion(new Q()).invert()),
+      );
       hand.add(weapon);
       owner.add(slash.trail);
       weapon.scale.setScalar(1 / hand.getWorldScale(new V()).x);
@@ -253,26 +305,26 @@ export function createWielder({
           Math.atan2(across.clone().cross(up).dot(forward), across.dot(up)),
         ),
       );
-      for (const [i, [a, b, c]] of fingers.entries()) {
+      // The handle crosses the palm at the base of the fingers. Each finger
+      // closes around it, and the thumb wraps the other way over the index.
+      const along = axis(0, 1, 0);
+      const palm = forward.clone().cross(along).normalize();
+      const center = at(fingers[1][0])
+        .lerp(at(fingers[2][0]), 0.5)
+        .addScaledVector(palm, grip + 0.011);
+      for (const [i, chain] of fingers.entries()) {
         const thumb = i === 4;
-        aim(
-          a,
-          b,
-          at(a).add(thumb ? axis(0.86, -0.26, -0.57) : axis(0.96, 0, -0.23)),
-        );
-        aim(b, c, at(b).add(thumb ? axis(0.89, -0.2, 0.5) : axis(0.21, 0, 1)));
-        rotate(
-          c,
-          new Q().setFromUnitVectors(
-            at(c).sub(at(b)).normalize(),
-            thumb ? axis(0.42, -0.4, 0.84).normalize() : axis(-1, 0, 0),
-          ),
+        curl(
+          chain,
+          tips[i],
+          center,
+          along,
+          grip + (thumb ? 0.019 : 0.009),
+          thumb ? forward.clone().negate() : forward,
+          thumb ? -0.007 : 0,
         );
       }
-      const knuckles = at(fingers[1][0]).lerp(at(fingers[2][0]), 0.5);
-      weapon.position.copy(
-        hand.worldToLocal(knuckles.add(axis(0.024, 0, 0.026))),
-      );
+      weapon.position.copy(hand.worldToLocal(center));
       weapon.quaternion.copy(
         hand.getWorldQuaternion(new Q()).invert().multiply(rotation),
       );
