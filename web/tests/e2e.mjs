@@ -15,6 +15,12 @@ try {
   const snap = async (name) =>
     p.screenshot({ path: "/tmp/duniya-" + name + ".jpg" });
   await p.waitForTimeout(750);
+  await p.waitForFunction(() =>
+    /^\d+ FPS$/.test(document.querySelector("#fps").textContent),
+  );
+  const icon = await p.locator('link[rel="icon"]').getAttribute("href");
+  assert.equal(icon, "/favicon.svg");
+  assert.ok((await p.request.get(new URL(icon, p.url()).href)).ok());
   await snap("start");
   await p.keyboard.press("Space");
   await p.waitForTimeout(180);

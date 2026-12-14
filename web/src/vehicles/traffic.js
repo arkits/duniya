@@ -234,6 +234,7 @@ export function createTraffic(vehicle, options = {}) {
 
   function hide(car) {
     release(car);
+    unknock(car);
     car.live = false;
     car.seg = null;
     car.plan = [];
@@ -271,8 +272,23 @@ export function createTraffic(vehicle, options = {}) {
       owner,
     };
   }
-  function gatherObstacles(pos, cars, active) {
+  // People standing in a carriageway (pedestrians crossing, someone knocked
+  // into the road): traffic yields to them like any other obstacle.
+  const R = 7.5; // half road width plus kerb
+  function onRoad(x, z) {
+    const inX = x > X[0] - R && x < X[X.length - 1] + R,
+      inZ = z > Z[0] - R && z < Z[Z.length - 1] + R;
+    return (
+      (inZ && X.some((a) => Math.abs(x - a) < R)) ||
+      (inX && Z.some((b) => Math.abs(z - b) < R))
+    );
+  }
+  function gatherObstacles(pos, cars, active, people) {
     obstacles.length = 0;
+    if (people)
+      for (const p of people)
+        if (onRoad(p.x, p.z))
+          obstacles.push({ x: p.x, z: p.z, ax: 0, az: 0, r: p.r ?? 0.3, owner: null });
     for (const t of traffic)
       if (t.live) obstacles.push(capsule(t.root, t.half, RADIUS, t));
     for (const c of cars)
@@ -342,7 +358,12 @@ export function createTraffic(vehicle, options = {}) {
     return true;
   }
 
+  function hasGreen(turn) {
+    return !cfg.greenLight || cfg.greenLight(X[turn.exit.i], Z[turn.exit.j], turn.din, clock);
+  }
+
   function canEnter(car, t) {
+    if (!hasGreen(t)) return false;
     for (const o of occupants.get(t.node) ?? [])
       if (o !== car && !compatible(t, o.turn)) return false;
     const mine = car.waitSince < 0 ? clock : car.waitSince;
@@ -350,7 +371,8 @@ export function createTraffic(vehicle, options = {}) {
       if (o === car || !o.live || o.waitKey !== t.node) continue;
       const older =
         o.waitSince < mine || (o.waitSince === mine && o.id < car.id);
-      if (older && !compatible(t, o.plan[0])) return false;
+      // A red approach should not block a conflicting green queue.
+      if (older && hasGreen(o.plan[0]) && !compatible(t, o.plan[0])) return false;
     }
     // Do not enter a box that is physically blocked or whose exit is full.
     return (
@@ -368,8 +390,63 @@ export function createTraffic(vehicle, options = {}) {
 
   function place(car) {
     const p = car.seg.curve.at(car.s, tmp);
-    car.root.position.set(p.x, 0.015, p.z);
-    car.root.rotation.y = Math.atan2(-p.dx, -p.dz);
+    // Easing back into lane after a knock: offset to the left of the path.
+    const off = car.offset ?? 0;
+    car.root.position.set(p.x + p.dz * off, 0.015, p.z - p.dx * off);
+    car.root.rotation.y = Math.atan2(-p.dx, -p.dz) + (car.yawOff ?? 0);
+  }
+
+  // ---- Knocks (physics/solver.js) ----
+  // A car the contact solver throws off its lane (car.knocked) is moved by
+  // the solver until it comes to rest; car.rejoin then hands it back. Near
+  // its path it eases back into lane through offsets that decay as it drives;
+  // otherwise it stays put as a wreck that is recycled once the player is
+  // away. A shove along the lane only changes car.v and needs nothing here.
+  function unknock(car) {
+    car.knocked = car.rejoin = car.wreck = false;
+    car.offset = car.yawOff = 0;
+  }
+  function rejoin(car) {
+    car.rejoin = false;
+    const q = car.root.position,
+      yaw = car.root.rotation.y;
+    let best = null;
+    const segs = [car.seg, ...car.plan];
+    for (const [k, seg] of segs.entries())
+      for (let s = 0; s <= seg.len + 0.25; s += 0.5) {
+        const p = seg.curve.at(Math.min(s, seg.len), tmp);
+        const d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
+        if (!best || d < best.d)
+          best = {
+            d,
+            k,
+            s: Math.min(s, seg.len),
+            off: (q.x - p.x) * p.dz - (q.z - p.z) * p.dx,
+            yawOff: Math.atan2(
+              Math.sin(yaw - Math.atan2(-p.dx, -p.dz)),
+              Math.cos(yaw - Math.atan2(-p.dx, -p.dz)),
+            ),
+          };
+      }
+    if (!best || Math.abs(best.off) > 3.5 || Math.abs(best.yawOff) > 1.1) {
+      // Too far off the road or facing the wrong way: a wreck.
+      car.wreck = true;
+      car.offset = car.yawOff = 0;
+      release(car);
+      return;
+    }
+    for (let k = 0; k < best.k; k++) {
+      car.seg = car.plan.shift();
+      if (car.seg.kind === "turn" && car.turn !== car.seg) {
+        release(car);
+        reserve(car, car.seg);
+      }
+      extendPlan(car);
+    }
+    car.s = best.s;
+    car.offset = best.off;
+    car.yawOff = best.yawOff;
+    place(car);
   }
 
   function inKeepOut(x, z) {
@@ -408,6 +485,7 @@ export function createTraffic(vehicle, options = {}) {
       car.plan = [];
       car.v = car.cruise * 0.75;
       car.stuck = 0;
+      unknock(car);
       extendPlan(car);
       place(car);
       car.root.visible = dist < cfg.visible;
@@ -417,6 +495,14 @@ export function createTraffic(vehicle, options = {}) {
   }
 
   function drive(car, dt) {
+    if (car.knocked || car.wreck) {
+      // The contact solver owns the body; a wreck just sits there.
+      car.v = 0;
+      car.stuck += dt;
+      return;
+    }
+    if (car.rejoin) rejoin(car);
+    if (car.wreck) return;
     const seg = car.seg;
     if (car.turn && seg === car.turn.exit && car.s > car.half + RADIUS + 1)
       release(car);
@@ -428,7 +514,8 @@ export function createTraffic(vehicle, options = {}) {
         rem = seg.len - car.s;
       target = Math.min(target, Math.sqrt(next.limit ** 2 + 2 * B * rem));
       if (!car.turn) {
-        const stop = rem - car.half - RADIUS - 0.4;
+        // Fort's painted line is 0.99 m before the end of the lane.
+        const stop = rem - car.half - RADIUS - (cfg.greenLight ? 1.4 : 0.4);
         if (stop < (car.v * car.v) / (2 * B) + 2.5) {
           if (canEnter(car, next)) reserve(car, next);
           else {
@@ -456,6 +543,12 @@ export function createTraffic(vehicle, options = {}) {
     car.stuck = car.v < 0.3 ? car.stuck + dt : 0;
 
     car.s += car.v * dt;
+    if (car.offset || car.yawOff) {
+      // Steer back into lane over a few car lengths.
+      const k = Math.exp(-(car.v * dt) / 6);
+      car.offset = Math.abs(car.offset * k) < 0.01 ? 0 : car.offset * k;
+      car.yawOff = Math.abs(car.yawOff * k) < 0.002 ? 0 : car.yawOff * k;
+    }
     while (car.s > car.seg.len) {
       car.s -= car.seg.len;
       car.seg = car.plan.shift();
@@ -468,10 +561,12 @@ export function createTraffic(vehicle, options = {}) {
     place(car);
   }
 
-  function update(dt, pos, cars = [], active = null) {
+  // people: optional [{x, z, r}] (physics.people) to yield to on the road.
+  function update(dt, pos, cars = [], active = null, people = null) {
     dt = Math.min(dt, 0.1);
     clock += dt;
-    gatherObstacles(pos, cars, active);
+    cfg.updateLights?.(clock);
+    gatherObstacles(pos, cars, active, people);
     if (!started) {
       started = true;
       for (const [i, car] of traffic.entries())
@@ -481,7 +576,7 @@ export function createTraffic(vehicle, options = {}) {
           cars,
           i < (cfg.nearCount ?? 6) && cfg.nearSpawn ? cfg.nearSpawn : cfg.firstSpawn,
         );
-      gatherObstacles(pos, cars, active);
+      gatherObstacles(pos, cars, active, people);
     }
 
     let spawns = 2; // spread respawn work over frames
@@ -493,7 +588,7 @@ export function createTraffic(vehicle, options = {}) {
       drive(car, dt);
       const p = car.root.position,
         dist = Math.hypot(p.x - pos.x, p.z - pos.z);
-      const stale = car.stuck > cfg.stuckTime && dist > 45;
+      const stale = (car.stuck > cfg.stuckTime || car.wreck) && dist > 45;
       if (dist > cfg.cull || stale) {
         if (!trySpawn(car, pos, cars, cfg.spawn)) hide(car);
       } else car.root.visible = dist < cfg.visible;

@@ -523,6 +523,17 @@ export function fitCoachwork(models, reflection) {
   rimMat.side = T.DoubleSide;
   const tyres = new Map();
   for (const { scene } of models) {
+    // The roadster already has its own spoked wheels and fork. Its builder
+    // packs the same metal/roughness pair as the car trim into TEXCOORD_0.
+    if (scene.getObjectByName("WheelFront")) {
+      const hardware = metalwork(reflection);
+      scene.traverse((o) => {
+        if (!o.isMesh || o.name === "Enamel" || o.name === "TailLamp") return;
+        o.geometry.setAttribute("finish", o.geometry.getAttribute("uv"));
+        o.material = hardware;
+      });
+      continue;
+    }
     const isPremier = !!scene.getObjectByName("Premier");
     let isAuto = false;
     scene.traverse((o) => {

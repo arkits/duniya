@@ -1,12 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
+import { SPECS } from "../../src/vehicles/physics.js";
+import { parkedMotorbike } from "../../src/world/street-dress.js";
 
 for (const [file, count] of [
   ["auto", 3],
   ["kaali", 4],
+  ["motorbike", 2],
 ]) {
   test(
     file + " wheels pivot independently and brake lamps respond",
@@ -36,6 +40,26 @@ for (const [file, count] of [
         assert.equal(wheel.rotation.y > 0, wheel.position.z < 0);
       }
       assert.ok(lamps.every((m) => m.emissiveIntensity > 1));
+      if (file === "motorbike") {
+        const fork = scene.getObjectByName("Fork");
+        const front = scene.getObjectByName("WheelFront");
+        assert.ok(fork.position.equals(front.position));
+        assert.ok(
+          Math.abs(
+            wheels[0].position.distanceTo(wheels[1].position) -
+              SPECS.bike.wheelbase,
+          ) < 1e-5,
+        );
+        const axle = (mesh) =>
+          new Vector3(1, 0, 0).applyQuaternion(mesh.quaternion);
+        assert.ok(axle(fork).distanceTo(axle(front)) < 1e-6);
+        for (const w of wheels) {
+          w.geometry.computeBoundingBox();
+          assert.ok(
+            Math.abs(w.position.y + w.geometry.boundingBox.min.y) < 0.002,
+          );
+        }
+      }
       scene.position.z = 0;
       update(0.05, false);
       assert.ok(lamps.every((m) => m.emissiveIntensity < 1));
@@ -43,3 +67,12 @@ for (const [file, count] of [
     },
   );
 }
+
+test("parked bikes keep street contact and tint only their enamel", () => {
+  const { frame, panels } = parkedMotorbike();
+  frame.computeBoundingBox();
+  assert.ok(Math.abs(frame.boundingBox.min.y) < 0.005);
+  assert.ok(frame.attributes.color.array.some((x) => x < 0.1));
+  assert.ok(panels.attributes.color.array.every((x) => x === 1));
+  assert.ok((frame.index.count + panels.index.count) / 3 < 4000);
+});

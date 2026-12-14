@@ -170,92 +170,112 @@ function signMaterials() {
   };
 }
 
-// A low-poly parked motorcycle baked into one geometry with vertex colours.
-// White parts take the per-instance paint; dark and chrome parts stay put.
-function motorbike() {
-  const parts = [];
-  const add = (geo, color, x, y, z, rx = 0, rz = 0) => {
-    geo = geo.toNonIndexed();
-    geo.rotateX(rx).rotateZ(rz).translate(x, y, z);
-    const c = new T.Color(color),
-      n = geo.attributes.position.count;
-    geo.setAttribute(
-      "color",
-      new T.Float32BufferAttribute(
-        Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(),
-        3,
-      ),
-    );
-    parts.push(geo);
-  };
-  const tyre = 0x0d0d0d,
-    chrome = 0x8a8a86,
-    black = 0x1a1a1a,
+// Two instanced batches for the whole street. Only the tank and bodywork
+// take the instance tint, so dark paint doesn't swallow the spokes and lamps.
+export function parkedMotorbike() {
+  const frame = [],
+    panels = [];
+  const rubber = 0x191a1b,
+    steel = 0xacaeae,
+    black = 0x292a2d,
     paint = 0xffffff;
-  for (const x of [-0.66, 0.66]) {
-    add(new T.TorusGeometry(0.27, 0.065, 6, 18), tyre, x, 0.33, 0);
-    add(
-      new T.CylinderGeometry(0.21, 0.21, 0.04, 14),
-      chrome,
-      x,
-      0.33,
-      0,
-      pi / 2,
+  function add(g, color, x, y, z) {
+    g.translate(x, y, z);
+    const c = new T.Color(color),
+      n = g.attributes.position.count;
+    const tint = new T.BufferAttribute(new Float32Array(n * 3), 3);
+    for (let i = 0; i < n; i++) tint.setXYZ(i, c.r, c.g, c.b);
+    g.setAttribute("color", tint);
+    (color === paint ? panels : frame).push(g);
+  }
+  function rod(a, b, r, c, r2 = r, segments = 6) {
+    const p = new V(...a),
+      q = new V(...b),
+      axis = q.clone().sub(p);
+    const g = new T.CylinderGeometry(r2, r, axis.length(), segments);
+    g.applyQuaternion(
+      new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), axis.normalize()),
     );
+    add(g, c, ...p.lerp(q, 0.5).toArray());
+  }
+  function oval(x, y, z, w, h, d, c) {
+    add(new T.SphereGeometry(1, 10, 6).scale(w, h, d), c, x, y, z);
+  }
+  for (const x of [-0.67, 0.68]) {
     add(
-      new T.CylinderGeometry(0.29, 0.29, 0.1, 12, 1, true, 0, pi),
+      new T.TorusGeometry(0.26, 0.058, 6, 20).scale(1, 1, x < 0 ? 1.45 : 1),
+      rubber,
+      x,
+      0.318,
+      0,
+    );
+    add(new T.TorusGeometry(0.206, 0.012, 4, 20), steel, x, 0.318, 0);
+    rod([x, 0.318, -0.07], [x, 0.318, 0.07], 0.08, steel, 0.08, 10);
+    for (let i = 0; i < 5; i++) {
+      const a = (i * pi) / 5;
+      const dx = 0.206 * Math.cos(a),
+        dy = 0.206 * Math.sin(a);
+      rod(
+        [x - dx, 0.318 - dy, 0],
+        [x + dx, 0.318 + dy, 0],
+        0.012,
+        black,
+        0.012,
+        4,
+      );
+    }
+    add(
+      new T.TorusGeometry(0.306, 0.052, 6, 10, 2.1)
+        .scale(1, 1, 1.6)
+        .rotateZ(0.52),
       paint,
       x,
-      0.37,
-      0,
-      pi / 2,
+      0.318,
       0,
     );
   }
-  add(new T.BoxGeometry(0.42, 0.3, 0.26), 0x2b2b2b, 0.02, 0.43, 0);
+  oval(0.19, 0.791, 0, 0.254, 0.164, 0.185, paint);
+  oval(-0.243, 0.611, 0, 0.197, 0.121, 0.142, paint);
+  oval(-0.427, 0.761, 0, 0.405, 0.063, 0.161, 0x37251f);
+  add(new T.BoxGeometry(0.27, 0.082, 0.233), paint, -0.672, 0.685, 0);
+  add(new T.BoxGeometry(0.06, 0.062, 0.171), 0xd83428, -0.828, 0.69, 0);
   add(
-    new T.SphereGeometry(0.5, 10, 6).scale(0.5, 0.22, 0.28),
-    paint,
-    0.2,
-    0.8,
+    new T.BoxGeometry(0.043, 0.105, 0.185).rotateZ(0.28),
+    0xe9dfbd,
+    -0.838,
+    0.59,
     0,
   );
-  add(new T.BoxGeometry(0.62, 0.08, 0.27), black, -0.28, 0.8, 0);
-  add(new T.BoxGeometry(0.4, 0.2, 0.2), paint, -0.32, 0.64, 0);
-  add(new T.BoxGeometry(0.5, 0.04, 0.12), black, -0.66, 0.66, 0, 0, -0.35);
-  for (const z of [-0.1, 0.1])
+  add(new T.BoxGeometry(0.319, 0.163, 0.273), black, 0.031, 0.368, 0);
+  for (let i = 0; i < 4; i++)
     add(
-      new T.CylinderGeometry(0.022, 0.022, 0.72, 6),
-      chrome,
-      0.6,
-      0.66,
-      z,
+      new T.BoxGeometry(0.168, 0.021, 0.28),
+      steel,
+      0.107 + i * 0.009,
+      0.466 + i * 0.043,
       0,
-      0.35,
     );
-  add(new T.BoxGeometry(0.05, 0.04, 0.72), black, 0.49, 1.03, 0);
-  add(new T.SphereGeometry(0.09, 8, 6), chrome, 0.74, 0.92, 0);
-  add(
-    new T.CylinderGeometry(0.045, 0.045, 0.8, 8),
-    chrome,
-    -0.35,
-    0.33,
-    0.16,
-    0,
-    pi / 2 - 0.08,
-  );
-  add(
-    new T.CylinderGeometry(0.02, 0.02, 0.3, 5),
-    black,
-    0.1,
-    0.15,
-    -0.16,
-    0,
-    0.5,
-  );
-  const geo = mergeGeometries(parts);
-  geo.computeVertexNormals();
-  return geo;
+  rod([-0.015, 0.367, -0.16], [-0.015, 0.367, 0.16], 0.092, steel, 0.092, 10);
+  for (const s of [-1, 1]) {
+    const z = 0.105 * s;
+    rod([0.68, 0.318, z], [0.44, 0.991, z], 0.024, steel);
+    rod([0.68, 0.318, z], [0.566, 0.646, z], 0.032, black);
+    rod([-0.67, 0.318, z], [-0.084, 0.372, z], 0.028, black);
+    rod([-0.61, 0.335, z], [-0.436, 0.713, z], 0.031, steel);
+    rod([0.24, 0.261, z], [0.416, 0.881, z], 0.023, black);
+    rod([0.24, 0.261, z], [-0.412, 0.69, z], 0.022, black);
+    rod([0.448, 0.99, 0], [0.362, 1.044, s * 0.347], 0.017, black);
+    rod([0.398, 1.04, 0.211 * s], [0.432, 1.19, s * 0.316], 0.009, steel);
+    oval(0.432, 1.19, s * 0.316, 0.022, 0.044, 0.065, black);
+    oval(-0.797, 0.69, 0.18 * s, 0.035, 0.029, 0.03, 0xed9325);
+  }
+  rod([0.449, 0.891, 0], [0.619, 0.891, 0], 0.119, black, 0.119, 12);
+  rod([0.619, 0.891, 0], [0.638, 0.891, 0], 0.105, 0xffefc0, 0.105, 12);
+  rod([0.249, 0.29, 0.126], [-0.298, 0.261, 0.195], 0.024, steel);
+  rod([-0.298, 0.261, 0.195], [-0.837, 0.394, 0.213], 0.041, black, 0.055);
+  rod([-0.803, 0.385, 0.213], [-0.857, 0.399, 0.213], 0.057, steel);
+  rod([-0.152, 0.337, -0.102], [-0.239, 0.004, -0.226], 0.015, black);
+  return { frame: mergeGeometries(frame), panels: mergeGeometries(panels) };
 }
 
 export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
@@ -423,11 +443,15 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
       k = Math.cos(c.yaw);
     // u along the wall, t away from it.
     const at = (u, t) => [c.x + k * u + s * t, c.z - s * u + k * t];
-    if (c.radius) posts.push([c.x, c.z]);
+    // Keep the footprint aligned with the prop's local axis. Low stacks
+    // clear the player's feet during jumps.
+    const solid = (u, radius, top) => posts.push([...at(u, 0), radius, top]);
     const tone = palette[c.seed % palette.length];
     switch (c.kind) {
       case "crates": {
         const cols = 1 + (c.seed % 2);
+        for (let col = 0; col < cols; col++)
+          solid((col - (cols - 1) / 2) * 0.56, 0.24, 0.76 + ((c.seed >> col) % 3) * 0.32);
         for (let col = 0; col < cols; col++)
           for (let n = 0; n < 2 + ((c.seed >> col) % 3); n++) {
             const [x, z] = at((col - (cols - 1) / 2) * 0.56, 0);
@@ -447,6 +471,7 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
         break;
       }
       case "sacks":
+        for (const u of [-0.5, 0, 0.5]) solid(u, 0.27, 0.82);
         for (let n = 0; n < 5; n++) {
           const [x, z] = at((n % 3) * 0.5 - 0.5, n > 2 ? -0.08 : 0);
           put(
@@ -464,6 +489,7 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
         }
         break;
       case "drum": {
+        solid(0, 0.29, 1.085);
         const [x, z] = at(0, 0);
         put(
           drum,
@@ -480,6 +506,7 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
         break;
       }
       case "stools":
+        for (const u of [-0.25, 0.25]) solid(u, 0.18, 0.83);
         for (let col = 0; col < 2; col++)
           for (let n = 0; n < 3 + col; n++) {
             const [x, z] = at(col * 0.5 - 0.25, 0);
@@ -497,6 +524,7 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
           }
         break;
       case "cylinders":
+        for (const u of [-0.36, 0, 0.36]) solid(u, 0.16, 1.03);
         for (let n = 0; n < 3; n++) {
           const [x, z] = at(n * 0.36 - 0.36, 0);
           put(drum, steel, 0xa4271f, x, 0.52, z, 0.32, 0.8, 0.32);
@@ -504,12 +532,14 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
         }
         break;
       case "bin": {
+        solid(0, 0.32, 1.03);
         const [x, z] = at(0, 0);
         put(taper, plastic, 0x2f6d3b, x, 0.55, z, 0.62, 0.9, 0.62);
         put(drum, plastic, 0x25562f, x, 1.01, z, 0.64, 0.04, 0.64);
         break;
       }
       case "aboard": {
+        solid(0, 0.31, 1.07);
         for (const lean of [-0.16, 0.16]) {
           const [x, z] = at(0, lean * 1.5);
           const q = new T.Quaternion().setFromEuler(
@@ -534,6 +564,7 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
       case "scooter": {
         // Parked parallel to the wall.
         const bike = c.kind === "bicycle";
+        for (const u of [-0.61, -0.3, 0, 0.3, 0.61]) solid(u, bike ? 0.13 : 0.22, 1.05);
         for (const end of [-0.52, 0.52]) {
           const [x, z] = at(end, 0);
           put(
@@ -578,15 +609,18 @@ export function streetDress({ put, beam, base, plane, posts, art, frontage }) {
       }
     }
   }
-  const bikeGeo = motorbike(),
+  const bikeGeo = parkedMotorbike(),
     bikePaint = new T.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.38,
       metalness: 0.35,
     });
   for (const b of parkedBikes([72, 144], [-252, -168, -84, 0, 84, 168])) {
-    posts.push([b.x, b.z]);
-    put(bikeGeo, bikePaint, b.tint, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
+    // Cover the whole wheelbase along local X, including the two tyres.
+    for (const offset of [-0.78, -0.39, 0, 0.39, 0.78])
+      posts.push([b.x + Math.cos(b.yaw) * offset, b.z - Math.sin(b.yaw) * offset, 0.21, 1.12]);
+    put(bikeGeo.frame, bikePaint, 0xffffff, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
+    put(bikeGeo.panels, bikePaint, b.tint, b.x, 0.11, b.z, 1, 1, 1, b.yaw);
   }
   // Cable bundles strung between facades across the market avenues.
   const blocksZ = [-252, -168, -84, 0, 84, 168];

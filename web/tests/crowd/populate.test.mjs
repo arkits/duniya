@@ -1,0 +1,165 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as T from "three";
+import { populate, POSE } from "../../src/crowd/crowd.js";
+
+// Load the crowd bakes from public/ without a browser.
+const root = new URL("../../public", import.meta.url);
+globalThis.fetch = async (url) => {
+  const data = readFileSync(new URL("." + url, root + "/"));
+  return {
+    arrayBuffer: async () =>
+      data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+  };
+};
+T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
+
+const flat = (people = [], extra = {}) => ({
+  clear: (x, z, r = 0.3) =>
+    !(x > -15.95 - r && x < -14.25 + r && Math.abs(z - 100) < 1.5 + r),
+  height: () => 0.1,
+  spawn: { x: 9999, z: 9999 },
+  people,
+  ...extra,
+});
+
+async function world() {
+  const scene = new T.Scene();
+  const chowpatty = flat(
+    [
+      { x: -13.8, z: 100, yaw: Math.PI / 2, role: "vendor" },
+      { x: -19, z: 90, yaw: 0, role: "promenade" },
+      { x: -29, z: 121, yaw: 0, role: "picnic" },
+    ],
+    {
+      mats: [{ x: -30, z: 120, yaw: 0.4, w: 2, d: 1.5, col: 0 }],
+      sellers: [{ x: -31, z: 92, kind: "balloon" }],
+    },
+  );
+  const gateway = flat([{ x: -70, z: -120, yaw: 0, role: "police" }]);
+  const shadow = (w, d) =>
+    new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial());
+  const update = await populate(scene, { chowpatty, gateway }, shadow, []);
+  return { scene, update };
+}
+
+test("populate exposes live agents and an impact hook on the update function", async () => {
+  const { scene, update } = await world();
+  assert.equal(typeof update, "function");
+  assert.ok(Array.isArray(update.agents) && update.agents.length > 300);
+  assert.equal(typeof update.impact, "function");
+  for (const a of update.agents)
+    for (const k of ["x", "y", "z", "yaw", "radius", "height"])
+      assert.ok(Number.isFinite(a[k]), k);
+  const roles = new Set(update.agents.map((a) => a.role));
+  for (const r of [
+    "vendor",
+    "seller",
+    "photographer",
+    "poser",
+    "picnic",
+    "group",
+    "walker",
+    "police",
+  ])
+    assert.ok(roles.has(r), r);
+
+  const picnic = update.agents.filter((a) => a.role === "picnic");
+  assert.ok(picnic.length >= 2);
+  for (const a of picnic) {
+    assert.ok(a.seated, "picnickers sit");
+    assert.ok(Math.abs(a.y - 0.126) < 1e-6, "on the mat surface " + a.y);
+    // Hips inside the mat (local frame of the mat).
+    const dx = a.x + 30,
+      dz = a.z - 120,
+      c = Math.cos(0.4),
+      s = Math.sin(0.4);
+    assert.ok(
+      Math.abs(dx * c - dz * s) < 1 && Math.abs(dx * s + dz * c) < 0.75,
+    );
+  }
+  const vendor = update.agents.find((a) => a.role === "vendor" && a.z === 100);
+  assert.equal(vendor.pose, POSE.vend);
+  assert.ok(Math.abs(vendor.x + 13.95) < 1e-9);
+
+  // Run two seconds next to the beach: walkers walk, batches fill.
+  const pos = new T.Vector3(-25, 0, 110),
+    cam = new T.Vector3(-25, 2, 116);
+  const walkers = update.agents.filter(
+    (a) => a.mode === "wander" && Math.abs(a.z - 110) < 60 && a.x < -15,
+  );
+  const start = walkers.map((a) => [a.x, a.z]);
+  for (let i = 0; i < 120; i++) update(1 / 60, pos, cam);
+  const moved = walkers.filter(
+    (a, i) => Math.hypot(a.x - start[i][0], a.z - start[i][1]) > 1,
+  ).length;
+  assert.ok(moved > walkers.length * 0.8, `${moved}/${walkers.length} moved`);
+  const shown = scene.children.filter(
+    (o) => o.name === "Residents" && o.count > 0,
+  );
+  assert.ok(shown.some((m) => m.geometry === shown[0].geometry));
+  const walk = shown.find(
+    (m) =>
+      m.morphTexture &&
+      m.count > 3 &&
+      m.geometry.morphAttributes.position.length === 7,
+  );
+  assert.ok(walk, "walking batch drawn");
+  const mtx = new T.Matrix4(),
+    p = new T.Vector3();
+  walk.getMatrixAt(0, mtx);
+  p.setFromMatrixPosition(mtx);
+  assert.ok(
+    update.agents.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 1e-4),
+    "instances drawn at agent positions",
+  );
+
+  // Physics may move people and shove them.
+  const v = update.agents.find(
+    (a) =>
+      a.role === "idle" &&
+      Math.abs(a.x - pos.x) < 30 &&
+      Math.abs(a.z - pos.z) < 30,
+  );
+  v.x += 0.5;
+  update.impact(v, 0, 1, 5);
+  assert.equal(v.mode, "fallen");
+  const z0 = v.z;
+  for (let i = 0; i < 30; i++) update(1 / 60, pos, cam);
+  assert.ok(v.z > z0 + 0.5);
+  assert.equal(v.pose, POSE.lounge);
+});
+
+test("crowd bake: 25 frames, seated frames rest their seat on the ground", () => {
+  for (const id of ["a46bc9", "acf520"]) {
+    const data = readFileSync(new URL("crowd/" + id + ".bin", root + "/"));
+    const buf = data.buffer.slice(
+      data.byteOffset,
+      data.byteOffset + data.byteLength,
+    );
+    const [magic, n, m, F] = new Uint32Array(buf, 0, 6);
+    assert.equal(magic, 0x32575243);
+    assert.equal(F, 25);
+    let at = 24 + Math.ceil((m * 2) / 4) * 4 + n * 8;
+    const zone = new Float32Array(buf, at, n * 4);
+    at += n * 16;
+    const frame = (f) =>
+      new Int16Array(buf, at + f * Math.ceil((n * 6) / 4) * 4, n * 3);
+    for (let f = 0; f < F; f++) {
+      const p = frame(f);
+      let low = Infinity;
+      for (let i = 1; i < p.length; i += 3) low = Math.min(low, p[i] / 2000);
+      assert.ok(low > -0.002 && low < 0.03, `${id} frame ${f} lowest ${low}`);
+    }
+    for (const f of [POSE.sit, POSE.lounge]) {
+      // Pelvis-weighted vertices reach the ground: no hovering seat.
+      const p = frame(f);
+      let seat = Infinity;
+      for (let i = 0; i < n; i++)
+        if (zone[i * 4 + 2] > 0.6 && Math.abs(p[i * 3] / 2000) < 0.13)
+          seat = Math.min(seat, p[i * 3 + 1] / 2000);
+      assert.ok(seat < 0.02, `${id} frame ${f} seat ${seat}`);
+    }
+  }
+});

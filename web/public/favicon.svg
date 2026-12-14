@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Duniya • Mumbai</title>
+  <rect width="64" height="64" rx="14" fill="#102229"/>
+  <path fill="#ffd23f" d="M24 13l2-6h12l2 6h3q6 0 8 6l4 12 5 4v14H4V35l5-4 4-12q2-6 8-6z"/>
+  <path fill="#102229" d="M21 19h22q2 0 3 3l3 9H15l3-9q1-3 3-3zM6 37h52v12H6z"/>
+  <path fill="#fff4da" d="M5 49h54v4H5zM12 39a4 4 0 1 0 .01 0M52 39a4 4 0 1 0 .01 0"/>
+  <path fill="#ffd23f" d="M22 40h20v2H22zm0 5h20v2H22zm-13 8h9v4H9zm37 0h9v4h-9z"/>
+</svg>

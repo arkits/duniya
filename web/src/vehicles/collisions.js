@@ -12,6 +12,9 @@
 //                                     it can squeeze out from between traffic
 //                                     and a wall but never into a building.
 //   roadClear.penetration(car, next)  solid + vehicles, for simpler callers.
+//   roadClear.solid(car, next)        boolean: static geometry only (no
+//                                     vehicles). physics.js and the contact
+//                                     solver use it to tell a wall from a car.
 //
 // The car is a capsule: a centre segment of +-userData.half along its local
 // Z axis with a radius. Static geometry (buildings, posts, map edges) comes
@@ -146,6 +149,9 @@ export function makeRoadClear({
       ) && vehicles(car, next, () => false)
     );
   }
+
+  roadClear.solid = (car, next) =>
+    samples(car, next, (q) => canMove(q, car.userData?.bike ? 0.42 : radius));
 
   // Largest r in [MIN_R, radius] with canMove(q, r), by bisection.
   function clearance(q, radius) {

@@ -1,3 +1,4 @@
+import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
 import { marketMaterials, marketStreet } from "./market.js";
 import { shopAt } from "./shop-layout.js";
@@ -12,6 +13,7 @@ const rand = () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 export const blocks = [],
   roads = [0, 72, 144, 216];
+// [x, z, optional radius, optional top]. Most poles extend above head height.
 export const posts = [];
 // One entry per street-facing lot wall, for the signage and clutter layout.
 export const frontage = [];
@@ -25,7 +27,46 @@ function kerbPaint(k, salt) {
     ? kerbBlack[h % kerbBlack.length]
     : kerbYellow[h % kerbYellow.length];
 }
-export function canMove({ x, z }, r) {
+// Street props are appended during scene assembly, including by fitJunctions.
+// Index once, then each steering or collision probe visits only nearby props.
+const streetGrid = createGrid(4);
+let widest = 0.15;
+function indexPosts() {
+  if (streetGrid.size > posts.length) streetGrid.clear();
+  while (streetGrid.size < posts.length) {
+    const post = posts[streetGrid.size];
+    streetGrid.insert(post, post[0], post[1]);
+    widest = Math.max(widest, post[2] ?? 0.15);
+  }
+}
+
+export function propHeight(x, z, r, feet) {
+  indexPosts();
+  const reach = r + widest;
+  let support = 0;
+  streetGrid.query(x - reach, z - reach, x + reach, z + reach,
+    ([a, b, radius, top]) => {
+      if (top <= feet && top > support && (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2)
+        support = top;
+    });
+  return support;
+}
+
+function clearOfPosts(x, z, r, y) {
+  indexPosts();
+  const reach = r + widest;
+  let clear = true;
+  streetGrid.query(x - reach, z - reach, x + reach, z + reach,
+    ([a, b, radius = 0.15, top = Infinity]) => {
+      if (y < top && (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2) {
+        clear = false;
+        return false;
+      }
+    });
+  return clear;
+}
+
+export function canMove({ x, z, y = 0 }, r) {
   return (
     x > -12.7 + r &&
     x < 228 - r &&
@@ -34,7 +75,7 @@ export function canMove({ x, z }, r) {
       ([a, b, w, d]) =>
         x > a - r && x < a + w + r && z > b - r && z < b + d + r,
     ) &&
-    !posts.some(([a, b]) => (x - a) ** 2 + (z - b) ** 2 < (r + 0.15) ** 2)
+    clearOfPosts(x, z, r, y)
   );
 }
 function canvas(size, draw) {

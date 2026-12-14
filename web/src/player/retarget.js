@@ -63,6 +63,12 @@ export function retargetClip(
           .applyMatrix3(tp);
         d.add(b.position).toArray(t.values, i);
       }
+      // Both clips need the same centre as idle when fading into the
+      // jump. Xbot's walk hips are 13 cm behind its running hips.
+      if (clip.name === "walk" || clip.name === "run") {
+        const centerZ = t.values[2] - b.position.z;
+        for (let i = 2; i < t.values.length; i += 3) t.values[i] -= centerZ;
+      }
       tracks.push(t);
     }
   }

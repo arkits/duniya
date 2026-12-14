@@ -97,6 +97,8 @@ export function createChaseCamera(
   } = {},
 ) {
   let fresh = true,
+    zoom = 0,
+    desiredZoom = 0,
     dist = walking.dist,
     lift = 0,
     liftTarget = 0,
@@ -183,19 +185,24 @@ export function createChaseCamera(
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     const mode = active?.userData?.bike ? RIDING : active ? DRIVING : walking;
-    const ideal = mode.dist;
+    // Unreal's portrait shot uses a 1.41 m boom and a 33.6° horizontal
+    // field of view. Three.js stores the vertical field of view instead.
+    zoom = active ? 0 : damp(zoom, desiredZoom, 8, dt);
+    const ideal = mode.dist + (1.41 - mode.dist) * zoom;
 
     if (active !== lastActive && !fresh) blend = 0.55;
     lastActive = active;
 
     // FOV
-    const fov = active ? FOV + Math.min(9, Math.abs(speed) * 0.31) : FOV;
+    const fov = active
+      ? FOV + Math.min(9, Math.abs(speed) * 0.31)
+      : FOV - 30 * zoom;
     camera.fov = fresh ? fov : damp(camera.fov, fov, 3, dt);
     camera.updateProjectionMatrix?.();
 
     // Focus: xz locked to the target (eased briefly across enter/exit), y follows
     // jumps and curbs with a light spring so landings don't jolt.
-    const ty = (pos.y ?? 0) + mode.height;
+    const ty = (pos.y ?? 0) + mode.height + (1.57 - mode.height) * zoom;
     if (fresh) {
       fx = pos.x;
       fz = pos.z;
@@ -271,14 +278,16 @@ export function createChaseCamera(
       cz = o.z + d.z * dist;
 
     // Slide sideways off posts/trunks; fall back to stopping before the post.
-    for (const [px, pz] of posts) {
+    for (const [px, pz, radius, top = Infinity] of posts) {
+      if (cy > top + NEAR_R) continue;
+      const clearance = radius == null ? POST_R : radius + NEAR_R;
       const ex = cx - px,
         ez = cz - pz,
         e2 = ex * ex + ez * ez;
-      if (e2 >= POST_R * POST_R) continue;
+      if (e2 >= clearance * clearance) continue;
       const e = Math.sqrt(e2) || 1e-6;
-      const nx = px + (ex / e) * POST_R,
-        nz = pz + (ez / e) * POST_R;
+      const nx = px + (ex / e) * clearance,
+        nz = pz + (ez / e) * clearance;
       const inside = blocks.some(
         ([x, z, w, dd]) =>
           nx > x - NEAR_R &&
@@ -290,7 +299,7 @@ export function createChaseCamera(
         cx = nx;
         cz = nz;
       } else {
-        const back = Math.max(0.35, dist - 2 * POST_R);
+        const back = Math.max(0.35, dist - 2 * clearance);
         cx = o.x + d.x * back;
         cy = o.y + d.y * back;
         cz = o.z + d.z * back;
@@ -306,11 +315,16 @@ export function createChaseCamera(
 
   function reset() {
     fresh = true;
+    zoom = desiredZoom = 0;
     lift = liftTarget = 0;
     blend = 0;
   }
 
-  return { update, reset };
+  function zoomBy(amount) {
+    desiredZoom = Math.max(0, Math.min(1, desiredZoom + amount));
+  }
+
+  return { update, reset, zoomBy };
 }
 
 // Exported for tests.

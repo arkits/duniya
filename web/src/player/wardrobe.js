@@ -1,4 +1,5 @@
 import * as T from "three";
+import { fitKabir } from "./kabir.js";
 
 // The jacket print is projected in the garment's bind pose. The UVs therefore
 // follow the skinning at the shoulders, elbows and waist during a jump.
@@ -13,9 +14,9 @@ export function dressPlayer(body, [twill, jeans, leather]) {
       mat.side = T.DoubleSide;
       mat.alphaToCoverage = true;
     }
-    if (mat.name === "Kabir_Cloth") {
+    if (mat.name.startsWith("Kabir_")) {
       kabir = true;
-      mat.normalScale.setScalar(1.3);
+      fitKabir(o, twill, leather);
     }
     if (mat.name === "Kabir_Denim" || mat.name === "Fabric") {
       const cargo = mat.name === "Fabric";

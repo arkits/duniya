@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Duniya • Mumbai</title>
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -491,6 +492,14 @@
         font-size: clamp(17px, 1.55vw, 28px);
         font-variant-numeric: tabular-nums;
       }
+      #fps {
+        display: inline-block;
+        margin-right: 1.15em;
+        vertical-align: middle;
+        font: 500 11px "Martian Mono", ui-monospace, monospace;
+        color: #ffdb8e;
+        white-space: nowrap;
+      }
       /* Context prompt chip: key glyph + action on a rounded dark chip. */
       #enter {
         bottom: 19%;
@@ -607,7 +616,7 @@
         <small>MUMBAI</small><strong id="street">Worli Sea Face</strong>
       </div>
       <div id="objective">Find a taxi</div>
-      <div id="wallet"></div>
+      <div id="wallet"><span id="fps"></span><span id="cash"></span></div>
       <div id="enter"></div>
       <div id="keys"></div>
       <div id="speed"></div>

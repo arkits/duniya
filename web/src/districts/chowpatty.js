@@ -3154,6 +3154,9 @@ export async function createChowpatty(scene) {
     update,
     spawn: { ...SPAWN },
     people: L.people.map((p) => ({ ...p })),
+    // Crowd spawn data: picnic mats to seat families on, balloon sellers' poles.
+    mats: L.mats.map((m) => ({ ...m })),
+    sellers: L.sellers.map((s) => ({ ...s })),
     group: root,
     /** 0 = daylight (no glow), 1 = full dusk/night glow. */
     setNight(v) {

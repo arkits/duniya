@@ -136,7 +136,7 @@ test("crowd pose buffers have intact indices, finite positions and grounded feet
       data.readUInt32LE(4 * i),
     );
     assert.equal(magic, 0x32575243);
-    assert.equal(F, 15);
+    assert.equal(F, 25);
     const pad = (bytes) => Math.ceil(bytes / 4) * 4;
     let at = 24;
     const index = at;
@@ -163,6 +163,19 @@ test("crowd pose buffers have intact indices, finite positions and grounded feet
         }
       }
       assert.ok(Math.abs(min) < 0.001 && max < 2.1 && max > 0.68, `${id} ${j}`);
+      if (j === 3 || j === 15) {
+        // Contact must include the hips. A heel touching sand alone allowed
+        // the original beach poses to hover a handspan above the mat.
+        let seat = Infinity;
+        for (let i = 0; i < n; i++) {
+          const x = data.readInt16LE(start + 6 * i) / 2000;
+          const z = data.readInt16LE(start + 6 * i + 4) / 2000;
+          if (Math.abs(x) < 0.13 && z < 0.06 && z > -0.2)
+            seat = Math.min(seat, data.readInt16LE(start + 6 * i + 2) / 2000);
+        }
+        assert.ok(seat < 0.012, id + " frame " + j + " seat height " + seat);
+        assert.ok(max < 1.15, id + " standing on mat");
+      }
       // Garments stay near the body.
       const g = gFrames + j * pad(6 * na);
       for (let i = 0; i < 3 * na; i++)

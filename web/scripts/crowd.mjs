@@ -13,9 +13,12 @@
 //   f32[4n] zone weights: torso+upper arm, forearm, hip+legs, feet (head and hands are the rest)
 //   i16[F*3n] body positions, metres * 2000
 //   u16[ma] garment index (padded)
-//   f32[4na] garment attributes: piece, t along the piece, u around it, unused
+//   f32[4na] garment attributes: piece, t along the piece, u around it, v (phone screen)
 //   i16[F*3na] garment positions, metres * 2000
-// Frames: 0-2 talking, 3 seated, 4-11 stride, 12 riding, 13 photographing, 14 reading a phone.
+// Frames: 0-2 talking, 3 sitting cross-legged, 4-11 stride, 12 riding,
+// 13 photographing, 14 reading a phone, 15 leaning back on both hands (also a
+// fall), 16-18 working at a cart counter, 19-20 holding a seller's pole,
+// 21-23 posing for a photo (V-sign, hands on hips, arms wide), 24 flinching.
 import fs from "node:fs";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as T from "three";
@@ -25,11 +28,20 @@ const X = new T.Vector3(1, 0, 0),
   Y = new T.Vector3(0, 1, 0),
   Z = new T.Vector3(0, 0, 1);
 const SCALE = 2000;
-const FRAMES = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const RIDE = 8,
   PHOTO = 9,
-  PHONE = 10;
-const PIECE = { long: 0, short: 1, shawl: 2, cap: 3, phone: 4 };
+  PHONE = 10,
+  LOUNGE = 11,
+  VEND = 12,
+  POLE = 15,
+  POSE = 17,
+  FLINCH = 20;
+const FRAMES = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+for (let f = LOUNGE; f <= FLINCH; f++) FRAMES.push(f);
+// Right hand on a seller's pole, metres in the scan's own frame (x left, z ahead).
+// crowd.js places balloon sellers with the same offset.
+const POLE_HAND = [-0.22, 0.24];
+const PIECE = { long: 0, short: 1, shawl: 2, cap: 3, phone: 4, dish: 5 };
 const groupOf = (name) =>
   /^(spine|shoulder|upperarm)/.test(name)
     ? 0
@@ -99,11 +111,8 @@ for (const id of ["a46bc9", "acf520"]) {
     );
     o.updateMatrixWorld(true);
   };
-  // Two-bone IK: wrist to target, elbow bent towards the pole direction.
-  const reach = (side, target, pole) => {
-    const ua = bones["upperarm" + side],
-      la = bones["lowerarm" + side],
-      ha = bones["hand" + side];
+  // Two-bone IK: end joint to target, middle joint bent towards the pole.
+  const limb = (ua, la, ha, target, pole) => {
     const w = (o) => o.getWorldPosition(new T.Vector3());
     const S = w(ua),
       a = S.distanceTo(w(la)),
@@ -118,9 +127,39 @@ for (const id of ["a46bc9", "acf520"]) {
     aim(ua, w(la), elbow);
     aim(la, w(ha), S.clone().addScaledVector(d, len));
   };
+  const reach = (side, target, pole) =>
+    limb(
+      bones["upperarm" + side],
+      bones["lowerarm" + side],
+      bones["hand" + side],
+      target,
+      pole,
+    );
   const temp = new T.Vector3();
+  const w = (o) => o.getWorldPosition(new T.Vector3());
+  // Two-bone IK for a leg, as reach() does for an arm.
+  const stride = (side, target, pole) =>
+    limb(
+      bones["upperleg" + side],
+      bones["lowerleg" + side],
+      bones["foot" + side],
+      target,
+      pole,
+    );
+  // Turn a bone so its child lies along a world direction.
+  const point = (o, child, dir) => {
+    const p = w(o);
+    aim(
+      o,
+      w(child),
+      p
+        .clone()
+        .addScaledVector(dir.clone().normalize(), w(child).distanceTo(p)),
+    );
+  };
   const frames = [],
-    rigs = [];
+    rigs = [],
+    seats = [];
   for (const frame of FRAMES) {
     body.skeleton.pose();
     scene.updateMatrixWorld(true);
@@ -128,91 +167,279 @@ for (const id of ["a46bc9", "acf520"]) {
       photo = frame === PHOTO,
       phone = frame === PHONE,
       sit = frame === -1,
+      lounge = frame === LOUNGE,
+      seated = sit || lounge,
+      vend = frame >= VEND && frame < VEND + 3,
+      pole = frame === POLE || frame === POLE + 1,
+      posing = frame >= POSE && frame < POSE + 3,
+      flinch = frame === FLINCH,
       walk = frame >= 0 && frame < RIDE,
       phase = (frame * Math.PI) / 4;
-    turn("spine_02", X, ride ? 0.23 : sit ? 0.28 : phone ? 0.08 : 0.04);
-    turn("head", Y, walk || ride || photo || phone ? 0 : (frame + 3) * 0.24);
+    // Lean back on both hands: tilt the pelvis, the legs are re-aimed below.
+    if (lounge) turn("hip", X, -0.5);
+    turn(
+      "spine_02",
+      X,
+      ride
+        ? 0.23
+        : sit
+          ? 0.14
+          : lounge
+            ? 0.12
+            : phone
+              ? 0.08
+              : vend
+                ? 0.22
+                : flinch
+                  ? -0.16
+                  : posing
+                    ? 0
+                    : 0.04,
+    );
+    const talking = frame < -1;
+    turn(
+      "head",
+      Y,
+      talking
+        ? (frame + 3) * 0.24
+        : sit
+          ? 0.3
+          : pole
+            ? -0.4
+            : flinch
+              ? 0.45
+              : frame === POSE + 1
+                ? 0.18
+                : 0,
+    );
     if (phone) turn("head", X, 0.42);
     if (photo) turn("head", X, 0.08);
+    if (vend) turn("head", X, 0.25);
+    if (lounge) turn("head", X, 0.3);
+    if (flinch) turn("head", X, 0.14);
+    if (posing) turn("head", X, -0.05);
+    if (frame === POSE + 1) turn("head", Z, 0.12);
+    // Arms placed by IK after the rest of the pose.
+    const ikArm = (s) =>
+      photo ||
+      seated ||
+      vend ||
+      posing ||
+      flinch ||
+      ((phone || pole) && s === -1) ||
+      (frame === POLE + 1 && s === 1);
     for (const s of [-1, 1]) {
       const side = s === 1 ? "_l" : "_r";
       const swing = walk ? s * Math.sin(phase) : 0;
-      if (photo || (phone && s === -1)) {
-        // Arms are placed by two-bone IK after the rest of the pose.
-      } else {
-        turn("upperarm" + side, Z, -s * (ride ? 0.53 : sit ? 0.55 : 0.65));
-        turn("upperarm" + side, X, ride ? -0.56 : sit ? -0.89 : 0.23 * swing);
+      if (!ikArm(s)) {
+        turn("upperarm" + side, Z, -s * (ride ? 0.53 : 0.65));
+        turn("upperarm" + side, X, ride ? -0.56 : 0.23 * swing);
         turn(
           "lowerarm" + side,
           X,
           ride
             ? -0.57
-            : sit
-              ? -0.13
-              : frame === -3 && s === 1
-                ? -1.13
-                : frame === -2
-                  ? -0.68
-                  : phone
-                    ? -0.25
-                    : -0.09,
+            : frame === -3 && s === 1
+              ? -1.13
+              : frame === -2
+                ? -0.68
+                : phone
+                  ? -0.25
+                  : -0.09,
         );
         turn("lowerarm" + side, Z, frame === -2 ? -s * 0.65 : 0);
       }
-      turn("upperleg" + side, Z, s * (ride ? 0.125 : sit ? 0.37 : 0.052));
-      turn("upperleg" + side, X, ride ? -1.04 : sit ? -1.58 : -0.36 * swing);
+      if (seated) continue;
+      turn("upperleg" + side, Z, s * (ride ? 0.125 : posing ? 0.075 : 0.052));
+      turn("upperleg" + side, X, ride ? -1.04 : -0.36 * swing);
       turn(
         "lowerleg" + side,
         X,
         ride
           ? 1.925
-          : sit
-            ? 0.59
-            : walk
-              ? 0.08 + 0.75 * Math.max(0, s * Math.cos(phase))
-              : 0.03,
+          : walk
+            ? 0.08 + 0.75 * Math.max(0, s * Math.cos(phase))
+            : 0.03,
       );
-      turn("foot" + side, X, ride ? -0.885 : sit ? 0.73 : -0.08);
+      turn("foot" + side, X, ride ? -0.885 : -0.08);
     }
     scene.updateMatrixWorld(true);
-    const head = bones.head.getWorldPosition(new T.Vector3());
-    if (photo)
-      for (const s of [-1, 1])
-        reach(
-          s === 1 ? "_l" : "_r",
-          head.clone().add(new T.Vector3(s * 8.5, -7, 27)),
+    const hip = w(bones.hip);
+    // Floor under a seated pose: the bottom of the pelvis.
+    const G = hip.y - (lounge ? 9 : 12);
+    if (seated) {
+      for (const s of [-1, 1]) {
+        const side = s === 1 ? "_l" : "_r";
+        // Cross-legged: each foot tucked under the other knee, left shin in
+        // front. Lounging: knees up, feet flat on the sand.
+        stride(
+          side,
+          sit
+            ? new T.Vector3(-s * 13, G + 16, s === 1 ? 29 : 17)
+            : new T.Vector3(s * 14, G + (id === "a46bc9" ? 15.4 : 17.8), 50),
+          sit ? new T.Vector3(s, -0.08, 0.5) : new T.Vector3(s * 0.2, 1, 0.1),
+        );
+        scene.updateMatrixWorld(true);
+        point(
+          bones["foot" + side],
+          bones["ball" + side],
+          sit ? new T.Vector3(-s, -0.25, 0.25) : new T.Vector3(0, -0.68, 1),
+        );
+      }
+      scene.updateMatrixWorld(true);
+    }
+    const head = w(bones.head),
+      chest = w(bones.spine_03);
+    const arm = (s, target, pole) => reach(s === 1 ? "_l" : "_r", target, pole);
+    for (const s of [-1, 1]) {
+      if (photo)
+        arm(
+          s,
+          head.clone().add(new T.Vector3(s * 8.5, -5, 36)),
           new T.Vector3(s, -1.2, -0.2),
         );
+      if (sit) {
+        // Hands resting on the knees.
+        const knee = w(bones["lowerleg" + (s === 1 ? "_l" : "_r")]);
+        arm(
+          s,
+          knee.add(new T.Vector3(-s * 4, 12, -3)),
+          new T.Vector3(s, -0.2, -1),
+        );
+        const side = s === 1 ? "_l" : "_r";
+        point(
+          bones["hand" + side],
+          bones["middle_01" + side],
+          new T.Vector3(-s, -0.22, 0.28),
+        );
+      }
+      if (lounge) {
+        arm(
+          s,
+          new T.Vector3(s * 29, G + 12, -35),
+          new T.Vector3(s * 0.5, 0.2, -1),
+        );
+        const side = s === 1 ? "_l" : "_r";
+        point(
+          bones["hand" + side],
+          bones["middle_01" + side],
+          new T.Vector3(s, -0.42, -0.5),
+        );
+      }
+      if (vend) {
+        // Hands on a cart counter 35-45 cm ahead: the second key stirs
+        // forward, the third pulls back and lifts a plate with the left hand.
+        const k = frame - VEND,
+          t =
+            s === -1
+              ? [
+                  [-14, 16, 40],
+                  [-3, 22, 47],
+                  [-25, 18, 33],
+                ][k]
+              : [
+                  [16, 17, 37],
+                  [17, 18, 38],
+                  [23, 30, 43],
+                ][k];
+        arm(
+          s,
+          // Allow room for the 1.115 m counter after scaling both scans.
+          new T.Vector3(t[0], hip.y + t[1] + 12, t[2]),
+          new T.Vector3(s, -1, -0.5),
+        );
+      }
+      if (pole && s === -1)
+        // Gripping a vertical pole ahead of the right hip.
+        arm(
+          s,
+          new T.Vector3(POLE_HAND[0] * 100, hip.y + 24, POLE_HAND[1] * 100),
+          new T.Vector3(-1, -1, -0.3),
+        );
+      if (frame === POLE + 1 && s === 1)
+        // Beckoning a passer-by with the free hand.
+        arm(s, new T.Vector3(30, hip.y + 22, 30), new T.Vector3(1, -1, -0.4));
+      if (posing) {
+        const k = frame - POSE;
+        if (k === 0 && s === -1)
+          // V-sign beside the face.
+          arm(
+            s,
+            head.clone().add(new T.Vector3(-25, 5, 9)),
+            new T.Vector3(-1, -0.7, -0.3),
+          );
+        else if (k < 2)
+          // Hand on the hip, elbow out.
+          arm(
+            s,
+            new T.Vector3(s * 19, hip.y + 7, 3),
+            new T.Vector3(s, 0.1, -0.6),
+          );
+        else
+          // Arms flung wide.
+          arm(
+            s,
+            chest.clone().add(new T.Vector3(s * 80, 45, 55)),
+            new T.Vector3(0, -1, 0),
+          );
+      }
+      if (flinch)
+        arm(
+          s,
+          head.clone().add(new T.Vector3(s * 17, -30, 30)),
+          new T.Vector3(s * 0.6, -1, -0.2),
+        );
+    }
     if (phone)
       reach(
         "_r",
-        bones.spine_03
-          .getWorldPosition(new T.Vector3())
-          .add(new T.Vector3(-7, -17, 25)),
+        chest.clone().add(new T.Vector3(-7, -17, 25)),
         new T.Vector3(-1, -1, -0.3),
       );
     scene.updateMatrixWorld(true);
     const vertices = new Float32Array(n * 3);
-    let low = Infinity;
+    let low = Infinity,
+      seat = Infinity;
     for (let i = 0; i < n; i++) {
       body
         .getVertexPosition(i, temp)
         .applyMatrix4(body.matrixWorld)
         .multiplyScalar(0.01);
       low = Math.min(low, temp.y);
+      // Buttocks: hip-weighted vertices behind the hip joint.
+      if (
+        zone[i * 4 + 2] > 0.6 &&
+        Math.abs(temp.x - hip.x / 100) < 0.13 &&
+        temp.z < hip.z / 100 + 0.02
+      )
+        seat = Math.min(seat, temp.y);
       temp.toArray(vertices, i * 3);
     }
-    for (let i = 1; i < vertices.length; i += 3) vertices[i] -= low;
+    // Flatten contact patches on the sand. Keep the pelvis as the anchor and
+    // reject a pose if more than 15 mm of soft tissue would need correcting.
+    const floor = seated ? seat : low;
+    if (seated) seats.push([frame, +(floor - low).toFixed(3)]);
+    if (floor - low > 0.015)
+      throw new Error(
+        id + " seated pose intersects mat: " + frame + " " + (floor - low),
+      );
+    for (let i = 1; i < vertices.length; i += 3)
+      vertices[i] = Math.max(0, vertices[i] - floor);
     const rig = {};
     for (const [k, b] of Object.entries(bones)) {
       const m = b.matrixWorld.clone();
       m.premultiply(new T.Matrix4().makeScale(0.01, 0.01, 0.01));
-      m.premultiply(new T.Matrix4().makeTranslation(0, -low, 0));
+      m.premultiply(new T.Matrix4().makeTranslation(0, -floor, 0));
       rig[k] = m;
     }
     frames.push(vertices);
     rigs.push(rig);
   }
+  console.log(
+    id,
+    "seat clearance (seat - lowest point)",
+    JSON.stringify(seats),
+  );
   const garment = buildGarments(frames, rigs, zone, n);
   const pad = (a) =>
     a.length % 2 ? Uint16Array.from([...a, 0]) : Uint16Array.from(a);
@@ -339,8 +566,9 @@ function buildGarments(frames, rigs, zone, n) {
         if (a0 === Infinity) ((a0 = b0 = -0.12), (a1 = b1 = 0.12));
         ringsOut.push({ p, lat, fwd, tan, a0, a1, b0, b1, t });
       }
-      // Smooth and flare: a sari hangs as an A-line from the hips.
-      for (let k = 1; k < rings; k++) {
+      // Smooth and flare: a sari hangs as an A-line from the hips. Leaning
+      // back on the hands the cloth wraps the raised thighs instead.
+      for (let k = 1; k < rings && fi !== FRAMES.indexOf(LOUNGE); k++) {
         const q = ringsOut[k],
           prev = ringsOut[k - 1];
         const ra = Math.max(
@@ -633,13 +861,20 @@ function buildGarments(frames, rigs, zone, n) {
 
   // Phone: a thin slab between the hands when photographing, else in the right palm.
   {
-    const box = new T.BoxGeometry(0.155, 0.076, 0.011).toNonIndexed();
+    const box = new T.BoxGeometry(0.162, 0.078, 0.012).toNonIndexed();
     const bp = box.attributes.position;
     const corners = [];
     for (let i = 0; i < bp.count; i++)
       corners.push(new T.Vector3().fromBufferAttribute(bp, i));
     const index = corners.map((_, i) => i);
-    const attr = corners.flatMap((c) => [PIECE.phone, c.z > 0 ? 1 : 0, 0, 0]);
+    // t: 1 on the screen (+z, towards the eye), 0.5 on the back, 0 round the
+    // edge; u, v across the screen.
+    const attr = corners.flatMap((c, i) => [
+      PIECE.phone,
+      i >= 24 && i < 30 ? 1 : i >= 30 ? 0.5 : 0,
+      c.x / 0.162 + 0.5,
+      c.y / 0.078 + 0.5,
+    ]);
     const perFrame = rigs.map((rig, fi) => {
       const hl = at(rig, "hand_l"),
         hr = at(rig, "hand_r"),
@@ -668,6 +903,44 @@ function buildGarments(frames, rigs, zone, n) {
           ? new T.Matrix4()
           : new T.Matrix4().makeRotationZ(Math.PI / 2);
       return corners.map((c) => c.clone().applyMatrix4(swap).applyMatrix4(m));
+    });
+    pieces.push({ perFrame, index, attr });
+  }
+
+  // A shallow steel dish with a serving of bhaji. Following the palm in
+  // each baked key keeps the dish level through the continuous serve blend.
+  {
+    const dish = new T.LatheGeometry(
+      [
+        [0, 0],
+        [0.088, 0],
+        [0.123, 0.027],
+        [0.124, 0.032],
+        [0.115, 0.032],
+        [0.089, 0.011],
+        [0, 0.011],
+      ].map(([x, y]) => new T.Vector2(x, y)),
+      16,
+    );
+    const food = new T.SphereGeometry(1, 10, 6)
+      .scale(0.079, 0.023, 0.076)
+      .translate(0, 0.024, 0);
+    const points = [],
+      index = [],
+      attr = [];
+    for (const g of [dish, food]) {
+      const p = g.attributes.position;
+      for (const i of g.index.array) index.push(i + points.length);
+      for (let i = 0; i < p.count; i++) {
+        points.push(new T.Vector3().fromBufferAttribute(p, i));
+        attr.push(PIECE.dish, Number(g === food), 0, 0);
+      }
+    }
+    const perFrame = rigs.map((rig, fi) => {
+      if (FRAMES[fi] < VEND || FRAMES[fi] >= VEND + 3)
+        return points.map(() => new T.Vector3());
+      const palm = at(rig, "middle_01_l").add(new T.Vector3(0, 0.018, 0.088));
+      return points.map((p) => p.clone().add(palm));
     });
     pieces.push({ perFrame, index, attr });
   }

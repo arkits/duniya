@@ -16,6 +16,7 @@
 // Everything static is merged into one mesh per material; repeated props
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
+import { createPigeons } from "./pigeons.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { JEEP, JEEP_RECT, POSTS, policeJeep } from "./gateway-police.js";
 
@@ -1519,11 +1520,29 @@ function pigeonTemplates() {
     body.add(new T.BoxGeometry(.011,.008,.045),M(.03*s,.006,.01),{color:0xa34836});
     body.add(new T.BoxGeometry(0.008, 0.07, 0.008), M(s * 0.03, 0.035, 0.0), { color: 0xb5524a });
   }
-  // Wing: flat quad from shoulder (x=0) to tip (x=0.32), hinged on z.
+  // Cambered wing with swept primary feathers, hinged at the shoulder.
   const wing = new T.BufferGeometry();
-  const v = [0, 0, 0.06, 0.32, 0, -0.02, 0.26, 0, -0.1, 0, 0, -0.06];
-  wing.setAttribute("position", new T.Float32BufferAttribute(v, 3));
-  wing.setIndex([0, 1, 2, 0, 2, 3]);
+  const vertices = [], colors = [], faces = [];
+  for (let j = 0; j <= 12; j++) {
+    const t = j / 12;
+    const reach = 0.37 * (1 - (1 - t) ** 1.4);
+    const bow = Math.sin(PI * t);
+    const leading = 0.056 + 0.058 * bow - 0.077 * t;
+    const chord = 0.15 + 0.068 * bow - 0.12 * t * t;
+    const quill = j % 2 === 0 ? 0.019 : 0;
+    vertices.push(
+      reach, 0.047 * bow, leading,
+      reach, 0.055 * bow, leading - chord * 0.38,
+      reach - 0.018 * bow, 0.018 * bow, leading - chord + quill,
+    );
+    const shade = 1 - t * t * 0.56;
+    colors.push(shade, shade, shade, shade * 0.85, shade * 0.89, shade, 0.26, 0.28, 0.33);
+    if (!j) continue;
+    for (const i of [3*j - 3, 3*j - 2]) faces.push(i, i+3, i+1, i+1, i+3, i+4);
+  }
+  wing.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  wing.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  wing.setIndex(faces);
   wing.computeVertexNormals();
   return { body: body.geometry(), wing };
 }
@@ -1808,111 +1827,68 @@ export async function createGateway(scene) {
   flag.castShadow = true;
   root.add(flag);
 
-  // Pigeons: four flocks that peck about and periodically take off together.
   const pg = pigeonTemplates();
-  const flocks = [
-    { x: -62, z: -127, r: 5.5, n: 70 },
-    { x: -88.5, z: -95.4, r: 2.15, n: 22 },
-    { x: -86, z: -118, r: 4, n: 31 },
-    { x: -48, z: -168, r: 3.5, n: 26 },
-  ];
-  const birds = [];
-  flocks.forEach((f, fi) => {
-    f.next = 9 + fi * 7;
-    f.flight = 0;
-    for (let i = 0; i < f.n; i++) {
-      const a = rnd() * 2 * PI,
-        d = Math.sqrt(rnd()) * f.r;
-      birds.push({
-        f,
-        x: f.x + Math.cos(a) * d,
-        z: f.z + Math.sin(a) * d,
-        yaw: rnd() * 2 * PI,
-        phase: rnd() * 10,
-        speed: 0.15 + rnd() * 0.2,
-        orbit: 4 + rnd() * 6,
-        alt: 3 + rnd() * 6,
-        off: rnd() * 2 * PI,
-      });
-    }
-  });
+  const flock = createPigeons(
+    (x, z) => height(x, z) === PLAZA && clear(x, z, 0.2),
+    rnd,
+  );
+  const { birds } = flock;
   const pigeonColors = birds.map(() => {
     const k = rnd();
     return k < 0.12 ? 0xf2efe9 : k < 0.3 ? 0x5a4a44 : k < 0.45 ? 0x9a9aa0 : 0xffffff;
   });
   const pigeonBody = inst("leaf", pg.body, birds.map(() => new T.Matrix4()), { shadow: true, colors: pigeonColors });
   pigeonBody.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-  const wingMat = new T.MeshStandardMaterial({ color: 0x80858f, side: T.DoubleSide, roughness: 0.85 });
+  const wingMat = new T.MeshStandardMaterial({ color: 0x999fab, side: T.DoubleSide, roughness: 0.85, vertexColors: true });
   const wings = new T.InstancedMesh(pg.wing, wingMat, birds.length * 2);
+  wings.name = "Pigeon wings";
+  wings.castShadow = true;
   wings.frustumCulled = false;
   pigeonBody.frustumCulled = false;
   root.add(wings);
-  const bm = new T.Matrix4(),
-    wm = new T.Matrix4(),
-    hidden = new T.Matrix4().makeScale(0, 0, 0);
-  const placeBirds = (dt, time) => {
-    for (const f of flocks) {
-      f.next -= dt;
-      if (f.next < 0 && f.flight <= 0) f.flight = 7 + rnd() * 4;
-      if (f.flight > 0) {
-        f.flight -= dt;
-        if (f.flight <= 0) f.next = 18 + rnd() * 20;
-      }
-    }
+  const bm = new T.Matrix4(), wm = new T.Matrix4();
+  const pigeonBodyColor = new T.Color();
+  const placeBirds = (dt, player) => {
+    flock.update(dt, player);
+    wings.count = 0;
     birds.forEach((b, i) => {
-      const f = b.f;
-      let y = PLAZA,
-        pitch = 0,
-        flying = false;
-      if (f.flight > 0) {
-        const total = 9,
-          k = Math.min(1, Math.min(f.flight, total - f.flight + 1) / 1.6);
-        const a = time * 0.9 + b.off;
-        const tx = f.x + Math.cos(a) * b.orbit,
-          tz = f.z + Math.sin(a) * b.orbit;
-        b.x += (tx - b.x) * Math.min(1, dt * 1.6);
-        b.z += (tz - b.z) * Math.min(1, dt * 1.6);
-        b.yaw = PI - a;
-        y = PLAZA + b.alt * Math.max(0, k);
-        flying = y > PLAZA + 0.15;
-        pitch = -0.15;
-      } else {
-        // Wander and peck, staying inside the flock radius.
-        b.phase += dt;
-        if (Math.sin(b.phase * 1.3 + b.off) > 0.2) {
-          b.x -= Math.sin(b.yaw) * b.speed * dt;
-          b.z -= Math.cos(b.yaw) * b.speed * dt;
-        }
-        if ((b.x - f.x) ** 2 + (b.z - f.z) ** 2 > f.r * f.r) b.yaw = Math.atan2(b.x - f.x, b.z - f.z);
-        else b.yaw += Math.sin(b.phase * 0.7 + b.off) * dt * 0.8;
-        pitch = Math.max(0, Math.sin(b.phase * 6 + b.off)) ** 6 * 0.7;
-      }
-      bm.compose(_v.set(b.x, y, b.z), _q.setFromEuler(_e.set(pitch, b.yaw + PI, 0, "YXZ")), _s.set(1, 1, 1));
+      bm.compose(
+        _v.set(b.x, PLAZA + b.height, b.z),
+        _q.setFromEuler(_e.set(b.pitch, b.yaw, b.bank, "YXZ")),
+        _s.set(1, 1, 1),
+      );
       pigeonBody.setMatrixAt(i, bm);
-      if (flying) {
-        const flap = Math.sin(time * 22 + b.off) * 0.9;
-        for (const s of [-1, 1]) {
-          wm.copy(bm).multiply(M(s * 0.07, 0.15, 0.02, 0, s, 1, 1, 0, s * flap));
-          wings.setMatrixAt(i * 2 + (s > 0), wm);
-        }
-      } else {
-        wings.setMatrixAt(i * 2, hidden);
-        wings.setMatrixAt(i * 2 + 1, hidden);
+      if (!b.flight) return;
+      pigeonBody.getColorAt(i, pigeonBodyColor);
+      const beat = Math.sin(b.phase * (28 + b.stride * 27));
+      const flap = beat * (b.flight < 1 ? 1.15 : 0.76);
+      for (const side of [-1, 1]) {
+        wm.compose(
+          _v.set(side * 0.061, 0.15, 0.02),
+          _q.setFromEuler(_e.set(0, 0, side * flap)),
+          _s.set(side, 1, 1),
+        );
+        wings.setMatrixAt(wings.count, wm.premultiply(bm));
+        wings.setColorAt(wings.count++, pigeonBodyColor);
       }
     });
     pigeonBody.instanceMatrix.needsUpdate = true;
-    wings.instanceMatrix.needsUpdate = true;
+    wings.visible = wings.count > 0;
+    if (wings.visible) {
+      wings.instanceMatrix.needsUpdate = true;
+      wings.instanceColor.needsUpdate = true;
+    }
   };
-  placeBirds(0, 0);
+  placeBirds(0);
 
   root.updateMatrixWorld(true);
   scene.add(root);
 
   let clock = 0;
-  function update(dt = 0.016, time) {
+  function update(dt = 0.016, time, player) {
     clock = time ?? clock + dt;
     placeBoats(clock);
-    placeBirds(Math.min(dt, 0.1), clock);
+    placeBirds(Math.min(dt, 0.1), player);
     // Flag ripple.
     const p = flagGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {

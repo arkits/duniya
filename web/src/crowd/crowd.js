@@ -1,10 +1,42 @@
 import * as T from "three";
 import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
+import { createSim, POSE } from "./crowd-ai.js";
+import { CARTS, GATE } from "../districts/gateway.js";
 
-// Frame layout written by scripts/crowd.mjs: three conversation poses, a
-// seated pose, eight stride keys, a riding pose, photographing and reading a phone.
-export const POSE = { sit: 3, walk: 4, ride: 12, photo: 13, phone: 14 };
-const STANDING = [0, 1, 2, 3, 4, POSE.photo, POSE.phone];
+// Frame layout written by scripts/crowd.mjs (see POSE in crowd-ai.js): three
+// conversation poses, sitting cross-legged, eight stride keys, riding,
+// photographing, reading a phone, leaning back on the hands, three cart
+// counter keys, two keys holding a seller's pole, three photo poses, a flinch.
+export { POSE };
+// Frames drawn as their own batch; the rest are morph targets of these.
+const SHOWN = [
+  0,
+  1,
+  2,
+  POSE.sit,
+  POSE.walk,
+  POSE.photo,
+  POSE.phone,
+  POSE.lounge,
+  POSE.vend,
+  POSE.pole,
+  21,
+  22,
+  23,
+  POSE.flinch,
+];
+// Right hand on a seller's pole, scan metres (matches scripts/crowd.mjs).
+const POLE_HAND = [-0.22, 0.24];
+// Roles that may turn out to be children.
+const KID_ROLES = new Set([
+  null,
+  "poser",
+  "picnic",
+  "beach",
+  "promenade",
+  "surf",
+  "customer",
+]);
 // Mean linear value of each scan's skin, used to keep its shading while retinting.
 const SKIN_REF = { a46bc9: 0.3, acf520: 0.25 };
 
@@ -39,19 +71,20 @@ function weldNormals(frames) {
 }
 
 function morphs(frames) {
-  const walking = frames[POSE.walk];
-  for (const a of ["position", "normal"])
-    walking.morphAttributes[a] = frames
-      .slice(5, 12)
-      .map((g) => g.attributes[a]);
+  const keyed = (base, list) => {
+    for (const a of ["position", "normal"])
+      frames[base].morphAttributes[a] = list.map(
+        (i) => frames[i].attributes[a],
+      );
+  };
+  keyed(POSE.walk, [5, 6, 7, 8, 9, 10, 11]);
   // The three idle bakes share joint weights and vertex order. Blend a
   // small amount of the other two gestures while people talk.
-  for (let i = 0; i < 3; i++)
-    for (const a of ["position", "normal"])
-      frames[i].morphAttributes[a] = [
-        frames[(i + 1) % 3].attributes[a],
-        frames[(i + 2) % 3].attributes[a],
-      ];
+  for (let i = 0; i < 3; i++) keyed(i, [(i + 1) % 3, (i + 2) % 3]);
+  // Cart work: stir forward, pull back and lift a plate.
+  keyed(POSE.vend, [POSE.vend + 1, POSE.vend + 2]);
+  // A seller beckoning with the free hand.
+  keyed(POSE.pole, [POSE.pole + 1]);
 }
 
 const BODY_VERTEX = `
@@ -138,7 +171,7 @@ float bit(float m,float b){return mod(floor(m/b),2.);}
 const GARMENT_HIDE = `
  {
   float piece=gAttr.x,mask=oStyle.x;
-  float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):bit(mask,16.);
+  float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):piece<4.5?bit(mask,16.):1.;
   if(on<.5)transformed=vec3(0.,-50.,0.);
  }`;
 const GARMENT_FRAGMENT = `
@@ -166,22 +199,35 @@ const GARMENT_COLOR = `
   c*=.92+.08*sin(u*6.283*10.);
  } else if(piece<3.5){
   c*=t>.99?.7:1.;
+ } else if(piece>4.5){
+  c=mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
  } else {
-  c=t>.5?vec3(.02,.025,.035):vec3(.012);
+  // Phone: a lit camera preview towards the holder, a coloured case outside.
+  if(t>.9){
+   c=vec3(.02,.025,.03);
+   vec3 sky=mix(vec3(.55,.62,.7),vec3(.3,.5,.8),vG.w);
+   totalEmissiveRadiance+=mix(vec3(.75,.6,.42),sky,smoothstep(.35,.6,vG.w))*(1.1+.15*sin(u*9.));
+  } else if(t>.4){
+   c=mix(vec3(.62,.07,.09),vec3(.06,.26,.62),step(.5,fract(seed*7.)));
+   c=mix(c,vec3(.8,.78,.74),step(.72,fract(seed*13.)));
+   c=mix(c,vec3(.55,.42,.16),step(.86,fract(seed*5.)));
+  } else c=vec3(.1,.1,.11);
  }
  diffuseColor.rgb=c;`;
 
-async function loadCrowd(id) {
+export async function loadCrowd(id) {
   const path = "/crowd/" + id;
   const [buffer, map] = await Promise.all([
-    fetch(path + ".bin").then((r) => r.arrayBuffer()),
+    fetch(
+      path + ".bin" + (typeof window === "undefined" ? "" : "?v=25-picnic"),
+    ).then((r) => r.arrayBuffer()),
     new T.TextureLoader().loadAsync(path + ".jpg"),
   ]);
   map.flipY = false;
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
   const [magic, n, m, F, na, ma] = new Uint32Array(buffer, 0, 6);
-  if (magic !== 0x32575243)
+  if (magic !== 0x32575243 || F !== POSE.flinch + 1)
     throw new Error("crowd: rebuild with scripts/crowd.mjs");
   let at = 24;
   const take = (Type, count) => {
@@ -254,7 +300,6 @@ async function loadCrowd(id) {
   const gMat = new T.MeshStandardMaterial({
     roughness: 0.78,
     side: T.DoubleSide,
-    sheen: 0,
   });
   gMat.onBeforeCompile = (s) => {
     s.vertexShader =
@@ -295,7 +340,12 @@ const CHILD_HEAD = `
 vec3 childHead(vec3 p){
  float head=step(.835*stand,patternPoint.y)*clamp(1.-zone.x-zone.y-zone.z-zone.w,0.,1.);
  vec3 neck=vec3(0.,.835*stand,0.);
- return p+(patternPoint-neck)*head*oExtra.x*.3;
+ // Seated listeners can glance toward the speaker or a passer-by while
+ // their hips, folded legs and planted hands stay fixed to the mat.
+ vec3 local=patternPoint-neck;
+ float glance=oExtra.w*head*smoothstep(.835*stand,.885*stand,patternPoint.y);
+ p.xz+=glance*vec2(local.z,-local.x)-.5*glance*glance*local.xz;
+ return p+local*head*oExtra.x*.3;
 }
 `;
 
@@ -304,8 +354,8 @@ export async function populate(scene, sites, shadow, movers) {
   let seed = 7431;
   const rnd = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const people = [],
-    batches = [];
+  const sim = createSim({ rnd });
+  const agents = sim.agents;
   const dummy = new T.Object3D();
   const linear = (hex) => new T.Color(hex);
   function outfit(o) {
@@ -319,109 +369,386 @@ export async function populate(scene, sites, shadow, movers) {
       c: [o.mask, o.pattern, o.sleeve, o.shoe],
     };
   }
-  function add(site, x, z, yaw, pose, range = 0, role = null) {
-    const ground = site?.height ?? (() => 0.11);
+  // Who someone is: scan, outfit and size. Roles without a fixed job may
+  // turn out to be children.
+  function person({ role = null, female, child, phone = false } = {}) {
+    const model =
+      role === "police" ? 0 : female != null ? +female : rnd() < 0.48 ? 1 : 0;
+    child ??= KID_ROLES.has(role) && agents.length > 0 && rnd() < 0.09;
+    const o = dress(rnd, { female: model === 1, role, child });
+    if (phone) o.mask |= PIECES.phone;
+    const measured = stature(rnd, model === 1, child);
+    // Both hands must clear the stall counter even on shorter characters.
+    const height =
+      role === "vendor"
+        ? Math.max(measured, models[model].height * (model ? 0.925 : 0.945))
+        : measured;
+    return {
+      model,
+      child,
+      o,
+      height,
+      scale: height / models[model].height,
+      girth: (child ? 1.08 : 0.93) + rnd() * 0.14,
+    };
+  }
+  // Place a person. Returns the agent, or null if the spot is taken.
+  function spawn(site, x, z, yaw, pose, who, opts = {}) {
+    const { free = false, gap = 0.77, mode, home, lift = 0 } = opts;
     if (
+      !free &&
       site &&
       (!site.clear(x, z, 0.28) ||
         Math.hypot(x - site.spawn.x, z - site.spawn.z) < 4.3)
     )
-      return;
-    if (people.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < 0.59)) return;
-    const model = role === "police" ? 0 : rnd() < 0.48 ? 1 : 0;
-    const female = model === 1;
-    const child =
-      role == null && pose !== POSE.sit && rnd() < 0.09 && people.length > 0;
-    if (pose == null) pose = idlePose(rnd, role);
-    if (child && pose >= POSE.photo) pose = Math.floor(rnd() * 3);
-    const o = dress(rnd, { female, role, child });
-    if (pose === POSE.photo || pose === POSE.phone) o.mask |= PIECES.phone;
-    const scale = stature(rnd, female, child) / models[model].height;
-    const p = {
+      return null;
+    if (agents.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < gap * gap))
+      return null;
+    who ??= person({ role: opts.role });
+    if (pose == null) pose = idlePose(rnd, opts.role);
+    if (who.child && (pose === POSE.photo || pose === POSE.phone))
+      pose = Math.floor(rnd() * 3);
+    if (pose === POSE.photo || pose === POSE.phone) who.o.mask |= PIECES.phone;
+    const walking = mode === "wander";
+    const a = sim.add({
+      x,
+      z,
+      yaw,
+      site,
+      ground: site ? undefined : () => 0.11,
+      role: opts.role ?? (walking ? "walker" : "idle"),
+      pose,
+      mode,
+      home,
+      lift,
+      scale: who.scale,
+      height: who.height,
+      radius: who.child ? 0.22 : 0.28,
+      speed: (1.05 + rnd() * 0.3) * who.scale * (who.child ? 0.85 : 1),
+      // A walker with a phone stops to read it.
+      stand: who.o.mask & PIECES.phone ? POSE.phone : POSE.talk,
+    });
+    a.model = who.model;
+    a.girth = who.girth;
+    a.look3 = outfit(who.o);
+    a.extra = [who.child ? 1 : 0, who.o.hair, rnd(), 0];
+    return a;
+  }
+  const rot = (yaw, lx, lz) => [
+    lx * Math.cos(yaw) + lz * Math.sin(yaw),
+    -lx * Math.sin(yaw) + lz * Math.cos(yaw),
+  ];
+  // Somebody (1-3 friends) posing for a photographer, `d` metres ahead.
+  function photoOp(site, x, z, yaw, d = 3.4) {
+    const n = rnd() < 0.4 ? 1 : rnd() < 0.6 ? 2 : 3;
+    const fx = Math.sin(yaw),
+      fz = Math.cos(yaw);
+    const spots = [];
+    for (let i = 0; i < n; i++) {
+      const lx = (i - (n - 1) / 2) * 0.66 + (rnd() - 0.5) * 0.1;
+      const [ox, oz] = rot(yaw, lx, d + (rnd() - 0.5) * 0.3);
+      spots.push([x + ox, z + oz]);
+    }
+    if (
+      !site.clear(x, z, 0.4) ||
+      spots.some(([sx, sz]) => !site.clear(sx, sz, 0.35))
+    )
+      return null;
+    const near = (px, pz) =>
+      agents.some((o) => (px - o.x) ** 2 + (pz - o.z) ** 2 < 0.8);
+    if (near(x, z) || spots.some(([sx, sz]) => near(sx, sz))) return null;
+    const ph = spawn(
       site,
       x,
       z,
       yaw,
-      pose,
-      range,
-      model,
-      ground,
-      scale,
-      girth: (child ? 1.08 : 0.93) + rnd() * 0.14,
-      z0: z,
-      phase: rnd() * 6.28,
-      look: outfit(o),
-      extra: [child ? 1 : 0, o.hair, rnd(), 0],
-    };
-    people.push(p);
+      POSE.photo,
+      person({ role: "photographer", phone: true }),
+      {
+        role: "photographer",
+      },
+    );
+    if (!ph) return null;
+    const posers = spots
+      .map(([sx, sz]) =>
+        spawn(
+          site,
+          sx,
+          sz,
+          Math.atan2(-fx, -fz),
+          POSE.pose,
+          person({ role: "poser" }),
+          {
+            role: "poser",
+            gap: 0.5,
+          },
+        ),
+      )
+      .filter(Boolean);
+    if (posers.length) sim.photoGroup(ph, posers);
+    return ph;
   }
-  const beach = sites.chowpatty,
-    jetty = sites.gateway;
+  // Two to four friends, sometimes a family with a child, strolling together.
+  function walkGroup(site, x, z, yaw, home) {
+    const n = 2 + Math.floor(rnd() * rnd() * 3);
+    const g = [];
+    const fam = n > 2 && rnd() < 0.4;
+    for (let i = 0; i < n; i++) {
+      const lx = (i - (n - 1) / 2) * 0.66;
+      const [ox, oz] = rot(yaw, lx, 0);
+      const who = person({ role: "group", child: fam && i === n - 1 });
+      const a = spawn(site, x + ox, z + oz, yaw, POSE.walk, who, {
+        role: "group",
+        gap: 0.55,
+      });
+      if (a) g.push(a);
+    }
+    if (g.length > 1) sim.walkGroup(g, { home });
+    else
+      for (const a of g)
+        ((a.mode = "wander"), (a.home = home), (a.anchor = null));
+  }
+  function talkCircle(site, x, z, n, r, seated, opts = {}) {
+    const g = [];
+    const turn = rnd() * 6.28;
+    for (let j = 0; j < n; j++) {
+      const ang = turn + (j * 2 * Math.PI) / n;
+      const pose = seated ? (rnd() < 0.75 ? POSE.sit : POSE.lounge) : null;
+      const a = spawn(
+        site,
+        x + Math.sin(ang) * r,
+        z + Math.cos(ang) * r,
+        ang + Math.PI,
+        pose,
+        null,
+        { gap: 0.5, ...opts },
+      );
+      if (a) g.push(a);
+    }
+    if (g.length > 1) sim.talkGroup(g);
+    return g;
+  }
+
+  const jetty = sites.gateway;
+  // Visitors on the sand keep off the picnic mats; picnickers use the plain site.
+  const sand = sites.chowpatty;
+  const onMat = (x, z, r) =>
+    (sand?.mats ?? []).some((m) => {
+      const dx = x - m.x,
+        dz = z - m.z;
+      if (dx * dx + dz * dz > (m.w + m.d + r) ** 2) return false;
+      const c = Math.cos(m.yaw),
+        s = Math.sin(m.yaw);
+      return (
+        Math.abs(dx * c - dz * s) < m.w / 2 + r &&
+        Math.abs(dx * s + dz * c) < m.d / 2 + r
+      );
+    });
+  const beach = sand && {
+    ...sand,
+    clear: (x, z, r) => sand.clear(x, z, r) && !onMat(x, z, r ?? 0.3),
+  };
+  // People at work come first so visitors keep their distance.
+  if (beach) {
+    for (const q of beach.people)
+      if (q.role === "vendor")
+        // Behind the cart counter, close enough to cook on it.
+        spawn(
+          beach,
+          -13.95,
+          q.z,
+          -Math.PI / 2,
+          POSE.vend,
+          person({ role: "vendor" }),
+          {
+            role: "vendor",
+            free: true,
+          },
+        );
+    for (const s of beach.sellers ?? []) {
+      // Balloon and pinwheel sellers hold their pole in the right hand.
+      const who = person({ role: "seller" });
+      const yaw = Math.PI / 2 + (rnd() - 0.5) * 1.6;
+      const [hx, hz] = rot(
+        yaw,
+        POLE_HAND[0] * who.scale,
+        POLE_HAND[1] * who.scale,
+      );
+      spawn(beach, s.x - hx, s.z - hz, yaw, POSE.pole, who, {
+        role: "seller",
+        free: true,
+        gap: 0.3,
+      });
+    }
+  }
+  if (jetty)
+    for (const [x, z, yaw] of CARTS) {
+      // Chai and snack carts: the vendor works along the long side.
+      const [ox, oz] = rot(yaw, 0.1, -0.86);
+      spawn(jetty, x + ox, z + oz, yaw, POSE.vend, person({ role: "vendor" }), {
+        role: "vendor",
+        free: true,
+      });
+    }
+  // Photographs: at the Gateway with the arch behind, on the beach with the sea.
+  if (jetty)
+    for (let k = 0, made = 0; k < 60 && made < 6; k++) {
+      const x = -90 + rnd() * 20,
+        z = -137 + rnd() * 10;
+      const yaw = Math.atan2(GATE.x - x, GATE.z - z) + (rnd() - 0.5) * 0.3;
+      if (photoOp(jetty, x, z, yaw, 3.2 + rnd() * 1.2)) made++;
+    }
+  if (beach) {
+    for (let k = 0, made = 0; k < 60 && made < 6; k++) {
+      const x = -26 - rnd() * 10,
+        z = 30 + rnd() * 185;
+      if (photoOp(beach, x, z, -Math.PI / 2 + (rnd() - 0.5) * 0.5)) made++;
+    }
+    // Families on their mats.
+    for (const m of beach.mats ?? []) {
+      const c = Math.cos(m.yaw),
+        s = Math.sin(m.yaw);
+      // Seats along the long sides and one end, hips inside the mat.
+      const seats = [
+        [-0.08 * m.w, m.d / 2 - 0.18, Math.PI],
+        [0.1 * m.w, -(m.d / 2 - 0.18), 0],
+        [-(m.w / 2 - 0.2), 0, Math.PI / 2],
+        [0.12 * m.w, m.d / 2 - 0.18, Math.PI],
+      ];
+      const n = 2 + Math.floor(rnd() * 3);
+      const g = [];
+      for (const [lx, lz, face] of seats.slice(0, n)) {
+        const x = m.x + lx * c + lz * s,
+          z = m.z - lx * s + lz * c;
+        const a = spawn(
+          sand,
+          x,
+          z,
+          m.yaw + face + (rnd() - 0.5) * 0.3,
+          rnd() < 0.7 ? POSE.sit : POSE.lounge,
+          person({ role: "picnic" }),
+          { role: "picnic", free: true, gap: 0.45, lift: 0.026 },
+        );
+        if (a) g.push(a);
+      }
+      if (g.length > 1) sim.talkGroup(g);
+    }
+  }
   for (const s of [beach, jetty])
     if (s)
       for (const q of s.people) {
+        if (q.role === "vendor" || (q.role === "picnic" && s.mats)) continue;
         const walking = q.role === "promenade" || q.role === "surf";
-        add(
+        spawn(
           s,
           q.x,
           q.z,
           q.yaw + Math.PI,
-          q.role === "picnic" ? 3 : walking ? 4 : null,
-          walking ? 7 : 0,
-          q.role === "police" || q.role === "photo" ? q.role : null,
+          q.role === "picnic" ? POSE.sit : walking ? POSE.walk : null,
+          null,
+          {
+            role:
+              q.role === "police" || q.role === "photo"
+                ? q.role === "photo"
+                  ? "photographer"
+                  : "police"
+                : (q.role ?? null),
+            mode: walking ? "wander" : undefined,
+            home: walking
+              ? {
+                  x0: q.x - 2.5,
+                  x1: q.x + 2.5,
+                  z0: Math.max(18, q.z - 40),
+                  z1: Math.min(232, q.z + 40),
+                }
+              : undefined,
+          },
         );
       }
   if (beach) {
-    for (let i = 0; i < 51; i++) {
-      const x = -29 - rnd() * 20,
-        z = 35 + rnd() * 169;
-      for (let j = 0; j < 3; j++) {
-        const a = j * 2.094 + i;
-        add(
-          beach,
-          x + Math.sin(a) * 0.89,
-          z + Math.cos(a) * 0.89,
-          a + Math.PI,
-          i % 3 ? 3 : null,
-        );
-      }
+    for (let i = 0; i < 12; i++) {
+      const x = -20 - rnd() * 12,
+        z = 25 + rnd() * 190;
+      walkGroup(beach, x, z, rnd() < 0.5 ? 0 : Math.PI, {
+        x0: x - 4,
+        x1: x + 4,
+        z0: Math.max(18, z - 50),
+        z1: Math.min(232, z + 50),
+      });
     }
-    for (let i = 0; i < 49; i++)
-      add(
-        beach,
-        -22.6 - rnd() * 6.4,
-        27 + rnd() * 191,
-        i % 2 ? Math.PI : 0,
-        4,
-        7,
-      );
+    for (let i = 0; i < 51; i++)
+      talkCircle(beach, -29 - rnd() * 20, 35 + rnd() * 169, 3, 0.89, i % 3 > 0);
+    for (let i = 0; i < 40; i++) {
+      const x = -22.6 - rnd() * 6.4,
+        z = 27 + rnd() * 191;
+      spawn(beach, x, z, i % 2 ? Math.PI : 0, POSE.walk, null, {
+        mode: "wander",
+        home: {
+          x0: x - 3,
+          x1: x + 3,
+          z0: Math.max(18, z - 35),
+          z1: Math.min(232, z + 35),
+        },
+      });
+    }
   }
   if (jetty) {
-    for (let i = 0; i < 100; i++) {
+    const plaza = { r: 24, x: -66, z: -118 };
+    for (let i = 0; i < 10; i++)
+      walkGroup(
+        jetty,
+        -95 + rnd() * 68,
+        -145 + rnd() * 62,
+        rnd() * 6.28,
+        plaza,
+      );
+    for (let i = 0; i < 90; i++) {
       const x = -95 + rnd() * 68,
         z = -145 + rnd() * 62;
-
       const angle = rnd() * Math.PI * 2;
-      add(jetty, x, z, angle, i % 3 ? null : 4, i % 3 ? 0 : 5);
-      if (i % 3)
-        add(
-          jetty,
-          x + Math.sin(angle) * 1.1,
-          z + Math.cos(angle) * 1.1,
-          angle + Math.PI,
+      if (i % 3 === 0)
+        spawn(jetty, x, z, angle, POSE.walk, null, {
+          mode: "wander",
+          home: { r: 14, x, z },
+        });
+      else {
+        const pair = [spawn(jetty, x, z, angle, null)];
+        pair.push(
+          spawn(
+            jetty,
+            x + Math.sin(angle) * 1.1,
+            z + Math.cos(angle) * 1.1,
+            angle + Math.PI,
+            null,
+          ),
         );
+        if (pair[0] && pair[1]) sim.talkGroup(pair);
+      }
     }
   }
   for (const sign of [-1, 1])
     for (let i = 0; i < 60; i++) {
       const z = 15 + rnd() * 56;
-      add(
-        null,
-        72 + sign * (9.87 + rnd() * 1.04),
+      const x = 72 + sign * (9.87 + rnd() * 1.04);
+      const walk = sites.fort && i % 3 === 0;
+      spawn(
+        sites.fort,
+        x,
         z,
         -sign * Math.PI * 0.5 + rnd() * 2 - 1,
+        walk ? POSE.walk : null,
+        null,
+        walk
+          ? {
+              mode: "wander",
+              home: { x0: x - 0.65, x1: x + 0.65, z0: 14, z1: 71 },
+            }
+          : {},
       );
     }
+
+  // One instanced body and one garment mesh per scan and pose, sized for
+  // everyone; each frame fills them with whoever currently holds that pose.
   const instanced = (geometry, count) => {
     const attrs = {};
     for (const k of ["oBottom", "oDrape", "oStyle", "oExtra"]) {
@@ -432,23 +759,29 @@ export async function populate(scene, sites, shadow, movers) {
     return attrs;
   };
   const write = (attrs, mesh, i, p) => {
-    mesh.setColorAt(i, p.look.top);
-    attrs.oBottom.array.set(p.look.a, i * 4);
-    attrs.oDrape.array.set(p.look.b, i * 4);
-    attrs.oStyle.array.set(p.look.c, i * 4);
+    mesh.setColorAt(i, p.look3.top);
+    attrs.oBottom.array.set(p.look3.a, i * 4);
+    attrs.oDrape.array.set(p.look3.b, i * 4);
+    attrs.oStyle.array.set(p.look3.c, i * 4);
     attrs.oExtra.array.set(p.extra, i * 4);
   };
-  const flush = (attrs) => {
-    for (const a of Object.values(attrs)) a.needsUpdate = true;
+  const flush = (attrs, n) => {
+    for (const a of Object.values(attrs)) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * 4);
+      a.needsUpdate = true;
+    }
   };
+  const batches = [];
+  const batchOf = models.map(() => []);
   for (const [
     model,
     { mat, gMat, gDepth, frames, garments },
-  ] of models.entries())
-    for (const pose of STANDING) {
-      const list = people.filter((p) => p.model === model && p.pose === pose);
-      if (!list.length) continue;
-      const mesh = new T.InstancedMesh(frames[pose], mat, list.length);
+  ] of models.entries()) {
+    const count = agents.filter((p) => p.model === model).length;
+    if (!count) continue;
+    for (const pose of SHOWN) {
+      const mesh = new T.InstancedMesh(frames[pose], mat, count);
       // Allocate the morph texture before the first visibility pass reduces
       // mesh.count. A whole district can be offscreen on the first frame.
       const keys = frames[pose].morphAttributes.position?.length;
@@ -458,9 +791,11 @@ export async function populate(scene, sites, shadow, movers) {
       mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = "Residents";
-      const attrs = instanced(frames[pose], list.length);
+      mesh.count = 0;
+      mesh.visible = false;
+      const attrs = instanced(frames[pose], count);
       // The garments share the body's per-instance data.
-      const cloth = new T.InstancedMesh(garments[pose], gMat, list.length);
+      const cloth = new T.InstancedMesh(garments[pose], gMat, count);
       cloth.instanceMatrix = mesh.instanceMatrix;
       cloth.instanceColor = mesh.instanceColor;
       cloth.morphTexture = mesh.morphTexture;
@@ -470,9 +805,14 @@ export async function populate(scene, sites, shadow, movers) {
       cloth.frustumCulled = false;
       cloth.castShadow = cloth.receiveShadow = true;
       cloth.name = "Resident clothing";
+      cloth.count = 0;
+      cloth.visible = false;
       scene.add(mesh, cloth);
-      batches.push({ list, mesh, cloth, pose, attrs });
+      const b = { mesh, cloth, pose, attrs, n: 0, keys: keys ?? 0 };
+      batches.push(b);
+      batchOf[model][pose] = b;
     }
+  }
   // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
   const drivers = movers
     .map((t) => t.root)
@@ -488,10 +828,10 @@ export async function populate(scene, sites, shadow, movers) {
     Math.max(1, drivers.length),
   );
   const riderLooks = drivers.map(() => ({
-    look: outfit(dress(rnd, { female: false })),
+    look3: outfit(dress(rnd, { female: false })),
     extra: [0, 0, rnd(), 0],
   }));
-  for (const r of riderLooks) r.look.c[0] = 0;
+  for (const r of riderLooks) r.look3.c[0] = 0;
   riders.castShadow = riders.receiveShadow = true;
   riders.frustumCulled = false;
   scene.add(riders);
@@ -558,108 +898,154 @@ export async function populate(scene, sites, shadow, movers) {
     }
     if (count) {
       riders.instanceColor.needsUpdate = true;
-      flush(riderAttrs);
+      flush(riderAttrs, count);
     }
   }
   const disc = shadow(1, 1);
   const shade = new T.InstancedMesh(
     disc.geometry,
     disc.material,
-    people.length,
+    agents.length,
   );
   shade.frustumCulled = false;
   scene.add(shade);
   const weights = { morphTargetInfluences: Array(7).fill(0) };
-  const gesture = { morphTargetInfluences: [0, 0] };
+  const pair = { morphTargetInfluences: [0, 0] };
+  const one = { morphTargetInfluences: [0] };
   let elapsed = 0;
-  return function updateCrowd(dt, pos, camera) {
+  function animate(b, i, a) {
+    const pose = b.pose;
+    if (pose === POSE.walk) {
+      const f = a.phase % 8,
+        k = Math.floor(f),
+        t = f - k,
+        w = weights.morphTargetInfluences;
+      w.fill(0);
+      if (k > 0) w[k - 1] = 1 - t;
+      if (k < 7) w[k] = t;
+      b.mesh.setMorphAt(i, weights);
+    } else if (pose < 3) {
+      // Talking: a little of the other two gestures.
+      const phase = a.gesture + elapsed * (0.98 + 0.09 * a.gesture);
+      pair.morphTargetInfluences[0] = 0.04 + 0.04 * Math.sin(phase);
+      pair.morphTargetInfluences[1] =
+        0.044 + 0.044 * Math.sin(phase * 1.78 + 0.8);
+      b.mesh.setMorphAt(i, pair);
+    } else if (pose === POSE.vend) {
+      // Stirring on the griddle; every few seconds a plate is handed over.
+      const serve = Math.max(0, Math.sin(elapsed * 0.45 + a.gesture)) ** 6;
+      const stir = 0.5 + 0.5 * Math.sin(elapsed * 3.1 + a.gesture * 3);
+      pair.morphTargetInfluences[0] = stir * 0.85 * (1 - serve);
+      pair.morphTargetInfluences[1] = serve;
+      b.mesh.setMorphAt(i, pair);
+    } else if (pose === POSE.pole) {
+      // Beckoning passers-by now and then.
+      one.morphTargetInfluences[0] =
+        Math.max(0, Math.sin(elapsed * 0.8 + a.gesture)) ** 2 *
+        (0.75 + 0.25 * Math.sin(elapsed * 6 + a.gesture));
+      b.mesh.setMorphAt(i, one);
+    }
+  }
+  const frustum = new T.Frustum();
+  const projectionView = new T.Matrix4();
+  const bounds = new T.Sphere(new T.Vector3(), 4);
+  function updateCrowd(dt, pos, camera, view) {
     elapsed += dt;
     seatDrivers(pos);
+    const active = sim.update(dt, pos);
+    // Cull only the rendered instances. Walkers keep following their routes
+    // behind the camera. Leave room for shadows and nearby reflections.
+    if (view) {
+      view.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(
+        projectionView.multiplyMatrices(
+          view.projectionMatrix,
+          view.matrixWorldInverse,
+        ),
+      );
+    }
+    for (const b of batches) b.n = 0;
     let cnt = 0;
-    for (const { list, mesh, cloth, pose, attrs } of batches) {
-      let n = 0;
-      for (const p of list) {
-        if (Math.abs(p.x - pos.x) > 85 || Math.abs(p.z - pos.z) > 85) continue;
-        let x = p.x,
-          z = p.z;
-        if (pose === POSE.walk) {
-          const delta = dt * 1.18 * p.scale * (1 - 0.3 * p.extra[0]);
-          const dx = Math.sin(p.yaw) * delta,
-            dz = Math.cos(p.yaw) * delta;
-          if (
-            Math.abs(z + dz - p.z0) > p.range ||
-            !p.site.clear(x + dx, z + dz, 0.36)
-          )
-            p.yaw += Math.PI;
-          else if (Math.hypot(x + dx - pos.x, z + dz - pos.z) > 0.65) {
-            p.x = x += dx;
-            p.z = z += dz;
-            p.phase += dt * 6.8 * (1 + 0.25 * p.extra[0]);
-          }
-        }
-        const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
-        if (d > 74 ** 2 || d < 0.37) continue;
-        if (d < 64) {
-          const dx = camera.x - pos.x,
-            dz = camera.z - pos.z;
-          const t = T.MathUtils.clamp(
-            ((x - pos.x) * dx + (z - pos.z) * dz) / (dx * dx + dz * dz + 0.001),
-            0,
-            1,
-          );
-          if (
-            (x - pos.x - t * dx) ** 2 + (z - pos.z - t * dz) ** 2 <
-            0.54 + t * t * 1.25
-          )
-            continue;
-        }
-        const y = p.ground(x, z);
-        dummy.position.set(x, y + 0.006, z);
-        dummy.scale.set(p.scale * p.girth, p.scale, p.scale * p.girth);
-        dummy.rotation.set(0, p.yaw, 0);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(n, dummy.matrix);
-        write(attrs, mesh, n, p);
-        if (pose === POSE.walk) {
-          const f = p.phase % 8,
-            k = Math.floor(f),
-            t = f - k,
-            a = weights.morphTargetInfluences;
-          a.fill(0);
-          if (k > 0) a[k - 1] = 1 - t;
-          if (k < 7) a[k] = t;
-          mesh.setMorphAt(n, weights);
-        } else if (pose < 3) {
-          const phase = p.phase + elapsed * (0.98 + 0.09 * p.phase);
-          gesture.morphTargetInfluences[0] = 0.04 + 0.04 * Math.sin(phase);
-          gesture.morphTargetInfluences[1] =
-            0.044 + 0.044 * Math.sin(phase * 1.78 + 0.8);
-          mesh.setMorphAt(n, gesture);
-        }
-        n++;
-        if (d < 42 ** 2) {
-          dummy.rotation.set(-Math.PI / 2, 0, 0);
-          dummy.position.y += 0.014;
-          const s = p.scale * 1.08;
-          dummy.scale.set(
-            (pose === POSE.sit ? 1.35 : 0.83) * s,
-            (pose === POSE.sit ? 1.16 : 0.68) * s,
-            1,
-          );
-          dummy.updateMatrix();
-          shade.setMatrixAt(cnt++, dummy.matrix);
-        }
+    const cdx = camera.x - pos.x,
+      cdz = camera.z - pos.z,
+      cl = cdx * cdx + cdz * cdz + 0.001;
+    for (const a of active) {
+      const x = a.x,
+        z = a.z;
+      const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+      if (d > 74 ** 2 || d < 0.15) continue;
+      if (view && d > 12 ** 2) {
+        bounds.center.set(x, a.y + 1, z);
+        if (!frustum.intersectsSphere(bounds)) continue;
       }
+      if (d < 64) {
+        // Hide people standing between the camera and the player.
+        const t = T.MathUtils.clamp(
+          ((x - pos.x) * cdx + (z - pos.z) * cdz) / cl,
+          0,
+          1,
+        );
+        if (
+          t > 0 &&
+          (x - pos.x - t * cdx) ** 2 + (z - pos.z - t * cdz) ** 2 <
+            0.54 + t * t * 1.25
+        )
+          continue;
+      }
+      const b = batchOf[a.model][a.pose];
+      if (!b) continue;
+      const i = b.n++;
+      dummy.position.set(x, a.y + 0.006, z);
+      dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.updateMatrix();
+      b.mesh.setMatrixAt(i, dummy.matrix);
+      if (a.seated && a.mode === "idle") {
+        const phase = elapsed * (0.5 + 0.04 * a.gesture) + a.gesture;
+        const look = Math.sin(phase) * 0.18 + Math.sin(phase * 2.7) * 0.065;
+        const relative = Math.atan2(pos.x - x, pos.z - z) - a.yaw;
+        const target =
+          d < 7 && Math.cos(relative) > 0.35 ? Math.sin(relative) * 0.35 : look;
+        a.extra[3] = T.MathUtils.damp(a.extra[3], target, 5, dt);
+      } else a.extra[3] = 0;
+      write(b.attrs, b.mesh, i, a);
+      animate(b, i, a);
+      if (d < 42 ** 2) {
+        const sat = a.seated,
+          s = a.scale * 1.08;
+        dummy.rotation.set(-Math.PI / 2, 0, a.yaw);
+        dummy.position.y += 0.014;
+        dummy.scale.set(
+          (sat ? 1.35 : 0.83) * s,
+          (a.pose === POSE.lounge ? 1.55 : sat ? 1.16 : 0.68) * s,
+          1,
+        );
+        dummy.updateMatrix();
+        shade.setMatrixAt(cnt++, dummy.matrix);
+      }
+    }
+    for (const b of batches) {
+      const { mesh, cloth, n } = b;
       mesh.count = cloth.count = n;
       mesh.visible = cloth.visible = n > 0;
-      if (n) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor.needsUpdate = true;
-        flush(attrs);
-        if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
-      }
+      if (!n) continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.clearUpdateRanges();
+      mesh.instanceColor.addUpdateRange(0, n * 3);
+      mesh.instanceColor.needsUpdate = true;
+      flush(b.attrs, n);
+      if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
     }
     shade.count = cnt;
     shade.instanceMatrix.needsUpdate = true;
-  };
+  }
+  // For physics and other systems: every resident as a live, world-space
+  // agent ({ x, y, z, yaw, role, pose, radius, height, seated, mode, ... };
+  // x and z are writable) and a way to shove one.
+  updateCrowd.agents = agents;
+  updateCrowd.impact = sim.impact;
+  updateCrowd.sim = sim;
+  return updateCrowd;
 }

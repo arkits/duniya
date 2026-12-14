@@ -17,6 +17,16 @@
 // into an obstacle this frame: the full speed for a head-on stop, the normal
 // share for a glancing scrape, 0 when nothing was hit.
 //
+// Contact solver hooks (physics/solver.js):
+//   * When the first blocked move of a frame is blocked only by other
+//     vehicles (roadClear.solid(car, next) says static geometry is clear),
+//     userData.physics.hitV = { x, z, w } holds the world velocity (m/s) and
+//     yaw rate the car arrived with, so momentum can be exchanged with what it
+//     hit. Cleared at the start of every call.
+//   * setVelocity(car, vx, vz, dSpin) writes a post-impulse world velocity
+//     back (forward speed, lateral slip) and adds an external yaw rate
+//     (userData.physics.spin, rad/s) that the tyres then scrub off.
+//
 // Model: kinematic bicycle steering with smoothed, speed-sensitive steering
 // angle about the rear axle, grip-limited yaw rate, a decaying lateral (slip)
 // velocity for traction, an engine curve with aero/rolling drag, and
@@ -129,6 +139,8 @@ export function drive(car, speed, dt, keys, roadClear) {
     contact: false,
   });
   st.impact = 0;
+  st.hitV = null;
+  if (!Number.isFinite(st.spin)) st.spin = 0;
   if (!Number.isFinite(speed)) speed = 0;
   if (!(dt > 0)) return speed;
   dt = Math.min(dt, 0.1);
@@ -137,6 +149,7 @@ export function drive(car, speed, dt, keys, roadClear) {
     st.lat = 0;
     st.contact = false;
     st.pinned = false;
+    st.spin = 0;
   }
 
   const gas = has(keys, "KeyW", "ArrowUp");
@@ -206,6 +219,17 @@ export function drive(car, speed, dt, keys, roadClear) {
     yawRate = Math.max(-maxYaw, Math.min(maxYaw, yawRate));
     // Tyre scrub: cornering load costs some forward speed.
     v = toward(v, 0, Math.abs(yawRate * v) * 0.1 * h);
+    // Spin from a collision rides on top of steering; the tyres scrub it off
+    // (faster with more grip and more speed over the ground).
+    if (st.spin) {
+      yawRate += st.spin;
+      st.spin = toward(
+        st.spin * Math.exp(-1.5 * h),
+        0,
+        s.grip * G * (hard ? 0.3 : 0.42) * h,
+      );
+      if (Math.abs(st.spin) < 0.005) st.spin = 0;
+    }
 
     // World velocity is preserved through the heading change; tyres then
     // pull the lateral component back toward zero (traction / slip).
@@ -258,6 +282,17 @@ export function drive(car, speed, dt, keys, roadClear) {
       st.contact = false;
       if (Math.abs(fwd) > 0.5) st.pinned = false;
       continue;
+    }
+    // Stopped by another vehicle rather than the world: remember how we
+    // arrived, for the contact solver's momentum exchange.
+    if (!st.hitV && typeof roadClear.solid === "function") {
+      car.rotation.y = yaw1;
+      const next = pos.clone();
+      next.x += dx;
+      next.z += dz;
+      if (roadClear.solid(car, next))
+        st.hitV = { x: vx, z: vz, w: yawRate };
+      car.rotation.y = yaw0;
     }
     // Keep heading, move straight along it (drops slip into the obstacle).
     const fx = -Math.sin(yaw0) * fwd * h,
@@ -346,4 +381,26 @@ export function drive(car, speed, dt, keys, roadClear) {
 
   st.speed = v;
   return v;
+}
+
+// Overwrite a driven car's velocity after an external impulse. (vx, vz) is
+// the new world velocity, dSpin an added yaw rate (rad/s). Returns the new
+// signed forward speed; pass it to the next drive() call.
+export function setVelocity(car, vx, vz, dSpin = 0) {
+  const st = (car.userData.physics ??= {
+    steer: 0,
+    lat: 0,
+    speed: 0,
+    contact: false,
+  });
+  const y = car.rotation.y;
+  const fwd = -Math.sin(y) * vx - Math.cos(y) * vz,
+    lat = Math.cos(y) * vx - Math.sin(y) * vz;
+  st.speed = Number.isFinite(fwd) ? fwd : 0;
+  st.lat = Number.isFinite(lat) ? lat : 0;
+  st.spin = (Number.isFinite(st.spin) ? st.spin : 0) + (dSpin || 0);
+  st.spin = Math.max(-4, Math.min(4, st.spin));
+  st.pinned = false;
+  st.contact = false;
+  return st.speed;
 }

@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D, PerspectiveCamera, Vector3 } from "three";
-import { createChaseCamera, carDims, _internal } from "../../src/player/camera.js";
+import {
+  createChaseCamera,
+  carDims,
+  _internal,
+} from "../../src/player/camera.js";
 
 const { POST_R } = _internal;
 const DT = 1 / 60;
@@ -230,4 +234,29 @@ test("reset snaps back to the configured shot", () => {
     new Vector3(0, Math.sin(0.078), Math.cos(0.078)).multiplyScalar(4.38),
   );
   assert.ok(c.position.distanceTo(expected) < 1e-9);
+});
+
+test("wheel zoom eases to portrait framing on foot and resets on travel", () => {
+  const c = cam(),
+    chase = createChaseCamera(c);
+  const pos = new Vector3(1, 0, 2);
+  chase.update({ pos });
+  chase.zoomBy(3);
+  const first = chase.update({ pos });
+  assert.ok(first.dist > 3.5 && first.dist < 4.38);
+  run(chase, 180, { pos });
+  assert.ok(Math.abs(c.fov - 20) < 0.01);
+  assert.ok(Math.abs(c.position.z - pos.z - 1.41) < 0.01);
+  assert.ok(Math.abs(c.position.y - 1.57) < 0.01);
+  chase.reset();
+  assert.equal(chase.update({ pos }).dist, 4.38);
+  assert.equal(c.fov, 50);
+});
+
+test("low street props below the lens do not deflect a portrait or chase shot", () => {
+  const camera = cam();
+  const chase = createChaseCamera(camera, { posts: [[0.1, 4.38, 0.31, 0.82]] });
+  chase.update({ pos: new Vector3(), pitch: 0 });
+  assert.equal(camera.position.x, 0);
+  assert.equal(camera.position.z, 4.38);
 });

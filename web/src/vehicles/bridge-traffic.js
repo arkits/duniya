@@ -10,12 +10,20 @@
 // cars swap to the matching eastbound lane in the Bandra plaza, far from view.
 // At the city end cars only recycle when the player is far from the bridge
 // mouth; otherwise they queue at the stop line, so nothing pops in sight.
+//
+// Knocks (physics/solver.js): a car the contact solver throws out of its lane
+// (car.knocked) is moved by the solver until at rest; car.rejoin then hands
+// it back. Close to its lane it drives on, easing back through offsets that
+// decay with distance (car.offset across the lane, car.yawOff); otherwise it
+// is a wreck that blocks its lane until the player is far away, when it is
+// quietly put back.
 
 import { dressBridgeVehicle } from "./bridge-livery.js";
 
 const HIDE = 55; // player distance from the bridge mouth that allows recycling
 const STOP_X = -14; // eastbound stop line at the city end
 const ENTRY_X = -10; // westbound entry point
+const WRECK_CLEAR = 160; // player distance at which a wreck is put back
 
 export function createBridgeTraffic(
   link,
@@ -50,6 +58,11 @@ export function createBridgeTraffic(
       traffic.push({
         root,
         lane,
+        offset: 0,
+        yawOff: 0,
+        knocked: false,
+        rejoin: false,
+        wreck: false,
         v: 0,
         cruise: (fast ? 19 : small ? 11 : 14) + rand() * 3,
         half: root.userData.half,
@@ -63,7 +76,7 @@ export function createBridgeTraffic(
   function place(car) {
     const { root, lane } = car,
       x = root.position.x,
-      z = lane.z,
+      z = lane.z + (car.offset ?? 0),
       d = 1.3 * lane.dir,
       front = link.height(x + d, z),
       back = link.height(x - d, z),
@@ -71,7 +84,8 @@ export function createBridgeTraffic(
     root.position.z = z;
     root.position.y = (ok ? (front + back) / 2 : 0) + 0.015;
     root.rotation.order = "YXZ";
-    root.rotation.y = lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2;
+    root.rotation.y =
+      (lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2) + (car.yawOff ?? 0);
     root.rotation.x = ok ? Math.atan2(front - back, 2.6) : 0;
   }
 
@@ -84,6 +98,23 @@ export function createBridgeTraffic(
     if (active) blockers.push(active.position);
     else blockers.push(pos);
     for (const car of traffic) {
+      if (car.knocked) {
+        // The contact solver owns the body until it comes to rest.
+        car.lastSpeed = car.v;
+        car.v = 0;
+        continue;
+      }
+      if (car.rejoin) rejoin(car);
+      if (car.wreck) {
+        car.lastSpeed = car.v = 0;
+        const far =
+          (car.root.position.x - pos.x) ** 2 +
+            (car.root.position.z - pos.z) ** 2 >
+          WRECK_CLEAR ** 2;
+        if (!far) continue;
+        car.wreck = false;
+        car.offset = car.yawOff = 0;
+      }
       const { root, lane } = car,
         x = root.position.x;
       // Distance to the nearest obstacle ahead in this lane.
@@ -103,6 +134,11 @@ export function createBridgeTraffic(
         Math.sign(target - car.v) *
         Math.min(Math.abs(target - car.v), rate * dt);
       root.position.x += lane.dir * car.v * dt;
+      if (car.offset || car.yawOff) {
+        const k = Math.exp(-(car.v * dt) / 8);
+        car.offset = Math.abs(car.offset * k) < 0.01 ? 0 : car.offset * k;
+        car.yawOff = Math.abs(car.yawOff * k) < 0.002 ? 0 : car.yawOff * k;
+      }
       // Recycle at the ends of the lane.
       if (lane.dir < 0 && root.position.x < lane.x1 + 6) {
         car.lane = partner(lane) ?? lane;
@@ -131,6 +167,26 @@ export function createBridgeTraffic(
         185 ** 2;
     }
   }
+  // Back from the solver: drive on from where it stopped, or wreck.
+  function rejoin(car) {
+    car.rejoin = false;
+    const { root, lane } = car;
+    const laneYaw = lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2;
+    const off = root.position.z - lane.z,
+      yawOff = Math.atan2(
+        Math.sin(root.rotation.y - laneYaw),
+        Math.cos(root.rotation.y - laneYaw),
+      );
+    if (Math.abs(off) > 3.2 || Math.abs(yawOff) > 1.1) {
+      car.wreck = true;
+      car.offset = off;
+      car.yawOff = yawOff;
+      return;
+    }
+    car.offset = off;
+    car.yawOff = yawOff;
+  }
+
   for (const car of traffic) place(car);
   return { traffic, update };
 }

@@ -1,30 +1,49 @@
 import { mountRider } from "./player/rider.js";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
+import { frameRate } from "./render/frame-rate.js";
 import { createFilm } from "./render/film.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
 import { createSeaLink } from "./districts/sealink.js";
 import { createGateway } from "./districts/gateway.js";
 import { loadArenas, arenaAt } from "./arenas/registry.js";
 import { retargetClip } from "./player/retarget.js";
+import {
+  placeCommuters,
+  startCommute,
+  stepCommute,
+} from "./crowd/commuters.js";
 import { populate } from "./crowd/crowd.js";
 import { wetAsphalt } from "./render/monsoon.js";
+import { createGait } from "./player/gait.js";
+import { createLocomotion, overlapsVehicle } from "./player/locomotion.js";
 import { createJump } from "./player/jump.js";
 import { createChaseCamera } from "./player/camera.js";
-import { groundHeight, solidAt } from "./world/grounding.js";
+import { groundHeight, solidAt, furnitureHeight } from "./world/grounding.js";
 import { waterfront, locationAt } from "./world/coast.js";
 import { makeRoadClear } from "./vehicles/collisions.js";
+import { dressFort } from "./world/fort-frontages.js";
+import { fitJunctions, greenLight } from "./world/fort-junctions.js";
 import { architecture } from "./world/architecture.js";
 import { createFares, district } from "./gameplay/fares.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { drive } from "./vehicles/physics.js";
+import { createPhysics } from "./physics/solver.js";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
 import { stage, track, finishLoading } from "./loading.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { world, blocks, roads, canMove, shadow, posts } from "./world/world.js";
+import {
+  world,
+  blocks,
+  roads,
+  canMove,
+  shadow,
+  posts,
+  propHeight,
+} from "./world/world.js";
 const $ = (id) => document.getElementById(id),
   V = T.Vector3,
   pi = Math.PI;
@@ -75,14 +94,20 @@ const [
     "motorbike",
     "tempo",
   ]
-    .map((n) => track(loader.loadAsync("/" + n + ".glb")))
+    .map((n) =>
+      track(
+        loader.loadAsync("/" + n + (n === "motorbike" ? ".glb?v=2" : ".glb")),
+      ),
+    )
     .concat(
       track(world(scene, architecture())),
-      track(Promise.all(
-        ["trucker", "jeans", "leather"].map((name) =>
-          new T.TextureLoader().loadAsync("/" + name + ".jpg"),
+      track(
+        Promise.all(
+          ["trucker", "jeans", "leather"].map((name) =>
+            new T.TextureLoader().loadAsync("/" + name + ".jpg"),
+          ),
         ),
-      )),
+      ),
     ),
 );
 for (const texture of textiles) {
@@ -91,7 +116,16 @@ for (const texture of textiles) {
   texture.anisotropy = 8;
 }
 sun.position.copy(sun.userData.offset);
-finishVehicles(renderer, scene, [taxi, auto, premier, omni, bus, tempo]);
+const updateLights = fitJunctions(
+  scene,
+  posts,
+  (width, height) =>
+    Object.assign(document.createElement("canvas"), { width, height }),
+  true,
+);
+updateLights(0);
+dressFort(scene);
+finishVehicles(renderer, scene, [taxi, auto, premier, omni, bus, tempo, bike]);
 tempo.scene.traverse((o) => {
   if (o.name === "Windows") {
     o.material.metalness = 0.5;
@@ -214,11 +248,18 @@ function human(x, z, model = person) {
             ),
           )
     ).map((c) => mixer.clipAction(c));
+  if (model !== person) {
+    return {
+      root,
+      model,
+      sole: createSoleProbe(root),
+      update: createGait(body, mixer, actions),
+    };
+  }
   let state = -1;
   return {
     root,
     model,
-    sole: model !== person ? createSoleProbe(root) : null,
     update(dt, next) {
       if (next !== state) {
         actions[state]?.fadeOut(0.2);
@@ -236,15 +277,22 @@ let player = human(76.74, 31, hero),
 $("hud").dataset.character = player.root.name;
 player.root.rotation.y = pi + 0.36;
 let jump = createJump(player.root);
+const locomotion = createLocomotion();
+function resetMotion() {
+  physics.knocks.reset(player.root);
+  locomotion.reset();
+  jump.reset();
+}
 let alternate;
 async function changePlayer() {
-  if (active || jump.airborne) return;
+  if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
     const model = await loader.loadAsync("/mira.glb");
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
-  if (active || jump.airborne) return;
+  if (active || jump.airborne || physics.busy(player.root)) return;
+  resetMotion();
   alternate.root.position.copy(p);
   alternate.root.rotation.copy(player.root.rotation);
   player.root.visible = false;
@@ -292,13 +340,30 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
     : h.dir === 1
       ? 0
       : pi;
+  startCommute(h, i);
   h.update(i * 0.17, idle ? 0 : 1);
   return h;
 });
+// The body uses its collision disc for support. The two boot probes can
+// still read different heights at the edge of a crate or kerb.
+function footSupport(x, z, r) {
+  const floor = groundAt(x, z, r);
+  if (p.y <= 0.3 || currentArena || locationAt(x, z)) return floor;
+  const radius = r ?? 0.32;
+  return Math.max(
+    floor,
+    furnitureHeight(x, z, radius, p.y),
+    propHeight(x, z, radius, p.y),
+  );
+}
+function clearFootpath(x, z, radius = 0.28) {
+  return canMove({ x, z }, radius) && !solidAt(x, z, radius);
+}
 const visuals = new Map();
 const bikeStart = { x: -240, z: 4.48, yaw: pi / 2 };
 let fleetIndex = 0,
-  smallIndex = 0;
+  smallIndex = 0,
+  bikeIndex = 0;
 function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
   const motorcycle = override === bike;
   const source =
@@ -307,17 +372,13 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
   const root = source.scene.clone();
   if (motorcycle) {
     Object.assign(root.userData, { bike: true, halfWidth: 0.39, height: 1.81 });
-    root.traverse((o) => {
-      if (!o.isMesh) return;
-      o.material = o.material.clone();
-      const chrome = o.name === "Brightwork";
-      o.material.roughness = chrome ? 0.23 : o.name === "Enamel" ? 0.28 : 0.54;
-      o.material.metalness = chrome ? 0.82 : 0.24;
-      if (o.name === "Enamel")
-        o.material.color.set(
-          [0xffffff, 0x4cb9ff, 0x44747d, 0xddd99b][smallIndex % 4],
-        );
-    });
+    const paint = root.getObjectByName("Enamel");
+    paint.material = paint.material.clone();
+    paint.material.color.set(
+      isPlayerBike
+        ? 0x495961
+        : [0x77302d, 0x234a67, 0x29292c, 0xc7c0a8, 0x355650][bikeIndex++ % 5],
+    );
   }
   if (source === taxi && ((x === 0 && z === 0) || x < -7)) {
     root.getObjectByName("RoofRack").visible = false;
@@ -355,16 +416,9 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
       new T.PlaneGeometry(0.245, 0.112),
       new T.MeshStandardMaterial({ map: id, roughness: 0.51 }),
     );
-    plate.position.set(0, 0.585, 0.88);
+    plate.position.set(0, 0.585, 0.933);
     plate.rotation.x = -0.27;
     root.add(plate);
-    const rear = new T.Mesh(
-      new T.BoxGeometry(0.207, 0.057, 0.013),
-      new T.MeshStandardMaterial({ color: 0xe92512, emissive: 0xff1304 }),
-    );
-    rear.material.name = "ec2521";
-    rear.position.set(0, 0.707, 0.887);
-    root.add(rear);
   }
   if (source === taxi) root.userData.sedan = true;
   if (source === tempo) root.userData.height = 2.7;
@@ -453,6 +507,9 @@ const {
   reset: resetTraffic,
 } = createTraffic(throughVehicle, {
   avenues: roads,
+  greenLight,
+  updateLights,
+  stuckTime: 32,
   count: 52,
   nearSpawn: [4.3, 40],
   nearCount: 15,
@@ -490,31 +547,13 @@ let yaw = 0.518,
   nearest = null;
 const keys = new Set();
 function clearOnFoot(next) {
-  const occupied = (car) => {
-    if (car.userData.parkedBus)
-      return (
-        Math.abs(next.x - car.position.x) < 1.62 &&
-        Math.abs(next.z - car.position.z) < 5.49
-      );
-    if (car.position.distanceToSquared(next) > 8) return false;
-    const q = car.worldToLocal(next.clone());
-    return (
-      Math.abs(q.x) < (car.userData.bike ? 0.67 : 1.12) &&
-      Math.abs(q.z) < car.userData.half + (car.userData.bike ? 0.69 : 1.16)
-    );
-  };
+  if (currentArena) return currentArena.instance.clear(next, 0.32);
   return (
-    (currentArena
-      ? currentArena.instance.clear(next, 0.32)
-      : coast.clear(next, 0.32)) &&
-    !walkers.some(
-      ({ root }) =>
-        root.visible &&
-        (root.position.x - next.x) ** 2 + (root.position.z - next.z) ** 2 <
-          0.235,
-    ) &&
-    !cars.some(occupied) &&
-    !movers.some(({ root }) => occupied(root))
+    coast.clear(next, 0.32) &&
+    !cars.some((car) => overlapsVehicle(next, car)) &&
+    !movers.some(
+      ({ root, live }) => live !== false && overlapsVehicle(next, root),
+    )
   );
 }
 function interact() {
@@ -528,9 +567,15 @@ function interact() {
       const dest = new V(x, 0, z)
         .applyQuaternion(active.quaternion)
         .add(active.position);
-      if (!clearOnFoot(dest)) continue;
+      if (
+        !clearOnFoot(dest) ||
+        physics.people.some(
+          (q) => (q.x - dest.x) ** 2 + (q.z - dest.z) ** 2 < 0.6 ** 2,
+        )
+      )
+        continue;
       p.set(dest.x, coast.height(dest.x, dest.z), dest.z);
-      jump.reset();
+      resetMotion();
       player.root.visible = true;
       dismount();
       active = null;
@@ -538,7 +583,7 @@ function interact() {
       break;
     }
   } else if (nearest && !jump.airborne) {
-    jump.reset();
+    resetMotion();
     active = nearest;
     if (active === motorcycle) attachRider();
     delete active.userData.physics;
@@ -564,8 +609,27 @@ function settle(car) {
   car.rotation.x = Math.atan2(front - back, 2.6);
 }
 settle(motorcycle);
+// Momentum between the player's car, parked cars, traffic and people.
+const physics = createPhysics({
+  cars,
+  movers,
+  roadClear,
+  settle,
+  crowd: () => updateCrowd, // .agents / .impact from crowd.js populate()
+  walkers: () => walkers,
+  pedClear: (x, z) => coast.clear({ x, z }, 0.25),
+  footClear: clearOnFoot,
+});
 stage("Waking the commuters");
-const updateCrowd = await track(populate(scene, sites, shadow, movers));
+const fort = {
+  height: groundHeight,
+  clear: clearFootpath,
+  spawn: { x: 76.74, z: 31 },
+};
+const updateCrowd = await track(
+  populate(scene, { ...sites, fort }, shadow, movers),
+);
+placeCommuters(walkers, updateCrowd.agents, clearFootpath);
 stage("Switching on the street lights");
 const places = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
@@ -623,19 +687,25 @@ function teleport(code) {
     player.root.visible = false;
   } else {
     p.set(s.x, groundAt(s.x, s.z), s.z);
-    player.root.rotation.y = s.yaw + pi;
   }
-  jump.reset();
+  resetMotion();
+  if (!place.drive) player.root.rotation.y = s.yaw + pi;
   chase.reset();
 }
 onkeydown = (e) => {
   if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
   if (e.repeat) return;
+  if (
+    physics.busy(player.root) &&
+    ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
+  )
+    return;
   if (e.code === "KeyC" && !switching) {
     switching = true;
     changePlayer().finally(() => (switching = false));
   }
+  if (e.code === "KeyG" && !active && !currentArena) jump.wave();
   if (e.code === "Space" && !active) {
     e.preventDefault();
     jump.request();
@@ -658,8 +728,9 @@ onkeydown = (e) => {
     active = null;
     player.root.visible = true;
 
+    physics.reset();
     p.set(76.74, 0, 31);
-    jump.reset();
+    resetMotion();
     chase.reset();
     player.root.rotation.y = pi + 0.36;
     nearest = cars[0];
@@ -676,6 +747,11 @@ onblur = () => {
   keys.clear();
   drag = false;
 };
+renderer.domElement.addEventListener("wheel", (e) => {
+  if (active || e.ctrlKey || !e.deltaY) return;
+  const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
+  chase.zoomBy((-e.deltaY * unit) / 500);
+});
 onpointerdown = () => (drag = true);
 onpointerup = () => (drag = false);
 onpointermove = (e) => {
@@ -700,9 +776,11 @@ function hud(pos) {
         ? [
             ["Space", "Jump"],
             ["C", "Character"],
+            ["G", "Wave"],
           ]
         : []),
       ["Drag", "Look"],
+      ...(!active ? [["Wheel", "Zoom"]] : []),
       ...(active ? [["E", "Exit"]] : []),
       ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
     ]
@@ -745,7 +823,7 @@ function hud(pos) {
     !active && nearest && !jump.airborne ? "<kbd>E</kbd> Enter vehicle" : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
-  if ($("wallet").textContent !== cash) $("wallet").textContent = cash;
+  if ($("cash").textContent !== cash) $("cash").textContent = cash;
   if (active)
     $("speed").style.setProperty(
       "--dial",
@@ -837,6 +915,8 @@ function hud(pos) {
   c.fillText("N", x, y + 10);
 }
 const render = createFilm(renderer, scene, camera);
+const countFrame = frameRate($("fps"));
+document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -866,45 +946,39 @@ function frame(now) {
         ) *
         (1 - Math.exp(-5 * dt));
   } else {
+    yaw +=
+      (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) *
+      1.9 *
+      dt;
     const run = keys.has("ShiftLeft") || keys.has("ShiftRight");
     const v = new V(-a, 0, -f).normalize().applyAxisAngle(new V(0, 1, 0), yaw);
-    if (v.lengthSq()) {
-      const target = Math.atan2(v.x, v.z),
-        r = player.root.rotation;
-      r.y +=
-        Math.atan2(Math.sin(target - r.y), Math.cos(target - r.y)) *
-        (1 - Math.exp(-16 * dt));
-      for (const k of ["x", "z"]) {
-        const next = p.clone();
-        next[k] += v[k] * dt * (run ? 5.5 : 1.85);
-        if (clearOnFoot(next)) p.copy(next);
-      }
-    }
-    player.update(dt, v.lengthSq() ? (run ? 2 : 1) : 0);
-    jump.update(
-      dt,
-      groundAt(p.x, p.z) +
-        (jump.airborne ? 0 : Math.min(0.035, Math.max(0, -player.sole()))),
-    );
+    let distance = 0;
+    if (physics.busy(player.root)) locomotion.reset();
+    else
+      distance = locomotion.step(
+        player.root,
+        v,
+        dt,
+        run,
+        jump.airborne,
+        clearOnFoot,
+        !!currentArena,
+      );
+    player.update(dt, distance, jump.airborne);
+    jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
     nearest = cars.find(
       (car) => !car.userData.parkedBus && car.position.distanceTo(p) < 4.7,
     );
   }
   for (const h of walkers) {
     const q = h.root.position;
-    const step = dt * h.dir * 1.45;
-    const stopped =
-      !active &&
-      Math.abs(p.x - q.x) < 0.53 &&
-      (p.z - q.z) * h.dir > 0 &&
-      Math.abs(p.z - q.z) < 0.64;
-    if (!stopped) q.z += step;
-    if (Math.abs(q.z) > 257) q.z = -h.dir * 256;
-    h.root.visible = q.distanceTo(pos) < 64;
-    if (h.root.visible) {
-      q.y = groundHeight(q.x, q.z) + 0.02 * h.root.scale.y;
-      h.update(dt, h.dir && !stopped ? 1 : 0);
-    }
+    h.root.visible = q.distanceToSquared(pos) < 64 ** 2;
+    if (!h.root.visible) continue;
+    const walking =
+      !physics.busy(h.root) &&
+      stepCommute(h, dt, pos, walkers, updateCrowd.agents, clearFootpath);
+    q.y = groundHeight(q.x, q.z) + 0.02 * h.root.scale.y;
+    h.update(dt, walking ? 1 : 0);
   }
   // The reflector draws the city a second time. Skip it when none of the
   // patches within the shader's 46 m fade range can be visible.
@@ -918,10 +992,15 @@ function frame(now) {
   if (arena)
     arena.instance.update?.(dt, now / 1000, { pos, keys, camera, player });
   else sun.userData.lightAt(pos, sites.chowpatty);
-  for (const site of Object.values(sites)) site.update?.(dt, now / 1000);
+  for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
-  updateTraffic(dt, pos, cars, active);
+  updateTraffic(dt, pos, cars, active, physics.people);
   bridge.update(dt, pos, active);
+  speed = physics.step(dt, {
+    active,
+    speed,
+    foot: active ? null : { root: player.root },
+  });
   for (const npc of movers) {
     const braking = npc.v < 0.3 || npc.v < npc.lastSpeed - 0.5 * dt;
     visuals.get(npc.root)(dt, braking);
@@ -942,7 +1021,7 @@ function frame(now) {
     innerHeight,
   );
   chase.update({ dt, pos, active, yaw, pitch, speed });
-  updateCrowd(dt, pos, camera.position);
+  updateCrowd(dt, pos, camera.position, camera);
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);
   for (const car of cars)
@@ -953,6 +1032,7 @@ function frame(now) {
   fares.update(dt, active === motorcycle ? null : active, speed);
   hud(pos);
   render(currentArena?.instance.evening ?? sun.userData.evening.value);
+  countFrame(now);
   finishLoading();
   requestAnimationFrame(frame);
 }

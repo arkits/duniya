@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Crowd scene preview</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #888;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      // The live crowd in the real Chowpatty and Gateway districts.
+      //   ?cam=x,y,z,yaw,pitch  &player=x,z  &sim=seconds (fixed 1/60 steps)
+      //   &night=0..1  &walk=dx,dz (player velocity, m/s)
+      import * as T from "three";
+      import { setupAtmosphere } from "/src/render/atmosphere.js";
+      import { createChowpatty } from "/src/districts/chowpatty.js";
+      import { createGateway } from "/src/districts/gateway.js";
+      import { populate } from "/src/crowd/crowd.js";
+      import { shadow } from "/src/world/world.js";
+      const q = new URLSearchParams(location.search);
+      const renderer = new T.WebGLRenderer({ antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFShadowMap;
+      document.body.appendChild(renderer.domElement);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera(
+        50,
+        innerWidth / innerHeight,
+        0.08,
+        900,
+      );
+      const sun = setupAtmosphere(scene, {});
+      const [chowpatty, gateway] = await Promise.all([
+        createChowpatty(scene),
+        createGateway(scene),
+      ]);
+      chowpatty.setNight?.(+(q.get("night") ?? 0));
+      const update = await populate(scene, { chowpatty, gateway }, shadow, []);
+      const [cx, cy, cz, yaw, pitch] = (q.get("cam") ?? "-24,2,120,-1.2,-0.15")
+        .split(",")
+        .map(Number);
+      camera.position.set(cx, cy, cz);
+      camera.rotation.order = "YXZ";
+      camera.rotation.set(pitch, yaw, 0);
+      const [px, pz] = (q.get("player") ?? `${cx},${cz}`)
+        .split(",")
+        .map(Number);
+      const [wx, wz] = (q.get("walk") ?? "0,0").split(",").map(Number);
+      const pos = new T.Vector3(px, 0, pz);
+      // &focus=role,index,dist,height,angle: frame the index-th agent with that role.
+      if (q.get("focus")) {
+        const [role, k = 0, d = 4, h = 1.7, ang = 2.4] = q
+          .get("focus")
+          .split(",");
+        const a = update.agents.filter((a) => a.role === role)[+k];
+        const yaw = a.yaw + +ang;
+        camera.position.set(
+          a.x + Math.sin(yaw) * d,
+          a.y + +h,
+          a.z + Math.cos(yaw) * d,
+        );
+        camera.lookAt(a.x, a.y + 1, a.z);
+        pos.set(
+          a.x + Math.sin(yaw) * d * 0.7,
+          0,
+          a.z + Math.cos(yaw) * d * 0.7,
+        );
+      }
+      const steps = Math.round(+(q.get("sim") ?? 3) * 60);
+      for (let i = 0; i < steps; i++) {
+        pos.x += wx / 60;
+        pos.z += wz / 60;
+        update(1 / 60, pos, camera.position);
+      }
+      if (sun?.position) {
+        sun.position
+          .copy(pos)
+          .add(sun.userData?.offset ?? new T.Vector3(30, 60, 20));
+        sun.target?.position.copy(pos);
+        sun.target?.updateMatrixWorld();
+      }
+      window.__crowd = { update, pos, camera, renderer, scene, T };
+      renderer.render(scene, camera);
+      const roles = {};
+      for (const a of update.agents) roles[a.role] = (roles[a.role] ?? 0) + 1;
+      console.log(JSON.stringify({ agents: update.agents.length, roles }));
+      window.__ready = true;
+    </script>
+  </body>
+</html>

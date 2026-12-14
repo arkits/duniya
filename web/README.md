@@ -20,11 +20,16 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | WASD | Walk relative to the camera, or accelerate, reverse and steer |
 | Shift | Sprint |
 | Mouse drag | Orbit the camera |
+| Left / right arrows | Orbit horizontally on foot |
+| Mouse wheel | Zoom between a full-body view and a close-up on foot |
+| G | Wave while standing still outside an arena |
 | E | Enter a nearby parked vehicle, dismount or exit |
 | F | Request or cancel a fare in a taxi or auto-rickshaw |
 | Space | Jump on foot or brake hard while driving |
 | Arrow keys | Drive and steer while in a vehicle |
 | R | Return to the starting point and restore the first taxi |
+
+The counter beside your earnings displays rendered frames per second. It samples half a second of real time and starts over when you return to the tab.
 
 ## Taking a fare
 
@@ -39,9 +44,10 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 | `src/main.js` | Entry point, input, game loop and loading |
 | `src/world/` | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground |
 | `src/districts/` | Chowpatty, Gateway of India and the Sea Link |
-| `src/vehicles/` | Driving physics, collisions, city and bridge traffic, coachwork and vehicle visuals |
+| `src/physics/` | Spatial grid, rigid-body contacts, pedestrian impacts and recovery |
+| `src/vehicles/` | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals |
 | `src/player/` | Camera, jump, motorcycle rider, clothing and animation retargeting |
-| `src/crowd/` | Pedestrian crowd and outfits |
+| `src/crowd/` | Pedestrian decisions, group activities, commuter routes, instancing and outfits |
 | `src/render/` | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
 | `src/gameplay/` | Taxi and auto-rickshaw fares |
 | `src/arenas/` | Self-contained boss arenas |
@@ -52,19 +58,19 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 ## World and rendering
 
-- `world.js`, `architecture.js`, `fort-detail.js` and `market.js` place the buildings, stone arcades, shop interiors, bilingual signs, carts, trees, overhead wires and street furniture. The signs and the shop photos use separate UVs.
-- `gateway.js`, `chowpatty.js`, `sealink.js` and `coast.js` build the waterfront, its walkable surfaces and the elevated highway. Lighting changes with location. The beach uses a dusk sky, while the bridge and city streets use afternoon light.
+- `world.js`, `architecture.js`, `fort-detail.js` and `market.js` place the buildings, stone arcades, shop interiors, bilingual signs, carts, trees, overhead wires and street furniture. The signs and the shop photos use separate UVs. The web game and Unreal exporter share the facade details in `fort-frontages.js` and the kerbs, street plates and signal heads in `fort-junctions.js`. Both the lights and the traffic controller use the same 32-second cycle.
+- `gateway.js`, `chowpatty.js`, `sealink.js` and `coast.js` build the waterfront, its walkable surfaces and the elevated highway. At the Gateway, `pigeons.js` tracks individual birds. Walk toward a flock, sprint past it or wait nearby to see different takeoff distances and landing sites. Lighting changes with location. The beach uses a dusk sky, while the bridge and city streets use afternoon light.
 - `atmosphere.js`, `monsoon.js` and `film.js` handle coastal haze, animated water, reflected puddles, HDR rendering, contact shading and glare. Vehicle paint and glass use a shared street reflection probe.
-- `crowd.js` animates groups of pedestrians using instanced geometry and baked poses. `retarget.js`, `wardrobe.js` and `rider.js` handle the two playable rigs, clothing materials and motorcycle poses. `jump.js`, `grounding.js` and `camera.js` handle jumps, landing height and camera clearance.
+- `crowd.js` animates groups of pedestrians using instanced geometry and baked poses. `crowd-ai.js` coordinates walkers, conversations, photo groups, avoidance and recovery. `commuters.js` steers the separately skinned shoppers and walkers in Fort. `retarget.js`, `wardrobe.js` and `rider.js` handle the two playable rigs, clothing materials and motorcycle poses. `jump.js`, `grounding.js` and `camera.js` handle jumps, individual boot placement and camera clearance. `locomotion.js` uses the Unreal pawn’s acceleration, braking and air control with the web game’s walking and running speeds.
 - `film.js` runs the post stack in `render/post/`: ambient occlusion, bloom, composite with height haze and per-location grades (`render/post/grades.js`, Unreal-style parameters), FXAA, lens and fitted soft shadows. Add `?quality=low` to the URL for slower GPUs.
 - `src/arenas/registry.js` defines the contract for self-contained set pieces. Each arena in `src/arenas/<key>/` brings its own ground, lighting, HUD and fight rules. The rules are plain functions with no three.js import, so they can be tested and ported to another engine.
-- `physics.js` and `collisions.js` handle grip, steering, braking and collision response. `traffic.js` routes a pool of 52 vehicles through left-hand lanes using junction reservations. `bridge-traffic.js` manages a separate pool of 68 vehicles. `coachwork.js` and `vehicle-visuals.js` add trim, articulated wheels and brake lights.
+- `vehicles/physics.js` and `vehicles/collisions.js` handle grip, steering, braking and road clearance. `physics/solver.js` resolves ground-plane contacts using vehicle capsules, mass, yaw inertia and friction. It sweeps cars against pedestrians between frames, passes impacts to the crowd and drives knockdowns on the individual rigs. Road height and slope come from the terrain. `traffic.js` routes a pool of 52 vehicles through left-hand lanes using junction reservations. `bridge-traffic.js` manages a separate pool of 68 vehicles. `coachwork.js` and `vehicle-visuals.js` add trim, articulated wheels and brake lights.
 
 ## Rebuilding the assets
 
 Optimized models and image-generated textures are included in `public`. The [credits](public/credits.txt) identify the original authors, links and modifications. Keep the CC BY 4.0 attribution with the game. Review distribution rights for the Ready Player Me sample and Xbot animation clips before publishing.
 
-From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus is parked scenery.
+From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus starts parked and cannot be driven.
 
 To rebuild the Sketchfab taxis and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.
 

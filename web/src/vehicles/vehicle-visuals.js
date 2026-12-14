@@ -22,6 +22,10 @@ export function finishVehicles(renderer, scene, models) {
         o.material = lacquered.get(o.material);
       }
       const m = o.material;
+      if (o.name === "Enamel") {
+        m.metalness = 0.38;
+        m.roughness = 0.25;
+      }
       if (
         o.name === "Body" ||
         m.name === "a73829" ||
@@ -82,6 +86,7 @@ export function finishVehicles(renderer, scene, models) {
 // Enamel paints get a clear lacquer layer: sharp street reflections over a
 // softer, grimier base coat. [clearcoat, clearcoat roughness]
 const CLEARCOAT = {
+  Enamel: [1, 0.085],
   PremierPaint: [1, 0.07],
   OmniPaint: [0.9, 0.09],
   "24262a": [1, 0.06],
@@ -137,13 +142,18 @@ function weather(shader) {
       );
 }
 const forward = new T.Vector3(),
-  delta = new T.Vector3();
+  delta = new T.Vector3(),
+  // From front axle to top yoke in motorbike.py, after glTF axis conversion.
+  steeringAxis = new T.Vector3(0, 0.678, 0.232).normalize();
 export function animateVehicle(root) {
   const wheels = [],
     lights = [];
+  const fork = root.getObjectByName("Fork");
+  let forkAngle = 0;
+  if (fork) fork.rotation.order = "YZX";
   root.traverse((o) => {
     if (o.name.startsWith("Wheel")) {
-      o.rotation.order = "YXZ";
+      o.rotation.order = fork ? "YZX" : "YXZ";
       wheels.push(o);
     }
     if (o.isMesh && ["a71512", "e83727", "ec2521"].includes(o.material.name)) {
@@ -165,20 +175,26 @@ export function animateVehicle(root) {
     const angle =
       Math.abs(distance) > 0.001
         ? T.MathUtils.clamp(
-            Math.atan((2.4 * Math.sin(turn)) / distance),
+            Math.atan(((fork ? 1.35 : 2.4) * Math.sin(turn)) / distance),
             -0.55,
             0.55,
           )
         : 0;
+    const steer = root.userData.physics?.steer ?? angle;
+    if (fork) {
+      forkAngle = T.MathUtils.damp(forkAngle, steer, 13, dt);
+      fork.quaternion.setFromAxisAngle(steeringAxis, forkAngle);
+    }
     for (const wheel of wheels) {
       wheel.rotation.x -= distance / wheel.position.y;
-      if (wheel.position.z < 0)
-        wheel.rotation.y = T.MathUtils.damp(
-          wheel.rotation.y,
-          root.userData.physics?.steer ?? angle,
-          13,
-          dt,
-        );
+      if (wheel.position.z < 0) {
+        if (fork) {
+          // Share the angled axle but keep the independent wheel spin.
+          wheel.rotation.y = fork.rotation.y;
+          wheel.rotation.z = fork.rotation.z;
+        } else
+          wheel.rotation.y = T.MathUtils.damp(wheel.rotation.y, steer, 13, dt);
+      }
     }
     for (const m of lights) m.emissiveIntensity = braking ? 2.4 : 0.085;
   };

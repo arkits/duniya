@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   STEP,
   groundHeight,
+  furnitureHeight,
   solidAt,
   soleOffset,
   surfaceKind,
@@ -22,7 +23,7 @@ globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => noop }),
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
-const { world, canMove, blocks } = await import("../../src/world/world.js");
+const { world, canMove, blocks, posts, propHeight } = await import("../../src/world/world.js");
 const scene = new T.Scene();
 await world(scene);
 
@@ -253,4 +254,29 @@ test("the bridge slip road cuts through the promenade at street level",()=>{
  for(let x=-13;x<-6;x+=.25) for(let z=-7;z<=7;z+=.5){
  assert.equal(groundHeight(x,z,.96),0);assert.ok(!solidAt(x,z,.96));
  }
+});
+
+
+test("late street props block their full radius across grid cells and allow clearance above", () => {
+  const q = { x: 0.38, y: 0, z: 0 };
+  assert.ok(canMove(q, 0.2));
+  posts.push([-0.1, 0, 0.32, 0.82]);
+  try {
+    assert.equal(canMove(q, 0.2), false);
+    assert.ok(canMove({ ...q, y: 0.84 }, 0.2));
+    assert.equal(propHeight(q.x, q.z, 0.2, 0.81), 0);
+    assert.equal(propHeight(q.x, q.z, 0.2, 0.82), 0.82);
+    assert.ok(canMove({ ...q, z: 0.5 }, 0.2));
+  } finally {
+    posts.pop();
+  }
+  assert.ok(canMove(q, 0.2));
+});
+
+test("jumping above a produce crate allows landing on it without stepping up through its side", () => {
+  const { box: [x0, x1, z0, z1], y1 } = streetSolids.find(s => s.kind === "crate");
+  const x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+  assert.equal(furnitureHeight(x, z, 0.32, y1 - 0.01), 0);
+  assert.equal(furnitureHeight(x, z, 0.32, y1), y1);
+  assert.equal(solidAt(x, z, 0.32, y1), false);
 });

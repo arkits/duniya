@@ -1,0 +1,124 @@
+// The skinned commuters have longer routes than the instanced visitors.
+// Keep them on the Fort footpaths, yielding to both sets of pedestrians.
+export function startCommute(h, id) {
+  h.lane = h.root.position.x;
+  h.face = h.root.rotation.y;
+  h.pace = 1.17 + ((id * 31) % 13) * 0.036;
+  h.time = id * 1.71;
+  h.wait = h.release = 0;
+  h.pass = 0;
+}
+
+function turn(root, yaw, dt) {
+  const a = yaw - root.rotation.y;
+  root.rotation.y +=
+    Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-10 * dt));
+}
+
+export function stepCommute(h, dt, pos, walkers, agents, clear) {
+  const root = h.root,
+    q = root.position;
+  h.time += dt;
+  if (!h.dir) {
+    // Shoppers look up from the counter when someone walks by.
+    const dx = pos.x - q.x,
+      dz = pos.z - q.z;
+    const target =
+      dx * dx + dz * dz < 2.25
+        ? Math.atan2(dx, dz)
+        : h.face + Math.sin(h.time * 0.84) * 0.28;
+    turn(root, target, dt);
+    return false;
+  }
+  if (Math.abs(q.z) > 257 && q.z * h.dir > 0) h.dir *= -1;
+  const step = dt * h.pace;
+  let nearest = 1.45,
+    offset = 0;
+  const consider = (x, z) => {
+    const ahead = (z - q.z) * h.dir;
+    if (ahead > 0 && ahead < nearest && Math.abs(x - q.x) < 0.68) {
+      nearest = ahead;
+      offset = x - q.x;
+    }
+  };
+  consider(pos.x, pos.z);
+  for (const neighbor of walkers) {
+    if (neighbor === h) continue;
+    const p = neighbor.root.position;
+    consider(p.x, p.z);
+  }
+  for (const a of agents) consider(a.x, a.z);
+
+  // Commit to the same passing side until the other person is behind us.
+  // When head-on both walkers choose their left, avoiding a mirrored shuffle.
+  if (nearest < 1.45) {
+    if (!h.pass) h.pass = Math.abs(offset) < 0.16 ? h.dir : -Math.sign(offset);
+    h.release = 0.48;
+  } else if ((h.release -= dt) <= 0) h.pass = 0;
+  const side = h.pass || Math.max(-0.48, Math.min(0.48, (h.lane - q.x) * 2));
+  const forward = nearest < 0.68 ? 0 : nearest < 1.45 ? 0.64 : 1;
+  const move = (x, z) => {
+    const scale = step / (Math.hypot(x, z) || 1);
+    const nx = q.x + x * scale,
+      nz = q.z + z * scale;
+    if (
+      (!x && !z) ||
+      Math.abs(nx - h.lane) > Math.max(0.9, Math.abs(q.x - h.lane)) ||
+      !clear(nx, nz)
+    )
+      return false;
+    q.x = nx;
+    q.z = nz;
+    turn(root, Math.atan2(x, z), dt);
+    return true;
+  };
+  if (forward && (move(side, forward * h.dir) || move(0, h.dir))) {
+    h.wait = 0;
+    return true;
+  }
+  h.wait += dt;
+  if (h.wait < 1.25 && h.pass && move(h.pass, 0)) return true;
+  if (h.wait > 0.35 && h.wait < 0.7 && !h.pass) {
+    h.pass = -Math.sign(side || h.dir);
+    h.release = 0.6;
+  }
+  if (h.wait > 1.25) {
+    h.dir *= -1;
+    h.pass = h.wait = 0;
+  }
+  return false;
+}
+
+// Choose the nearest free patch of the same footpath after the stalls, poles
+// and instanced residents have been placed. Keep shoppers by their own shop.
+export function placeCommuters(walkers, residents, clear) {
+  const occupied = residents.map(({ x, z }) => ({ x, z }));
+  for (const h of walkers) {
+    const p = h.root.position;
+    const tryPlace = (x, z) => {
+      if (
+        Math.abs(x - h.lane) > 0.86 ||
+        !clear(x, z) ||
+        occupied.some((q) => (x - q.x) ** 2 + (z - q.z) ** 2 < 0.65 ** 2)
+      )
+        return false;
+      p.x = x;
+      p.z = z;
+      occupied.push(p);
+      return true;
+    };
+    if (tryPlace(p.x, p.z)) continue;
+    search: for (let ring = 1; ring <= 16; ring++) {
+      for (let i = 0; i < 16; i++) {
+        const angle = (i * Math.PI) / 8;
+        if (
+          tryPlace(
+            p.x + Math.sin(angle) * ring * 0.22,
+            p.z + Math.cos(angle) * ring * 0.22,
+          )
+        )
+          break search;
+      }
+    }
+  }
+}

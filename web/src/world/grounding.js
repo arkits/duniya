@@ -195,6 +195,19 @@ export function solidAt(x, z, radius = 0.19, y = 0, height = 1.75) {
   });
 }
 
+// A player who has cleared a crate can land on its lid. Only consider tops
+// already below the soles, so walking into the side never snaps them upward.
+export function furnitureHeight(x, z, radius, feet) {
+  let top = 0;
+  near(solidGrid, x, z, radius, (index) => {
+    const s = solids[index];
+    if (s.box && s.y1 <= feet && s.y1 > top && overlaps(s.box, x, z, radius))
+      top = s.y1;
+    return false;
+  });
+  return top;
+}
+
 // Read-only views for debugging, the minimap or tests.
 export const groundSurfaces = surfaces;
 export const streetSolids = solids;

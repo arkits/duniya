@@ -123,3 +123,16 @@ test("update animates boats, pigeons and the flag without errors", () => {
   const ms = (performance.now() - t1) / 600;
   assert.ok(ms < 2, "update " + ms + " ms");
 });
+
+test("only disturbed pigeons spread wings and all wing transforms settle", () => {
+  const wings = scene.getObjectByName("Pigeon wings");
+  assert.equal(wings.count, 0);
+  for (let i = 0; i < 20; i++) g.update(1 / 60, i / 60, { x: -88.5, z: -95.4 });
+  assert.ok(wings.visible && wings.count > 0 && wings.count <= 44);
+  assert.equal(wings.count % 2, 0);
+  for (const attr of [wings.instanceMatrix, wings.instanceColor])
+    assert.ok(attr.array.subarray(0, attr.itemSize * wings.count).every(Number.isFinite));
+  for (let i = 0; i < 480; i++) g.update(1 / 60, 1 + i / 60);
+  assert.equal(wings.count, 0);
+  assert.equal(wings.visible, false);
+});
