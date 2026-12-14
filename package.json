@@ -1,11 +1,22 @@
 {
   "name": "duniya",
   "private": true,
-  "workspaces": ["web", "unreal/Tools"],
+  "workspaces": [
+    "web",
+    "unreal/Tools"
+  ],
   "scripts": {
     "dev": "npm run dev -w web",
     "build": "npm run build -w web",
     "test": "npm test -w web",
-    "test:unit": "npm run test:unit -w web"
+    "test:unit": "npm run test:unit -w web",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
   }
 }
