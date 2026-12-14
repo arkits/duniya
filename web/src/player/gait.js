@@ -5,6 +5,7 @@ import { createBlink } from "./kabir.js";
 // rates. Sample both at one distance-based phase, including during fades.
 export function createGait(body, mixer, [idle, walk, run]) {
   const blink = createBlink(body);
+  const braid = createBraid(body);
   let phase = 0,
     move = 0,
     sprint = 0;
@@ -40,5 +41,21 @@ export function createGait(body, mixer, [idle, walk, run]) {
       action.time = phase * action.getClip().duration;
     mixer.update(dt);
     blink(mixer.time);
+    braid(phase, move, sprint);
+  };
+}
+
+export function createBraid(body) {
+  const hair = body.getObjectByName("Mira_Strands");
+  const shapes = hair?.morphTargetDictionary;
+  return (phase, move, sprint) => {
+    if (shapes?.sway != null && shapes.bounce != null) {
+      // The plait follows the opposite shoulder a fraction of a stride late.
+      const angle = phase * 2 * Math.PI - 0.6;
+      const amount = move * (0.36 + 0.64 * sprint);
+      const weights = hair.morphTargetInfluences;
+      weights[shapes.sway] = amount * Math.sin(angle);
+      weights[shapes.bounce] = amount * (0.65 - 0.35 * Math.cos(angle * 2));
+    }
   };
 }

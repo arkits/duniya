@@ -130,7 +130,6 @@ const [
   bike,
   tempo,
   sun,
-  textiles,
   faceAtlas,
   finishAtlas,
   { createSidearms },
@@ -157,23 +156,11 @@ const [
     )
     .concat(
       track(world(scene, architecture(), { staticBikes: false })),
-      track(
-        Promise.all(
-          ["jeans", "leather"].map((name) =>
-            new T.TextureLoader().loadAsync("/" + name + ".jpg"),
-          ),
-        ),
-      ),
       track(loadFaces()),
       track(new T.TextureLoader().loadAsync("/arcade-finishes.png")),
       import("./gameplay/sidearms.js"),
     ),
 );
-for (const texture of textiles) {
-  texture.colorSpace = T.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = T.MirroredRepeatWrapping;
-  texture.anisotropy = 8;
-}
 sun.position.copy(sun.userData.offset);
 const updateLights = fitJunctions(
   scene,
@@ -286,7 +273,7 @@ function human(x, z, model = person) {
       o.receiveShadow = true;
     }
   });
-  if (model !== person) root.name = dressPlayer(body, textiles);
+  if (model !== person) root.name = dressPlayer(body);
   root.add(body, shadow(0.8, 0.65));
   scene.add(root);
   root.position.set(x, 0, z);
@@ -359,7 +346,7 @@ let alternate;
 async function changePlayer() {
   if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
-    const model = await loader.loadAsync("/mira.glb");
+    const model = await loader.loadAsync("/mira.glb?v=2");
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
@@ -569,8 +556,7 @@ function attachRider(car) {
         ? "auto"
         : "bike";
   const key = player.root.name + pose;
-  if (!riders.has(key))
-    riders.set(key, mountRider(player.model, textiles, pose));
+  if (!riders.has(key)) riders.set(key, mountRider(player.model, pose));
   car.add(riders.get(key));
 }
 // Crashing a bike: it goes over and the rider is thrown off along the way

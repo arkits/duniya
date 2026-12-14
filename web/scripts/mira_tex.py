@@ -1,4 +1,4 @@
-"""Procedural texturing for Mira's clothing atlases (numpy only; called from scripts/mira.py).
+"""Procedural texturing for Mira's clothing atlases (numpy only; called from scripts/mira_legacy.py).
 
 Every atlas is described by baked per-texel maps: object-space position P, normal N, a part id,
 the part's local UV (pockets, straps), pointiness and ambient occlusion. The functions below turn

@@ -55,10 +55,10 @@ def bone_chain(points, names, parent=None):
         parent = name
 
 
-def rigging():
+def rigging(name="Kabir", fit=None):
     global rig
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    rig = bpy.data.objects.new("Kabir", bpy.data.armatures.new("Fort"))
+    rig = bpy.data.objects.new(name, bpy.data.armatures.new("Fort"))
     bpy.context.collection.objects.link(rig)
     bpy.context.view_layer.objects.active = rig
     rig.select_set(True)
@@ -104,6 +104,9 @@ def rigging():
                 [prefix + "Hand" + finger + str(i) for i in range(1, 4)],
                 prefix + "Hand",
             )
+    if fit:
+        for bone in rig.data.edit_bones:
+            bone.head, bone.tail = fit(bone.head.copy()), fit(bone.tail.copy())
     bpy.ops.object.mode_set(mode="OBJECT")
     rig.data.display_type = "STICK"
     rig.select_set(False)
@@ -120,8 +123,9 @@ digits = {
 
 class Part:
     def __init__(self, name, roughness):
-        self.name, self.roughness = "Kabir_" + name, roughness
+        self.name, self.roughness = name, roughness
         self.verts, self.uv, self.bones, self.faces, self.blink = [], [], [], [], {}
+        self.shapes = {"blink": self.blink}
 
     def bristle(self, base, width, tip):
         start = len(self.verts)
@@ -150,6 +154,7 @@ class Part:
     def build(self, atlas):
         if not self.verts:
             return
+        self.name = rig.name + "_" + self.name
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.verts, [], self.faces)
         mesh.update()
@@ -187,11 +192,16 @@ class Part:
                     assert name in rig.data.bones, name
                     groups[name] = obj.vertex_groups.new(name=name)
                 groups[name].add([i], value, "REPLACE")
-        if self.blink:
-            obj.shape_key_add(name="Basis")
-            key = obj.shape_key_add(name="blink")
+        for name, offsets in self.shapes.items():
+            if not offsets:
+                continue
+            if not mesh.shape_keys:
+                obj.shape_key_add(name="Basis")
+            key = obj.shape_key_add(name=name, from_mix=False)
             key.value = 0
-            for i, delta in self.blink.items():
+            if name == "sway":
+                key.slider_min = -1
+            for i, delta in offsets.items():
                 key.data[i].co += delta
         mat = bpy.data.materials.new(self.name)
         mat.use_nodes = True
@@ -218,15 +228,18 @@ skin, hair, cloth, denim, gear, strands = parts = [
 ]
 
 
-def bake_sheet():
+def bake_sheet(paint=None):
     from complexion import SKIN, bake_skin
     from textiles import bake_clothes
 
     bpy.context.scene.unit_settings.system = "METRIC"
     w, h = 2400, 1536
     sheet = np.ones((h, w, 4), np.float32)
-    bake_skin(sheet)
-    bake_clothes(sheet, WEB / "public", SKIN)
+    if paint:
+        paint(sheet)
+    else:
+        bake_skin(sheet)
+        bake_clothes(sheet, WEB / "public", SKIN)
     sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
     from groom import bake_hair
 
@@ -260,8 +273,8 @@ def bake_sheet():
     return packed
 
 
-def export():
-    atlas = bake_sheet()
+def export(paint=None):
+    atlas = bake_sheet(paint)
     for part in parts:
         part.build(atlas)
     bpy.context.view_layer.update()
@@ -280,10 +293,11 @@ def export():
                 view.view_distance = 3.1
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(
-        filepath=str(WEB / "scripts/kabir/Kabir.blend"), compress=True
+        filepath=str(WEB / "scripts" / rig.name.lower() / (rig.name + ".blend")),
+        compress=True,
     )
     bpy.ops.export_scene.gltf(
-        filepath=str(WEB / "public/kabir.glb"),
+        filepath=str(WEB / "public" / (rig.name.lower() + ".glb")),
         export_format="GLB",
         export_animations=False,
         export_morph_normal=False,

@@ -29,7 +29,6 @@ async function read(name) {
   );
 }
 const source = await read("Xbot");
-const textures = [new T.Texture(), new T.Texture()];
 
 test("the shipped commuter skeleton falls at the hips and restores its pose", async () => {
   const { scene } = await read("commuter");
@@ -56,7 +55,7 @@ function player(model, dt = 1 / 60) {
       ),
     ),
   );
-  dressPlayer(body, textures);
+  dressPlayer(body);
   const gait = createGait(body, mixer, actions);
   const jump = createJump(root);
   const sole = createSoleProbe(root);
@@ -102,7 +101,7 @@ for (const name of ["kabir", "mira"]) {
   });
   test(name + " pedals the bicycle, freewheels and parks", () => {
     const { scene } = bicycleModel();
-    const rider = mountRider(model, textures, "bicycle");
+    const rider = mountRider(model, "bicycle");
     const animate = animateVehicle(scene);
     const fork = scene.getObjectByName("Fork");
     const crank = scene.getObjectByName("Crank");
@@ -161,8 +160,8 @@ for (const name of ["kabir", "mira"]) {
     assert.ok(stand.visible);
   });
   test(name + " keeps hold of the scooter while steering and braking", () => {
-    const { scene } = scooterModel(null, textures[0]);
-    const rider = mountRider(model, textures, "scooter");
+    const { scene } = scooterModel(null, new T.Texture());
+    const rider = mountRider(model, "scooter");
     const animate = animateVehicle(scene);
     const front = scene.getObjectByName("WheelFront");
     const rear = scene.getObjectByName("WheelRear");
@@ -207,8 +206,8 @@ for (const name of ["kabir", "mira"]) {
   test(
     name + " can use both riding positions without sharing a skeleton",
     () => {
-      const bike = mountRider(model, textures),
-        auto = mountRider(model, textures, "auto");
+      const bike = mountRider(model),
+        auto = mountRider(model, "auto");
       const hips = (r) => r.getObjectByName("Hips");
       assert.notEqual(hips(bike), hips(auto));
       assert.ok(hips(auto).getWorldPosition(new T.Vector3()).y > 1);
@@ -328,20 +327,24 @@ for (const name of ["kabir", "mira"]) {
         assert.equal(seams.size, 2, part + " needs a wrap on both sides");
       }
     });
-  if (name === "kabir")
-    test("Kabir keeps the authored bind geometry and the eyelids and lashes blink together", () => {
+  test(
+    name +
+      " keeps the authored bind geometry and the eyelids and lashes blink together",
+    () => {
+      const prefix = name === "kabir" ? "Kabir_" : "Mira_";
+      const eyes = name === "kabir" ? 1.646 : 1.597;
       const authored = model.scene
-        .getObjectByName("Kabir_Cloth")
+        .getObjectByName(prefix + "Cloth")
         .geometry.attributes.position.array.slice();
       const a = player(model);
-      const get = (p, name) => p.root.getObjectByName("Kabir_" + name);
+      const get = (p, name) => p.root.getObjectByName(prefix + name);
       assert.deepEqual(
         get(a, "Cloth").geometry.attributes.position.array,
         authored,
       );
       assert.equal(
         get(a, "Hair").geometry,
-        model.scene.getObjectByName("Kabir_Hair").geometry,
+        model.scene.getObjectByName(prefix + "Hair").geometry,
       );
       const jacket = get(a, "Cloth").geometry.attributes.position.array.slice();
       const b = player(model);
@@ -351,10 +354,10 @@ for (const name of ["kabir", "mira"]) {
       );
       const blink = createBlink(a.root);
       blink(2.24);
-      for (const name of ["Skin", "Hair"]) {
-        const mesh = get(a, name);
+      for (const part of ["Skin", "Hair"]) {
+        const mesh = get(a, part);
         assert.equal(mesh.morphTargetInfluences[0], 1);
-        assert.equal(get(b, name).morphTargetInfluences[0], 0);
+        assert.equal(get(b, part).morphTargetInfluences[0], 0);
         const [delta] = mesh.geometry.morphAttributes.position;
         const p = mesh.geometry.attributes.position;
         const moved = new Set();
@@ -362,12 +365,40 @@ for (const name of ["kabir", "mira"]) {
           if (Math.abs(delta.getY(i)) < 0.002) continue;
           moved.add(Math.sign(p.getX(i)));
           assert.ok(
-            Math.abs(p.getY(i) - 1.646) < 0.012 && Math.abs(p.getX(i)) < 0.042,
+            Math.abs(p.getY(i) - eyes) < 0.012 &&
+              Math.abs(p.getX(i)) < (name === "kabir" ? 0.042 : 0.047),
           );
         }
         assert.equal(moved.size, 2);
       }
       blink(2.5);
       assert.equal(get(a, "Skin").morphTargetInfluences[0], 0);
-    });
+    },
+  );
 }
+
+test("Mira's plait swings with her gait while the roots stay planted, then settles at rest", async () => {
+  const { root, advance } = player(await read("mira"));
+  const hair = root.getObjectByName("Mira_Strands");
+  const { sway, bounce } = hair.morphTargetDictionary;
+  const points = hair.geometry.attributes.position;
+  for (const index of [sway, bounce]) {
+    const delta = hair.geometry.morphAttributes.position[index];
+    let tip = 0;
+    for (let i = 0; i < points.count; i++) {
+      const length = new T.Vector3().fromBufferAttribute(delta, i).length();
+      if (points.getY(i) > 1.53) assert.equal(length, 0);
+      if (points.getY(i) < 1.25) tip = Math.max(tip, length);
+    }
+    assert.ok(tip > 0.03 && tip < 0.07);
+  }
+  const samples = [];
+  for (let i = 0; i < 60; i++) {
+    advance(5.5);
+    samples.push(hair.morphTargetInfluences[sway]);
+  }
+  assert.ok(Math.max(...samples) > 0.85 && Math.min(...samples) < -0.85);
+  advance(0, 60);
+  for (const value of hair.morphTargetInfluences)
+    assert.ok(Math.abs(value) < 0.001);
+});

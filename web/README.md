@@ -108,14 +108,13 @@ To regenerate both the scene and `public/kabir.glb`, run `blender -b -P scripts/
 
 Check Kabir in the [portrait](docs/kabir-face.jpg), [front](docs/kabir-front.jpg) and [rear](docs/kabir-back.jpg) views. In-game captures show the [right](docs/kabir-profile.jpg) and [left](docs/kabir-opposite.jpg) profiles in Fort District, plus [front](docs/kabir-gateway.jpg) and [three-quarter](docs/kabir-three-quarter.jpg) views at Apollo Bunder. On the development server, open `/labs/lab-kabir.html?view=profile&anim=walk&t=0.25` to check the jaw and collar mid-stride. Switch the view to `opposite`, `nape`, `face`, [`crown`](docs/kabir-crown.jpg) or [`torso`](docs/kabir-torso.jpg) to check the other angles. With the dev server running, run `node tests/player/kabir-shimmer.mjs` from `web/` to check for flashes as the camera moves across the profile and crown. Use `?view=face&anim=idle&t=2.24` to freeze the closed eyelids.
 
-For Mira and the crowd, place the three source GLBs listed below in `scripts/source/characters/dl`. See [character sources](scripts/source/characters/SOURCES.txt) for their original links.
+Mira's [editable Blender scene](scripts/mira/Mira.blend) includes her rig, blink and braid shape keys, and packed atlas. Run `blender -b -P scripts/mira.py` from `web/` to regenerate the scene and `public/mira.glb`. This overwrites hand edits. The build shares Kabir's rig and garment tools and uses a separate face sculpt, [skin texture](scripts/mira/skin.md), hair and outfit fit. The [character sheet](docs/mocks/Gemini_Generated_Image_o4vxdqo4vxdqo4vx%20%281%29.jpeg) guided the design. No mock imagery is baked into the model.
 
-| Source GLB | Build command |
-| --- | --- |
-| 830d8e.glb | `blender -b -P scripts/mira.py` or append `-- --rebake` to regenerate cached maps |
-| a46bc9.glb and acf520.glb | `node scripts/crowd.mjs` |
+Check the [portrait](docs/mira-face.jpg), [outfit](docs/mira-front.jpg), [rear view](docs/mira-back.jpg), [braid](docs/mira-braid.jpg), [profile](docs/mira-profile.jpg), [in-game portrait](docs/mira-gateway.jpg), [walk](docs/mira-walk.jpg) and [run](docs/mira-run.jpg). Open `/labs/lab-mira.html?view=profile&clip=idle&t=1.5&portrait` for front lighting or omit `portrait` for the game's sun direction. The game drives the braid from the stride phase. Motorbike and scooter helmets hide the hair on the rider copy.
 
-The secondary pedestrian rig uses `scripts/character.py` and `scripts/source/resident.glb`. The character lab pages show the base models before the game applies its clothing shaders.
+To rebuild the crowd, place `a46bc9.glb` and `acf520.glb` in `scripts/source/characters/dl` and run `node scripts/crowd.mjs`. See [character sources](scripts/source/characters/SOURCES.txt) for the original links.
+
+The secondary pedestrian rig uses `scripts/character.py` and `scripts/source/resident.glb`. The Mira lab uses the game materials and retargeted clips.
 
 ## Verification
 

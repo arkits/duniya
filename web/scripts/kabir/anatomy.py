@@ -130,7 +130,7 @@ def close_lid(x, y, z):
     return (0, travel, amount * max(0, 91.7 - 0.026 * (r - 30) ** 2 - z))
 
 
-def head():
+def head(shape=sculpt, lid=close_lid, lashes=None):
     for name, p, uv, faces in source():
         start = len(skin.verts)
         if name == "Wolf3D_Head":
@@ -142,10 +142,10 @@ def head():
                 3.14,
                 -3.14,
             ] + [1756, 830]
-        points = sculpt(p, name != "Wolf3D_Head")
+        points = shape(p, name != "Wolf3D_Head")
         for (x, y, z), (u, v) in zip(points, coords):
             if name == "Wolf3D_Head" and 1634 < y < 1658 and z > 73:
-                skin.blink[len(skin.verts)] = xyz(close_lid(x, y, z))
+                skin.blink[len(skin.verts)] = xyz(lid(x, y, z))
             skin.verts.append(xyz((x, y, z)))
             skin.uv.append(((u - 352) / 2048, 1 - v / 1536))
             skin.bones.append(binding(x, y, z))
@@ -162,5 +162,8 @@ def head():
             p = (s * d, y + 0.68 * t * np.sin(np.pi * u), z + 1.25 * t)
             return p, (955, 1275), "Head", close_lid(*p)
 
-        hair.grid(24, 1, lash)
+        if lashes:
+            lashes(s)
+        else:
+            hair.grid(24, 1, lash)
     return cheeks

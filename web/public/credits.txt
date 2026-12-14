@@ -79,6 +79,8 @@ https://sketchfab.com/models/ae0156ce7e2648a68ddf13bacdde1cdd
 
 Kabir (web) - head and eyes adapted from the Ready Player Me Three.js example credited above. Subdivided and reshaped face, custom blink, generated skin texture, modeled facial hair, custom hair, body, clothing, accessories and rig.
 
+Mira (web) - head and eyes adapted from the same Ready Player Me example. Custom sculpt, generated skin, blinking lids and lashes, swept hair and animated braid, Colaba clothing, boots, accessories and fitted rig.
+
 Indian Man by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin
 https://sketchfab.com/models/aa1cb70d9c4f4573a3ff7ae0a5bf82dd
@@ -87,7 +89,7 @@ Kabir (original Unreal model) — Rescaled and retargeted skeleton, remodelled c
 Modern Indian Woman by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin
 https://sketchfab.com/models/830d8ed3236a4221862290b81807f408
-Mira — Rescaled and retargeted skeleton, custom jacket, trousers, boots, hair, accessories and textures.
+Mira (legacy model) — Rescaled and retargeted skeleton, custom jacket, trousers, boots, hair, accessories and textures.
 
 Mumbai crowd portraits use head geometry adapted from both Nodeaxis Interactive
 models above under CC BY 4.0. The faces were aligned, blended and reshaped

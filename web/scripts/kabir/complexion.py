@@ -57,9 +57,17 @@ def bake_skin(sheet):
     roots = smooth((hairline - y + 14 + 5 * pores) / fade)
     tint([0.098, 0.073, 0.062], roots * (0.96 + 0.045 * pores))
     sheet[2:710, 1586:2400, :3] = diffuse
+    bake_eyes(sheet)
+
+
+def bake_eyes(sheet, radius=1.063, lift=0):
     # Sclera, limbal ring, amber radial fibres and pupil.
+    def tint(rgb, f):
+        diffuse[:] += (np.asarray(rgb) - diffuse) * np.clip(f, 0, 1)[..., None]
+
     y, x = np.mgrid[-72:72, -72:72] / 3.14
-    r = np.hypot(x, y) * 1.063
+    y += lift
+    r = np.hypot(x, y) * radius
     a = np.arctan2(y, x)
     diffuse = (
         np.array([0.675, 0.615, 0.57])

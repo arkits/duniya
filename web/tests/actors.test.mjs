@@ -47,7 +47,9 @@ for (const name of ["kabir", "mira"]) {
         for (let i = 0; i < points.count; i++) {
           const y = points.getY(i);
           if (y > 1.51 && y < 1.525)
-            throat.expandByPoint(new T.Vector3().fromBufferAttribute(points, i));
+            throat.expandByPoint(
+              new T.Vector3().fromBufferAttribute(points, i),
+            );
         }
         const width = throat.getSize(new T.Vector3()).x;
         assert.ok(width > 0.08 && width < 0.1, "neck width in metres " + width);
@@ -78,7 +80,7 @@ for (const name of ["kabir", "mira"]) {
           scene,
         ),
       );
-      dressPlayer(scene, [new T.Texture(), new T.Texture()]);
+      dressPlayer(scene);
       const mixer = new T.AnimationMixer(scene);
       const sole = createSoleProbe(root);
       root.position.set(12, 0.2, 18);
@@ -100,15 +102,10 @@ for (const name of ["kabir", "mira"]) {
     },
   );
   test(name + " can reach the footrests and handlebars", async () => {
-    const rider = mountRider(await load(name), [
-      new T.Texture(),
-      new T.Texture(),
-      new T.Texture(),
-    ]);
-    if (name === "kabir") {
-      assert.ok(rider.getObjectByName("Kabir_Hair"), "keep stubble and lashes");
-      assert.ok(!rider.getObjectByName("Kabir_Strands"), "hair under helmet");
-    }
+    const rider = mountRider(await load(name));
+    const prefix = name === "kabir" ? "Kabir_" : "Mira_";
+    assert.ok(rider.getObjectByName(prefix + "Hair"), "keep lashes");
+    assert.ok(!rider.getObjectByName(prefix + "Strands"), "hair under helmet");
     for (const side of ["Left", "Right"]) {
       const joint = (n) =>
         rider.getObjectByName(side + n).getWorldPosition(new T.Vector3());

@@ -19,7 +19,8 @@ function floats(accIndex) {
   const base = (view.byteOffset || 0) + (acc.byteOffset || 0);
   const out = [];
   for (let i = 0; i < acc.count; i++)
-    for (let k = 0; k < n; k++) out.push(bin.readFloatLE(base + i * stride + k * 4));
+    for (let k = 0; k < n; k++)
+      out.push(bin.readFloatLE(base + i * stride + k * 4));
   return out;
 }
 
@@ -27,7 +28,11 @@ test("glb container: magic, size budget, no compression extensions", () => {
   assert.equal(buf.readUInt32LE(0), 0x46546c67);
   assert.ok(statSync(FILE).size <= 15 * 1024 * 1024, "GLB <= 15 MB");
   const used = json.extensionsUsed || [];
-  for (const ext of ["KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_meshopt_compression"])
+  for (const ext of [
+    "KHR_draco_mesh_compression",
+    "KHR_texture_basisu",
+    "EXT_meshopt_compression",
+  ])
     assert.ok(!used.includes(ext), `${ext} not used`);
 });
 
@@ -36,11 +41,18 @@ test("one skinned character within triangle and material budgets", () => {
   let tris = 0;
   for (const mesh of json.meshes)
     for (const p of mesh.primitives) {
-      assert.ok(p.attributes.JOINTS_0 !== undefined && p.attributes.WEIGHTS_0 !== undefined, "skinned primitive");
+      assert.ok(
+        p.attributes.JOINTS_0 !== undefined &&
+          p.attributes.WEIGHTS_0 !== undefined,
+        "skinned primitive",
+      );
       tris += json.accessors[p.indices].count / 3;
     }
   assert.ok(tris <= 70000, `tris ${tris} <= 70k`);
-  assert.ok(json.materials.length <= 7, `materials ${json.materials.length} <= 7`);
+  assert.ok(
+    json.materials.length <= 7,
+    `materials ${json.materials.length} <= 7`,
+  );
 });
 
 test("Mixamo bone names without prefix", () => {
@@ -48,24 +60,47 @@ test("Mixamo bone names without prefix", () => {
   const sides = ["Left", "Right"];
   const need = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"];
   for (const s of sides)
-    for (const b of ["Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot", "ToeBase", "HandIndex1", "HandThumb1"])
+    for (const b of [
+      "Shoulder",
+      "Arm",
+      "ForeArm",
+      "Hand",
+      "UpLeg",
+      "Leg",
+      "Foot",
+      "ToeBase",
+      "HandIndex1",
+      "HandThumb1",
+    ])
       need.push(s + b);
   for (const n of need) assert.ok(names.has(n), `bone ${n}`);
-  for (const n of names) assert.ok(!n.includes("mixamorig") && !/_\d+$/.test(n), `clean name ${n}`);
+  for (const n of names)
+    assert.ok(!n.includes("mixamorig") && !/_\d+$/.test(n), `clean name ${n}`);
 });
 
-test("hair material is alpha-tested and named Hair", () => {
-  const hair = json.materials.filter((m) => m.name.includes("Hair"));
-  assert.ok(hair.length >= 1);
-  for (const m of hair) assert.equal(m.alphaMode, "MASK");
+test("braid and lashes are opaque, separate skinned meshes", () => {
+  for (const name of ["Mira_Hair", "Mira_Strands"]) {
+    const [p] = json.meshes.find((mesh) => mesh.name === name).primitives;
+    const material = json.materials[p.material];
+    assert.equal(material.name, name);
+    assert.equal(material.alphaMode ?? "OPAQUE", "OPAQUE");
+    const height = json.accessors[p.attributes.POSITION];
+    if (name === "Mira_Strands") {
+      assert.ok(height.min[1] < 1.26 && height.max[1] > 1.7, "braid to crown");
+    } else {
+      assert.ok(p.targets[0].POSITION != null, "blinking lashes");
+    }
+  }
 });
 
 test("textures are JPEG/PNG", () => {
-  for (const img of json.images) assert.ok(["image/jpeg", "image/png"].includes(img.mimeType), img.mimeType);
+  for (const img of json.images)
+    assert.ok(["image/jpeg", "image/png"].includes(img.mimeType), img.mimeType);
 });
 
 test("feet at y=0, about 1.72 m tall (bind pose)", () => {
-  let minY = Infinity, maxY = -Infinity;
+  let minY = Infinity,
+    maxY = -Infinity;
   for (const mesh of json.meshes)
     for (const p of mesh.primitives) {
       const acc = json.accessors[p.attributes.POSITION];
@@ -84,9 +119,12 @@ test("T-pose rest facing +Z: arms along X, toes ahead of heels", () => {
     // inverse bind matrix of a rigid transform: world position = -R^T t
     const m = ibm.slice(i * 16, i * 16 + 16);
     const t = [m[12], m[13], m[14]];
-    pos[json.nodes[j].name] = [0, 1, 2].map((r) => -(m[r * 4] * t[0] + m[r * 4 + 1] * t[1] + m[r * 4 + 2] * t[2]));
+    pos[json.nodes[j].name] = [0, 1, 2].map(
+      (r) => -(m[r * 4] * t[0] + m[r * 4 + 1] * t[1] + m[r * 4 + 2] * t[2]),
+    );
   });
-  const arm = pos.LeftArm, hand = pos.LeftHand;
+  const arm = pos.LeftArm,
+    hand = pos.LeftHand;
   assert.ok(hand[0] - arm[0] > 0.4, "left hand far out along +X");
   assert.ok(Math.abs(hand[1] - arm[1]) < 0.08, "arm horizontal");
   assert.ok(pos.LeftToeBase[2] > pos.LeftFoot[2], "toes toward +Z");

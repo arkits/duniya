@@ -37,25 +37,8 @@ def bake_hair(sheet):
         ]
 
 
-def hairstyle():
-    rng = random.Random(963)
-    uniform = rng.uniform
-    centre = Vector((0, 1657, 2))
-    strands.normals = []
-    # Cast against Kabir's finished head so the roots track his actual
-    # hairline. The arm and clothing meshes are built after this step.
-    scalp = BVHTree.FromPolygons(
-        [(v.x * 1000, v.z * 1000, -v.y * 1000) for v in skin.verts],
-        skin.faces,
-        all_triangles=True,
-    )
-
-    def at(a, e, height):
-        ray = Vector((0.79 * sin(a) * cos(e), sin(e), cos(a) * cos(e))).normalized()
-        p, _, _, _ = scalp.ray_cast(centre, ray, 180)
-        return p + ray * height
-
-    def tuft(path, width, depth, steps=10, segments=6):
+def lock_brush(centre, rng):
+    def tuft(path, width, depth, steps=10, segments=6, bind=None):
         # Catmull-Rom centreline with an elliptical section. Transport the
         # width axis along the centreline so a curl never flips inside out.
         pts = list(map(Vector, path))
@@ -102,9 +85,36 @@ def hairstyle():
             norm = (w * (sin(a) * depth / width) + n * cos(a)).normalized()
             norm = norm.lerp(radial, 0.51 if width > 2 else 0.73).normalized()
             strands.normals.append(xyz(norm).normalized())
-            return point, (942 + 64 * patch + 59 * u, 1004 + 246 * t), "Head"
+            return (
+                point,
+                (942 + 64 * patch + 59 * u, 1004 + 246 * t),
+                bind(point) if bind else "Head",
+            )
 
         strands.grid(segments, steps, section)
+
+    return tuft
+
+
+def hairstyle():
+    rng = random.Random(963)
+    uniform = rng.uniform
+    centre = Vector((0, 1657, 2))
+    strands.normals = []
+    # Cast against Kabir's finished head so the roots track his actual
+    # hairline. The arm and clothing meshes are built after this step.
+    scalp = BVHTree.FromPolygons(
+        [(v.x * 1000, v.z * 1000, -v.y * 1000) for v in skin.verts],
+        skin.faces,
+        all_triangles=True,
+    )
+
+    def at(a, e, height):
+        ray = Vector((0.79 * sin(a) * cos(e), sin(e), cos(a) * cos(e))).normalized()
+        p, _, _, _ = scalp.ray_cast(centre, ray, 180)
+        return p + ray * height
+
+    tuft = lock_brush(centre, rng)
 
     # Short oblique growth from the parietal ridge, curving around
     # the ears. Stagger the nape instead of drawing a single hem.

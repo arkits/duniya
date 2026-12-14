@@ -112,7 +112,7 @@ const ridingPoses = {
   },
 };
 
-export function mountRider(model, textiles, pose = "bike") {
+export function mountRider(model, pose = "bike") {
   const contacts = ridingPoses[pose];
   const auto = pose === "auto",
     bicycle = pose === "bicycle",
@@ -120,7 +120,7 @@ export function mountRider(model, textiles, pose = "bike") {
   const arms = [],
     legs = [];
   const body = clone(model.scene);
-  dressPlayer(body, textiles);
+  const character = dressPlayer(body);
   const bone = (n) => body.getObjectByName(n);
   const x = new V(1, 0, 0);
   const hips = bone("Hips");
@@ -195,7 +195,6 @@ export function mountRider(model, textiles, pose = "bike") {
   const rider = new T.Group();
   const helmet = auto || bicycle ? null : ridingHelmet();
   if (bicycle) {
-    const scale = body.scale.clone();
     rider.userData.pedal = (crank) => {
       const facing = rider.getWorldQuaternion(new Q());
       for (const {
@@ -216,17 +215,12 @@ export function mountRider(model, textiles, pose = "bike") {
         thigh.quaternion.copy(thighRest);
         shin.quaternion.copy(shinRest);
         const bend = new V(side * 0.16, 0, 1).applyQuaternion(facing);
-        // Solve with rigid links in the unscaled rig. Mira's wardrobe
-        // stretches the horizontal axes, which would change the link lengths.
-        body.worldToLocal(target);
-        body.scale.setScalar(1);
-        limb(thigh, shin, boot, body.localToWorld(target), bend);
+        limb(thigh, shin, boot, target, bend);
         boot.quaternion
           .copy(shin.getWorldQuaternion(new Q()).invert())
           .multiply(facing)
           .multiply(footQ)
           .normalize();
-        body.scale.copy(scale);
       }
     };
   }
@@ -297,7 +291,7 @@ export function mountRider(model, textiles, pose = "bike") {
     body.updateMatrixWorld(true);
     chest.attach(pack);
     rider.add(helmet);
-    body.getObjectByName("Kabir_Strands")?.removeFromParent();
+    body.getObjectByName(character + "_Strands")?.removeFromParent();
   }
   rider.traverse((o) => {
     if (o.isMesh) {
