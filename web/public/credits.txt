@@ -46,6 +46,37 @@ https://sketchfab.com/models/acf520f450d14dd799f98a6fede3edf5
 Crowd adaptations under CC BY 4.0. Rescaled, posed and animated, with clothing colour variations.
 https://creativecommons.org/licenses/by/4.0/
 
+Additional crowd faces, licensed under Creative Commons Attribution 4.0
+https://creativecommons.org/licenses/by/4.0/
+The faces were cropped from 3D scans and models, aligned, colour balanced,
+retouched around the eyes and hairline, and baked as colour and depth
+for the animated crowd and commuter meshes. Sources via Objaverse 1.0
+https://huggingface.co/datasets/allenai/objaverse
+
+Bellus3D 3/4 Head Scan Example by bellus3d
+https://sketchfab.com/models/6d78a7ffafed472683388fc4cb43d848
+
+Head Scan Text by coscarelli
+https://sketchfab.com/models/87614eaf3cec4daa9353a14fcf228de7
+
+Photogrammetry Headscan - Jon Tojek - 2022 by tojek_vfx
+https://sketchfab.com/models/90fead28cf694f85800a351ed26f4b03
+
+Regis Head Scan 3D by Daryl.Gungadoo
+https://sketchfab.com/models/6d8050f46e004c52921b74b74f4781e2
+
+Stéphane by Your 3D Selfie by your3dselfie
+https://sketchfab.com/models/07aa44e2f864476f998e3ada75ccfa45
+
+Free 018 Kana Tablet by endonoriko
+https://sketchfab.com/models/9da9099962e946a185cbc71d7754f034
+
+Female Head Textured by Dessen
+https://sketchfab.com/models/e774147bf2224e6f83ec89f67ec2ecb6
+
+Beautiful Girl 3D Head Model by gurami.mamaladze
+https://sketchfab.com/models/ae0156ce7e2648a68ddf13bacdde1cdd
+
 Kabir (web) - head and eyes adapted from the Ready Player Me Three.js example credited above. Subdivided and reshaped face, custom blink, generated skin texture, modeled facial hair, custom hair, body, clothing, accessories and rig.
 
 Indian Man by Nodeaxis Interactive
@@ -57,3 +88,8 @@ Modern Indian Woman by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin
 https://sketchfab.com/models/830d8ed3236a4221862290b81807f408
 Mira — Rescaled and retargeted skeleton, custom jacket, trousers, boots, hair, accessories and textures.
+
+Mumbai crowd portraits use head geometry adapted from both Nodeaxis Interactive
+models above under CC BY 4.0. The faces were aligned, blended and reshaped
+for the crowd rigs and textured with original AI-generated fictional portraits.
+https://creativecommons.org/licenses/by/4.0/

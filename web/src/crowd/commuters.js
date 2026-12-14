@@ -32,12 +32,16 @@ export function stepCommute(h, dt, pos, walkers, agents, clear) {
   }
   if (Math.abs(q.z) > 257 && q.z * h.dir > 0) h.dir *= -1;
   const step = dt * h.pace;
+  const radius = root.userData?.radius ?? 0.28;
   let nearest = 1.45,
+    gap = 0,
     offset = 0;
-  const consider = (x, z) => {
+  const consider = (x, z, otherRadius = 0.28) => {
     const ahead = (z - q.z) * h.dir;
-    if (ahead > 0 && ahead < nearest && Math.abs(x - q.x) < 0.68) {
+    const clearance = radius + otherRadius + 0.12;
+    if (ahead > 0 && ahead < nearest && Math.abs(x - q.x) < clearance) {
       nearest = ahead;
+      gap = clearance;
       offset = x - q.x;
     }
   };
@@ -45,9 +49,9 @@ export function stepCommute(h, dt, pos, walkers, agents, clear) {
   for (const neighbor of walkers) {
     if (neighbor === h) continue;
     const p = neighbor.root.position;
-    consider(p.x, p.z);
+    consider(p.x, p.z, neighbor.root.userData?.radius);
   }
-  for (const a of agents) consider(a.x, a.z);
+  for (const a of agents) consider(a.x, a.z, a.radius);
 
   // Commit to the same passing side until the other person is behind us.
   // When head-on both walkers choose their left, avoiding a mirrored shuffle.
@@ -56,7 +60,7 @@ export function stepCommute(h, dt, pos, walkers, agents, clear) {
     h.release = 0.48;
   } else if ((h.release -= dt) <= 0) h.pass = 0;
   const side = h.pass || Math.max(-0.48, Math.min(0.48, (h.lane - q.x) * 2));
-  const forward = nearest < 0.68 ? 0 : nearest < 1.45 ? 0.64 : 1;
+  const forward = nearest < gap ? 0 : nearest < 1.45 ? 0.64 : 1;
   const move = (x, z) => {
     const scale = step / (Math.hypot(x, z) || 1);
     const nx = q.x + x * scale,
@@ -92,19 +96,27 @@ export function stepCommute(h, dt, pos, walkers, agents, clear) {
 // Choose the nearest free patch of the same footpath after the stalls, poles
 // and instanced residents have been placed. Keep shoppers by their own shop.
 export function placeCommuters(walkers, residents, clear) {
-  const occupied = residents.map(({ x, z }) => ({ x, z }));
+  const occupied = residents.map(({ x, z, radius = 0.28 }) => ({
+    x,
+    z,
+    radius,
+  }));
   for (const h of walkers) {
     const p = h.root.position;
+    const radius = h.root.userData?.radius ?? 0.28;
     const tryPlace = (x, z) => {
       if (
         Math.abs(x - h.lane) > 0.86 ||
         !clear(x, z) ||
-        occupied.some((q) => (x - q.x) ** 2 + (z - q.z) ** 2 < 0.65 ** 2)
+        occupied.some(
+          (q) =>
+            (x - q.x) ** 2 + (z - q.z) ** 2 < (radius + q.radius + 0.09) ** 2,
+        )
       )
         return false;
       p.x = x;
       p.z = z;
-      occupied.push(p);
+      occupied.push({ x, z, radius });
       return true;
     };
     if (tryPlace(p.x, p.z)) continue;

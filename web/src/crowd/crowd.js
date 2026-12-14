@@ -1,9 +1,26 @@
 import * as T from "three";
+import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { ridingHelmet } from "../player/helmet.js";
 import { createFall } from "./fall.js";
+import {
+  chooseFace,
+  commuterFace,
+  hairGrey,
+  loadFaces,
+  FACE_VERTEX,
+  FACE_FRAGMENT,
+} from "./faces.js";
 import { fitArms, fitCap, UNIFORM, CAP_COLOUR } from "./police.js";
 import { LATHI_COLOUR, patrolGear } from "./lathi.js";
-import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
+import { tailorGarments, fitPhone, tailorSleeves } from "./tailoring.js";
+import {
+  distinguish,
+  styleResident,
+  dress,
+  stature,
+  idlePose,
+  PIECES,
+} from "./crowd-outfits.js";
 import { createSim, POSE, ACTIVE } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
 
@@ -43,106 +60,6 @@ const KID_ROLES = new Set([
 ]);
 // Mean linear value of each scan's skin, used to keep its shading while retinting.
 const SKIN_REF = { a46bc9: 0.3, acf520: 0.25 };
-
-// The baked photo key leaves each hand straight off its forearm, so the
-// fingers cross in an X in front of the chest. Turn each hand about its wrist
-// so the fingers stand up beside the phone's short edges, then centre the
-// phone between the palms. Hand vertices carry no zone weight; the wrist is
-// where they blend into the forearm. Rotating towards a direction makes this
-// a no-op on a key that already holds the phone upright.
-function holdCamera(p, g, gAttr, index, zone) {
-  const n = p.length / 3;
-  const hand = (i) =>
-    1 - zone[4 * i] - zone[4 * i + 1] - zone[4 * i + 2] - zone[4 * i + 3];
-  // Group hand vertices into connected pieces (each hand, the head).
-  const root = Int32Array.from({ length: n }, (_, i) => i);
-  const find = (i) => {
-    while (root[i] !== i) i = root[i] = root[root[i]];
-    return i;
-  };
-  for (let t = 0; t < index.length; t += 3)
-    for (let e = 0; e < 3; e++) {
-      const a = index[t + e],
-        b = index[t + ((e + 1) % 3)];
-      if (hand(a) > 0.1 && hand(b) > 0.1) root[find(a)] = find(b);
-    }
-  const groups = new Map();
-  for (let i = 0; i < n; i++)
-    if (hand(i) > 0.1) {
-      const r = find(i);
-      if (!groups.has(r)) groups.set(r, []);
-      groups.get(r).push(i);
-    }
-  const v = new T.Vector3(),
-    mean = (ids) => {
-      const c = new T.Vector3();
-      for (const i of ids) c.add(v.fromArray(p, 3 * i));
-      return c.divideScalar(ids.length);
-    };
-  // Both hands are held out ahead of the face; the head sits over the spine.
-  const hands = [...groups.values()]
-    .filter((ids) => ids.length > 100 && mean(ids).z > 0.25)
-    .sort((a, b) => b.length - a.length)
-    .slice(0, 2);
-  if (hands.length < 2) return;
-  const moved = new T.Vector3(),
-    q = new T.Quaternion(),
-    part = new T.Quaternion();
-  for (const ids of hands) {
-    // Wrist: the forearm vertices closest to the hand piece. Match by
-    // position: one scan splits the hand off along a seam.
-    const box = new T.Box3();
-    for (const i of ids) box.expandByPoint(v.fromArray(p, 3 * i));
-    box.expandByScalar(0.08);
-    const u = new T.Vector3(),
-      rim = [];
-    for (let j = 0; j < n; j++) {
-      if (zone[4 * j + 1] < 0.5 || !box.containsPoint(u.fromArray(p, 3 * j)))
-        continue;
-      let d = Infinity;
-      for (const i of ids)
-        d = Math.min(d, v.fromArray(p, 3 * i).distanceToSquared(u));
-      rim.push([d, j]);
-    }
-    if (rim.length < 12) return;
-    rim.sort((a, b) => a[0] - b[0]);
-    const wrist = mean(rim.slice(0, 12).map(([, j]) => j));
-    const palm = mean(ids.filter((i) => hand(i) > 0.95));
-    // Fingers up, tipped a little in towards the phone.
-    const want = new T.Vector3(-Math.sign(wrist.x) * 0.2, 1, 0.08).normalize();
-    const along = palm.clone().sub(wrist).normalize();
-    q.setFromUnitVectors(along, want);
-    // Bend over a few centimetres either side of the wrist so the seam
-    // between the hand and the sleeve does not tear.
-    const arm = rim
-      .map(([, j]) => j)
-      .filter((j) => v.fromArray(p, 3 * j).distanceTo(wrist) < 0.07);
-    for (const i of [...ids, ...arm]) {
-      const t = v
-        .fromArray(p, 3 * i)
-        .sub(wrist)
-        .dot(along);
-      part.identity().slerp(q, T.MathUtils.smoothstep(t, -0.035, 0.03));
-      v.fromArray(p, 3 * i)
-        .sub(wrist)
-        .applyQuaternion(part)
-        .add(wrist);
-      v.toArray(p, 3 * i);
-    }
-    moved.add(mean(ids.filter((i) => hand(i) > 0.95)));
-  }
-  moved.multiplyScalar(0.5);
-  const phone = [];
-  for (let i = 0; i < gAttr.count; i++) if (gAttr.getX(i) === 4) phone.push(i);
-  if (!phone.length) return;
-  const c = new T.Vector3();
-  for (const i of phone) c.add(v.fromArray(g, 3 * i));
-  moved.sub(c.divideScalar(phone.length));
-  for (const i of phone)
-    v.fromArray(g, 3 * i)
-      .add(moved)
-      .toArray(g, 3 * i);
-}
 
 function weldNormals(frames) {
   // Seams in the scan split vertices; average normals over shared positions so
@@ -191,19 +108,32 @@ function morphs(frames) {
   keyed(POSE.pole, [POSE.pole + 1]);
 }
 
-const BODY_VERTEX = `
+const BODY_VERTEX =
+  FACE_VERTEX +
+  `
 attribute vec4 zone;attribute vec3 patternPoint;
 attribute vec4 oBottom;attribute vec4 oDrape;attribute vec4 oStyle;attribute vec4 oExtra;
-varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;
+varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
 uniform float stand;
 `;
-const BODY_FRAGMENT = `
-varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;
+const BODY_FRAGMENT =
+  FACE_FRAGMENT +
+  `
+varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
 uniform float stand;uniform float skinRef;
 float bit(float m,float b){return mod(floor(m/b),2.);}
 vec3 skinTone(float t){return mix(vec3(.5,.27,.155),vec3(.13,.055,.028),t);}
 vec3 weave(vec3 c,float kind,vec3 g,float seed){
  vec2 q=vec2(g.x+g.z*.6,g.y);
+ if(kind>4.5){
+  vec2 d=abs(fract(q*vec2(18.,17.)+seed)-.5);
+  float r=d.x+d.y;
+  return mix(c,vec3(.86,.57,.21),.64*(1.-smoothstep(.026,.066,abs(r-.27))));
+ }
+ if(kind>3.5){
+  float band=abs(fract(q.y*7.+seed)-.5);
+  return mix(c,vec3(.82,.72,.55),.84*(1.-smoothstep(.034,.055,abs(band-.21))));
+ }
  if(kind>2.5){
   vec2 cell=fract(q*vec2(26.,30.)+seed*7.)-.5;
   float dotm=1.-smoothstep(.12,.2,length(cell));
@@ -230,13 +160,14 @@ const BODY_COLOR =
  float fold=clamp((val+.015)/(blurV+.015),.6,1.35);
  float H=stand;
  float bare=clamp(1.-vZone.x-vZone.y-vZone.z-vZone.w,0.,1.);
- float topW=smoothstep(.3,.7,vZone.x),foreW=smoothstep(.3,.7,vZone.y),legW=smoothstep(.3,.7,vZone.z),footW=smoothstep(.3,.7,vZone.w);
+ float topW=smoothstep(.3,.7,vZone.x),legW=smoothstep(.3,.7,vZone.z),footW=smoothstep(.3,.7,vZone.w);
  float mask=floor(vStyle.x+.5),kind=floor(vStyle.y+.5),sleeve=vStyle.z;
  vec3 skin=skinTone(vBottom.w)*clamp(val/skinRef,.45,1.5);
  // Hair and brows: dark texels on the head.
  float headPart=step(.8*H,garment.y)*bare;
  float hairM=headPart*(1.-smoothstep(.06,.16,val));
- vec3 hair=mix(vec3(.012,.01,.009),vec3(.32,.3,.28),vExtra.y)*(.6+val*4.);
+ float scalp=smoothstep(-.012,.02,vPortrait.y)+1.-smoothstep(-.075,-.036,vPortrait.z);
+ vec3 hair=mix(vec3(.012,.01,.009),vec3(.32,.3,.28),vExtra.y*min(1.,scalp))*(.6+val*4.);
  float chroma=(tex.r-tex.b)/(tex.r+.03);
  float skinM=bare*smoothstep(.15,.4,chroma)*(1.-hairM);
  bool police=bit(mask,128.)>.5;
@@ -249,52 +180,109 @@ const BODY_COLOR =
  // the neck, skin or sleeve at the wrists.
  float cloth=bare*(1.-skinM)*(1.-hairM)*(1.-step(.86*H,garment.y));
  c=mix(c,step(.7*H,garment.y)>.5?top:mix(skin,top,sleeve),cloth);
+ // Shape the neck opening and separate sleeve cuffs from bare hands.
+ float y=garment.y/H;
+ if(!police){
+  float x=abs(garment.x);
+  if(bit(mask,131072.)>.5){
+   top=weave(vColor.rgb,kind,garment,vExtra.z);
+   top*=1.-.32*(1.-smoothstep(.003,.008,abs(y-.697)))*step(.152,x);
+  }
+  if(bit(mask,32768.)>.5 && x<.17){
+   float opening=abs(garment.x)-max(0.,(y-.68)*.76);
+   float jacket=smoothstep(-.004,.002,opening)*smoothstep(.56,.58,y);
+   vec3 coat=vDrape.rgb*fold;
+   if(opening<.012)coat*=.55;
+   if(x<.006 && y<.695 && abs(fract(y*24.)-.5)<.105)coat=vec3(.48,.36,.18);
+   top=mix(top,coat,jacket);
+  }
+ }
  // Short sleeves bare the forearms; long ones wear the shirt colour.
  c=mix(c,top,topW);
- c=mix(c,mix(skin,top,sleeve),foreW);
+ vec3 handTone=skinTone(vBottom.w)*(.91+.14*clamp(fold,.7,1.2));
+ if(vZone.y>.001 && vZone.x>.001 && vZone.z<.1)c=top;
+ c=mix(c,mix(handTone,top,sleeve),smoothstep(.445,.555,vZone.y));
+ // Cut short sleeves at a straight line above the elbow, with a woven cuff.
+ if(!police && sleeve<.5 && y<.74 && vZone.y>.015){
+  float seam=H>1.8?1.228:1.17;
+  float hem=smoothstep(seam-.002,seam+.002,garment.y);
+  c=mix(handTone,top*mix(.72,1.,smoothstep(seam+.011,seam+.014,garment.y)),hem);
+ }
+ if(y<.74 && legW<.1){
+  float hand=bare*(1.-smoothstep(.01,.32,vZone.x));
+  c=mix(c,handTone*clamp(.8+.25*fold,.76,1.13),hand);
+ }
+ // A separate clean jaw material removes the adult scan's baked stubble
+ // while preserving the lips, eyes, hairline and normal-based shading.
+ if(H>1.8 && y>.84 && (vFaceId>.5 || (!police && (vExtra.x>.5 || bit(mask,${PIECES.clean}.)>.5)))){
+  float chin=H-garment.y;
+  float lips=(1.-smoothstep(.009,.018,abs(chin-(H>1.8?.205:.18))))*smoothstep(.105,.129,garment.z);
+  float jaw=smoothstep(.155,.185,chin)*smoothstep(-.023,.032,garment.z)*(1.-lips)*bare;
+  if(vExtra.x>.5)jaw=max(jaw,smoothstep(.155,.184,chin)*smoothstep(.01,.048,garment.z)*(1.-.68*lips)*bare);
+  jaw*=1.-smoothstep(.234,.253,chin);
+  c=mix(c,skinTone(vBottom.w)*(.71+.41*clamp(val/skinRef,.08,1.)),jaw);
+ }
+ // Replace the colour gradient at the neck with a bound edge. Use the
+ // jaw height of each rig so the binding stays below the chin.
+ if(!police && y>.76 && y<.875 && abs(garment.x)<.137) {
+   bool tee=bit(mask,131072.)>.5;
+   float h=garment.y-(H>1.8?1.594:1.484);
+   float edge=length(vec2(garment.x,min(h,0.)))-.073;
+   if(!tee && H>1.8)edge=.67*abs(garment.x)-h-.022;
+   vec3 binding=top*.57;
+   if(!tee && H<1.8)binding=mix(top,vec3(.66,.41,.12),.65);
+   vec3 fabric=mix(binding,top,smoothstep(.006,.009,edge));
+   vec3 neck=skinTone(vBottom.w)*(.93-.15*smoothstep(-.06,.02,h));
+   float area=(1.-smoothstep(.116,.137,abs(garment.x)))*(1.-smoothstep(.013,.031,h));
+   area*=smoothstep(-.128,-.094,h);
+   c=mix(c,mix(neck,fabric,smoothstep(-.001,.001,edge)),area);
+ }
+ if(H<1.8 && bit(mask,1024.)>.5 && sleeve<.5 && vZone.y>.5){
+  float wrist=garment.y-.932;
+  if(abs(wrist)<.016)c=abs(wrist)<.005?vDrape.rgb:vec3(.79,.465,.106);
+ }
  // Under a kameez or sari the hips wear the drape colour.
  float hips=smoothstep(.49*H,.51*H,garment.y)*legW;
  if(bit(mask,2.)>.5)bottom=mix(bottom,vColor.rgb*mix(1.,fold,.3),hips);
  if(bit(mask,1.)>.5)bottom=mix(bottom,vDrape.rgb*mix(1.,fold,.3),hips);
- c=mix(c,bottom,legW);
+ c=mix(c,bottom,smoothstep(.42,.58,vZone.z));
  c=mix(c,shoe,footW);
  if(bit(mask,64.)>.5){
-  // Sari pallu across the chest from the left shoulder to the right hip,
-  // and a bare midriff between blouse and skirt.
-  vec2 a=vec2(.17,.84*H),b=vec2(-.17,.57*H);
-  vec2 d=b-a;float h=clamp(dot(garment.xy-a,d)/dot(d,d),0.,1.);
-  float band=1.-smoothstep(.07,.1,length(garment.xy-a-d*h));
-  band*=step(-.02,garment.z)*topW;
-  float mid=smoothstep(.565*H,.575*H,garment.y)*(1.-smoothstep(.61*H,.62*H,garment.y))*topW;
-  c=mix(c,skin,mid*(1.-band));
-  c=mix(c,weave(vDrape.rgb,kind,garment,vExtra.z)*fold,band);
+  // Wrapped waistband underneath the fitted pallu, over the trouser bow.
+  float waist=(1.-smoothstep(1.087,1.114,garment.y))*max(legW,topW);
+  c=mix(c,vDrape.rgb*(.86+.14*fold),waist);
  }
  if(!police && bit(mask,32.)>.5){
   float belt=smoothstep(.555*H,.56*H,garment.y)*(1.-smoothstep(.585*H,.59*H,garment.y));
   c=mix(c,vec3(.04,.025,.015)*fold,belt*max(topW,legW));
  }
  if(police)c=uniformColour(c,garment,kind,fold,vColor.rgb);
- diffuseColor.rgb=c;`;
+ diffuseColor.rgb=portrait(c,skinTone(vBottom.w));`;
 
 const GARMENT_VERTEX = `
-attribute vec3 capRest;
+attribute vec3 capRest; uniform float stand;
 attribute vec4 gAttr;attribute vec4 oBottom;attribute vec4 oDrape;attribute vec4 oStyle;attribute vec4 oExtra;
-varying vec4 vG;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
+varying vec4 vG;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 float bit(float m,float b){return mod(floor(m/b),2.);}
 `;
 const GARMENT_HIDE = `
  {
   float piece=gAttr.x,mask=oStyle.x;
   float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):piece<4.5?bit(mask,16.):1.;
+  if(piece==7.)on=gAttr.y==${PIECES.glasses | PIECES.shades}.?max(bit(mask,256.),bit(mask,512.)):bit(mask,gAttr.y);
   if(on<.5)transformed=vec3(0.,-50.,0.);
-  else if(piece==3.){
-   float glance=oExtra.w;
-   transformed.xz+=glance*vec2(capRest.z,-capRest.x)-.5*glance*glance*capRest.xz;
+  else {
+   bool head=piece==3.||(piece==7.&&gAttr.w>.5);
+   vec3 rest=piece==4.?vec3(-.234,.9,.16):capRest;
+   // Move the pouch, flap and clasp as a single rigid object at the waist.
+   if(piece==7. && gAttr.y==${PIECES.sling}. && rest.y<1.10 && rest.z>.14)
+     rest=vec3(-.083,1.065,.196);
+   transformed=shape(transformed,rest,head?1.:0.,piece==4.?1.:0.);
   }
  }`;
 const GARMENT_FRAGMENT = `
 uniform sampler2D policeAtlas;
-varying vec4 vG;varying vec4 vDrape;varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
+varying vec4 vG;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 `;
 const GARMENT_COLOR =
   coverage +
@@ -304,13 +292,21 @@ const GARMENT_COLOR =
  vec3 gold=vec3(.62,.42,.12);
  if(piece<.5||(piece>1.5&&piece<2.5)){
   // Sari and pallu: zari border, soft pleats and a small woven print.
-  float border=piece<.5?smoothstep(.9,.93,t):max(smoothstep(.78,.84,t),1.-smoothstep(.1,.16,min(u,1.-u)));
+  float edge=piece<.5?1.-t:min(min(u,1.-u),1.-t);
+  float border=1.-smoothstep(.045,.053,edge);
+  border+=1.-smoothstep(.003,.008,abs(edge-.074));
   float pleat=piece<.5?.88+.12*sin(u*6.283*18.)*smoothstep(.2,.8,t):1.;
   vec2 q=vec2(u*(piece<.5?40.:6.),t*(piece<.5?22.:12.));
   float motif=1.-smoothstep(.13,.21,length(fract(q+seed*5.)-.5));
-  c=mix(c,mix(gold,c*.5,step(.6,fract(seed*7.))),motif*step(2.5,kind)*.55);
+  if(kind>4.5){
+   vec2 d=abs(fract(q*.72)-.5);
+   motif=1.-smoothstep(.035,.086,abs(d.x+d.y-.31));
+  }
+  c=mix(c,mix(gold,c*.5,step(.6,fract(seed*7.))),motif*step(2.5,kind)*.7);
+  if(edge<.042)c*=.73+.27*smoothstep(.25,.52,abs(sin((piece<.5?u*174.:t*119.)+edge*100.)));
   c=mix(c,mix(gold,c*.45+gold*.3,step(.5,fract(seed*11.))),border*.85);
   c*=pleat;
+  if(piece<.5)c*=1.-.24*pow(abs(cos(u*6.283*13.)),6.)*smoothstep(.09,.25,t);
  } else if(piece<1.5){
   // Kameez or kurta hem, with a print for some.
   vec2 q=vec2(u*36.,t*14.);
@@ -320,9 +316,16 @@ const GARMENT_COLOR =
   c*=.90+.1*sin(u*6.283*9.+t)+.04*cos(u*6.283*17.);
   c*=1.-.33*smoothstep(.947,.958,t)*(1.-smoothstep(.968,.983,t));
  } else if(piece<3.5){
-  if(vStyle.x>=128.){
+  if(mod(floor(vStyle.x/128.),2.)>.5){
    ${CAP_COLOUR}
   } else c*=vG.w>.5?.7:1.;
+ } else if(piece>6.5){
+  float dye=fract(seed*31.);
+  vec3 canvas=dye<.25?vec3(.025,.096,.126):dye<.5?vec3(.32,.059,.041):dye<.75?vec3(.11,.164,.073):vec3(.046,.055,.098);
+  c=u<1.5?gold:u<2.5?vec3(.018,.014,.013):u<3.5?canvas:
+   u<4.5?vec3(.93,.835,.66):u<5.5?vec3(.153,.065,.024):u<6.5?vec3(.41,.45,.46):
+   u<7.5?vec3(.017,.035,.05):u<8.5?mix(vec3(.012,.01,.009),vec3(.32,.3,.28),vExtra.y):
+   mix(canvas,vec3(.88,.37,.046),.48);
  } else if(piece>5.5){
   ${LATHI_COLOUR}
  } else if(piece>4.5){
@@ -337,13 +340,16 @@ const GARMENT_COLOR =
    c=mix(vec3(.62,.07,.09),vec3(.06,.26,.62),step(.5,fract(seed*7.)));
    c=mix(c,vec3(.8,.78,.74),step(.72,fract(seed*13.)));
    c=mix(c,vec3(.55,.42,.16),step(.86,fract(seed*5.)));
+   vec2 lens=vec2((u-.88)*2.,vG.w-.23);
+   float r=min(length(lens),length(lens+vec2(.16,0.)));
+   c=mix(c,r<.048?vec3(.014,.023,.046):vec3(.13),1.-smoothstep(.067,.084,r));
   } else c=vec3(.1,.1,.11);
  }
  diffuseColor.rgb=c;`;
 
 export async function loadCrowd(id) {
   const path = "/crowd/" + id;
-  const [buffer, map, policeAtlas, twill] = await Promise.all([
+  const [buffer, map, policeAtlas, twill, faceAtlas] = await Promise.all([
     fetch(
       path + ".bin" + (typeof window === "undefined" ? "" : "?v=25-picnic"),
     ).then((r) => r.arrayBuffer()),
@@ -354,6 +360,7 @@ export async function loadCrowd(id) {
     id === "a46bc9"
       ? new T.TextureLoader().loadAsync("/crowd/police-twill.webp")
       : null,
+    loadFaces(),
   ]);
   if (policeAtlas) {
     twill.colorSpace = T.SRGBColorSpace;
@@ -384,19 +391,12 @@ export async function loadCrowd(id) {
     metres(take(Int16Array, n * 3)),
   );
   let gIndex = new T.BufferAttribute(take(Uint16Array, ma), 1);
-  const gAttr = new T.BufferAttribute(take(Float32Array, na * 4), 4);
-  const gPos = Array.from({ length: F }, () =>
-    metres(take(Int16Array, na * 3)),
-  );
+  let gAttr = new T.BufferAttribute(take(Float32Array, na * 4), 4);
+  let gPos = Array.from({ length: F }, () => metres(take(Int16Array, na * 3)));
   if (id === "a46bc9") gIndex = fitCap(gIndex, gAttr, gPos);
-  const capRest = new T.BufferAttribute(gPos[0], 3);
-  holdCamera(
-    bodyPos[POSE.photo],
-    gPos[POSE.photo],
-    gAttr,
-    index.array,
-    zone.array,
-  );
+  const female = id === "acf520";
+  tailorSleeves(bodyPos, zone, index.array, female);
+  fitPhone(bodyPos, gPos, gAttr, zone, female);
 
   // Replace the hand across the face and straight-out arms with a relaxed
   // stance and a bent-arm gesture. Keep the frame IDs for the photo cycle.
@@ -444,6 +444,15 @@ export async function loadCrowd(id) {
       p[3 * i] += Math.cos(u) * fold;
       p[3 * i + 2] += Math.sin(u) * fold;
     }
+  ({ gIndex, gAttr, gPos } = tailorGarments(
+    bodyPos,
+    gPos,
+    gAttr,
+    gIndex,
+    female,
+    zone,
+  ));
+  const capRest = new T.BufferAttribute(gPos[0], 3);
   const frames = bodyPos.map((p) => {
     const g = new T.BufferGeometry();
     g.setIndex(index);
@@ -468,39 +477,69 @@ export async function loadCrowd(id) {
 
   const mat = new T.MeshStandardMaterial({ map, roughness: 0.82 });
   const uniforms = {
+    faceAtlas: { value: faceAtlas },
     stand: { value: height },
     skinRef: { value: SKIN_REF[id] },
     policeAtlas: { value: policeAtlas ?? map },
     twill: { value: twill ?? map },
   };
+  const faceTransform = `
+    vec3 eye=stand>1.8?vec3(-.041,1.722,.116):vec3(-.023,1.61,.112);
+    vec3 faceOffset=fitFace(patternPoint,eye,stand>1.8?.31:.245,oPose.x,objectNormal);`;
+  const bodyTransform = `
+    #include <morphtarget_vertex>
+    transformed+=faceOffset;
+    // Tuck the scanned jacket hem and waist tie under the wrap.
+    float tuck=step(1.,mod(oStyle.x,4.))*smoothstep(.78,.95,patternPoint.y)*
+      (1.-smoothstep(1.054,1.137,patternPoint.y))*max(zone.x,zone.z);
+    transformed.xz*=1.-.15*tuck;
+    transformed=shape(transformed,patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y),1.-zone.z-zone.w);`;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader =
       BODY_VERTEX +
-      CHILD_HEAD +
+      SHAPE +
       s.vertexShader
+        .replace(
+          "#include <morphnormal_vertex>",
+          "#include <morphnormal_vertex>\n" + faceTransform,
+        )
         .replace(
           "#include <begin_vertex>",
           "#include <begin_vertex>\n vZone=zone;garment=patternPoint;vBottom=oBottom;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;",
         )
-        .replace(
-          "#include <morphtarget_vertex>",
-          "#include <morphtarget_vertex>\n transformed=childHead(transformed);",
-        );
+        .replace("#include <morphtarget_vertex>", bodyTransform);
     s.fragmentShader =
       BODY_FRAGMENT +
       UNIFORM +
       s.fragmentShader.replace("#include <color_fragment>", BODY_COLOR);
   };
   mat.customProgramCacheKey = () => "crowd-body";
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
+  depth.onBeforeCompile = (s) => {
+    s.uniforms.stand = uniforms.stand;
+    s.uniforms.faceAtlas = uniforms.faceAtlas;
+    s.vertexShader =
+      BODY_VERTEX +
+      SHAPE +
+      s.vertexShader
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvec3 objectNormal=normal;" + faceTransform,
+        )
+        .replace("#include <morphtarget_vertex>", bodyTransform);
+  };
+  depth.customProgramCacheKey = () => "crowd-body-depth";
   const gMat = new T.MeshStandardMaterial({
     roughness: 0.78,
     side: T.DoubleSide,
   });
   gMat.onBeforeCompile = (s) => {
     s.uniforms.policeAtlas = uniforms.policeAtlas;
+    s.uniforms.stand = uniforms.stand;
     s.vertexShader =
       GARMENT_VERTEX +
+      SHAPE +
       s.vertexShader
         .replace(
           "#include <begin_vertex>",
@@ -515,10 +554,12 @@ export async function loadCrowd(id) {
       s.fragmentShader.replace("#include <color_fragment>", GARMENT_COLOR);
   };
   gMat.customProgramCacheKey = () => "crowd-garment";
-  const gDepth = new T.MeshDepthMaterial();
+  const gDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   gDepth.onBeforeCompile = (s) => {
+    s.uniforms.stand = uniforms.stand;
     s.vertexShader =
       GARMENT_VERTEX +
+      SHAPE +
       s.vertexShader.replace(
         "#include <morphtarget_vertex>",
         "#include <morphtarget_vertex>" + GARMENT_HIDE,
@@ -529,7 +570,7 @@ export async function loadCrowd(id) {
     );
   };
   gDepth.customProgramCacheKey = () => "crowd-garment-depth";
-  return { frames, garments, mat, gMat, gDepth, height };
+  return { frames, garments, mat, depth, gMat, gDepth, height };
 }
 
 // Share textures with the scan, fitting the uniform and the carry pose
@@ -543,21 +584,61 @@ export function policeModel(scan) {
   return { ...scan, frames, garments };
 }
 
-// Children reuse the adult scans with a larger head, scaled about the neck.
-const CHILD_HEAD = `
-vec3 childHead(vec3 p){
- float head=step(.835*stand,patternPoint.y)*clamp(1.-zone.x-zone.y-zone.z-zone.w,0.,1.);
- vec3 neck=vec3(0.,.835*stand,0.);
- // Seated listeners can glance toward the speaker or a passer-by while
- // their hips, folded legs and planted hands stay fixed to the mat.
- vec3 local=patternPoint-neck;
- float glance=oExtra.w*head*smoothstep(.835*stand,.885*stand,patternPoint.y);
- p.xz+=glance*vec2(local.z,-local.x)-.5*glance*glance*local.xz;
- return p+local*head*oExtra.x*.3;
+// The same deformation runs for the body, garments and their shadows.
+// Pack the face index with pitch, torso twist and reading pose to stay
+// within 16 attributes.
+const SHAPE = `
+${BODY_FIT}
+attribute vec4 oBuild;
+attribute vec4 oPose;
+vec3 shape(vec3 p,vec3 rest,float head,float arm){
+ float mass=oBuild.x;
+ float held=mod(floor(oStyle.x/16.),2.)*smoothstep(.119,.229,p.z)*(1.-head)*smoothstep(.15,.186,abs(rest.x))*arm;
+ float reading=oPose.w*step(rest.x,0.);
+ held*=1.-oPose.w+reading;
+ float walking=mod(floor(oStyle.x/${PIECES.walking}.),2.);
+ float sari=mod(oStyle.x,2.);
+ // Shorten the stride under ankle-length cloth. Keep the foot and the
+ // hem on the same curve as their morph keys move past each other.
+ p.z*=1.-walking*sari*.26*(1.-smoothstep(.26,.8,rest.y));
+ // Leave the grip rigid regardless of the owner's build.
+ // Deform in rest space so a raised arm doesn't get confused with a head,
+ // and stride length and ground contacts stay independent of body weight.
+ p.xz+=bodyDelta(rest,stand,oBuild)*(1.-head)*(1.-held);
+ // Keep the case and the reading hand in front of the fitted cloth.
+ p.z+=reading*arm*smoothstep(.15,.186,abs(rest.x))*(1.-smoothstep(.565,.77,rest.y/stand))*
+    (.036*max(0.,mass)+.055*max(0.,oBuild.w));
+ vec3 local=rest-vec3(0.,stand-.255,.03);
+ float kid=oExtra.x;
+ float jaw=1.-smoothstep(stand-.19,stand-.12,rest.y);
+ local.x*=1.+head*(mass*.055+jaw*(.045*mass-.085*kid));
+ float yaw=oExtra.w*head;
+ float pitch=oPose.y*head;
+ p.x+=rest.x*head*(mass*.055+jaw*(.045*mass-.085*kid));
+ p.xz+=yaw*vec2(local.z,-local.x)-.5*yaw*yaw*local.xz;
+ p.yz+=pitch*vec2(-local.z,local.y)-.5*pitch*pitch*local.yz;
+ p+=local*head*kid*vec3(.29,.18,.24);
+ // Shorter chin, fuller cheeks and a smaller projecting nose in children.
+ p.y+=kid*head*.019*smoothstep(.15,.238,stand-rest.y);
+ float cheek=1.-smoothstep(.016,.075,abs(rest.y-stand+.177));
+ p.x+=local.x*kid*head*(.053+.026*cheek);
+ p.z-=kid*head*.012*smoothstep(.097,.155,rest.z)*max(jaw,cheek);
+ float profile=(fract(oExtra.z*83.)-.5)*head;
+ p.x+=local.x*profile*.16;
+ p.y+=local.y*profile*.095;
+ // Lift the phone and both wrists together as the reader refocuses.
+ float lift=held*oPose.y;
+ p.yz+=lift*vec2(p.z-.1,1.2-p.y);
+ float turn=oPose.z*mix(smoothstep(.52,.78,rest.y/stand),1.,held);
+ float swing=arm*walking*oPose.z*(.5+oExtra.z)*smoothstep(.154,.221,abs(rest.x))*
+    smoothstep(.68,.84,rest.y)*(1.-smoothstep(1.,1.39,rest.y));
+ p.z-=sign(rest.x)*swing;
+ p.xz+=turn*vec2(p.z,-p.x);
+ return p;
 }
 `;
 
-export async function populate(scene, sites, shadow, movers) {
+export async function populate(scene, sites, shadow, movers, commuters = []) {
   const models = await Promise.all(["a46bc9", "acf520"].map(loadCrowd));
   const officer = models.length;
   let seed = 7431;
@@ -565,6 +646,13 @@ export async function populate(scene, sites, shadow, movers) {
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const sim = createSim({ rnd });
   const agents = sim.agents;
+  // Storefront shoppers use the skinned rig but share the portrait atlas.
+  const shoppers = commuters.flatMap(({ dir, root }, i) => {
+    const face = commuterFace(i);
+    return dir || !face
+      ? []
+      : [{ x: root.position.x, z: root.position.z, face }];
+  });
   const kits = [];
   const dummy = new T.Object3D();
   const linear = (hex) => new T.Color(hex);
@@ -599,7 +687,7 @@ export async function populate(scene, sites, shadow, movers) {
       o,
       height,
       scale: height / models[model].height,
-      girth: (child ? 1.08 : 0.93) + rnd() * 0.14,
+      girth: (child ? 1.05 : 0.98) + rnd() * 0.04,
     };
   }
   // Place a person. Returns the agent, or null if the spot is taken.
@@ -615,6 +703,24 @@ export async function populate(scene, sites, shadow, movers) {
     if (agents.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < gap * gap))
       return null;
     who ??= person({ role: opts.role });
+    const nearby = new Set();
+    const faces = new Map();
+    for (const shopper of shoppers) {
+      const d = (x - shopper.x) ** 2 + (z - shopper.z) ** 2;
+      if (d < 36)
+        faces.set(
+          shopper.face,
+          Math.min(faces.get(shopper.face) ?? Infinity, d),
+        );
+    }
+    for (const other of agents) {
+      const d = (x - other.x) ** 2 + (z - other.z) ** 2;
+      if (d >= 36) continue;
+      if (other.model === who.model) nearby.add(other.clothColour);
+      const id = other.portraitId || (other.model === 1 ? -1 : 0);
+      faces.set(id, Math.min(faces.get(id) ?? Infinity, d));
+    }
+    distinguish(who.o, nearby);
     if (pose == null) pose = idlePose(rnd, opts.role);
     if (who.child && (pose === POSE.photo || pose === POSE.phone))
       pose = Math.floor(rnd() * 3);
@@ -632,8 +738,8 @@ export async function populate(scene, sites, shadow, movers) {
       home,
       lift,
       scale: who.scale,
+      strideScale: who.o.mask & PIECES.long ? 0.74 : 1,
       height: who.height,
-      radius: who.child ? 0.22 : 0.28,
       speed: (1.05 + rnd() * 0.3) * who.scale * (who.child ? 0.85 : 1),
       // A walker with a phone stops to read it.
       stand: who.o.mask & PIECES.phone ? POSE.phone : POSE.talk,
@@ -641,8 +747,21 @@ export async function populate(scene, sites, shadow, movers) {
     });
     a.model = who.o.kind === "police" ? officer : who.model;
     a.girth = who.girth;
+    const seed = rnd();
+    a.portraitId = chooseFace(who.model === 1, who.child, seed, faces);
+    a.build = styleResident(who.o, seed, {
+      child: who.child,
+      female: who.model === 1,
+      role: a.role,
+      seated: a.seated,
+    });
+    a.bodyType = who.o.bodyType;
+    a.bodySeed = who.o.bodySeed;
+    a.radius = bodyRadius(a.build, who.child);
+    a.extra = [who.child ? 1 : 0, hairGrey(a.portraitId, who.o.hair), seed, 0];
+    a.kind = who.o.kind;
+    a.clothColour = a.kind === "sari" ? who.o.drape : who.o.top;
     a.look3 = outfit(who.o);
-    a.extra = [who.child ? 1 : 0, who.o.hair, rnd(), 0];
     return a;
   }
   const rot = (yaw, lx, lz) => [
@@ -962,7 +1081,14 @@ export async function populate(scene, sites, shadow, movers) {
   // everyone; each frame fills them with whoever currently holds that pose.
   const instanced = (geometry, count) => {
     const attrs = {};
-    for (const k of ["oBottom", "oDrape", "oStyle", "oExtra"]) {
+    for (const k of [
+      "oBottom",
+      "oDrape",
+      "oStyle",
+      "oExtra",
+      "oBuild",
+      "oPose",
+    ]) {
       attrs[k] = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
       attrs[k].setUsage(T.DynamicDrawUsage);
       geometry.setAttribute(k, attrs[k]);
@@ -975,11 +1101,19 @@ export async function populate(scene, sites, shadow, movers) {
     attrs.oDrape.array.set(p.look3.b, i * 4);
     attrs.oStyle.array.set(p.look3.c, i * 4);
     attrs.oExtra.array.set(p.extra, i * 4);
+    attrs.oBuild.array.set(p.build, i * 4);
+    attrs.oPose.setXYZW(
+      i,
+      p.portraitId,
+      p.pitch ?? 0,
+      p.twist ?? 0,
+      +(p.pose === POSE.phone),
+    );
   };
   const flush = (attrs, n) => {
     for (const a of Object.values(attrs)) {
       a.clearUpdateRanges();
-      a.addUpdateRange(0, n * 4);
+      a.addUpdateRange(0, n * a.itemSize);
       a.needsUpdate = true;
     }
   };
@@ -998,6 +1132,7 @@ export async function populate(scene, sites, shadow, movers) {
       mesh.setColorAt(0, a.look3.top);
       cloth.instanceColor = mesh.instanceColor;
       cloth.instanceMatrix = mesh.instanceMatrix;
+      mesh.customDepthMaterial = model.depth;
       cloth.customDepthMaterial = model.gDepth;
       for (const m of [mesh, cloth]) {
         m.castShadow = m.receiveShadow = true;
@@ -1038,6 +1173,7 @@ export async function populate(scene, sites, shadow, movers) {
       cloth.morphTexture = mesh.morphTexture;
       for (const [k, a] of Object.entries(attrs))
         garments[pose].setAttribute(k, a);
+      mesh.customDepthMaterial = models[model].depth;
       cloth.customDepthMaterial = gDepth;
       cloth.frustumCulled = false;
       cloth.castShadow = cloth.receiveShadow = true;
@@ -1067,11 +1203,17 @@ export async function populate(scene, sites, shadow, movers) {
   );
   const riderLooks = drivers
     .filter((t) => seated(t.root))
-    .map(() => ({
+    .map((_, i) => ({
+      portraitId: chooseFace(false, false, (i * 0.618034) % 1),
       look3: outfit(dress(rnd, { female: false })),
       extra: [0, 0, rnd(), 0],
     }));
-  for (const r of riderLooks) r.look3.c[0] = 0;
+  for (const [i, r] of riderLooks.entries()) {
+    const type = pickBodyType((i * 0.754877 + 0.31) % 1);
+    r.build = bodyBuild(type, r.extra[2]).map((value) => value * 0.62);
+    r.look3.c[0] = 0;
+    r.extra[1] = hairGrey(r.portraitId, 0);
+  }
   riders.castShadow = riders.receiveShadow = true;
   riders.frustumCulled = false;
   scene.add(riders);
@@ -1186,6 +1328,18 @@ export async function populate(scene, sites, shadow, movers) {
         0.044 +
         0.044 * Math.sin(phase * 1.78 + 0.8) +
         burst * 0.26 * (0.5 + 0.5 * Math.cos(phase * 0.9));
+      // Keep the three weights in the same frame order as the agent
+      // changes batches. This eases into a new gesture instead of snapping.
+      const w = pair.morphTargetInfluences;
+      const mix = (a.talkMix ??= [0, 0, 0]);
+      const alpha = a.wasTalking ? 1 - Math.exp(-7 * a.dt) : 1;
+      const j = (pose + 1) % 3,
+        k = (pose + 2) % 3;
+      mix[j] += (w[0] - mix[j]) * alpha;
+      mix[k] += (w[1] - mix[k]) * alpha;
+      mix[pose] = 1 - mix[j] - mix[k];
+      w[0] = mix[j];
+      w[1] = mix[k];
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.vend) {
       // Stirring on the griddle; every few seconds a plate is handed over.
@@ -1209,8 +1363,36 @@ export async function populate(scene, sites, shadow, movers) {
   const frustum = new T.Frustum();
   const projectionView = new T.Matrix4();
   const bounds = new T.Sphere(new T.Vector3(), 4);
+  // Only residents actively changing build need a per-frame update. A new
+  // target mid-transition starts from the current shape, even off camera.
+  const changing = new Map();
+  function setBodyType(resident, type, duration = 0.6) {
+    const a = resident.isObject3D ? resident.userData : resident;
+    const to = bodyBuild(type, a.bodySeed, a.extra?.[0]);
+    a.bodyType = type;
+    if (duration > 0) {
+      changing.set(a, { from: a.build.slice(), to, duration, elapsed: 0 });
+    } else {
+      changing.delete(a);
+      // Keep the array referenced by the skinned rig's shader uniforms.
+      for (let i = 0; i < 4; i++) a.build[i] = to[i];
+      a.radius = bodyRadius(to, a.extra?.[0]);
+    }
+  }
   function updateCrowd(dt, pos, camera, view, driving) {
     elapsed += dt;
+    for (const [a, transition] of changing) {
+      transition.elapsed += dt;
+      const t = T.MathUtils.smoothstep(
+        transition.elapsed,
+        0,
+        transition.duration,
+      );
+      for (let i = 0; i < 4; i++)
+        a.build[i] = T.MathUtils.lerp(transition.from[i], transition.to[i], t);
+      a.radius = bodyRadius(a.build, a.extra?.[0]);
+      if (t === 1) changing.delete(a);
+    }
     seatDrivers(pos);
     const active = sim.update(dt, pos, driving);
     for (const [a, fall] of falls) {
@@ -1309,16 +1491,40 @@ export async function populate(scene, sites, shadow, movers) {
         a.extra[3] =
           0.075 * Math.sin(elapsed * 1.7 + a.gesture) +
           0.046 * Math.sin(elapsed * 0.63 + 3 * a.gesture);
+      // A listener dips their chin occasionally. A speaker marks phrases
+      // with head and shoulder movement. Walkers counter-swing with the feet.
+      const rhythm = elapsed * (1.27 + 0.13 * a.gesture) + a.gesture;
+      const step = Math.sin((a.phase * Math.PI) / 4);
+      const beat = Math.max(0, Math.sin(rhythm * 0.59)) ** 5;
+      const focus = a.pose === POSE.phone || a.pose === POSE.photo;
+      const nod = focus
+        ? 0.047 * Math.sin(rhythm) + 0.035 * beat
+        : a.pose === POSE.walk
+          ? 0.019 * Math.cos((a.phase * Math.PI) / 2)
+          : 0.022 * Math.sin(rhythm) +
+            beat * (0.07 + 0.065 * (a.talking ?? 0)) * Math.sin(3.6 * rhythm);
+      const turn =
+        a.pose === POSE.walk
+          ? step * (0.036 + 0.03 * a.extra[2])
+          : a.pose < 3
+            ? 0.045 * Math.sin(rhythm * 0.51) +
+              0.075 * (a.speak ?? 0) * Math.sin(rhythm)
+            : 0;
+      a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
+      a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
+      if (focus) a.extra[3] *= Math.exp(-8 * dt);
       write(b.attrs, b.mesh, i, a);
       if (a.pose !== POSE.phone && a.pose !== POSE.photo)
         b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
       else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
+      if (a.pose === POSE.walk) b.attrs.oStyle.array[4 * i] |= PIECES.walking;
       if (fall) {
         b.mesh.visible = b.cloth.visible = true;
         b.mesh.instanceMatrix.needsUpdate =
           b.mesh.instanceColor.needsUpdate = true;
         flush(b.attrs, 1);
       } else animate(b, i, a);
+      a.wasTalking = a.pose < 3;
       if (d < 52 ** 2) {
         const sat = a.seated,
           s = a.scale * 1.08;
@@ -1354,6 +1560,7 @@ export async function populate(scene, sites, shadow, movers) {
   // agent ({ x, y, z, yaw, role, pose, radius, height, seated, mode, ... };
   // x and z are writable) and a way to shove one.
   updateCrowd.agents = agents;
+  updateCrowd.setBodyType = setBodyType;
   updateCrowd.impact = sim.impact;
   updateCrowd.sim = sim;
   return updateCrowd;

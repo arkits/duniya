@@ -14,6 +14,8 @@ import {
   stepCommute,
 } from "./crowd/commuters.js";
 import { populate } from "./crowd/crowd.js";
+import { dressCommuter } from "./crowd/commuter-wardrobe.js";
+import { loadFaces } from "./crowd/faces.js";
 import { wetAsphalt } from "./render/monsoon.js";
 import { createGait } from "./player/gait.js";
 import { createLocomotion, overlapsVehicle } from "./player/locomotion.js";
@@ -129,6 +131,7 @@ const [
   tempo,
   sun,
   textiles,
+  faceAtlas,
   finishAtlas,
   { createSidearms },
 ] = await Promise.all(
@@ -161,6 +164,7 @@ const [
           ),
         ),
       ),
+      track(loadFaces()),
       track(new T.TextureLoader().loadAsync("/arcade-finishes.png")),
       import("./gameplay/sidearms.js"),
     ),
@@ -280,12 +284,6 @@ function human(x, z, model = person) {
       o.castShadow = true;
       o.frustumCulled = false;
       o.receiveShadow = true;
-      if (model !== person) return;
-      if (o.name.includes("Outfit_Top")) o.material.color.set(0x617994);
-      if (o.name.includes("Bottom")) o.material.color.set(0x596f81);
-      if (o.name.includes("Body") || o.name.includes("Wolf3D_Head"))
-        o.material.color.set(0xbf8867);
-      if (o.name.includes("Footwear")) o.material.color.set(0x655952);
     }
   });
   if (model !== person) root.name = dressPlayer(body, textiles);
@@ -313,6 +311,11 @@ function human(x, z, model = person) {
     };
   }
   let state = -1;
+  const head = body.getObjectByName("Head");
+  const headPose = head.quaternion.clone();
+  const glance = new T.Quaternion();
+  const angles = new T.Euler(0, 0, 0, "YXZ");
+  let clock = 0;
   return {
     root,
     model,
@@ -327,7 +330,17 @@ function human(x, z, model = person) {
         actions[next].play();
         state = next;
       }
+      // Keep the additive glance out of the mixer's next input, even when
+      // two successive frames have identical head keys.
+      head.quaternion.copy(headPose);
       mixer.update(dt);
+      headPose.copy(head.quaternion);
+      clock += dt;
+      const look = Math.max(0, Math.sin(clock * 1.28)) ** 3;
+      angles.y = Math.sin(clock * 0.68) * look * (next === 0 ? 0.34 : 0.16);
+      angles.x =
+        0.038 * Math.sin(clock * 2.32) + (next === 0 ? 0.068 * look : 0);
+      head.quaternion.multiply(glance.setFromEuler(angles));
     },
   };
 }
@@ -375,31 +388,7 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
           : 39 - (i - 16) * 4.36,
       )
     : human(i % 2 ? 9.8 : -10.8, 22 - i * 19);
-  h.root.scale.setScalar(0.91 + 0.035 * (i % 5));
-  h.root.scale.x *= 0.95 + ((i * 3) % 7) * 0.035;
-  h.root.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    if (o.name.includes("Daypack") || o.parent.name.includes("Daypack"))
-      o.visible = false;
-    if (o.name.includes("Bottom")) {
-      o.material = o.material.clone();
-      o.material.color.set([0xa9967c, 0x344661, 0x514d4a, 0x6e7581][i % 4]);
-    }
-    if (o.name.includes("Outfit_Top") || o.name.includes("Headwear")) {
-      o.material = o.material.clone();
-      o.material.color.set(
-        [0xe8dfcb, 0xaa6560, 0x84a8ce, 0x555555, 0xc9a378][i % 5],
-      );
-    }
-    o.material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <clipping_planes_fragment>",
-        `#include <clipping_planes_fragment>
-        float fade=smoothstep(80.,100.,length(vViewPosition));
-        if(fade>0. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))<fade) discard;`,
-      );
-    };
-  });
+  dressCommuter(h.root, i, faceAtlas);
   h.root.position.y = 0.12;
   h.dir = idle ? 0 : (i >> 1) % 2 ? 1 : -1;
   h.root.rotation.y = idle
@@ -887,21 +876,7 @@ function spawnFugitive(at, from) {
   let f = fugitives.find((f) => !f.root.visible);
   if (!f && fugitives.length < 4) {
     f = human(at.x, at.z);
-    // Own clothes, so each driver looks different from the last.
-    f.root.traverse((o) => {
-      if (!o.isMesh) return;
-      o.material = o.material.clone();
-      if (o.name.includes("Outfit_Top"))
-        o.material.color.set(
-          [0xe8dfcb, 0xaa6560, 0x84a8ce, 0x555555, 0xc9a378][
-            fugitives.length % 5
-          ],
-        );
-      if (o.name.includes("Bottom"))
-        o.material.color.set(
-          [0x344661, 0xa9967c, 0x514d4a, 0x6e7581][fugitives.length % 4],
-        );
-    });
+    dressCommuter(f.root, walkers.length + fugitives.length, faceAtlas);
     fugitives.push(f);
   }
   f ??= fugitives.reduce((a, b) => (a.state.t > b.state.t ? a : b));
@@ -1054,7 +1029,7 @@ const fort = {
   spawn: { x: 76.74, z: 31 },
 };
 const updateCrowd = await track(
-  populate(scene, { ...sites, fort }, shadow, movers),
+  populate(scene, { ...sites, fort }, shadow, movers, walkers),
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
 const sidearms = createSidearms({

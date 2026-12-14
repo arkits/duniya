@@ -106,6 +106,7 @@ export function createSim({ rnd = Math.random } = {}) {
       ground: o.ground ?? o.site?.height ?? (() => 0.11),
       lift: o.lift ?? 0,
       scale: o.scale ?? 1,
+      strideScale: o.strideScale ?? 1,
       speed: o.speed ?? 1.15 + rnd() * 0.25,
       rest: o.pose ?? POSE.talk,
       face: o.yaw ?? 0,
@@ -909,7 +910,7 @@ export function createSim({ rnd = Math.random } = {}) {
     a.moving = moved > 0.1 * dt;
     a.vx = a.moving ? (Math.sin(a.yaw) * moved) / dt : 0;
     a.vz = a.moving ? (Math.cos(a.yaw) * moved) / dt : 0;
-    a.phase = (a.phase + (moved / (STRIDE * a.scale)) * 8) % 8;
+    a.phase = (a.phase + (moved / (STRIDE * a.scale * a.strideScale)) * 8) % 8;
     // Pushed while standing: short quick steps with the push instead of
     // gliding over the ground, backwards when shoved from the front.
     const push = Math.hypot(a.shoveX + a.kx, a.shoveZ + a.kz);
@@ -919,7 +920,10 @@ export function createSim({ rnd = Math.random } = {}) {
         (a.shoveZ + a.kz) * Math.cos(a.yaw);
       a.phase =
         (a.phase +
-          Math.sign(along || 1) * ((push * dt) / (STRIDE * a.scale)) * 8 * 1.7 +
+          Math.sign(along || 1) *
+            ((push * dt) / (STRIDE * a.scale * a.strideScale)) *
+            8 *
+            1.7 +
           8) %
         8;
       a.stumble = 0.18;

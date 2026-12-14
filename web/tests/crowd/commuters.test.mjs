@@ -1,5 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { dressCommuter } from "../../src/crowd/commuter-wardrobe.js";
+import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.js";
 import {
   placeCommuters,
   startCommute,
@@ -12,6 +17,95 @@ function actor(z, dir) {
   return h;
 }
 const far = { x: 70, z: 100 };
+
+test("Fort shoppers share a trimmed jacket but have independent clothes and builds", async () => {
+  const source = await readFile(
+    new URL("../../public/commuter.glb", import.meta.url),
+  );
+  globalThis.self = globalThis;
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
+  const { scene } = await new GLTFLoader().parseAsync(
+    new Uint8Array(source).buffer,
+    "",
+  );
+  const top = (root) => root.getObjectByName("Wolf3D_Outfit_Top");
+  const original = top(scene).geometry;
+  const group = Array.from({ length: 9 }, (_, i) => {
+    const root = clone(scene);
+    dressCommuter(root, 40 + i);
+    return root;
+  });
+  const jacket = top(group[0]).geometry;
+  const { panel, position } = jacket.attributes;
+  assert.notEqual(jacket, original);
+  assert.equal(original.attributes.panel, undefined);
+  assert.ok(jacket.index.count < original.index.count);
+  assert.equal(jacket.index.count % 3, 0);
+  const visible = new Set(jacket.index.array);
+  let rose = 0,
+    bow = 0;
+  for (let i = 0; i < panel.count; i++) {
+    if (panel.getX(i) >= 0) continue;
+    assert.ok(!visible.has(i));
+    if (position.getY(i) > 1.5) bow++;
+    else if (position.getX(i) < -0.08) rose++;
+  }
+  assert.ok(rose > 100 && bow > 200);
+  assert.ok(group.every((root) => top(root).geometry === jacket));
+  assert.equal(
+    new Set(group.map((root) => top(root).material.color.getHex())).size,
+    9,
+  );
+  assert.equal(new Set(group.map((root) => root.scale.y)).size, 9);
+  assert.equal(
+    new Set(group.map((root) => root.scale.x / root.scale.y)).size,
+    9,
+  );
+  assert.ok(group.some((root) => root.getObjectByName("Commuter headwear")));
+  assert.ok(new Set(group.map((root) => root.userData.bodyType)).size >= 5);
+  for (const root of group) {
+    const { bodyType, bodySeed, build, radius } = root.userData;
+    assert.deepEqual(build, bodyBuild(bodyType, bodySeed));
+    assert.equal(radius, bodyRadius(build));
+    for (const material of [
+      top(root).material,
+      top(root).customDepthMaterial,
+    ]) {
+      const shader = {
+        uniforms: {},
+        vertexShader: "#include <skinning_vertex>",
+        fragmentShader: "",
+      };
+      material.onBeforeCompile(shader);
+      assert.equal(shader.uniforms.proportions.value, build);
+      assert.match(shader.vertexShader, /bodyDelta\(position/);
+    }
+  }
+  const band = group[0].getObjectByName("Cube").geometry;
+  assert.equal(band, group[4].getObjectByName("Cube").geometry);
+  assert.ok(band.attributes.position.array.every(Number.isFinite));
+  assert.equal(
+    band.attributes.skinWeight.count,
+    band.attributes.position.count,
+  );
+  assert.ok(band.index.array.every((i) => i < band.attributes.position.count));
+});
+
+test("pedestrians leave extra passing room for a larger build", () => {
+  const clearance = (type) => {
+    const pair = [actor(-2, 1), actor(2, -1)];
+    for (const h of pair)
+      h.root.userData = { radius: bodyRadius(bodyBuild(type)) };
+    let closest = Infinity;
+    for (let i = 0; i < 240; i++) {
+      for (const h of pair) stepCommute(h, 1 / 60, far, pair, [], () => true);
+      const [a, b] = pair.map((h) => h.root.position);
+      closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
+    }
+    return closest;
+  };
+  assert.ok(clearance("heavy") > clearance("slim") + 0.1);
+});
 test("head-on commuters take separate passing lanes and rejoin the route", () => {
   const pair = [actor(-2, 1), actor(2, -1)];
   for (let i = 0; i < 360; i++) {

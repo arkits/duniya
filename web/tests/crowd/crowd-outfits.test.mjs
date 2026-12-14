@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   dress,
+  distinguish,
+  styleResident,
   stature,
   idlePose,
   PIECES,
@@ -36,9 +38,83 @@ test("police wear khaki with a cap and belt; children are short", () => {
   for (let i = 0; i < 50; i++) {
     assert.ok(stature(rnd, false, true) < 1.35);
     const h = stature(rnd, true, false);
-    assert.ok(h >= 1.5 && h <= 1.65);
+    assert.ok(h >= 1.44 && h <= 1.8);
   }
   assert.equal(idlePose(rnd, "photo"), 13);
+});
+
+test("children have clean faces, child outfits and no adult props", () => {
+  const rnd = lcg(232);
+  for (let i = 0; i < 200; i++) {
+    const args = { child: true, female: i % 2 === 0 };
+    const o = dress(rnd, args);
+    styleResident(o, rnd(), args);
+    assert.equal(o.hair, 0);
+    assert.ok(o.mask & PIECES.clean);
+    assert.ok(["tee", "kurta", "salwar", "western"].includes(o.kind));
+    assert.equal(
+      o.mask & (PIECES.phone | PIECES.uniform | PIECES.vest | PIECES.apron),
+      0,
+    );
+  }
+});
+
+test("adult height, builds and accessories vary independently", () => {
+  const rnd = lcg(135);
+  const heights = [],
+    weights = [],
+    shoulders = [];
+  let seen = 0;
+  for (let i = 0; i < 500; i++) {
+    const args = { child: false, female: i % 2 === 0, seated: i % 5 === 0 };
+    const o = dress(rnd, args);
+    const twin = { ...o },
+      seed = rnd();
+    const build = styleResident(o, seed, args);
+    assert.deepEqual(styleResident(twin, seed, args), build);
+    assert.deepEqual(twin, o);
+    seen |= o.mask;
+    heights.push(stature(rnd, args.female, false));
+    weights.push(build[0]);
+    shoulders.push(build[1]);
+    if (args.seated || o.mask & PIECES.shawl)
+      assert.equal(o.mask & (PIECES.pack | PIECES.sling), 0);
+    assert.ok(!(o.mask & PIECES.glasses && o.mask & PIECES.shades));
+    const hair = o.mask & (PIECES.curls | PIECES.part);
+    if (hair) {
+      assert.equal(o.mask & (PIECES.cap | PIECES.knit), 0);
+      assert.ok(hair === PIECES.curls || hair === PIECES.part);
+    }
+  }
+  const span = (a) => Math.max(...a) - Math.min(...a);
+  assert.ok(
+    span(heights) > 0.44 && span(weights) > 1.8 && span(shoulders) > 1.8,
+  );
+  for (const name of [
+    "vest",
+    "curls",
+    "part",
+    "knit",
+    "pack",
+    "sling",
+    "glasses",
+    "shades",
+    "flowers",
+    "earrings",
+  ])
+    assert.ok(seen & PIECES[name], name);
+});
+
+test("neighbours get distinct colours, keeping matching sari pieces together", () => {
+  const rnd = lcg(22);
+  for (let i = 0; i < 50; i++) {
+    const o = dress(rnd, { female: i % 2 === 0 });
+    const colour = () => (o.kind === "sari" ? o.drape : o.top);
+    const nearby = new Set([colour()]);
+    distinguish(o, nearby);
+    assert.ok(!nearby.has(colour()));
+    if (o.kind === "sari") assert.equal(o.bottom, o.drape);
+  }
 });
 
 test("each group of three officers draws a shuffled set of uniform textures", () => {

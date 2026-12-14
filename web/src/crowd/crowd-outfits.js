@@ -1,3 +1,5 @@
+import { bodyBuild, pickBodyType } from "./body-types.js";
+
 // Wardrobe rules for the crowd. Pure data and functions, no three.js, so the
 // same table can drive another engine. Colours are sRGB hex.
 //
@@ -7,7 +9,7 @@
 //   bottom  trousers, jeans, salwar or pyjama
 //   drape   sari, dupatta or cap colour
 //   mask    garment pieces and body bands (see PIECES)
-//   pattern 0 plain, 1 checks, 2 stripes, 3 small print, or police kit index
+//   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds
 //   sleeve  0 short sleeves (bare forearms), 1 full sleeves
 //   shoe    0 dark leather .. 1 light sandals
 //   skin    0 wheatish .. 1 deep brown
@@ -22,6 +24,21 @@ export const PIECES = {
   belt: 32, // dark belt at the waist
   pallu: 64, // sari pallu across the chest and bare midriff
   uniform: 128, // police shirt atlas, shoulder patch and cap trim
+  glasses: 256,
+  shades: 512,
+  earrings: 1024,
+  flowers: 2048,
+  pack: 4096,
+  sling: 8192,
+  knit: 16384,
+  vest: 32768,
+  clean: 65536,
+  tee: 131072,
+  apron: 262144,
+  walking: 524288, // transient flag for stride deformation
+  plait: 1048576,
+  curls: 2097152,
+  part: 4194304,
 };
 
 export const SARI = [
@@ -96,7 +113,7 @@ export function dress(
   }
   const r = rnd();
   if (female) {
-    if (r < (child ? 0.15 : 0.46)) {
+    if (!child && r < 0.46) {
       const drape = pick(rnd, SARI);
       return {
         ...base,
@@ -148,7 +165,7 @@ export function dress(
       shoe: 0.5 + rnd() * 0.5,
     };
   }
-  if (r < (child ? 0.6 : 0.36)) {
+  if (child || r < 0.36) {
     const cap = !child && rnd() < 0.22;
     return {
       ...base,
@@ -156,7 +173,7 @@ export function dress(
       top: pick(rnd, TEE),
       bottom: pick(rnd, rnd() < 0.7 ? JEANS : TROUSERS),
       drape: cap ? pick(rnd, TEE) : 0,
-      mask: cap ? P.cap : 0,
+      mask: P.tee | (cap ? P.cap : 0),
       pattern: rnd() < 0.2 ? 2 : 0,
       sleeve: 0,
     };
@@ -175,8 +192,76 @@ export function dress(
 
 /** Standing height in metres for an adult or child, before the scan's own height. */
 export function stature(rnd, female, child) {
-  if (child) return 1.0 + rnd() * 0.32;
-  return female ? 1.5 + rnd() * 0.15 : 1.6 + rnd() * 0.2;
+  if (child) return 1.02 + rnd() * 0.32;
+  return female ? 1.44 + rnd() * 0.36 : 1.54 + rnd() * 0.38;
+}
+
+// Reroll just the most visible cloth in a cluster. Never change another
+// person's appearance after they have been placed (or when two paths cross).
+export function distinguish(o, nearby) {
+  const palette = {
+    sari: SARI,
+    salwar: KAMEEZ,
+    western: TEE,
+    tee: TEE,
+    shirt: SHIRT,
+    kurta: KURTA,
+  }[o.kind];
+  if (!palette) return;
+  const sari = o.kind === "sari";
+  const base = sari ? o.drape : o.top;
+  if (!nearby.has(base)) return;
+  const start = palette.indexOf(base);
+  for (let i = 1; i <= palette.length; i++) {
+    const colour = palette[(i + start) % palette.length];
+    if (nearby.has(colour)) continue;
+    if (!sari || o.top === base) o.top = colour;
+    if (sari) o.bottom = o.drape = colour;
+    return;
+  }
+}
+
+// Use an independent stream for styling. Adding a new accessory must not
+// move the other people on the street or restart their behaviour sequences.
+export function styleResident(o, seed, { child, female, role, seated }) {
+  let state = Math.floor(seed * 4294967296);
+  const roll = () =>
+    (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const P = PIECES;
+  o.bodyType = pickBodyType(roll());
+  o.bodySeed = roll();
+  const build = bodyBuild(o.bodyType, o.bodySeed, child);
+  if (role === "police") return build;
+  if (child || roll() < 0.42) o.mask |= P.clean;
+  if (o.kind === "western" && !o.sleeve) o.mask |= P.tee;
+  if (o.mask & P.tee) o.pattern = roll() < 0.56 ? 4 : 0;
+  if (o.mask & (P.long | P.short)) {
+    if (roll() < 0.34) o.pattern = 5;
+  } else if (o.kind === "shirt" && roll() < 0.34) {
+    o.mask |= P.vest;
+    o.drape = pick(roll, [0x32434f, 0x79392f, 0x426055, 0x604b41, 0x242942]);
+  }
+  if (female && !child && roll() < 0.64) o.mask |= P.earrings;
+  if (female && !child && roll() < 0.27) o.mask |= P.flowers;
+  if (female && !(o.mask & P.flowers) && roll() < (child ? 0.63 : 0.35))
+    o.mask |= P.plait;
+  if (!(o.mask & P.cap) && !female && roll() < 0.14) o.mask |= P.knit;
+  if (!(o.mask & (P.cap | P.knit))) {
+    const style = (seed * 47) % 1;
+    if (style < 0.33) o.mask |= P.curls;
+    else if (style < 0.66) o.mask |= P.part;
+  }
+  if (roll() < (o.hair ? 0.61 : 0.19)) o.mask |= P.glasses;
+  else if (!child && roll() < 0.15) o.mask |= P.shades;
+  if (role === "vendor") o.mask |= P.apron;
+  else if (!seated && role !== "seller" && !(o.mask & P.shawl)) {
+    const bag = roll();
+    if (bag < (child ? 0.65 : 0.19)) {
+      o.mask &= ~P.plait;
+      o.mask |= P.pack;
+    } else if (!child && bag < 0.38) o.mask |= P.sling;
+  }
+  return build;
 }
 
 /** Idle pose for someone standing still: 0-2 talking, 13 photographing, 14 phone. */

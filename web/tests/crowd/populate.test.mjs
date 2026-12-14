@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
 import { createFall } from "../../src/crowd/fall.js";
+import { PIECES } from "../../src/crowd/crowd-outfits.js";
+import {
+  BODY_TYPES,
+  bodyBuild,
+  bodyRadius,
+} from "../../src/crowd/body-types.js";
 import {
   loadCrowd,
   policeModel,
@@ -20,6 +26,75 @@ globalThis.fetch = async (url) => {
   };
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
+
+test("reading phones face up toward the reader and camera phones span both hands", async () => {
+  for (const id of ["a46bc9", "acf520"]) {
+    const { frames, garments } = await loadCrowd(id);
+    for (const pose of [POSE.phone, POSE.photo]) {
+      const { gAttr, position } = garments[pose].attributes;
+      const box = new T.Box3(),
+        front = new T.Vector3(),
+        back = new T.Vector3();
+      for (let i = 0; i < position.count; i++) {
+        if (gAttr.getX(i) !== 4) continue;
+        const p = new T.Vector3().fromBufferAttribute(position, i);
+        box.expandByPoint(p);
+        if (gAttr.getY(i) === 1) front.add(p);
+        if (gAttr.getY(i) === 0.5) back.add(p);
+      }
+      const normal = front.sub(back).normalize();
+      const size = box.getSize(new T.Vector3());
+      assert.ok(normal.z < -0.5);
+      if (pose === POSE.phone) assert.ok(normal.y > 0.7 && size.y > size.x);
+      else assert.ok(size.x > size.y * 1.9);
+      const rest = frames[0].attributes.position,
+        posed = frames[pose].attributes.position;
+      for (const side of pose === POSE.photo ? [-1, 1] : [-1]) {
+        let near = 0;
+        for (let i = 0; i < rest.count; i++) {
+          if (rest.getX(i) * side < 0.16 || rest.getY(i) > 1) continue;
+          const point = new T.Vector3().fromBufferAttribute(posed, i);
+          if (box.distanceToPoint(point) < 0.022) near++;
+        }
+        assert.ok(
+          near > 20,
+          `${id} pose ${pose} has ${near} vertices near the case`,
+        );
+      }
+    }
+  }
+});
+
+test("sari runs from waist to shoulder with a level walking hem, and props share the morph topology", async () => {
+  const { garments } = await loadCrowd("acf520");
+  for (const [key, g] of garments.entries()) {
+    const { position, gAttr } = g.attributes;
+    assert.ok(position.array.every(Number.isFinite));
+    assert.ok(g.index.array.every((i) => i < position.count));
+    for (const target of g.morphAttributes.position ?? [])
+      assert.equal(target.count, position.count);
+    const front = new T.Box3();
+    for (const i of g.index.array) {
+      const piece = gAttr.getX(i);
+      if (piece === 2 && position.getZ(i) > 0.04)
+        front.expandByPoint(new T.Vector3().fromBufferAttribute(position, i));
+      if (
+        key >= POSE.walk &&
+        key < POSE.ride &&
+        piece === 0 &&
+        gAttr.getY(i) === 1
+      )
+        assert.ok(position.getY(i) > 0.05 && position.getY(i) < 0.14);
+    }
+    if (key === 0)
+      assert.ok(
+        front.min.y < 1.06 &&
+          front.max.y > 1.43 &&
+          front.min.x < -0.12 &&
+          front.max.x > 0.15,
+      );
+  }
+});
 
 test("the police carry pose preserves the chest, trousers, free hand and civilian scan", async () => {
   const scan = await loadCrowd("a46bc9");
@@ -208,6 +283,53 @@ test("traffic helmets stay fitted in a turn and are batched only for visible bik
   assert.equal(visor.count, 0);
 });
 
+test("live build changes preserve identity, age, stride and independent pose data", async () => {
+  const { update } = await world();
+  const types = new Set(update.agents.map((a) => a.bodyType));
+  assert.deepEqual(types, new Set(BODY_TYPES));
+  for (const a of update.agents) {
+    assert.deepEqual(a.build, bodyBuild(a.bodyType, a.bodySeed, a.extra[0]));
+    assert.equal(a.radius, bodyRadius(a.build, a.extra[0]));
+  }
+  const adult = update.agents.find((a) => !a.extra[0]);
+  const child = update.agents.find((a) => a.extra[0]);
+  const identity = (a) => [
+    a.portraitId,
+    a.kind,
+    a.clothColour,
+    a.height,
+    a.strideScale,
+  ];
+  const before = identity(adult);
+  const tick = (dt) =>
+    update(
+      dt,
+      new T.Vector3(adult.x, 0, adult.z),
+      new T.Vector3(adult.x, 2, adult.z + 4),
+    );
+  update.setBodyType(adult, "slim", 0);
+  const slim = adult.build.slice();
+  const startRadius = adult.radius;
+  update.setBodyType(adult, "heavy", 1);
+  for (let i = 0; i < 16; i++) tick(1 / 32);
+  const heavy = bodyBuild("heavy", adult.bodySeed);
+  assert.deepEqual(
+    adult.build,
+    slim.map((x, i) => (x + heavy[i]) / 2),
+  );
+  assert.ok(adult.radius > startRadius && adult.radius < bodyRadius(heavy));
+  const midway = adult.build.slice();
+  update.setBodyType(adult, "athletic", 0.5);
+  assert.deepEqual(adult.build, midway);
+  update.setBodyType(child, "heavy", 0);
+  for (let i = 0; i < 32; i++) tick(1 / 32);
+  assert.deepEqual(adult.build, bodyBuild("athletic", adult.bodySeed));
+  assert.deepEqual(identity(adult), before);
+  assert.deepEqual(child.build, bodyBuild("heavy", child.bodySeed, true));
+  assert.ok(child.build[0] < 0.5 && child.radius < 0.26);
+  assert.throws(() => update.setBodyType(adult, "invalid"), RangeError);
+});
+
 test("populate exposes live agents and an impact hook on the update function", async () => {
   const { scene, update } = await world();
   assert.equal(typeof update, "function");
@@ -217,6 +339,37 @@ test("populate exposes live agents and an impact hook on the update function", a
     for (const k of ["x", "y", "z", "yaw", "radius", "height"])
       assert.ok(Number.isFinite(a[k]), k);
   const roles = new Set(update.agents.map((a) => a.role));
+  const children = update.agents.filter((a) => a.extra[0]);
+  const identities = update.agents.map((a) => a.portraitId);
+  // In this fixture, families, conversation circles and adjacent shop
+  // visitors all fit within the available set of faces.
+  for (const [index, a] of update.agents.entries()) {
+    for (let i = 0; i < index; i++) {
+      const b = update.agents[i];
+      if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 >= 4) continue;
+      if (!a.portraitId && (a.model === 1) !== (b.model === 1)) continue;
+      assert.notEqual(
+        a.portraitId,
+        b.portraitId,
+        `neighbours ${index} and ${i}`,
+      );
+    }
+  }
+  for (let id = 9; id <= 24; id++)
+    assert.ok(identities.includes(id), `Mumbai portrait ${id}`);
+  assert.ok(
+    identities.filter((id) => id >= 9).length > identities.length * 0.7,
+  );
+  assert.ok(children.length > 0);
+  for (const a of children) {
+    assert.ok(a.portraitId >= 21 && a.portraitId <= 24);
+    assert.ok(a.look3.c[0] & PIECES.clean);
+    assert.equal(a.canPhone, false);
+  }
+  for (const a of update.agents) {
+    if (a.role === "vendor") assert.ok(a.look3.c[0] & PIECES.apron);
+    if (a.kind === "sari") assert.equal(a.strideScale, 0.74);
+  }
   for (const r of [
     "vendor",
     "seller",
@@ -255,6 +408,10 @@ test("populate exposes live agents and an impact hook on the update function", a
   );
   const start = walkers.map((a) => [a.x, a.z]);
   for (let i = 0; i < 120; i++) update(1 / 60, pos, cam);
+  assert.deepEqual(
+    update.agents.map((a) => a.portraitId),
+    identities,
+  );
   const moved = walkers.filter(
     (a, i) => Math.hypot(a.x - start[i][0], a.z - start[i][1]) > 1,
   ).length;
@@ -270,6 +427,13 @@ test("populate exposes live agents and an impact hook on the update function", a
       m.geometry.morphAttributes.position.length === 7,
   );
   assert.ok(walk, "walking batch drawn");
+  assert.ok(
+    new Set(
+      Array.from({ length: walk.count }, (_, i) =>
+        walk.geometry.attributes.oPose.getX(i),
+      ),
+    ).size > 1,
+  );
   const mtx = new T.Matrix4(),
     p = new T.Vector3();
   walk.getMatrixAt(0, mtx);
@@ -297,6 +461,7 @@ test("populate exposes live agents and an impact hook on the update function", a
   const clothes = scene.getObjectByName("Fallen clothing");
   assert.equal(body.instanceMatrix, clothes.instanceMatrix);
   assert.equal(body.geometry.attributes.oStyle.getX(0) & 16, 0);
+  assert.equal(body.geometry.attributes.oPose.getX(0), v.portraitId);
   const startFall = body.geometry.attributes.position.array.slice();
   for (let i = 0; i < 40; i++) update(1 / 60, pos, cam);
   assert.notDeepEqual(body.geometry.attributes.position.array, startFall);
