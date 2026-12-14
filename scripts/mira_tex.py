@@ -104,9 +104,9 @@ def jacket(P, N, part, luv, ao, pt, open_fn):
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     mott = fbm(P, 7, 4, 1)
     fine = fbm(P, 55, 3, 2)
-    base = lin((80, 34, 32))
-    worn = lin((116, 78, 68))
-    dark = lin((48, 18, 18))
+    base = lin((76, 40, 36))   # oxblood, sun-faded towards brown
+    worn = lin((122, 94, 84))
+    dark = lin((40, 20, 19))
     col = base * (0.85 + 0.3 * mott[:, None]) * (0.93 + 0.14 * fine[:, None])
     # distressing: convex edges, seams and patchy rub marks go lighter and drier
     rub = ss(0.56, 0.68, fbm(P, 11, 4, 3)) * 0.45
@@ -127,9 +127,9 @@ def jacket(P, N, part, luv, ao, pt, open_fn):
     wr = fbm(P, (24, 24, 50), 3, 10)
     sleeve_folds = sleeve * np.sin(np.abs(x) * 210 + 9 * fbm(P, 12, 2, 11)) * (0.6 + 0.4 * ss(0.35, 0.5, np.abs(x)))
     h = grain * 0.22 + wr * 0.6 + sleeve_folds * 0.3 - crease * 0.25
-    rough = 0.62 + 0.18 * wear + 0.06 * fine
+    rough = 0.5 + 0.22 * wear + 0.08 * fine
     # yoke and hem-band seams with top-stitching
-    for zz in (1.366, 0.958):
+    for zz in (1.366, 0.905):
         dd = np.abs(z - zz)
         groove = 1 - ss(0.0, 0.0018, dd)
         h -= groove * 0.9
@@ -204,7 +204,7 @@ def fabric(P, N, part, luv, ao, pt, legs):
         Pm, Nm = P[m], N[m]
         xm, ym, zm = Pm[:, 0], Pm[:, 1], Pm[:, 2]
         twill = np.sin((zm * 1.0 + (xm + ym) * 0.55) * 2 * np.pi * 520) * 0.5 + 0.5
-        c = lin((64, 64, 62)) * (0.82 + 0.3 * mott[m][:, None]) * (0.93 + 0.12 * twill[:, None])
+        c = lin((54, 55, 54)) * (0.82 + 0.3 * mott[m][:, None]) * (0.93 + 0.12 * twill[:, None])
         h = twill * 0.22 + fbm(Pm, (30, 30, 12), 3, 24) * 0.8
         # leg-relative coordinates
         sx = np.where(xm > 0, 1, -1)
@@ -261,8 +261,9 @@ def fabric(P, N, part, luv, ao, pt, legs):
         grid = ((np.mod(Pm[:, 0] * 180 + Pm[:, 2] * 40, 1) < 0.1) | (np.mod(Pm[:, 2] * 180 - Pm[:, 1] * 40, 1) < 0.1)).astype(np.float32)
         c = lin((80, 80, 70)) * (0.8 + 0.3 * mott[m][:, None]) * (1 - 0.08 * grid[:, None])
         c = mix(c, lin((30, 31, 26)), crease[m] * 0.7)
-        zip_ = np.abs(v - 0.62) < 0.018
-        teeth = zip_ & (np.mod(u * 260, 1) < 0.55)
+        # zip along the top-front edge of the bag (the sphere's u runs around the bag, v along it)
+        zip_ = (np.abs(u - 0.125) < 0.011) & (v > 0.12) & (v < 0.88)
+        teeth = zip_ & (np.mod(v * 190, 1) < 0.55)
         c = np.where(zip_[:, None], lin((28, 28, 26)), c)
         c = np.where(teeth[:, None], lin((70, 70, 66)), c)
         h = grid * 0.3 + fbm(Pm, 25, 3, 27) * 0.9 - zip_ * 0.4
