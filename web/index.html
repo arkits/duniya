@@ -502,6 +502,53 @@
         color: #ffdb8e;
         white-space: nowrap;
       }
+      /* Wanted stars under the wallet; they pulse while a van can see you. */
+      #wanted {
+        position: absolute;
+        top: calc(5.2% + 2.6em);
+        right: 2.6%;
+        font: 700 clamp(18px, 1.6vw, 30px) / 1 var(--ui-font);
+        letter-spacing: 0.12em;
+        color: #f2c14e;
+        text-shadow: 0 1px 3px #000;
+      }
+      #wanted:empty {
+        display: none;
+      }
+      #wanted.seen {
+        animation: wanted-flash 0.5s steps(1) infinite;
+      }
+      @keyframes wanted-flash {
+        50% {
+          color: #fff;
+        }
+      }
+      /* Busted / escaped banner across the middle of the screen. */
+      #alert {
+        position: absolute;
+        top: 34%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        padding: 0.3em 1.2em;
+        font: 700 clamp(30px, 3.6vw, 64px) / 1.1 var(--ui-font);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        white-space: nowrap;
+        text-shadow: 0 2px 8px #000;
+        background: linear-gradient(90deg, transparent, #0e0d0cc8 20%, #0e0d0cc8 80%, transparent);
+        opacity: 0;
+        transition: opacity 0.35s;
+        pointer-events: none;
+      }
+      #alert.on {
+        opacity: 1;
+      }
+      #alert.busted {
+        color: #ff5a4a;
+      }
+      #alert.escaped {
+        color: #9fe08a;
+      }
       /* Context prompt chip: key glyph + action on a rounded dark chip,
          pinned above the vehicle it acts on (main.js sets the transform). */
       #enter {
@@ -643,6 +690,8 @@
       </div>
       <div id="objective">Find a taxi</div>
       <div id="wallet"><span id="fps"></span><span id="cash"></span></div>
+      <div id="wanted" aria-label="Wanted level"></div>
+      <div id="alert" role="status" aria-live="polite"></div>
       <div id="enter"></div>
       <div id="keys"></div>
       <div id="speed"></div>

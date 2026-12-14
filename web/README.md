@@ -43,6 +43,8 @@ Pedestrians take short steps around an approaching runner. Fast vehicles trigger
 
 Walk up to a car, van, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.js`.
 
+Every theft adds a wanted star, up to three, and sends two to four patrol vans after you. They follow the Fort street grid and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.js`.
+
 ## Taking a fare
 
 Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jpg) and stop in the marker until the passenger boards. Follow the teal route to the destination and stop again to collect the fare. Smooth driving helps preserve your tip. Getting out, fast travel or resetting cancels an unfinished ride. Earnings last for the session.

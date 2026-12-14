@@ -2,6 +2,7 @@
 // Police patrol vans with a red/blue light bar that flashes.
 //
 //   const livery = dressBridgeVehicle(root, index)   // null when unchanged
+//   const livery = dressPatrol(root)                 // always, for an Omni
 //   livery.update(time)
 import * as T from "three";
 
@@ -31,9 +32,16 @@ const red = new T.MeshStandardMaterial({
 
 export function dressBridgeVehicle(root) {
   if (!root?.isObject3D || root.userData.height !== OMNI_HEIGHT) return null;
-  const shell = root.getObjectByName("Omni")?.geometry;
-  if (!shell) return null;
+  if (!root.getObjectByName("Omni")?.geometry) return null;
   if (!isPatrol(omnis++)) return null;
+  return dressPatrol(root);
+}
+
+/** Dress any Omni van as a patrol van (the pursuit fleet uses this). */
+export function dressPatrol(root) {
+  const shell = root?.getObjectByName?.("Omni")?.geometry;
+  if (!shell) return null;
+  root.userData.police = true;
   root.traverse((o) => {
     if (!o.isMesh || o.material?.name !== "OmniPaint") return;
     const paint = o.material;

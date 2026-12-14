@@ -5,6 +5,7 @@
 // bridge-traffic.js entries ({ root, v, live, knocked, wreck }).
 //
 //   pickJack(movers, pos, reach)     nearest entry the player can take, or null
+//                                    (never a pursuing police van: entry.police)
 //   doorSpot(root, clear)            where the driver gets out, or null
 //   createFugitive(x, z, from)       driver state; stepFugitive moves it
 //
@@ -23,7 +24,7 @@ export function pickJack(movers, pos, reach = JACK_REACH) {
   let best = null,
     bestD = reach * reach;
   for (const t of movers) {
-    if (!t || t.live === false || t.knocked || t.wreck) continue;
+    if (!t || t.live === false || t.knocked || t.wreck || t.police) continue;
     const root = t.root;
     if (!root || root.visible === false) continue;
     if (Math.abs(t.v ?? 0) > JACK_SPEED) continue;

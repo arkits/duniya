@@ -33,6 +33,18 @@ import {
   createFugitive,
   stepFugitive,
 } from "./gameplay/carjack.js";
+import {
+  createWanted,
+  createPursuit,
+  pickSpawn,
+  COPS_FOR,
+  MAX_STARS,
+  BUST_RANGE,
+  SEEN,
+  LOSE_TIME,
+  FINE,
+} from "./gameplay/police.js";
+import { dressPatrol } from "./vehicles/bridge-livery.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { parkedBikes, BIKE_KERB } from "./world/street-layout.js";
@@ -560,6 +572,7 @@ const {
   update: updateTraffic,
   reset: resetTraffic,
   takeover: takeoverTraffic,
+  lanes: trafficLanes,
 } = createTraffic(throughVehicle, {
   avenues: roads,
   greenLight,
@@ -579,6 +592,30 @@ const bridge = sites.sealink
   : { traffic: [], update() {}, takeover() {} };
 // Everything that drives itself: city grid traffic plus sea link traffic.
 const movers = traffic.concat(bridge.traffic);
+// Police vans that hunt the player after a carjacking (gameplay/police.js).
+// They join the movers so the contact solver, collisions, the camera and
+// the crowd treat them like any other moving vehicle.
+const cops = Array.from({ length: COPS_FOR[MAX_STARS] }, () => {
+  const root = vehicle(0, 0, 0, false, omni);
+  return {
+    root,
+    livery: dressPatrol(root),
+    police: true,
+    live: false,
+    v: 0,
+    half: root.userData.half,
+  };
+});
+movers.push(...cops);
+// Road points the vans can appear at, every 8 m along the city's lanes.
+const copSpawns = [];
+for (const seg of trafficLanes)
+  for (let s = 6; s < seg.len - 6; s += 8) {
+    const q = seg.curve.at(s, {});
+    copSpawns.push({ x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz) });
+  }
+const wanted = createWanted();
+let copNear = Infinity;
 const fares = createFares(scene);
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(gateway.blocks ?? []),
@@ -599,6 +636,8 @@ const roadClear = makeRoadClear({
   traffic: movers,
   canMove: (q, r) => coast.clear(q, r, true),
 });
+const pursuit = createPursuit(cops, { drive, roadClear, settle });
+for (const c of cops) hideCop(c);
 let yaw = 0.518,
   pitch = 0.099,
   active = null,
@@ -668,6 +707,7 @@ function carjack(entry) {
     entry,
   );
   stolen.userData.stolen = true;
+  wanted.raise();
   stolen.visible = true;
   delete stolen.userData.physics;
   cars.push(stolen);
@@ -745,6 +785,89 @@ function stepFugitives(dt, pos) {
     ? physics.people.concat(fugitivePeople)
     : physics.people;
 }
+function hideCop(c) {
+  c.live = false;
+  c.knocked = c.rejoin = false;
+  c.v = c.speed = 0;
+  delete c.root.userData.physics;
+  c.root.visible = false;
+  c.root.position.set(0, -1000, 0);
+}
+const copView = { x: 0, z: 0 };
+function spawnCop(c, pos) {
+  copView.x = -Math.sin(yaw);
+  copView.z = -Math.cos(yaw);
+  const at = pickSpawn(
+    copSpawns,
+    pos,
+    copView,
+    (x, z) =>
+      !cars.some(
+        (o) => (o.position.x - x) ** 2 + (o.position.z - z) ** 2 < 49,
+      ) &&
+      !movers.some(
+        (t) =>
+          t.live !== false &&
+          (t.root.position.x - x) ** 2 + (t.root.position.z - z) ** 2 < 49,
+      ),
+    SEEN - 25,
+    SEEN + 45,
+  );
+  if (!at) return;
+  repair(c.root);
+  delete c.root.userData.physics;
+  c.root.position.set(at.x, 0.015, at.z);
+  c.root.rotation.set(0, at.yaw, 0);
+  settle(c.root);
+  Object.assign(c, { live: true, v: 0, speed: 0, stuck: 0, back: 0 });
+  c.root.visible = true;
+}
+function clearWanted() {
+  wanted.clear();
+  for (const c of cops) hideCop(c);
+}
+// Spawn, drive and judge the chase; returns what happened this frame.
+function policeStep(dt, pos, now) {
+  if (currentArena && wanted.level) clearWanted();
+  if (!wanted.level) {
+    copNear = Infinity;
+    return null;
+  }
+  let live = 0;
+  for (const c of cops) {
+    if (!c.live) continue;
+    // Left far behind: bring it round again closer in.
+    if (c.root.position.distanceToSquared(pos) > 260 ** 2) hideCop(c);
+    else live++;
+  }
+  const spare = cops.find((c) => !c.live);
+  if (live < COPS_FOR[wanted.level] && spare) spawnCop(spare, pos);
+  pursuit.update(dt, pos);
+  copNear = Infinity;
+  let close = false;
+  for (const c of cops) {
+    if (!c.live) continue;
+    c.livery?.update(now);
+    const d = Math.hypot(c.root.position.x - pos.x, c.root.position.z - pos.z);
+    copNear = Math.min(copNear, d);
+    if (d < BUST_RANGE && c.v < 3) close = true;
+  }
+  const event = wanted.update(dt, {
+    near: copNear,
+    close,
+    still: active ? Math.abs(speed) < 1.5 : true,
+    onFoot: !active,
+  });
+  if (event) for (const c of cops) hideCop(c);
+  return event;
+}
+let alertTimer = 0;
+function alertBanner(text, kind) {
+  const el = $("alert");
+  el.textContent = text;
+  el.className = "on " + kind;
+  alertTimer = 3.2;
+}
 // Follow ramps and the bridge deck: height from the waterfront, pitch from the slope.
 function settle(car) {
   const { x, z } = car.position;
@@ -810,6 +933,7 @@ function teleport(code) {
         ? bikeStart
         : sites[place.key]?.spawn;
   if (!s) return;
+  clearWanted();
   dismount();
   fares.reset();
   lookTime = 0;
@@ -874,34 +998,34 @@ onkeydown = (e) => {
     // Let an immediate F keypress request a fare before the next animation frame.
     fares.update(0, forHire(), speed);
   }
-  if (e.code === "KeyR" || e.code === "Digit1") {
-    lookTime = 0;
-    fares.reset();
-    const current = active?.position ?? p;
-    if (
-      Math.hypot(current.x - 76.74, current.z - 31) > 65 ||
-      e.code === "Digit1"
-    )
-      resetTraffic();
-    dismount();
-    active = null;
-    player.root.visible = true;
-
-    physics.reset();
-    p.set(76.74, 0, 31);
-    resetMotion();
-    chase.reset();
-    player.root.rotation.y = pi + 0.36;
-    nearest = cars[0];
-    for (const car of cars) repair(car);
-    delete cars[0].userData.physics;
-    cars[0].position.set(78.55, 0.015, 27.32);
-    cars[0].rotation.set(0, 0, 0);
-    speed = 0;
-    yaw = 0.518;
-    pitch = 0.099;
-  }
+  if (e.code === "KeyR" || e.code === "Digit1") restart(e.code === "Digit1");
 };
+// Back to the starting taxi in Fort (R, 1, or after being busted).
+function restart(full) {
+  clearWanted();
+  lookTime = 0;
+  fares.reset();
+  const current = active?.position ?? p;
+  if (Math.hypot(current.x - 76.74, current.z - 31) > 65 || full)
+    resetTraffic();
+  dismount();
+  active = null;
+  player.root.visible = true;
+
+  physics.reset();
+  p.set(76.74, 0, 31);
+  resetMotion();
+  chase.reset();
+  player.root.rotation.y = pi + 0.36;
+  nearest = cars[0];
+  for (const car of cars) repair(car);
+  delete cars[0].userData.physics;
+  cars[0].position.set(78.55, 0.015, 27.32);
+  cars[0].rotation.set(0, 0, 0);
+  speed = 0;
+  yaw = 0.518;
+  pitch = 0.099;
+}
 onkeyup = (e) => keys.delete(e.code);
 onblur = () => {
   keys.clear();
@@ -1031,6 +1155,13 @@ function hud(pos) {
       sealink: "Cross the Sea Link to Bandra",
     }[locationAt(pos.x, pos.z)] ??
     currentArena?.instance.objective ??
+    (wanted.level
+      ? copNear < SEEN || wanted.lost < 0
+        ? "Lose the police"
+        : "Stay out of sight · " +
+          Math.max(1, Math.ceil(LOSE_TIME[wanted.level] - wanted.lost)) +
+          "s"
+      : null) ??
     (active?.userData.bike
       ? "Ride through " + streetLabel
       : (nearest ? "Enter the vehicle" : "Find a vehicle") +
@@ -1038,6 +1169,11 @@ function hud(pos) {
         streetLabel);
   if ($("objective").textContent !== objective)
     $("objective").textContent = objective;
+  const stars = wanted.level
+    ? "★".repeat(wanted.level) + "☆".repeat(MAX_STARS - wanted.level)
+    : "";
+  if ($("wanted").textContent !== stars) $("wanted").textContent = stars;
+  $("wanted").classList.toggle("seen", copNear < SEEN);
   const prompt =
     !active && nearest && !jump.airborne
       ? "<kbd>E</kbd> " +
@@ -1115,6 +1251,13 @@ function hud(pos) {
       c.fillStyle = "#ffcb50";
       c.beginPath();
       c.arc(car.position.x, car.position.z, 3.1, 0, pi * 2);
+      c.fill();
+    }
+  for (const cop of cops)
+    if (cop.live) {
+      c.fillStyle = performance.now() % 500 < 250 ? "#ff3b30" : "#2f6bff";
+      c.beginPath();
+      c.arc(cop.root.position.x, cop.root.position.z, 4.2, 0, pi * 2);
       c.fill();
     }
   fares.drawMap(c);
@@ -1242,8 +1385,28 @@ function frame(now) {
   else sun.userData.lightAt(pos, sites.chowpatty);
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
-  updateTraffic(dt, pos, cars, active, stepFugitives(dt, pos));
+  updateTraffic(
+    dt,
+    pos,
+    // Traffic pulls over for the police vans rather than driving through them.
+    wanted.level
+      ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
+      : cars,
+    active,
+    stepFugitives(dt, pos),
+  );
   bridge.update(dt, pos, active);
+  const pursuitEvent = policeStep(dt, pos, now / 1000);
+  if (pursuitEvent === "busted") {
+    const fine = fares.charge(FINE);
+    restart(false);
+    alertBanner(
+      "Busted" + (fine ? " · ₹" + fine.toLocaleString("en-IN") + " fine" : ""),
+      "busted",
+    );
+  } else if (pursuitEvent === "escaped")
+    alertBanner("Lost the police", "escaped");
+  if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
   speed = physics.step(dt, {
     active,
     speed,

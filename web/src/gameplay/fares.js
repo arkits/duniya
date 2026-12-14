@@ -620,6 +620,12 @@ export function createFares(scene, options = {}) {
       }
       ctx.restore();
     },
+    // Take up to `amount` from the session's earnings (a police fine).
+    charge(amount) {
+      const taken = Math.min(earned, Math.max(0, amount));
+      earned -= taken;
+      return taken;
+    },
     // Extras for integration and tests.
     request,
     cancel: () => cancel(),
