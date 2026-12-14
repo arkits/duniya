@@ -73,7 +73,10 @@ uniform float evening;
 uniform sampler2D afterglow;
 uniform vec3 SUN;
 vec3 twilight(vec3 d){
-  vec2 uv=vec2(.5+atan(d.x,-d.z)*.43,clamp(d.y*1.65+.025,.005,.995));
+  // The dusk photo isn't panoramic. Sweep it once per hemisphere using
+  // the continuous east-west component, with a soft turn at either end.
+  float u=.5+asin(.99*d.x)/3.14159265;
+  vec2 uv=vec2(u,clamp(d.y*1.65+.025,.005,.995));
   return texture2D(afterglow,uv).rgb*vec3(.72,.77,.88);
 }
 vec3 skyBase(vec3 d){
@@ -286,7 +289,7 @@ export function setupAtmosphere(
   sun.position.set(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z);
 
   dusk.colorSpace = T.SRGBColorSpace;
-  dusk.wrapS = T.MirroredRepeatWrapping;
+  dusk.wrapS = T.ClampToEdgeWrapping;
   const direction = new T.Vector3(...SUN_DIR);
   const evening = { value: 0 };
   for (const m of [skyMat, seaMat])
