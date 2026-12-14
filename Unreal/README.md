@@ -40,6 +40,8 @@ The ground materials incorporate two CC0 scans from Poly Haven, [Worn Asphalt by
 
 ## Building the map
 
+> **Known issue:** the map exporter currently fails on `main` with "Unexpected Mumbai crowd pose set". The Three.js crowd in `crowd.js` moved to a new 15-frame pose layout with outfits and morph targets. `export-mumbai.mjs`, `prepare-residents.mjs` and `import_residents.py` still expect the old layout of ten pose batches, and the resident assets must be re-imported after they are updated. Until then, a clean checkout cannot rebuild `Content/MumbaiData`. An existing local cache still works.
+
 Use Node 22, Unreal 5.9, Visual Studio C++ Build Tools with a Windows SDK, and the .NET Framework 4.8 SDK. Set `UE_ROOT` to the UE_5.9 installation directory if the launcher has not registered it.
 
 The launcher rebuilds a missing or older-format local map cache from the original JavaScript generators and public assets. After editing those sources, regenerate it from the repository root.
