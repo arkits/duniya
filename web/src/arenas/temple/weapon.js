@@ -100,23 +100,24 @@ export function createAxe(maps) {
 
 // Record the two ends of the cutting edge in player space. Replaying the
 // previous 110 ms gives each of the three swings its own swept arc.
-function slashTrail(axe) {
+function slashTrail(weapon, { base, tip, tint }) {
   const g = new T.PlaneGeometry(1, 1, 1, 12);
   const positions = g.attributes.position.setUsage(T.DynamicDrawUsage);
   const trail = new T.Mesh(
     g,
     new T.ShaderMaterial({
+      uniforms: { tint: { value: tint } },
       side: T.DoubleSide,
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
       vertexShader: `varying vec2 v;
       void main(){v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 v;
+      fragmentShader: `varying vec2 v; uniform vec3 tint;
       void main(){
         float fade=pow(clamp(v.y,0.,1.),2.);
         float rim=exp(-abs(v.x-.95)*90.);
-        gl_FragColor=vec4(vec3(2.2,.48,.07)*fade*(rim+.27*max(0.,sin(v.x*3.14159))),1.);
+        gl_FragColor=vec4(tint*fade*(rim+.27*max(0.,sin(v.x*3.14159))),1.);
       }`,
     }),
   );
@@ -124,7 +125,7 @@ function slashTrail(axe) {
   trail.visible = false;
   const p = new V();
   function sample(v, i) {
-    trail.parent.worldToLocal(axe.localToWorld(v));
+    trail.parent.worldToLocal(weapon.localToWorld(v));
     positions.setXYZ(i, v.x, v.y, v.z);
   }
   function update(dt, swing) {
@@ -144,16 +145,26 @@ function slashTrail(axe) {
           from - lo,
         );
     }
-    sample(p.set(0.121, 0.268, 0), 0);
-    sample(p.set(0.26, 0.604, 0), 1);
+    sample(p.copy(base), 0);
+    sample(p.copy(tip), 1);
     if (!wasVisible) for (let i = 6; i < a.length; i++) a[i] = a[i % 6];
     positions.needsUpdate = true;
   }
   return { trail, update };
 }
 
-export function createWielder({ axe, edge }) {
-  const slash = slashTrail(axe);
+export function createWielder({
+  axe,
+  weapon = axe,
+  edge,
+  trail = {
+    base: new V(0.121, 0.268, 0),
+    tip: new V(0.26, 0.604, 0),
+    tint: new T.Color(2.2, 0.48, 0.07),
+  },
+  gripAngle = 0.58,
+}) {
+  const slash = slashTrail(weapon, trail);
   let owner,
     arm,
     fore,
@@ -178,14 +189,14 @@ export function createWielder({ axe, edge }) {
         b,
         b.quaternion.clone(),
       ]);
-      hand.add(axe);
+      hand.add(weapon);
       owner.add(slash.trail);
-      axe.scale.setScalar(1 / hand.getWorldScale(new V()).x);
+      weapon.scale.setScalar(1 / hand.getWorldScale(new V()).x);
     },
     detach() {
       for (const [bone, q] of rest) bone.quaternion.copy(q);
       rest = [];
-      axe.removeFromParent();
+      weapon.removeFromParent();
       slash.trail.removeFromParent();
       slash.trail.visible = false;
       owner = null;
@@ -221,7 +232,7 @@ export function createWielder({ axe, edge }) {
             new T.Euler(
               0.475 - 0.91 * wind + 1.27 * cut,
               Math.PI - 0.36,
-              0.58 + dir * (0.39 * wind - 0.97 * cut),
+              gripAngle + dir * (0.39 * wind - 0.97 * cut),
               "ZXY",
             ),
           ),
@@ -259,8 +270,10 @@ export function createWielder({ axe, edge }) {
         );
       }
       const knuckles = at(fingers[1][0]).lerp(at(fingers[2][0]), 0.5);
-      axe.position.copy(hand.worldToLocal(knuckles.add(axis(0.024, 0, 0.026))));
-      axe.quaternion.copy(
+      weapon.position.copy(
+        hand.worldToLocal(knuckles.add(axis(0.024, 0, 0.026))),
+      );
+      weapon.quaternion.copy(
         hand.getWorldQuaternion(new Q()).invert().multiply(rotation),
       );
       edge.emissiveIntensity =

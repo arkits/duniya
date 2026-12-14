@@ -3,6 +3,8 @@
 // world-space anchor points for the electric arcs.
 import * as T from "three";
 
+import { sculptTitan } from "./titan.js";
+import { SPAWN } from "./layout.js";
 const CLIPS = {
   idle: { loop: true, scale: 1 },
   sweep: { loop: false, scale: 44 / 30 / 1.25 }, // strike frame lands at the telegraph end
@@ -24,6 +26,11 @@ function chargeSkin(material, U) {
         "#include <begin_vertex>\nvObj=position;",
       );
     s.fragmentShader = s.fragmentShader
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+diffuseColor.rgb=mix(vec3(.025,.061,.078),diffuseColor.rgb,.26);`,
+      )
       .replace(
         "#include <common>",
         `#include <common>
@@ -55,8 +62,8 @@ float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  float vein=pow(1.-abs(n*2.-1.),70.);
  float pulse=.35+.65*pow(.5+.5*sin(time*7.+vObj.y*1.3),4.);
  float rim=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
- vec3 blue=vec3(.35,.7,1.5);
- totalEmissiveRadiance+=blue*(vein*pulse*(.8+2.5*charge)+rim*(.03+.25*charge)+hit*1.2);
+ vec3 blue=vec3(.32,.72,1.13);
+ totalEmissiveRadiance+=blue*(vein*pulse*(.29+.84*charge)+rim*(.091+.15*charge)+hit*(.12+.48*vein+.45*rim));
  totalEmissiveRadiance+=flash*vec3(.15,.18,.25);
 }`,
       );
@@ -66,41 +73,35 @@ float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
 
 export async function createBoss(
   loader,
-  { group, uniforms, position, scale, sea },
+  { group, uniforms, position, scale, sea, maps },
 ) {
   const gltf = await loader.loadAsync("/arenas/tempest/vritra.glb");
   const root = gltf.scene;
   root.scale.setScalar(scale);
-  root.position.set(position.x, sea - 1.6, position.z);
+  const waterline = sea + 3.86;
+  root.position.set(position.x, waterline, position.z);
   const U = {
     time: uniforms.time,
     flash: uniforms.flash,
     hit: { value: 0 },
     charge: { value: 0 },
   };
-  root.traverse((o) => {
-    if (!o.isMesh) return;
-    o.castShadow = true;
-    o.receiveShadow = true;
-    o.frustumCulled = false;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      if (m.name === "Skin") {
-        m.color.setRGB(0.4, 0.52, 0.6);
-        m.roughness = 0.62;
-        chargeSkin(m, U);
-      }
-      if (m.name === "Bronze") {
-        m.color.setRGB(0.6, 0.38, 0.15);
-        m.metalness = 0.55;
-        m.roughness = 0.38;
-        m.envMapIntensity = 2;
-      }
-      if (m.name === "Hair") m.color.setRGB(0.05, 0.065, 0.075);
-      if (m.name === "Eye") m.emissiveIntensity = 18;
-      if (m.name === "Glow") m.emissiveIntensity = 2.5;
-    }
-  });
+  // Retain the authored skeleton and action tracks; replace its proxy hull.
+  const hull = root.getObjectByName("VritraBody");
+  hull.removeFromParent();
+  for (const name of ["Trident", "Spear"])
+    root.getObjectByName(name).removeFromParent();
+  const {
+    trident,
+    spear,
+    seeds,
+    arms,
+    chestMaterial,
+    update: pose,
+  } = sculptTitan(root, maps, U, chargeSkin);
+
+  const spawnFacing = Math.atan2(SPAWN.x - position.x, SPAWN.z - position.z);
+  root.rotation.y = spawnFacing;
   group.add(root);
 
   const mixer = new T.AnimationMixer(root);
@@ -117,26 +118,12 @@ export async function createBoss(
   let current = "idle";
   actions.idle.play();
 
-  const bone = (n) => root.getObjectByName(n.replace(".", ""));
+  const bone = (n) => root.getObjectByName(n);
   const bones = {
-    handUL: bone("hand_U.L"),
-    handUR: bone("hand_U.R"),
-    foreUL: bone("forearm_U.L"),
-    foreUR: bone("forearm_U.R"),
-    foreDL: bone("forearm_D.L"),
-    foreDR: bone("forearm_D.R"),
     chest: bone("chest"),
     head: bone("head"),
   };
-  const trident = root.getObjectByName("Trident");
-  const spear = root.getObjectByName("Spear");
   const toLocal = (v) => v.sub(group.position);
-  const tmp = new T.Vector3();
-  // points along a weapon (local Y = shaft axis, from the Blender build)
-  const along = (obj, y0, y1) =>
-    toLocal(
-      obj.localToWorld(tmp.set(0, y0 + Math.random() * (y1 - y0), 0).clone()),
-    );
 
   const facing = new T.Vector3();
   return {
@@ -157,29 +144,33 @@ export async function createBoss(
     // world -> local helpers for VFX
     chest: () => toLocal(bones.chest.getWorldPosition(new T.Vector3())),
     head: () => toLocal(bones.head.getWorldPosition(new T.Vector3())),
-    hands: () =>
-      [bones.handUL, bones.handUR].map((b) =>
-        toLocal(b.getWorldPosition(new T.Vector3())),
-      ),
-    tridentPoint: () => along(trident, 6.5, 12.3),
-    spearPoint: () => along(spear, 6.8, 10.6),
-    tridentTip: () => toLocal(trident.localToWorld(new T.Vector3(0, 12.4, 0))),
-    spearTip: () => toLocal(spear.localToWorld(new T.Vector3(0, 10.8, 0))),
+    hands: () => seeds.map((b) => toLocal(b.getWorldPosition(new T.Vector3()))),
+    tridentPoint: (y, x = 0) =>
+      toLocal(trident.localToWorld(new T.Vector3(x, y, 0.28))),
+    spearPoint: (y) => toLocal(spear.localToWorld(new T.Vector3(0, y, 0.26))),
+    tridentTip: () => toLocal(trident.localToWorld(new T.Vector3(0, 12.57, 0))),
+    spearTip: () => toLocal(spear.localToWorld(new T.Vector3(0, 8.55, 0))),
     armPoint() {
-      const list = [
-        bones.foreUL,
-        bones.foreUR,
-        bones.foreDL,
-        bones.foreDR,
-        bones.handUL,
-        bones.handUR,
-      ];
-      const b = list[Math.floor(Math.random() * list.length)];
-      return toLocal(b.localToWorld(new T.Vector3(0, Math.random() * 2.5, 0)));
+      const { fore } = arms[Math.floor(Math.random() * arms.length)];
+      return toLocal(fore.localToWorld(new T.Vector3(0, Math.random(), 0)));
     },
     update(dt, target) {
       mixer.update(dt);
-      U.hit.value = Math.max(0, U.hit.value - dt * 3);
+      // The authored fall tips the skeleton back. Submerge the full span
+      // of the new horns and weapons, even in the trough of a swell.
+      if (current === "defeated") {
+        const sink = T.MathUtils.smootherstep(
+          actions.defeated.time,
+          0.32,
+          2.88,
+        );
+        root.position.y = waterline - 23 * sink;
+        root.visible = sink < 1;
+      }
+      pose();
+      chestMaterial.emissiveIntensity =
+        0.29 + 0.95 * U.hit.value + 0.22 * U.charge.value;
+      U.hit.value = Math.max(0, U.hit.value - dt * 4);
       if (target && current !== "defeated") {
         // turn slowly to keep facing the player
         facing.set(target.x - root.position.x, 0, target.z - root.position.z);
@@ -190,8 +181,12 @@ export async function createBoss(
       }
     },
     reset() {
+      root.position.y = waterline;
+      root.visible = true;
+      root.rotation.y = spawnFacing;
       for (const a of Object.values(actions)) a.stop();
       current = "idle";
+      U.charge.value = U.hit.value = 0;
       actions.idle.reset().play();
     },
   };

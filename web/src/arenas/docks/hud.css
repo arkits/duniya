@@ -1,0 +1,215 @@
+body.docks #place,
+body.docks #keys {
+  display: none;
+}
+body.docks #wallet {
+  right: 12.5%;
+  color: #f7dca4;
+}
+body.docks #map {
+  box-shadow:
+    0 0 0 2px #958979,
+    0 0 0 9px #12151a,
+    0 0 0 10px #827967,
+    0 4px 21px #000;
+}
+#simhika {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  color: #fff;
+  font: 700 1.28vw/1.1 var(--ui-font);
+  text-transform: uppercase;
+  text-shadow:
+    0 1px 4px #000,
+    0 0 7px #000;
+}
+#simhika .throne {
+  position: absolute;
+  top: 5%;
+  left: 30%;
+  width: 40%;
+  text-align: center;
+}
+#simhika h2 {
+  font: inherit;
+  margin: 0 0 0.35em;
+  white-space: nowrap;
+}
+#simhika .frame {
+  position: relative;
+  background: #15131c;
+  box-shadow:
+    0 0 0 2px #857878,
+    0 0 0 4px #15131c,
+    0 0 14px #10091099;
+  padding: 2px;
+}
+#simhika .frame:after,
+#simhika .frame:before {
+  content: "";
+  position: absolute;
+  left: 49.5%;
+  width: 0.63vw;
+  height: 0.63vw;
+  background: radial-gradient(#fff, #ad3cff 42%, #351c54 69%);
+  box-shadow:
+    0 0 0 2px #1a1225,
+    0 0 0 3px #64566d;
+  transform: rotate(45deg);
+}
+#simhika .frame:before {
+  top: -3.05vw;
+}
+#simhika .frame:after {
+  top: 105%;
+}
+#simhika .frame svg {
+  position: absolute;
+  right: 99%;
+  top: 50%;
+  width: 10%;
+  transform: translateY(-50%);
+}
+#simhika .frame svg:last-child {
+  left: 99%;
+  transform: translateY(-50%) scaleX(-1);
+}
+#simhika i {
+  display: block;
+  height: 100%;
+  transition: width 0.21s;
+  background: linear-gradient(#ec706b, #a01d24 46%, #731418 74%, #c04742);
+  box-shadow: inset -3px 0 5px #ffd7c6;
+}
+#simhika .blood {
+  height: 0.78vw;
+}
+#simhika .seals {
+  display: flex;
+  gap: 3px;
+  margin-top: 2px;
+}
+#simhika .seals b {
+  height: 0.59vw;
+  flex: 1;
+  background: #211f25;
+  box-shadow: inset 0 0 0 1px #695e58;
+}
+#simhika .seals .on,
+#simhika .vitals div + div i {
+  background: linear-gradient(#825633, #efc679 39%, #a07736);
+}
+#simhika .states {
+  display: flex;
+  gap: 0.29vw;
+  margin: 0.56vw 0 0 0.57vw;
+}
+#simhika .states b {
+  display: grid;
+  place-items: center;
+  font-size: 1.1vw;
+  width: 1.57vw;
+  height: 1.57vw;
+  background: #4a170f;
+  color: #ffb48d;
+  border: 1px solid;
+  opacity: 0.62;
+}
+#simhika .states b:last-child {
+  background: #103627;
+  color: #c5fddb;
+}
+#simhika .states .on {
+  opacity: 1;
+  box-shadow: 0 0 6px currentColor;
+}
+#simhika .slot {
+  position: absolute;
+  top: 5%;
+  right: 2.6%;
+  width: 9%;
+  padding: 0.25vw;
+  background: #131215da;
+  box-shadow:
+    inset 0 0 0 2px #7a6c62,
+    0 0 0 3px #151416;
+}
+#simhika .vitals {
+  position: absolute;
+  bottom: 39px;
+  left: calc(clamp(135px, 13vw, 191px) + 56px);
+  width: 15vw;
+  font-size: 1vw;
+}
+#simhika .vitals div {
+  margin: 0.48em 0;
+  height: 0.61vw;
+  line-height: 0.5;
+  transform: skewX(-21deg);
+  background: #121216;
+  box-shadow:
+    0 0 0 2px #211b1f,
+    0 0 0 3px #7e766e,
+    0 0 0 4px #17161b;
+  text-indent: -1.36em;
+}
+#simhika .vitals div + div {
+  width: 82%;
+  height: 0.47vw;
+}
+#simhika .vitals i {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+#simhika .cue {
+  position: absolute;
+  bottom: 5%;
+  right: 3%;
+}
+#simhika kbd {
+  color: inherit;
+  border: 2px solid;
+  border-radius: 4px;
+  padding: 0 0.28em;
+  margin-right: 0.5em;
+  font: inherit;
+  background: #110d1588;
+}
+#simhika kbd:empty {
+  display: none;
+}
+#simhika .notice {
+  position: absolute;
+  top: 40%;
+  text-align: center;
+  width: 100%;
+  font-size: 3vw;
+  letter-spacing: 0.08em;
+}
+@media (max-width: 920px) {
+  body.docks #objective {
+    max-width: 22vw;
+    font-size: 1.6vw;
+  }
+  body.docks #fps {
+    display: none;
+  }
+  body.docks #wallet {
+    font-size: 1.8vw;
+  }
+  #simhika .cue {
+    font-size: 2vw;
+  }
+  body.docks #map {
+    width: 11vw;
+    left: 18px;
+    bottom: 18px;
+  }
+  #simhika .vitals {
+    left: calc(11vw + 46px);
+    bottom: 22px;
+  }
+}

@@ -42,8 +42,8 @@ void main(){
  vec3 dir=normalize(vel);
  vec3 view=normalize(camLocal-p);
  vec3 side=normalize(cross(dir,view));
- float len=.55+seed.w*.35;
- vec3 q=p+side*position.x*.011*(1.+length(camLocal-p)*.05)-dir*position.y*len;
+ float len=.34+seed.w*.28;
+ vec3 q=p+side*position.x*.008*(1.+length(camLocal-p)*.05)-dir*position.y*len;
  vP=q;
  vUv=position.xy+vec2(.5,0.);
  float d=length(camLocal-p);
@@ -58,7 +58,7 @@ void main(){
  // drops glint orange near the sodium lamps, white in lightning
  float lit=exp(-length(vP-lampA)/7.)+exp(-length(vP-lampB)/7.);
  vec3 c=vec3(.26,.3,.34)+vec3(1.,.55,.22)*lit*1.2+vec3(1.4,1.6,2.)*flash;
- gl_FragColor=vec4(c*a*.55,1.);
+ gl_FragColor=vec4(c*a*.142,1.);
 }`,
   });
   const mesh = new T.Mesh(g, m);
@@ -181,24 +181,36 @@ void main(){float e=1.-abs(vUv.y-.5)*2.;gl_FragColor=vec4(vC.rgb*vC.a*e*e,1.);}`
     const side = new T.Vector3(),
       view = new T.Vector3(),
       dir = new T.Vector3();
-    for (let i = 0; i < pts.length - 1 && this.n < this.max; i++) {
-      const a = pts[i],
-        b = pts[i + 1];
-      dir.subVectors(b, a);
-      view.subVectors(cam, a);
+    // Share each join between two ribbon segments and limit near-lens
+    // thickness. A close strike should still have a visible filament.
+    const pair = new T.Vector3();
+    for (let i = 0; i < pts.length && this.n < this.max; i++) {
+      const point = pts[i];
+      dir.subVectors(
+        pts[Math.min(i + 1, pts.length - 1)],
+        pts[Math.max(0, i - 1)],
+      );
+      view.subVectors(cam, point);
+      const limit = width > 0.09 ? Math.min(1, view.length() / 23) : 1;
       side
         .crossVectors(dir, view)
         .normalize()
-        .multiplyScalar(width / 2);
+        .multiplyScalar(width * limit * 0.5);
       const k = this.n * 12;
+      if (i === 0) {
+        pair.copy(side);
+        continue;
+      }
+      const a = pts[i - 1],
+        b = point;
       this.pos.set(
         [
-          a.x - side.x,
-          a.y - side.y,
-          a.z - side.z,
-          a.x + side.x,
-          a.y + side.y,
-          a.z + side.z,
+          a.x - pair.x,
+          a.y - pair.y,
+          a.z - pair.z,
+          a.x + pair.x,
+          a.y + pair.y,
+          a.z + pair.z,
           b.x + side.x,
           b.y + side.y,
           b.z + side.z,
@@ -208,13 +220,13 @@ void main(){float e=1.-abs(vUv.y-.5)*2.;gl_FragColor=vec4(vC.rgb*vC.a*e*e,1.);}`
         ],
         k,
       );
+      pair.copy(side);
       for (let v = 0; v < 4; v++)
         this.col.set([color.r, color.g, color.b, alpha], this.n * 16 + v * 4);
       this.n++;
     }
   }
   end() {
-    this.pos.fill(0, this.n * 12);
     this.geometry.attributes.position.needsUpdate = true;
     this.geometry.attributes.color.needsUpdate = true;
     this.geometry.setDrawRange(0, this.n * 6);
@@ -275,7 +287,7 @@ void main(){
  vec3 c=vec3(.36,.4,.43)*(.8+.05*vH)+vec3(.9,1.,1.15)*flash*1.5;
  c+=vec3(.25,.45,.9)*.6*exp(-length(vP.xz-bossPos.xz)/10.);
  c+=vec3(1.,.55,.22)*.5*exp(-length(vP-lampA)/9.);
- gl_FragColor=vec4(c,a*.42);
+ gl_FragColor=vec4(c,a*.16);
 }`,
     });
     this.mesh = new T.Mesh(g, m);
@@ -354,7 +366,7 @@ function createSurge(U, a0, a1) {
     [1.3, 0.6],
     [1.8, 0.05],
   ];
-  const segA = 160,
+  const segA = Math.ceil((a1 - a0) * 1780),
     attr = [],
     idx = [];
   for (let i = 0; i <= segA; i++) {
@@ -405,16 +417,16 @@ void main(){
  // ragged crest: height and lip wander along the front
  float rag=sin(a*610.+time*2.1)*.5+sin(a*1730.-time*3.3)*.3+sin(a*3900.+time*5.)*.2;
  r+=rag*.35*amp*smoothstep(.3,.7,wave.w);
- float h=wave.z*amp*(.7+.3*lead)*(1.+.18*rag);
+ float h=wave.z*amp*(.7+.3*lead)*(1.+.18*rag+.047*sin(a*6900.+wave.w*7.+time*6.));
  vec3 p=vec3(coast.x+r*cos(a),h-.05+base,coast.y+r*sin(a));
- vK=wave.w;vQ=vec2(a*560.,wave.y);
+ vK=wave.w;vQ=vec2(a*560.,wave.w*7.);
  vEdge=smoothstep(.0,.012,a-${a0.toFixed(4)})*smoothstep(.0,.012,${a1.toFixed(4)}-a);
  vec4 mvPosition=modelViewMatrix*vec4(p,1.);
  gl_Position=projectionMatrix*mvPosition;
  #include <fog_vertex>
 }`,
     fragmentShader: `
-uniform float time,flash,amp;
+uniform float time,flash,amp;uniform sampler2D whitecaps;
 varying float vK;varying vec2 vQ;varying float vEdge;
 #include <fog_pars_fragment>
 float h(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -424,11 +436,13 @@ void main(){
  float crest=smoothstep(.3,.6,vK);
  // translucent green-grey water body, white churn towards and over the lip
  vec3 body=mix(vec3(.015,.035,.04),vec3(.04,.095,.1),smoothstep(.1,.45,vK));
- float lip=exp(-pow((vK-.5)/.09,2.));
+ float lip=exp(-pow(abs(vK-.5)/.09,2.));
  float toe=smoothstep(.78,.95,vK);
  float streak=n2(vec2(vQ.x*1.8,vK*9.-time*2.));
  float w=clamp(lip*(.5+.7*foam)+toe*foam*.9+smoothstep(.6,.78,streak)*.65*crest,0.,1.);
- vec3 c=mix(body,vec3(.62,.67,.7)*(.75+.4*foam),w)+flash*vec3(.3,.35,.45);
+ vec3 tex=texture2D(whitecaps,vec2(vQ.x*.093,vK-time*.36)+.12*foam).rgb;
+ tex+=.57*texture2D(whitecaps,vQ*.28+vec2(time*.06,-time*.52)+foam*.13).rgb;
+ vec3 c=mix(body+tex*.54,vec3(.52,.62,.64)*(.66+.5*foam),clamp(w*.7+tex.g,0.,1.))+flash*vec3(.3,.35,.45);
  float a=mix(.62,.95,w)*smoothstep(.0,.15,amp)*vEdge*smoothstep(.0,.15,vK)*(1.-smoothstep(.9,1.,vK)*(1.-w));
  gl_FragColor=vec4(c,a);
  #include <tonemapping_fragment>
@@ -437,6 +451,7 @@ void main(){
 }`,
   });
   m.uniforms.time = U.time;
+  m.uniforms.whitecaps = U.whitecaps;
   m.uniforms.flash = U.flash;
   m.uniforms.coast = U.coast;
   const mesh = new T.Mesh(g, m);
@@ -474,7 +489,7 @@ void main(){
 export function createVfx({ group, uniforms: U, origin }) {
   Object.assign(U, {
     camLocal: { value: new T.Vector3() },
-    wind: { value: new T.Vector2(-3.5, 2.2) },
+    wind: { value: new T.Vector2(-5.4, -1.5) },
     rainAmount: { value: 1 },
     lampA: { value: new T.Vector3() },
     lampB: { value: new T.Vector3() },
@@ -515,8 +530,8 @@ export function createVfx({ group, uniforms: U, origin }) {
   function strikeBolt(from, to, intensity = 1) {
     const main = boltPath(from, to, 0.13, 7);
     const white = new T.Color(2.2, 2.6, 4.2);
-    addBolt(main, 0.9 * intensity, white, 0.45, 3);
-    addBolt(main, 5 * intensity, new T.Color(0.25, 0.35, 0.8), 0.45, 3);
+    addBolt(main, 0.31 * intensity, white, 0.45, 3);
+    addBolt(main, 2.9 * intensity, new T.Color(0.19, 0.32, 0.68), 0.45, 3);
     for (let b = 0; b < 4; b++) {
       const i = Math.floor(rand(0.15, 0.7) * main.length);
       const s = main[i];
@@ -529,7 +544,7 @@ export function createVfx({ group, uniforms: U, origin }) {
             rand(-1, 1),
           ).multiplyScalar(s.distanceTo(to) * 0.35),
         );
-      addBolt(boltPath(s, e, 0.2, 5), 0.4 * intensity, white, 0.35, 2);
+      addBolt(boltPath(s, e, 0.2, 5), 0.16 * intensity, white, 0.35, 2);
     }
     flash = Math.max(flash, intensity);
     U.flashDir.value.copy(from).sub(camLocal).normalize();
@@ -565,16 +580,32 @@ export function createVfx({ group, uniforms: U, origin }) {
       a,
       b,
       width = 0.06,
-      color = new T.Color(1.2, 1.8, 3.5),
+      color = new T.Color(1.38, 2.29, 3.9),
       life = 0.08,
       jag = 0.22,
     ) {
-      addBolt(boltPath(a, b, jag, 4), width, color, life, 0);
+      const line = boltPath(a, b, jag, 5);
+      addBolt(line, width, color, life);
+      addBolt(line, width * 7.6, new T.Color(0.081, 0.262, 0.74), life);
+      const start = 5 + Math.floor(Math.random() * 17);
+      const end = line[start + 7]
+        .clone()
+        .add(
+          new T.Vector3()
+            .randomDirection()
+            .multiplyScalar(a.distanceTo(b) * 0.18),
+        );
+      addBolt(
+        boltPath(line[start], end, 0.17, 4),
+        width * 0.56,
+        color,
+        life * 0.86,
+      );
     },
     zap(a, b) {
       const p = boltPath(a, b, 0.08, 6);
-      addBolt(p, 0.35, new T.Color(2.5, 3, 5), 0.22, 2);
-      addBolt(p, 2.2, new T.Color(0.2, 0.35, 0.9), 0.22, 2);
+      addBolt(p, 0.22, new T.Color(2.5, 3, 5), 0.22, 2);
+      addBolt(p, 0.81, new T.Color(0.2, 0.35, 0.9), 0.22, 2);
     },
     crash(z, power = 1) {
       // breaker exploding against the wall near arena-local z
@@ -585,9 +616,9 @@ export function createVfx({ group, uniforms: U, origin }) {
         0.2,
         p.z,
         Math.round(46 * power),
-        9.5 * power,
+        6.45 * Math.sqrt(power),
         2.0,
-        2.0 * power,
+        1.36 * power,
         new T.Vector3(-0.5, 0, 0),
       );
     },
@@ -611,7 +642,7 @@ export function createVfx({ group, uniforms: U, origin }) {
         uni.front.value = -30 + 29.5 * Math.min(1, u / 0.85) ** 1.4;
         uni.amp.value =
           Math.max(0, Math.sin(Math.min(1, u / 0.92) * Math.PI)) ** 0.6 *
-          0.85 *
+          0.42 *
           Math.max(0.4, state.storm);
         if (!b.crashed && u > 0.84) {
           b.crashed = true;
@@ -644,7 +675,7 @@ export function createVfx({ group, uniforms: U, origin }) {
         }
         const k = 1 - b.age / b.life;
         const f = b.flicker
-          ? 0.5 + 0.5 * Math.sign(Math.sin(b.age * 40 * b.flicker + i))
+          ? 0.74 + 0.26 * Math.sin(b.age * 40 * b.flicker)
           : 1;
         ribbons.strip(b.pts, b.width, b.color, k * f, camLocal);
       }

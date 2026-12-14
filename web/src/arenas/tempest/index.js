@@ -26,9 +26,37 @@ import {
 import { createEnvironment } from "./environment.js";
 import { createVfx } from "./vfx.js";
 import { createBoss } from "./boss.js";
-import { createWeapon, attachWeapon, WEAPON } from "./weapon.js";
-import { createHud } from "./hud.js";
+import { loadStormMaps } from "./materials.js";
+import { createWeapon, WEAPON } from "./weapon.js";
+import { GRADES, blendGrades } from "../../render/post/grades.js";
+import { createHud, drawCoast } from "./hud.js";
 
+// The city grade would cast a golden daytime haze across the open sea.
+const stormGrade = blendGrades(
+  { storm: 1 },
+  {
+    storm: {
+      ...GRADES.bridge,
+      exposure: -0.17,
+      contrast: 1.07,
+      saturation: 0.82,
+      whiteTemp: 6480,
+      shadowTint: 0x243138,
+      highlightTint: 0xdaf3ff,
+      gain: [0.99, 1, 1],
+      bloom: 0.072,
+      haze: {
+        color: 0x627981,
+        sun: 0x566873,
+        density: 0.00088,
+        falloff: 0.036,
+        start: 62,
+        sunPower: 6,
+        opacity: 0.42,
+      },
+    },
+  },
+);
 const NAME = "Asura Vritra, the Storm-Titan of the Arabian Sea";
 
 // Storm-night image-based light: dark slate sky, faint sodium glow low down.
@@ -68,8 +96,9 @@ export default {
   origin: ORIGIN,
   radius: 400,
   async create(ctx) {
-    const { scene, camera, sun, loader } = ctx;
-    const env = createEnvironment({ origin: ORIGIN });
+    const { scene, sun, loader } = ctx;
+    const maps = await loadStormMaps();
+    const env = createEnvironment({ origin: ORIGIN, maps });
     env.group.visible = false;
     scene.add(env.group);
     const U = env.uniforms;
@@ -80,23 +109,24 @@ export default {
       group: env.group,
       uniforms: U,
       position: BOSS,
+      maps,
       scale: BOSS.scale,
       sea: SEA_LEVEL,
     });
-    // electric glow around the titan, lights the water and his body
     // cold electric key light on the titan from the shore side
-    const bossLight = new T.SpotLight(0x7fb6ff, 2500, 60, 0.36, 0.75, 1.2);
+    const bossLight = new T.SpotLight(0xe1faff, 2500, 60, 0.78, 0.75, 1.5);
     env.group.add(bossLight, bossLight.target);
     // soft warm fill on the player, standing in for the nearest lamp's bounce
-    const playerFill = new T.PointLight(0xffa860, 7, 9, 2);
-    env.group.add(playerFill);
-    const weapon = createWeapon();
+    const playerFill = new T.PointLight(0xffc88a, 17, 9, 2);
+    const bladeLight = new T.PointLight(0x81cfff, 1, 2.5);
+    env.group.add(playerFill, bladeLight);
+    const { weapon, wielder } = createWeapon(maps);
     const hud = createHud(NAME);
     const envMap = stormEnvironment();
 
     let fight = createFight();
     let saved = null;
-    let hand = null;
+
     let hurt = 0;
     let banner = "";
     let storm = 1;
@@ -174,11 +204,10 @@ export default {
             vfx.spray.burst(e.x, 0.1, e.z, 14, 5, 3, 1.2);
             break;
           }
-          case "wave-telegraph":
-            break;
+
           case "wave-launch":
             for (const z of CRASH_SPOTS) vfx.crash(z, 1.6);
-            vfx.spray.burst(BOSS.x, SEA_LEVEL + 1, BOSS.z, 70, 13, 7, 5);
+            vfx.spray.burst(BOSS.x, SEA_LEVEL + 1, BOSS.z, 70, 12, 7, 3);
             break;
           case "player-hit":
             hurt = 1;
@@ -191,6 +220,7 @@ export default {
             }
             break;
           case "boss-down":
+            vfx.marker.visible = false;
             banner =
               "The tempest breaks<small>Asura Vritra sinks beneath the waves</small>";
             break;
@@ -228,9 +258,31 @@ export default {
           a < WALK.aMax
         );
       },
+      drawMap(c, { pos, yaw }) {
+        drawCoast(c, pos.x - ORIGIN.x, pos.z - ORIGIN.z, yaw, fight);
+      },
+      frameCamera(cam, pos, boom) {
+        const zoom = T.MathUtils.smoothstep(cam.fov, 23, 49);
+        const narrow = 1 - T.MathUtils.smoothstep(cam.aspect, 0.9, 1.56);
+        cam.translateZ((2.34 + narrow * 1.25 - boom.dist) * zoom);
+        cam.position.y += 0.291 * zoom;
+        cam.rotateX(0.074 * U.surge.value);
+        const impact = U.flash.value * U.flash.value * 0.004 + hurt * 0.003;
+        cam.rotateZ(impact * Math.sin(fight.time * 59));
+        cam.rotateX(impact * Math.cos(fight.time * 72));
+        cam.setViewOffset(
+          innerWidth,
+          innerHeight,
+          (0.09 + narrow * 0.087) * innerWidth,
+          0,
+          innerWidth,
+          innerHeight,
+        );
+      },
       enter() {
         saved = {
           fog: scene.fog,
+          filmGrade: scene.userData.filmGrade,
           background: scene.background,
           environment: scene.environment,
           environmentIntensity: scene.environmentIntensity,
@@ -251,16 +303,17 @@ export default {
             saved.lights.push([o, o.intensity]);
         });
         for (const [l] of saved.lights) l.intensity = 0;
-        scene.fog = new T.FogExp2(0x1a232a, 0.003);
+        scene.userData.filmGrade = stormGrade;
+        scene.fog = new T.FogExp2(0x536975, 0.00228);
         scene.background = new T.Color(0x0a0f13);
         scene.environment = envMap;
-        scene.environmentIntensity = 0.6;
+        scene.environmentIntensity = 0.87;
         if (sun.userData.sky) sun.userData.sky.visible = false;
         if (sun.userData.sea) sun.userData.sea.visible = false;
         // moonlight through a gap in the clouds, behind the titan
-        sun.color.set(0x7f9cc4);
-        sun.intensity = 0.55;
-        sun.userData.offset.set(45, 40, -30);
+        sun.color.set(0xe0f3ff);
+        sun.intensity = 1.58;
+        sun.userData.offset.set(49, 38, 18);
         env.group.visible = true;
         if (fight.phase === "down" || fight.phase === "lost") {
           fight = createFight();
@@ -276,6 +329,7 @@ export default {
       exit() {
         if (!saved) return;
         scene.fog = saved.fog;
+        scene.userData.filmGrade = saved.filmGrade;
         scene.background = saved.background;
         scene.environment = saved.environment;
         scene.environmentIntensity = saved.environmentIntensity;
@@ -288,8 +342,7 @@ export default {
         saved = null;
         env.group.visible = false;
         hud.unmount();
-        weapon.removeFromParent();
-        hand = null;
+        wielder.detach();
         window.removeEventListener("pointerdown", onDown);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("keydown", onKey);
@@ -297,8 +350,7 @@ export default {
       },
       update(dt, t, { pos, camera, player }) {
         // weapon follows whichever character is active
-        if (!hand || !player.root.getObjectById(hand.id))
-          hand = attachWeapon(weapon, player);
+        wielder.attach(player);
         const attack = clicked;
         const dash = dashed;
         clicked = dashed = false;
@@ -311,6 +363,8 @@ export default {
           x: local.x,
           z: local.z,
         });
+        if (events.some((e) => e.type === "bolt")) wielder.swing(0);
+        wielder.update(dt, t);
         handle(events, pos);
         // dash: burst along the character's facing
         if (fight.dash > 0) {
@@ -336,7 +390,10 @@ export default {
         // boss
         const action = bossAction(fight);
         boss.play(action);
-        boss.U.charge.value = telegraph(fight) + (enraged(fight) ? 0.4 : 0);
+        boss.U.charge.value =
+          fight.phase === "down"
+            ? 0
+            : telegraph(fight) + (enraged(fight) ? 0.4 : 0);
         boss.update(dt, local);
         storm = fight.phase === "down" ? Math.max(0.15, storm - dt * 0.2) : 1;
         U.rainAmount.value = 0.35 + 0.65 * storm;
@@ -350,9 +407,9 @@ export default {
         bossLight.intensity =
           (fight.phase === "down"
             ? 0
-            : 1800 +
-              1500 * Math.random() * boss.U.charge.value +
-              500 * Math.random()) * storm;
+            : 216 +
+              220 * Math.random() * boss.U.charge.value +
+              30 * Math.random()) * storm;
 
         // the sea mounds up around him while a wave is telegraphed
         const tele =
@@ -388,75 +445,93 @@ export default {
         // electric arcs: weapons, arms, upper hands to the sky
         arcTimer -= dt;
         if (arcTimer <= 0 && fight.phase !== "down") {
-          arcTimer = 0.03;
-          const c = 1 + 2 * boss.U.charge.value;
-          const jitter = (k) =>
-            new T.Vector3().randomDirection().multiplyScalar(k);
-          for (let i = 0; i < Math.round(3 * c); i++) {
-            const pick = Math.random();
-            if (pick < 0.3) {
-              // crackle running along the trident head and shaft
-              const a = boss.tridentPoint();
-              vfx.arc(
-                a,
-                boss.tridentPoint().add(jitter(1.5)),
-                0.14,
-                undefined,
-                0.09,
-                0.3,
-              );
-            } else if (pick < 0.5) {
-              const a = boss.spearPoint();
-              vfx.arc(
-                a,
-                boss.spearPoint().add(jitter(1.5)),
-                0.14,
-                undefined,
-                0.09,
-                0.3,
-              );
-            } else if (pick < 0.8) {
-              const a = boss.armPoint();
-              vfx.arc(a, boss.armPoint(), 0.1, undefined, 0.08, 0.3);
-            } else {
-              const h = boss.hands()[Math.random() < 0.5 ? 0 : 1];
-              vfx.arc(
-                h,
-                h
-                  .clone()
-                  .add(
-                    new T.Vector3(
-                      (Math.random() - 0.5) * 8,
-                      6 + Math.random() * 10,
-                      (Math.random() - 0.5) * 8,
-                    ),
-                  ),
-                0.16,
-                undefined,
-                0.12,
-                0.22,
-              );
-            }
-          }
-          if (Math.random() < 0.5) {
-            const tip = weaponTip();
-            vfx.arc(
-              tip,
-              tip
-                .clone()
-                .add(
-                  new T.Vector3()
-                    .randomDirection()
-                    .multiplyScalar(0.25 + Math.random() * 0.3),
+          arcTimer = 0.064;
+          const charge = boss.U.charge.value;
+          const jitter = (r) =>
+            new T.Vector3().randomDirection().multiplyScalar(r);
+          for (const palm of boss.hands()) {
+            const skyward = palm
+              .clone()
+              .add(
+                new T.Vector3(
+                  3 * Math.sin(t * 3 + palm.x),
+                  3.7 + charge * 5,
+                  -2.5,
                 ),
-              0.015,
+              );
+            vfx.arc(palm, skyward, 0.107, undefined, 0.136, 0.23);
+            if (Math.random() < 0.39 + charge * 0.44)
+              vfx.arc(
+                skyward,
+                palm.clone().add(jitter(5.2)),
+                0.048,
+                undefined,
+                0.13,
+                0.19,
+              );
+          }
+          const outer = Math.sin(23 * t) > 0 ? 1 : -1;
+          vfx.arc(
+            boss.tridentPoint(3.2),
+            boss.tridentPoint(9.79, outer * 2.21),
+            0.075,
+            undefined,
+            0.121,
+            0.15,
+          );
+          const base = 2 + Math.random() * 3;
+          vfx.arc(
+            boss.tridentPoint(base),
+            boss.tridentTip(),
+            0.099,
+            undefined,
+            0.154,
+            0.139,
+          );
+          vfx.arc(
+            boss.spearPoint(1.5 + Math.random()),
+            boss.spearTip(),
+            0.092,
+            undefined,
+            0.153,
+            0.14,
+          );
+          const start = -13 + Math.random() * 8;
+          vfx.arc(
+            boss.tridentPoint(start),
+            boss.tridentPoint(start + 5.7),
+            0.093,
+            undefined,
+            0.154,
+            0.119,
+          );
+          for (let i = 0; i < 2 + charge * 2; i++) {
+            const p = boss.armPoint();
+            vfx.arc(
+              p,
+              p.clone().add(jitter(2.27)),
+              0.065,
               undefined,
-              0.06,
-              0.3,
+              0.126,
+              0.18,
             );
           }
+          const mid = weapon
+            .localToWorld(new T.Vector3(0, 0.16, 0))
+            .sub(env.group.position);
+          vfx.arc(
+            mid,
+            weaponTip(),
+            0.013 + fight.charge * 0.005,
+            undefined,
+            0.152,
+            0.14,
+          );
         }
 
+        bladeLight.position.copy(weaponTip());
+        bladeLight.intensity =
+          0.51 + fight.charge * 0.66 + fight.cooldown * 3.6;
         playerFill.position.set(local.x - 2.5, local.y + 3.2, local.z + 1.5);
         // mist and surf boiling around the titan's waist
         if (fight.phase !== "down" || boss.root.position.y > -12)

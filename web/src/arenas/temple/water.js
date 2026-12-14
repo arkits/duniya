@@ -21,6 +21,10 @@ const shader = {
     wave2: { value: new T.Vector4(0, 0, 0, 0) },
     camLocal: { value: new T.Vector3() },
     deep: { value: new T.Color(0x0a0605) },
+    level: { value: HALL.water },
+    torchLight: { value: 1 },
+    bounce: { value: new T.Color(0.29, 0.015, 0.03) },
+    crest: { value: new T.Color(1.4, 0.045, 0.084) },
     fogColor: { value: new T.Color() },
     fogDensity: { value: 0 },
     glow: { value: new T.Vector4(0, 0, 0, 0) }, // boss red bounce: x, z, radius, strength
@@ -41,6 +45,8 @@ const shader = {
     uniform vec4 ripples[${SLOTS}];
     uniform vec4 wave, wave2, glow;
     uniform vec3 camLocal, deep, fogColor;
+    uniform vec3 bounce, crest;
+    uniform float level, torchLight;
     uniform float fogDensity;
     varying vec4 vUv;
     varying vec3 vLocal;
@@ -68,6 +74,10 @@ const shader = {
       vec2 e = vec2(0.022, 0.0);
       vec2 g = vec2(heightAt(p + e.xy) - heightAt(p - e.xy), heightAt(p + e.yx) - heightAt(p - e.yx)) / 0.044;
       for (int i = 0; i < ${SLOTS}; i++) g += ringGrad(p, ripples[i], 1.6, 9.0, 1.1, 4.0) * 0.5;
+      if(torchLight==0.){
+        vec2 q=p*vec2(6.,19.)+vec2(time*.26,time*1.25);
+        g+=.14*(vec2(vnoise(q),vnoise(q*1.63))-.5);
+      }
       float band = 0.0;
       for (int k = 0; k < 2; k++) {
         vec4 w = k == 0 ? wave : wave2;
@@ -79,7 +89,7 @@ const shader = {
         }
       }
       vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
-      vec3 view = camLocal - vec3(p.x, ${HALL.water.toFixed(3)}, p.y);
+      vec3 view = camLocal - vec3(p.x, level, p.y);
       float dist = length(view);
       vec3 v = view / dist;
       float cosT = clamp(dot(n, v), 0.0, 1.0);
@@ -93,7 +103,7 @@ const shader = {
       // ripple normal for both the warm highlights and the silver glints.
       vec3 r=reflect(-v,n);
       vec2 lamp=vec2(5.3, -1.5);
-      for(int j=0;j<6;j++){
+      if(torchLight > 0.) for(int j=0;j<6;j++){
         vec3 l=normalize(vec3(lamp.x-p.x,3.2,lamp.y-p.y));
         float d=max(0.,dot(r,l));
         col+=vec3(.34,.156,.055)*pow(d,530.)+vec3(.022,.007,.003)*pow(d,42.);
@@ -101,26 +111,35 @@ const shader = {
       }
       col+=vec3(.48,.46,.42)*pow(max(0.,dot(r,normalize(vec3(-p.x,9.,-9.-p.y)))),90.);
       float edge=abs(length(p-glow.xy)-1.05);
-      col+=vec3(.3,.27,.245)*smoothstep(.16,.36,length(g))*exp(-edge*edge*1.8);
-      // Red bounce from the boss's energy on the water around her.
+      if(torchLight>0.){
+        col+=vec3(.3,.27,.245)*smoothstep(.16,.36,length(g))*exp(-edge*edge*1.8);
+      }else{
+        float glint=smoothstep(.09,.32,length(g));
+        col+=vec3(.39,.31,.69)*glint*exp(-edge*edge*.42)*glow.w;
+        for(int i=-1;i<=1;i++){
+          vec3 l=normalize(vec3(float(i)*2.7-p.x,3.,-p.y));
+          col+=vec3(.59,.34,1.25)*pow(max(0.,dot(r,l)),170.)*glow.w;
+        }
+      }
+      // Bounce from the boss's energy on the water around her.
       float gl = exp(-pow(length(p - glow.xy) / glow.z, 2.0)) * glow.w;
-      col += vec3(.29,.015,.03) * gl * (0.4 + 0.6 * fres);
-      col += vec3(1.4,.045,.084) * band;
+      col += bounce * gl * (0.4 + 0.6 * fres);
+      col += crest * band;
       float fogF = 1.0 - exp(-fogDensity * fogDensity * dist * dist);
       col = mix(col, fogColor, fogF);
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
 
-export function createWater(renderer) {
+export function createWater(renderer, basin = HALL) {
   const size = new T.Vector2();
   renderer.getDrawingBufferSize(size);
-  const w = HALL.basinHalf * 2 + 2.4,
-    len = HALL.front - HALL.back;
+  const w = basin.basinHalf * 2 + 2.4,
+    len = basin.front - basin.back;
   // Geometry is shifted so that plane-local y == -hall z (shader uses hall coords).
   const geo = new T.PlaneGeometry(w, len).translate(
     0,
-    -(HALL.front + HALL.back) / 2,
+    -(basin.front + basin.back) / 2,
     0,
   );
   const water = new Reflector(geo, {
@@ -132,8 +151,9 @@ export function createWater(renderer) {
     multisample: 0,
   });
   water.rotation.x = -Math.PI / 2;
-  water.position.set(0, HALL.water, 0);
+  water.position.set(0, basin.water, 0);
   const u = water.material.uniforms;
+  u.level.value = basin.water;
   let slot = 0;
   return {
     mesh: water,
@@ -145,7 +165,7 @@ export function createWater(renderer) {
         return;
       const plane = new T.Plane(
         new T.Vector3(0, 1, 0),
-        -HALL.water,
+        -basin.water,
       ).applyMatrix4(cam.matrixWorldInverse);
       const { x, y, z } = plane.normal,
         w = plane.constant;

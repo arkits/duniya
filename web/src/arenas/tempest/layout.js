@@ -28,11 +28,16 @@ export const toPolar = (x, z) => ({
   a: Math.atan2(z - COAST.cz, x - COAST.cx),
 });
 
-export const BOSS = Object.freeze({ ...CONFIG.boss, scale: 1.3 });
+export const BOSS = Object.freeze({ ...CONFIG.boss, scale: 1.1 });
 
 // Spawn on the promenade a few metres from the wall, looking past the
 // titan towards the far curve of lights (matches the concept framing).
-export const SPAWN = Object.freeze({ x: 0, z: 8, yaw: -0.47, pitch: 0.13 });
+export const SPAWN = Object.freeze({
+  x: 4.2,
+  z: 8,
+  yaw: -0.405,
+  pitch: -0.036,
+});
 
 // Walkable band: between the wall and the far kerb of the road, within the arc.
 export const WALK = Object.freeze({
@@ -121,14 +126,14 @@ export function buildings(seed = 3) {
         d: 12 + r() * 14,
         h,
         hue: r(),
-        lit: 0.18 + r() * 0.35,
+        lit: 0.06 + r() * 0.18,
         seed: Math.floor(r() * 1000),
       });
       a += (w + gap + r() * gap) / rr;
     }
   };
   row(RINGS.road + 8, 6, 14, 30, 3, ARC.from, ARC.to + 0.12);
-  row(RINGS.road + 60, 60, 35, 120, 10, ARC.from + 0.05, ARC.to + 0.2);
+  row(RINGS.road + 60, 60, 29, 78, 10, ARC.from + 0.05, ARC.to + 0.2);
   row(RINGS.road + 220, 260, 40, 170, 16, Math.PI * 1.2, Math.PI * 1.55);
   return list;
 }
@@ -136,7 +141,7 @@ export function buildings(seed = 3) {
 // Where storms have smashed the parapet (arena-local z ranges near the spawn).
 export const WALL_BREAKS = Object.freeze([
   [-33, -28.5],
-  [-7.5, -3.5],
+  [-5.35, -1.12],
   [13, 15.5],
 ]);
 export const zToAngle = (z) => Math.PI - Math.asin(z / COAST.r);

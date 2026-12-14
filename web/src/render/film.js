@@ -79,7 +79,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
 
   function grade(dusk) {
     const z = sun?.userData.zones ?? { night: dusk };
-    const g = blendGrades(zoneWeights(z), GRADES);
+    const g = scene.userData.filmGrade ?? blendGrades(zoneWeights(z), GRADES);
     u.exposure.value = 2 ** g.exposure * renderer.toneMappingExposure;
     u.wb.value.fromArray(g.wb);
     u.contrast.value = g.contrast;
