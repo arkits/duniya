@@ -21,6 +21,7 @@
 //                       10.7 .. 11 concrete parapet with handrail
 // Tower legs and pile caps straddle the deck out to |z| = 21 at x = TOWERS.
 import * as T from "three";
+import { createCableMesh } from "./sealink-cables.js";
 
 export const SEA = -1.55;
 export const X0 = -8; // join with the city street (its west curb line)
@@ -34,6 +35,7 @@ export const MEDIAN = { x0: -790, x1: -36, half: 0.5 };
 export const H = 12; // deck rise above road level 0
 export const CREST = 2; // extra camber of the main span
 export const TOWERS = [-345, -555];
+export const CABLES = 24; // stays per tower side and cable plane
 const RAMP0 = -22,
   RAMP1 = -280,
   DESC0 = -620,
@@ -134,8 +136,7 @@ class Batch {
     const a = new V().subVectors(q[1], q[0]),
       b = new V().subVectors(q[2], q[0]),
       n = new V().crossVectors(a, b);
-    if (n.lengthSq() < 1e-12)
-      n.crossVectors(b, new V().subVectors(q[3], q[0]));
+    if (n.lengthSq() < 1e-12) n.crossVectors(b, new V().subVectors(q[3], q[0]));
     const flip = out && n.dot(out) < 0;
     if (flip) n.negate();
     n.normalize();
@@ -172,12 +173,10 @@ class Batch {
       L = axis.length();
     axis.divideScalar(L);
     const ref = o.ref || (Math.abs(axis.y) < 0.9 ? UP : AX),
-      e1 = ref
-        .clone()
-        .addScaledVector(axis, -ref.dot(axis))
-        .normalize(),
+      e1 = ref.clone().addScaledVector(axis, -ref.dot(axis)).normalize(),
       e2 = new V().crossVectors(axis, e1),
-      at = (P, [a, b]) => P.clone().addScaledVector(e1, a).addScaledVector(e2, b),
+      at = (P, [a, b]) =>
+        P.clone().addScaledVector(e1, a).addScaledVector(e2, b),
       ra = sa.map((s) => at(A, s)),
       rb = sb.map((s) => at(B, s)),
       sc = o.uv || 4,
@@ -223,10 +222,17 @@ class Batch {
   box(x, y, z, sx, sy, sz, c, o = {}) {
     const r = o.rotY || 0,
       ref = new V(Math.cos(r), 0, -Math.sin(r));
-    this.prism(new V(x, y - sy / 2, z), new V(x, y + sy / 2, z), rect(sx, sz), null, c, {
-      ...o,
-      ref,
-    });
+    this.prism(
+      new V(x, y - sy / 2, z),
+      new V(x, y + sy / 2, z),
+      rect(sx, sz),
+      null,
+      c,
+      {
+        ...o,
+        ref,
+      },
+    );
   }
   tube(A, B, r, c, sides = 6, o = {}) {
     this.prism(A, B, ngon(r, sides), o.r2 ? ngon(o.r2, sides) : null, c, {
@@ -258,8 +264,28 @@ class Batch {
           nz = dy / len,
           s = this.count;
         xs.forEach((x, k) => {
-          this.vert(x, a0 ? y0 : y0 + hs[k], z0, 0, ny, nz, x / us, per / vs, c);
-          this.vert(x, a1 ? y1 : y1 + hs[k], z1, 0, ny, nz, x / us, (per + len) / vs, c);
+          this.vert(
+            x,
+            a0 ? y0 : y0 + hs[k],
+            z0,
+            0,
+            ny,
+            nz,
+            x / us,
+            per / vs,
+            c,
+          );
+          this.vert(
+            x,
+            a1 ? y1 : y1 + hs[k],
+            z1,
+            0,
+            ny,
+            nz,
+            x / us,
+            (per + len) / vs,
+            c,
+          );
         });
         for (let k = 0; k < xs.length - 1; k++) {
           const A0 = s + 2 * k;
@@ -284,7 +310,17 @@ class Batch {
       tmp.fromBufferAttribute(p, i);
       tn.fromBufferAttribute(nn, i);
       const c = typeof color === "function" ? color(tmp, tn, i) : color;
-      this.vert(tmp.x, tmp.y, tmp.z, tn.x, tn.y, tn.z, uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0, c);
+      this.vert(
+        tmp.x,
+        tmp.y,
+        tmp.z,
+        tn.x,
+        tn.y,
+        tn.z,
+        uv ? uv.getX(i) : 0,
+        uv ? uv.getY(i) : 0,
+        c,
+      );
       this.idx.push(s + i);
     }
   }
@@ -383,7 +419,8 @@ function asphaltBase(g, w, h, r, lum = 74) {
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const k = (y * w + x) * 4,
-        v = lum + (n1(x, y) - 0.5) * 20 + (n2(x, y) - 0.5) * 8 + (r() - 0.5) * 20;
+        v =
+          lum + (n1(x, y) - 0.5) * 20 + (n2(x, y) - 0.5) * 8 + (r() - 0.5) * 20;
       d[k] = v;
       d[k + 1] = v;
       d[k + 2] = v * 1.03 + 1;
@@ -441,23 +478,30 @@ function paintRoad() {
     pz = (z) => ((z + 11) / 22) * W,
     py = (t) => t * (Hh / TILE),
     m = W / 22; // px per metre across
-  asphaltBase(g, W, Hh, r);
-  // Repairs: rectangular patches of darker, newer asphalt.
-  for (let i = 0; i < 7; i++) {
+  asphaltBase(g, W, Hh, r, 86);
+  // Repairs: rectangular patches of slightly darker, newer asphalt.
+  for (let i = 0; i < 4; i++) {
     const z0 = (r() < 0.5 ? -1 : 1) * (1 + r() * 6),
       w = (1 + r() * 2.5) * m,
       t = r() * 56,
       l = py(2 + r() * 6);
-    g.fillStyle = `rgba(40,40,43,${0.45 + r() * 0.25})`;
+    g.fillStyle = `rgba(48,48,50,${0.14 + r() * 0.1})`;
     g.fillRect(pz(z0), py(t), w, l);
-    g.strokeStyle = "rgba(25,25,27,.7)";
+    g.strokeStyle = "rgba(25,25,27,.35)";
     g.lineWidth = 2;
     g.strokeRect(pz(z0), py(t), w, l);
   }
   // Ravelled, lighter oxidised areas on the shoulders.
   for (let i = 0; i < 40; i++) {
     const s = r() < 0.5 ? -1 : 1;
-    blob(g, pz(s * (8.2 + r() * 0.8)), py(r() * TILE), 20 + r() * 40, 30 + r() * 80, "rgba(140,134,122,.22)");
+    blob(
+      g,
+      pz(s * (8.2 + r() * 0.8)),
+      py(r() * TILE),
+      20 + r() * 40,
+      30 + r() * 80,
+      "rgba(140,134,122,.22)",
+    );
   }
   // Cracks: longitudinal along the lane joints, random map cracking.
   for (const s of [-1, 1]) {
@@ -472,7 +516,12 @@ function paintRoad() {
       const x = pz(lane + off);
       for (let t = 0; t < TILE; t += 0.5) {
         g.fillStyle = `rgba(22,22,25,${0.1 + r() * 0.08})`;
-        g.fillRect(x - 0.32 * m + (r() - 0.5) * 3, py(t), 0.64 * m, py(0.5) + 1);
+        g.fillRect(
+          x - 0.32 * m + (r() - 0.5) * 3,
+          py(t),
+          0.64 * m,
+          py(0.5) + 1,
+        );
       }
       for (let i = 0; i < 4; i++) {
         // Skid marks.
@@ -481,9 +530,43 @@ function paintRoad() {
         g.fillRect(x - 0.1 * m, py(t), 0.2 * m, py(2 + r() * 6));
       }
     }
+  // Long tyre streaks: thin rubber lines and polished light lines that
+  // wander slightly across each lane.
+  for (const lane of [2.7, 6.25, -2.7, -6.25])
+    for (let i = 0; i < 70; i++) {
+      const dark = r() < 0.6,
+        z = lane + (r() - 0.5) * 3,
+        t0 = r() * TILE,
+        len = 6 + r() * 30;
+      g.strokeStyle = dark
+        ? `rgba(20,20,22,${0.05 + r() * 0.12})`
+        : `rgba(170,168,160,${0.04 + r() * 0.08})`;
+      g.lineWidth = 1 + r() * 4;
+      g.beginPath();
+      let x = pz(z);
+      g.moveTo(x, py(t0));
+      for (let t = t0; t < t0 + len; t += 2) {
+        x += (r() - 0.5) * 1.5;
+        g.lineTo(x, py(t));
+      }
+      g.stroke();
+      if (t0 + len > TILE) {
+        g.save();
+        g.translate(0, -Hh);
+        g.stroke();
+        g.restore();
+      }
+    }
   for (const lane of [2.7, 6.25, -2.7, -6.25])
     for (let i = 0; i < 26; i++)
-      blob(g, pz(lane + (r() - 0.5) * 0.5), py(r() * TILE), 5 + r() * 12, 8 + r() * 30, `rgba(14,13,12,${0.15 + r() * 0.25})`);
+      blob(
+        g,
+        pz(lane + (r() - 0.5) * 0.5),
+        py(r() * TILE),
+        5 + r() * 12,
+        8 + r() * 30,
+        `rgba(14,13,12,${0.15 + r() * 0.25})`,
+      );
   // Dust and grit swept against kerbs and the median.
   for (const [a, b] of [
     [9, 8.25],
@@ -509,7 +592,15 @@ function paintRoad() {
   const line = (z, w, t0, t1) => {
     g.fillStyle = paint;
     g.fillRect(pz(z) - (w * m) / 2, py(t0), w * m, py(t1 - t0));
-    wearPaint(g, pz(z) - (w * m) / 2, py(t0), w * m, py(t1 - t0), r, (t1 - t0) * 12);
+    wearPaint(
+      g,
+      pz(z) - (w * m) / 2,
+      py(t0),
+      w * m,
+      py(t1 - t0),
+      r,
+      (t1 - t0) * 12,
+    );
   };
   for (const s of [-1, 1]) {
     line(s * 0.85, 0.15, 0, TILE);
@@ -540,7 +631,14 @@ function paintRoad() {
   g.fillRect(0, py(jt + 0.4), W, 2);
   // Overall grime.
   for (let i = 0; i < 120; i++)
-    blob(g, r() * W, r() * Hh, 30 + r() * 90, 40 + r() * 160, `rgba(30,28,25,${r() * 0.08})`);
+    blob(
+      g,
+      r() * W,
+      r() * Hh,
+      30 + r() * 90,
+      40 + r() * 160,
+      `rgba(30,28,25,${r() * 0.08})`,
+    );
   return c;
 }
 
@@ -563,11 +661,24 @@ function paintPlaza() {
     g.strokeStyle = `rgba(15,15,16,${0.12 + r() * 0.18})`;
     g.lineWidth = 3 + r() * 6;
     g.beginPath();
-    g.arc(px(PLAZA_X - 22 + (r() - 0.5) * 3), pz((r() - 0.5) * 2), rad, Math.PI / 2 + r() * 0.3, Math.PI * 1.5 - r() * 0.3);
+    g.arc(
+      px(PLAZA_X - 22 + (r() - 0.5) * 3),
+      pz((r() - 0.5) * 2),
+      rad,
+      Math.PI / 2 + r() * 0.3,
+      Math.PI * 1.5 - r() * 0.3,
+    );
     g.stroke();
   }
   for (let i = 0; i < 30; i++)
-    blob(g, r() * W, r() * Hh, 6 + r() * 20, 6 + r() * 20, `rgba(14,13,12,${0.15 + r() * 0.2})`);
+    blob(
+      g,
+      r() * W,
+      r() * Hh,
+      6 + r() * 20,
+      6 + r() * 20,
+      `rgba(14,13,12,${0.15 + r() * 0.2})`,
+    );
   // Dust against the walls.
   for (const [a, b] of [
     [10.6, 9.9],
@@ -663,8 +774,7 @@ function paintDecals() {
   // Worn speckles must stay transparent, so knock alpha back where dark.
   const img = g.getImageData(0, 0, 1024, 256),
     d = img.data;
-  for (let k = 0; k < d.length; k += 4)
-    if (d[k] < 150) d[k + 3] = 0;
+  for (let k = 0; k < d.length; k += 4) if (d[k] < 150) d[k + 3] = 0;
   g.putImageData(img, 0, 0);
   return c;
 }
@@ -819,6 +929,80 @@ function paintFacade() {
   return c;
 }
 
+// Weathered grey pylon concrete, 6 m square per repeat: v runs up the leg.
+// Formwork lift joints every 1.5 m, panel seams, rain streaks and grime.
+function paintTower(concreteImg) {
+  const S = 1024,
+    c = canvas(S, S),
+    g = c.getContext("2d"),
+    r = mulberry(303),
+    n = valueNoise(S, S, 140, r);
+  g.drawImage(concreteImg, 0, 0, S, S);
+  g.fillStyle = "rgba(178,178,172,.62)";
+  g.fillRect(0, 0, S, S);
+  const img = g.getImageData(0, 0, S, S),
+    d = img.data;
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const k = (y * S + x) * 4,
+        m = (n(x, y) - 0.5) * 34;
+      d[k] += m;
+      d[k + 1] += m;
+      d[k + 2] += m * 0.9;
+    }
+  g.putImageData(img, 0, 0);
+  // Rain streaks running down the faces.
+  for (let i = 0; i < 160; i++) {
+    const x = r() * S,
+      y = r() * S,
+      len = 120 + r() * 520,
+      w = 2 + r() * 16,
+      gr = g.createLinearGradient(0, y, 0, y + len),
+      a = 0.05 + r() * 0.14;
+    gr.addColorStop(0, `rgba(58,56,52,${a})`);
+    gr.addColorStop(1, "rgba(58,56,52,0)");
+    g.fillStyle = gr;
+    g.fillRect(x, y, w, len);
+    if (y + len > S) {
+      g.fillStyle = gr;
+      g.save();
+      g.translate(0, -S);
+      g.fillRect(x, y, w, len);
+      g.restore();
+    }
+  }
+  // Light efflorescence washes.
+  for (let i = 0; i < 18; i++)
+    blob(
+      g,
+      r() * S,
+      r() * S,
+      40 + r() * 120,
+      80 + r() * 200,
+      "rgba(222,220,212,.16)",
+    );
+  // Lift joints and vertical panel seams.
+  for (let y = 0; y < S; y += S / 4) {
+    g.fillStyle = "rgba(70,68,64,.45)";
+    g.fillRect(0, y, S, 2);
+    g.fillStyle = "rgba(235,233,226,.25)";
+    g.fillRect(0, y + 2, S, 1);
+  }
+  for (let x = 0; x < S; x += S / 3) {
+    g.fillStyle = "rgba(80,78,74,.25)";
+    g.fillRect(x, 0, 2, S);
+  }
+  // Form-tie holes in a grid.
+  for (let y = S / 8; y < S; y += S / 4)
+    for (let x = S / 6; x < S; x += S / 3) {
+      g.fillStyle = "rgba(60,58,54,.5)";
+      g.beginPath();
+      g.arc(x, y, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  return c;
+}
+
 function stripes() {
   const c = canvas(256, 32),
     g = c.getContext("2d");
@@ -829,7 +1013,7 @@ function stripes() {
   const r = mulberry(77);
   for (let i = 0; i < 900; i++) {
     const v = 60 + r() * 90;
-    g.fillStyle = `rgba(${v},${v - 4},${v - 10},${r() * 0.35})`;
+    g.fillStyle = `rgba(${v},${v - 4},${v - 10},${r() * 0.14})`;
     g.fillRect(r() * 256, r() * 32, 1 + r() * 6, 1 + r() * 3);
   }
   // Road grime splashed up the lower edge.
@@ -849,16 +1033,18 @@ function stripes() {
 // --- Materials -------------------------------------------------------------
 
 const haze = { value: 0.3 };
-function hazy(mat, extra) {
+// k scales the haze further for one material (distant skyline, land).
+function hazy(mat, extra, k = 1) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.hazeScale = haze;
+    sh.uniforms.hazeK = { value: k };
     sh.fragmentShader =
-      "uniform float hazeScale;\n" +
+      "uniform float hazeScale;\nuniform float hazeK;\n" +
       sh.fragmentShader.replace(
         "#include <fog_fragment>",
         `#ifdef USE_FOG
 #ifdef FOG_EXP2
-  float hz = fogDensity * hazeScale * vFogDepth;
+  float hz = fogDensity * hazeScale * hazeK * vFogDepth;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, 1.0 - exp(-hz * hz));
 #else
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar * 3.0, vFogDepth));
@@ -870,30 +1056,27 @@ function hazy(mat, extra) {
   return mat;
 }
 function asphaltMaterial(map, detail, scale) {
-  return hazy(
-    new T.MeshStandardMaterial({ map, roughness: 0.9 }),
-    (sh) => {
-      sh.uniforms.detailMap = { value: detail };
-      sh.uniforms.detailScale = { value: scale };
-      sh.fragmentShader = sh.fragmentShader
-        .replace(
-          "uniform float hazeScale;",
-          "uniform float hazeScale;\nuniform sampler2D detailMap;\nuniform vec2 detailScale;",
-        )
-        .replace(
-          "#include <map_fragment>",
-          `#include <map_fragment>
+  return hazy(new T.MeshStandardMaterial({ map, roughness: 0.9 }), (sh) => {
+    sh.uniforms.detailMap = { value: detail };
+    sh.uniforms.detailScale = { value: scale };
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "uniform float hazeScale;",
+        "uniform float hazeScale;\nuniform sampler2D detailMap;\nuniform vec2 detailScale;",
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
   vec3 dtex = texture2D(detailMap, vMapUv * detailScale).rgb;
   float dl = dot(dtex, vec3(0.3333)) / 0.3;
   diffuseColor.rgb *= mix(1.0, dl, 0.55);`,
-        )
-        .replace(
-          "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
   roughnessFactor = clamp(roughnessFactor * (1.15 - 0.22 * dl), 0.45, 1.0);`,
-        );
-    },
-  );
+      );
+  });
 }
 
 async function loadImage(url) {
@@ -930,6 +1113,7 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   cg.fillStyle = "rgba(206,203,195,.58)";
   cg.fillRect(0, 0, 1024, 1024);
   const concreteTex = texture(cc);
+  const towerTex = texture(paintTower(concreteImg));
   const detail = new T.Texture(asphaltImg);
   detail.wrapS = detail.wrapT = T.RepeatWrapping;
   detail.colorSpace = T.NoColorSpace;
@@ -958,22 +1142,42 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       }),
     ),
     concrete: hazy(
-      new T.MeshStandardMaterial({ map: concreteTex, vertexColors: true, roughness: 0.9 }),
+      new T.MeshStandardMaterial({
+        map: concreteTex,
+        vertexColors: true,
+        roughness: 0.9,
+      }),
+    ),
+    tower: hazy(
+      new T.MeshStandardMaterial({
+        map: towerTex,
+        vertexColors: true,
+        roughness: 0.92,
+      }),
     ),
     steel: hazy(
       new T.MeshStandardMaterial({
-        color: 0xc4c7c8,
+        color: 0x9fa3a5,
         vertexColors: true,
-        metalness: 0.55,
-        roughness: 0.42,
+        metalness: 0.7,
+        roughness: 0.36,
         side: T.DoubleSide,
       }),
     ),
     cable: hazy(
-      new T.MeshStandardMaterial({ color: 0xebe8df, roughness: 0.32, metalness: 0.15 }),
+      new T.MeshStandardMaterial({
+        color: 0xb4b5b1,
+        roughness: 0.28,
+        metalness: 0.55,
+        side: T.DoubleSide,
+      }),
     ),
     paint: hazy(
-      new T.MeshStandardMaterial({ map: stripeTex, vertexColors: true, roughness: 0.7 }),
+      new T.MeshStandardMaterial({
+        map: stripeTex,
+        vertexColors: true,
+        roughness: 0.7,
+      }),
     ),
     lens: hazy(
       new T.MeshStandardMaterial({
@@ -983,6 +1187,20 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         roughness: 0.2,
       }),
     ),
+    reflector: hazy(
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+      }),
+      (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace(
+          "#include <emissivemap_fragment>",
+          "#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;",
+        );
+      },
+    ),
     beacon: hazy(
       new T.MeshStandardMaterial({
         color: 0x400000,
@@ -991,17 +1209,42 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       }),
     ),
     sign: hazy(
-      new T.MeshStandardMaterial({ map: signTex, roughness: 0.45, alphaTest: 0.5, side: T.DoubleSide }),
+      new T.MeshStandardMaterial({
+        map: signTex,
+        roughness: 0.45,
+        alphaTest: 0.5,
+        side: T.DoubleSide,
+      }),
     ),
     building: hazy(
-      new T.MeshStandardMaterial({ map: facadeTex, vertexColors: true, roughness: 0.85 }),
+      new T.MeshStandardMaterial({
+        map: facadeTex,
+        vertexColors: true,
+        roughness: 0.85,
+      }),
+      null,
+      1.9,
     ),
-    land: hazy(new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 })),
+    land: hazy(
+      new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+      null,
+      1.5,
+    ),
     foliage: hazy(
-      new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: T.DoubleSide }),
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.85,
+        side: T.DoubleSide,
+      }),
+      null,
+      1.5,
     ),
     rock: hazy(
-      new T.MeshStandardMaterial({ map: concreteTex, roughness: 0.95, color: 0xa3a098 }),
+      new T.MeshStandardMaterial({
+        map: concreteTex,
+        roughness: 0.95,
+        color: 0xa3a098,
+      }),
     ),
   };
 
@@ -1009,6 +1252,8 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     plaza = new Batch(),
     decal = new Batch(),
     conc = new Batch(),
+    tow = new Batch(),
+    refl = new Batch(),
     steel = new Batch(),
     cable = new Batch(),
     paint = new Batch(),
@@ -1061,7 +1306,17 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       [PLAZA_X + 0.02, 11.2],
       [X1 - 0.5, 11.2],
     ])
-      plaza.vert(x, 0.002, z, 0, 1, 0, (x - X1) / (PLAZA_X - X1), 1 - (z + 11) / 22, WHITE);
+      plaza.vert(
+        x,
+        0.002,
+        z,
+        0,
+        1,
+        0,
+        (x - X1) / (PLAZA_X - X1),
+        1 - (z + 11) / 22,
+        WHITE,
+      );
     plaza.idx.push(s, s + 2, s + 1, s, s + 3, s + 2);
   }
 
@@ -1076,7 +1331,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       u0 = cell / 4 + 0.002,
       u1 = (cell + 1) / 4 - 0.002;
     decal.quad(
-      [new V(xn, y(xn), zl), new V(xn, y(xn), zr), new V(xf, y(xf), zr), new V(xf, y(xf), zl)],
+      [
+        new V(xn, y(xn), zl),
+        new V(xn, y(xn), zr),
+        new V(xf, y(xf), zr),
+        new V(xf, y(xf), zl),
+      ],
       [
         [u0, 0],
         [u1, 0],
@@ -1087,8 +1347,24 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       UP,
     );
   };
-  for (let x = MEDIAN.x1 + 15; x > MEDIAN.x1; x -= 5) decalQuad(0, x - 2.5, 0, 5, 1.25 * (1 - (x - MEDIAN.x1 - 5) / 15) + 0.15, -1);
-  for (let x = MEDIAN.x0 - 15; x < MEDIAN.x0; x += 5) decalQuad(0, x + 2.5, 0, 5, 1.25 * (1 - (MEDIAN.x0 - x - 5) / 15) + 0.15, 1);
+  for (let x = MEDIAN.x1 + 15; x > MEDIAN.x1; x -= 5)
+    decalQuad(
+      0,
+      x - 2.5,
+      0,
+      5,
+      1.25 * (1 - (x - MEDIAN.x1 - 5) / 15) + 0.15,
+      -1,
+    );
+  for (let x = MEDIAN.x0 - 15; x < MEDIAN.x0; x += 5)
+    decalQuad(
+      0,
+      x + 2.5,
+      0,
+      5,
+      1.25 * (1 - (MEDIAN.x0 - x - 5) / 15) + 0.15,
+      1,
+    );
   for (const x of [-60, -240, -470, -700])
     for (const z of [2.7, 6.25]) decalQuad(1, x, z, 6, 1.6, -1);
   for (const x of [-120, -400, -650])
@@ -1120,7 +1396,22 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   ];
   conc.sweep([deckRun], xb, xa, 2, PALE, { vS: 4 });
   // Drip-stained web panels: darker strips under the cantilevers.
-  conc.sweep([[[6.0, -0.64], [8.6, -0.5]], mirror([[6.0, -0.64], [8.6, -0.5]])], xb, xa, 4, [0.78, 0.77, 0.74]);
+  conc.sweep(
+    [
+      [
+        [6.0, -0.64],
+        [8.6, -0.5],
+      ],
+      mirror([
+        [6.0, -0.64],
+        [8.6, -0.5],
+      ]),
+    ],
+    xb,
+    xa,
+    4,
+    [0.78, 0.77, 0.74],
+  );
   // Causeway retaining walls (to below sea level).
   const wallRight = [
       [11, -3, true],
@@ -1135,7 +1426,15 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   for (const x of [xa, xb]) {
     const h = deckHeight(x),
       s = Math.sign(x - (xa + xb) / 2);
-    conc.box(x + s * 0.8, (h - 0.1 + SEA - 1.5) / 2, 0, 1.6, h - 0.1 - SEA + 1.5, 22.2, PIER);
+    conc.box(
+      x + s * 0.8,
+      (h - 0.1 + SEA - 1.5) / 2,
+      0,
+      1.6,
+      h - 0.1 - SEA + 1.5,
+      22.2,
+      PIER,
+    );
   }
   // Parapets with handrails.
   const parapet = [
@@ -1145,14 +1444,27 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     [10.7, 1.0],
     [10.7, 0.25],
   ];
-  conc.sweep([parapet, mirror(parapet)], PLAZA_X, SEAWALL_X, 4, [0.95, 0.94, 0.91]);
+  conc.sweep(
+    [parapet, mirror(parapet)],
+    PLAZA_X,
+    SEAWALL_X,
+    4,
+    [0.95, 0.94, 0.91],
+  );
   const rail = (z, y, rad) =>
     ngon(rad, 6)
       .map(([a, b]) => [z + a, y + b])
       .concat([[z + rad, y]]);
-  steel.sweep([rail(10.86, 1.32, 0.045), rail(-10.86, 1.32, 0.045)], PLAZA_X, SEAWALL_X, 4, STEEL);
+  steel.sweep(
+    [rail(10.86, 1.32, 0.045), rail(-10.86, 1.32, 0.045)],
+    PLAZA_X,
+    SEAWALL_X,
+    4,
+    STEEL,
+  );
   for (let x = PLAZA_X + 1; x < SEAWALL_X; x += 3)
-    for (const s of [-1, 1]) steel.box(x, deckHeight(x) + 1.2, s * 10.86, 0.06, 0.24, 0.06, STEEL);
+    for (const s of [-1, 1])
+      steel.box(x, deckHeight(x) + 1.2, s * 10.86, 0.06, 0.24, 0.06, STEEL);
 
   // ---- Kerbs (black/white), W-beam barriers ----
   const kerb = [
@@ -1162,7 +1474,10 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     [9.0, 0.24],
     [9.0, 0],
   ];
-  paint.sweep([kerb, mirror(kerb)], PLAZA_X, SEAWALL_X, 2, WHITE, { uS: 2, vS: 0.95 });
+  paint.sweep([kerb, mirror(kerb)], PLAZA_X, SEAWALL_X, 2, WHITE, {
+    uS: 2,
+    vS: 0.95,
+  });
   const medianKerb = [
     [0.5, 0],
     [0.5, 0.17],
@@ -1177,12 +1492,20 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     [MEDIAN.x1, 1],
     [MEDIAN.x0, -1],
   ])
-    paint.prism(new V(x, deckHeight(x), 0), new V(x, deckHeight(x) + 0.25, 0), ngon(0.5, 12), null, WHITE, { smooth: true, flatUV: [0.75, 0.5] });
+    paint.prism(
+      new V(x, deckHeight(x), 0),
+      new V(x, deckHeight(x) + 0.25, 0),
+      ngon(0.5, 12),
+      null,
+      WHITE,
+      { smooth: true, flatUV: [0.75, 0.5] },
+    );
 
   // W-beam profile: peaks at the face (offset 0), valley 7 cm back.
   const W_OFF = [0.09, 0.03, 0, 0.03, 0.07, 0.03, 0, 0.03, 0.09],
     W_Y = [0.155, 0.13, 0.085, 0.04, 0, -0.04, -0.085, -0.13, -0.155],
-    wbeam = (face, s, yc) => W_Y.map((dy, i) => [s * (face + W_OFF[i]), yc + dy]);
+    wbeam = (face, s, yc) =>
+      W_Y.map((dy, i) => [s * (face + W_OFF[i]), yc + dy]);
   const beams = [];
   for (const s of [-1, 1])
     for (const yc of [0.62, 0.98]) {
@@ -1197,7 +1520,14 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   ])
     for (const s of [-1, 1])
       for (const yc of [0.62, 0.98])
-        steel.prism(new V(x0, deckHeight(x0) + yc, s * 9.05), new V(x1, deckHeight(x1) + yc, s * 9.38), rect(0.31, 0.04), null, STEEL, { ref: UP });
+        steel.prism(
+          new V(x0, deckHeight(x0) + yc, s * 9.05),
+          new V(x1, deckHeight(x1) + yc, s * 9.38),
+          rect(0.31, 0.04),
+          null,
+          STEEL,
+          { ref: UP },
+        );
   const mBeams = [];
   for (const s of [-1, 1])
     for (const yc of [0.6, 0.96]) {
@@ -1208,11 +1538,22 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     const h = deckHeight(x);
     for (const s of [-1, 1]) {
       steel.box(x, h + 0.75, s * 9.32, 0.1, 0.86, 0.15, DARK_STEEL);
-      for (const yc of [0.62, 0.98]) steel.box(x, h + yc, s * 9.2, 0.1, 0.2, 0.18, DARK_STEEL);
+      for (const yc of [0.62, 0.98])
+        steel.box(x, h + yc, s * 9.2, 0.1, 0.2, 0.18, DARK_STEEL);
     }
+    // Retro-reflective delineators every fourth post, amber on the outer
+    // barriers, white on the median.
+    const delineate = Math.round((x - PLAZA_X - 1.5) / 2.5) % 4 === 0;
+    if (delineate)
+      for (const sd of [-1, 1])
+        refl.box(x, h + 0.8, sd * 8.985, 0.09, 0.14, 0.012, [1, 0.62, 0.12]);
     if (x > MEDIAN.x0 + 1 && x < MEDIAN.x1 - 1) {
+      if (delineate)
+        for (const sd of [-1, 1])
+          refl.box(x, h + 0.78, sd * 0.515, 0.09, 0.14, 0.012, [1, 1, 0.95]);
       steel.box(x, h + 0.7, 0, 0.1, 0.9, 0.15, DARK_STEEL);
-      for (const yc of [0.6, 0.96]) steel.box(x, h + yc, 0, 0.1, 0.2, 0.75, DARK_STEEL);
+      for (const yc of [0.6, 0.96])
+        steel.box(x, h + yc, 0, 0.1, 0.2, 0.75, DARK_STEEL);
     }
   }
   // Flared terminal ends on the median.
@@ -1222,7 +1563,14 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   ]) {
     const h = deckHeight(x);
     for (const z of [-0.45, 0.45])
-      steel.prism(new V(x, h + 0.78, z), new V(x + s * 1.2, h + 0.62, z * 0.2), rect(0.42, 0.05), null, STEEL, { ref: UP });
+      steel.prism(
+        new V(x, h + 0.78, z),
+        new V(x + s * 1.2, h + 0.62, z * 0.2),
+        rect(0.42, 0.05),
+        null,
+        STEEL,
+        { ref: UP },
+      );
   }
 
   // ---- Piers ----
@@ -1232,43 +1580,100 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     const h = deckHeight(x),
       top = h - 3.35;
     conc.box(x, SEA - 0.3, 0, 6.5, 1.8, 11, PIER); // pile cap
-    conc.prism(new V(x, SEA + 0.6, 0), new V(x, SEA + 1.9, 0), rect(2.5, 7.6, 1.1), null, WET, { ref: AX, caps: "top" });
+    conc.prism(
+      new V(x, SEA + 0.6, 0),
+      new V(x, SEA + 1.9, 0),
+      rect(2.5, 7.6, 1.1),
+      null,
+      WET,
+      { ref: AX, caps: "top" },
+    );
     if (top > SEA + 1.9) {
-      conc.prism(new V(x, SEA + 1.9, 0), new V(x, top, 0), rect(2.4, 7.4, 1.1), rect(2.4, 8.2, 1.1), PIER, { ref: AX });
+      conc.prism(
+        new V(x, SEA + 1.9, 0),
+        new V(x, top, 0),
+        rect(2.4, 7.4, 1.1),
+        rect(2.4, 8.2, 1.1),
+        PIER,
+        { ref: AX },
+      );
       conc.box(x, top + 0.18, 0, 3.2, 0.36, 9.6, PIER);
-      for (const z of [-3, 3]) steel.box(x, top + 0.42, z, 0.8, 0.12, 0.8, DARK_STEEL);
+      for (const z of [-3, 3])
+        steel.box(x, top + 0.42, z, 0.8, 0.12, 0.8, DARK_STEEL);
     }
     for (let i = 0; i < 10; i++)
-      rocks.push([x + (r() - 0.5) * 9, SEA - 0.2, (r() - 0.5) * 14, 0.5 + r() * 0.6]);
+      rocks.push([
+        x + (r() - 0.5) * 9,
+        SEA - 0.2,
+        (r() - 0.5) * 14,
+        0.5 + r() * 0.6,
+      ]);
   }
 
   // ---- Towers (inverted Y) and cable fans ----
-  const beaconSpots = [];
+  const beaconSpots = [],
+    stays = [];
   for (const xt of TOWERS) {
     const hd = deckHeight(xt),
       ya = hd + 38,
       yt = hd + 92,
       foot = 18;
-    conc.box(xt, SEA - 1, 0, 18, 3.6, 48, PIER);
-    conc.box(xt, SEA + 1.2, 0, 16, 0.8, 46, WET);
+    tow.box(xt, SEA - 1, 0, 18, 3.6, 48, PIER);
+    tow.box(xt, SEA + 1.2, 0, 16, 0.8, 46, WET);
     for (const s of [-1, 1]) {
       // Legs from the pile cap to the apex, outside the deck edges.
-      conc.prism(new V(xt, SEA + 1.6, s * foot), new V(xt, ya + 2, s * 1.4), rect(7.2, 3.8, 0.6), rect(5.4, 2.6, 0.5), PALE, { ref: AX, uv: 6 });
+      tow.prism(
+        new V(xt, SEA + 1.6, s * foot),
+        new V(xt, ya + 2, s * 1.4),
+        rect(7.2, 3.8, 0.6),
+        rect(5.4, 2.6, 0.5),
+        PALE,
+        { ref: AX, uv: 6 },
+      );
       // Groove lines down the outer faces.
-      conc.prism(new V(xt + 3.62, SEA + 3, s * (foot - 0.1)), new V(xt + 2.72, ya - 2, s * 1.6), rect(0.12, 0.5), null, [0.7, 0.7, 0.68], { ref: AX });
-      conc.prism(new V(xt - 3.62, SEA + 3, s * (foot - 0.1)), new V(xt - 2.72, ya - 2, s * 1.6), rect(0.12, 0.5), null, [0.7, 0.7, 0.68], { ref: AX });
+      tow.prism(
+        new V(xt + 3.62, SEA + 3, s * (foot - 0.1)),
+        new V(xt + 2.72, ya - 2, s * 1.6),
+        rect(0.12, 0.5),
+        null,
+        [0.7, 0.7, 0.68],
+        { ref: AX },
+      );
+      tow.prism(
+        new V(xt - 3.62, SEA + 3, s * (foot - 0.1)),
+        new V(xt - 2.72, ya - 2, s * 1.6),
+        rect(0.12, 0.5),
+        null,
+        [0.7, 0.7, 0.68],
+        { ref: AX },
+      );
     }
     // Cross beam under the deck between the legs.
-    const legZ = (y) => foot + ((1.4 - foot) * (y - SEA - 1.6)) / (ya + 2 - SEA - 1.6);
+    const legZ = (y) =>
+      foot + ((1.4 - foot) * (y - SEA - 1.6)) / (ya + 2 - SEA - 1.6);
     const yb = hd - 2.6,
       zl = legZ(yb);
-    conc.box(xt, yb, 0, 6, 2.4, 2 * zl, PALE);
+    tow.box(xt, yb, 0, 6, 2.4, 2 * zl, PALE);
     // Shaft above the apex.
-    conc.prism(new V(xt, ya - 0.5, 0), new V(xt, yt, 0), rect(6.2, 5, 0.7), rect(4.4, 3.4, 0.5), PALE, { ref: AX, uv: 6 });
+    tow.prism(
+      new V(xt, ya - 0.5, 0),
+      new V(xt, yt, 0),
+      rect(6.2, 5, 0.7),
+      rect(4.4, 3.4, 0.5),
+      PALE,
+      { ref: AX, uv: 6 },
+    );
     for (const s of [-1, 1])
-      conc.prism(new V(xt + s * 3.15, ya + 1, 0), new V(xt + s * 2.25, yt - 1, 0), rect(0.24, 1.2), null, [0.78, 0.78, 0.75], { ref: AX });
-    conc.box(xt, yt + 0.9, 0, 5, 1.8, 4, PALE);
-    conc.box(xt, yt + 2.1, 0, 3.6, 0.6, 2.8, [0.75, 0.75, 0.72]);
+      tow.prism(
+        new V(xt + s * 3.15, ya + 1, 0),
+        new V(xt + s * 2.25, yt - 1, 0),
+        rect(0.24, 1.2),
+        null,
+        [0.78, 0.78, 0.75],
+        { ref: AX },
+      );
+    tow.box(xt, yt + 0.9, 0, 5, 1.8, 4, PALE);
+    tow.box(xt, yt + 2.1, 0, 3.6, 0.6, 2.8, [0.75, 0.75, 0.72]);
     steel.tube(new V(xt, yt + 2.4, 0), new V(xt, yt + 8, 0), 0.08, STEEL, 5);
     for (const [dx, dz] of [
       [-1.8, -1.3],
@@ -1277,32 +1682,73 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       [1.8, 1.3],
     ])
       beaconSpots.push(new V(xt + dx, yt + 2.6, dz));
-    beaconSpots.push(new V(xt, yt + 8.2, 0), new V(xt + 3.3, ya, 0), new V(xt - 3.3, ya, 0));
-    // Cables: 15 per side and plane; top anchor goes to the farthest deck point.
+    beaconSpots.push(
+      new V(xt, yt + 8.2, 0),
+      new V(xt + 3.3, ya, 0),
+      new V(xt - 3.3, ya, 0),
+    );
+    // Cables: CABLES per side and plane, fanning from the shaft to anchors
+    // 4 m apart; the top anchor goes to the farthest deck point.
     for (const s of [-1, 1])
       for (const p of [-1, 1])
-        for (let k = 0; k < 15; k++) {
-          const yk = yt - 3 - k * 2.4,
-            dx = 14 + (14 - k) * 7,
+        for (let k = 0; k < CABLES; k++) {
+          const f = k / (CABLES - 1),
+            yk = yt - 3 - k * 1.5,
+            dx = 12 + (CABLES - 1 - k) * 4,
             xd = xt + s * dx,
             top = new V(xt + s * 1.7, yk, p * 1.2),
             bot = new V(xd, deckHeight(xd) + 0.6, p * 10.25),
             dir = new V().subVectors(top, bot).normalize(),
-            rad = 0.07 + 0.06 * (1 - k / 14);
-          cable.tube(bot, top, rad, WHITE, 6, { caps: false });
-          steel.tube(bot.clone().addScaledVector(dir, -0.3), bot.clone().addScaledVector(dir, 2.6), rad + 0.09, STEEL, 8);
-          steel.tube(bot.clone().addScaledVector(dir, 2.6), bot.clone().addScaledVector(dir, 2.75), rad + 0.13, DARK_STEEL, 8);
-          conc.box(xd, deckHeight(xd) + 0.4, p * 10.25, 0.9, 0.5, 0.9, PALE);
-          steel.tube(top.clone().addScaledVector(dir, -0.2), top.clone().addScaledVector(dir, 1.2), rad + 0.1, DARK_STEEL, 6);
+            rad = 0.055 + 0.035 * (1 - f),
+            sleeve = bot.clone().addScaledVector(dir, 2.6);
+          stays.push({
+            a: sleeve.toArray(),
+            b: top.toArray(),
+            r: rad,
+            sag: 0.02 * top.distanceTo(bot) * 0.1,
+          });
+          steel.tube(
+            bot.clone().addScaledVector(dir, -0.3),
+            sleeve,
+            rad + 0.045,
+            STEEL,
+            8,
+          );
+          steel.tube(
+            sleeve,
+            bot.clone().addScaledVector(dir, 2.68),
+            rad + 0.065,
+            DARK_STEEL,
+            8,
+          );
+          conc.box(xd, deckHeight(xd) + 0.4, p * 10.25, 0.7, 0.5, 0.7, PALE);
+          steel.tube(
+            top.clone().addScaledVector(dir, -0.2),
+            top.clone().addScaledVector(dir, 1.0),
+            rad + 0.07,
+            DARK_STEEL,
+            6,
+          );
         }
     for (let i = 0; i < 40; i++)
-      rocks.push([xt + (r() - 0.5) * 24, SEA - 0.1, (r() < 0.5 ? -1 : 1) * (14 + r() * 14), 0.7 + r() * 0.9]);
+      rocks.push([
+        xt + (r() - 0.5) * 24,
+        SEA - 0.1,
+        (r() < 0.5 ? -1 : 1) * (14 + r() * 14),
+        0.7 + r() * 0.9,
+      ]);
   }
 
   // ---- Lamp posts (between cable anchors: x = tower + 3.5 + 7n) ----
   const lampXs = [];
   for (let x = TOWERS[0] + 3.5 + 28 * 12; x > PLAZA_X + 4; x -= 28) {
-    if (x > SEAWALL_X - 4 || nearTower(x, 10) || Math.abs(x + 70) < 4 || Math.abs(x + 765) < 4) continue;
+    if (
+      x > SEAWALL_X - 4 ||
+      nearTower(x, 10) ||
+      Math.abs(x + 70) < 4 ||
+      Math.abs(x + 765) < 4
+    )
+      continue;
     lampXs.push(x);
   }
   for (const x of lampXs) {
@@ -1312,9 +1758,30 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         topY = h + 11.5,
         tip = new V(x, h + 11.9, s * 7.6);
       steel.box(x, h + 0.3, zb, 0.5, 0.1, 0.5, DARK_STEEL);
-      steel.prism(new V(x, h + 0.25, zb), new V(x, topY, zb), ngon(0.14, 8), ngon(0.07, 8), STEEL, { smooth: true });
-      steel.prism(new V(x, topY - 0.2, zb), tip, ngon(0.06, 6), ngon(0.045, 6), STEEL, { smooth: true });
-      steel.prism(tip.clone().add(new V(0, 0, s * 0.35)), tip.clone().add(new V(0, -0.02, -s * 0.5)), rect(0.36, 0.16, 0.05), rect(0.3, 0.12, 0.04), [0.55, 0.57, 0.58], { ref: AX });
+      steel.prism(
+        new V(x, h + 0.25, zb),
+        new V(x, topY, zb),
+        ngon(0.14, 8),
+        ngon(0.07, 8),
+        STEEL,
+        { smooth: true },
+      );
+      steel.prism(
+        new V(x, topY - 0.2, zb),
+        tip,
+        ngon(0.06, 6),
+        ngon(0.045, 6),
+        STEEL,
+        { smooth: true },
+      );
+      steel.prism(
+        tip.clone().add(new V(0, 0, s * 0.35)),
+        tip.clone().add(new V(0, -0.02, -s * 0.5)),
+        rect(0.36, 0.16, 0.05),
+        rect(0.3, 0.12, 0.04),
+        [0.55, 0.57, 0.58],
+        { ref: AX },
+      );
       lens.quad(
         [
           new V(x - 0.13, tip.y - 0.085, tip.z + s * 0.25),
@@ -1340,7 +1807,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     const zl = cz + (facing > 0 ? w / 2 : -w / 2),
       zr = cz - (facing > 0 ? w / 2 : -w / 2);
     sign.quad(
-      [new V(cx, cy - h / 2, zl), new V(cx, cy - h / 2, zr), new V(cx, cy + h / 2, zr), new V(cx, cy + h / 2, zl)],
+      [
+        new V(cx, cy - h / 2, zl),
+        new V(cx, cy - h / 2, zr),
+        new V(cx, cy + h / 2, zr),
+        new V(cx, cy + h / 2, zl),
+      ],
       [
         [u0, v0],
         [u1, v0],
@@ -1358,13 +1830,43 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     const h = deckHeight(gx);
     for (const s of [-1, 1]) {
       steel.box(gx, h + 0.35, s * 10.05, 0.9, 0.2, 0.9, DARK_STEEL);
-      steel.tube(new V(gx, h + 0.3, s * 10.05), new V(gx, h + 7.6, s * 10.05), 0.2, STEEL, 10);
+      steel.tube(
+        new V(gx, h + 0.3, s * 10.05),
+        new V(gx, h + 7.6, s * 10.05),
+        0.2,
+        STEEL,
+        10,
+      );
     }
-    for (const y of [6.4, 7.4]) steel.tube(new V(gx, h + y, -10.3), new V(gx, h + y, 10.3), 0.11, STEEL, 8);
+    for (const y of [6.4, 7.4])
+      steel.tube(
+        new V(gx, h + y, -10.3),
+        new V(gx, h + y, 10.3),
+        0.11,
+        STEEL,
+        8,
+      );
     for (let z = -10; z < 10; z += 1)
-      steel.tube(new V(gx, h + 6.4, z), new V(gx, h + 7.4, z + 1), 0.04, STEEL, 4);
+      steel.tube(
+        new V(gx, h + 6.4, z),
+        new V(gx, h + 7.4, z + 1),
+        0.04,
+        STEEL,
+        4,
+      );
     steel.box(gx - facing * 0.12, h + 6.9, cz, 0.12, 2.3, 8.2, DARK_STEEL);
-    signQuad(0, v0, 1, v0 + 0.25, gx + facing * 0.01, h + 6.9, cz, 8, 2, facing);
+    signQuad(
+      0,
+      v0,
+      1,
+      v0 + 0.25,
+      gx + facing * 0.01,
+      h + 6.9,
+      cz,
+      8,
+      2,
+      facing,
+    );
   }
   for (const [x, facing, cell] of [
     [-150, 1, 0],
@@ -1375,14 +1877,31 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     const h = deckHeight(x),
       z = facing > 0 ? 10.1 : -10.1;
     steel.tube(new V(x, h + 0.25, z), new V(x, h + 3.2, z), 0.05, STEEL, 6);
-    signQuad(cell * 0.25, 0.25, cell * 0.25 + 0.25, 0.5, x + facing * 0.06, h + 3.1, z, 0.9, 0.9, facing);
+    signQuad(
+      cell * 0.25,
+      0.25,
+      cell * 0.25 + 0.25,
+      0.5,
+      x + facing * 0.06,
+      h + 3.1,
+      z,
+      0.9,
+      0.9,
+      facing,
+    );
   }
   // Welcome board at the plaza, chevron boards on the end barrier.
   steel.tube(new V(-780, 0.25, 10.1), new V(-780, 4.6, 10.1), 0.07, STEEL, 6);
   steel.tube(new V(-780, 0.25, 10.4), new V(-780, 4.6, 10.4), 0.07, STEEL, 6);
   signQuad(0, 0, 1, 0.25, -779.94, 4.2, 9.2, 3.6, 0.9, 1);
   for (const z of [-6, 0, 6]) {
-    steel.tube(new V(X1 - 0.4, 0.8, z), new V(X1 - 0.4, 2.2, z), 0.05, STEEL, 6);
+    steel.tube(
+      new V(X1 - 0.4, 0.8, z),
+      new V(X1 - 0.4, 2.2, z),
+      0.05,
+      STEEL,
+      6,
+    );
     signQuad(0.5, 0.25, 1, 0.5, X1 - 0.3, 1.9, z, 2.4, 1.2, 1);
   }
 
@@ -1400,9 +1919,23 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   ];
   for (const s of [-1, 1])
     for (let x = X1; x < PLAZA_X - 0.1; x += 4)
-      paint.prism(new V(x + 0.05, 0, s * 10.91), new V(Math.min(x + 3.95, PLAZA_X), 0, s * 10.91), jersey, null, WHITE, { ref: UP, alongU: true, uv: 2 });
+      paint.prism(
+        new V(x + 0.05, 0, s * 10.91),
+        new V(Math.min(x + 3.95, PLAZA_X), 0, s * 10.91),
+        jersey,
+        null,
+        WHITE,
+        { ref: UP, alongU: true, uv: 2 },
+      );
   for (let z = -11.2; z < 11.2; z += 4)
-    paint.prism(new V(X1 - 0.31, 0, z + 0.05), new V(X1 - 0.31, 0, Math.min(z + 3.95, 11.2)), jersey, null, WHITE, { ref: UP, alongU: true, uv: 2 });
+    paint.prism(
+      new V(X1 - 0.31, 0, z + 0.05),
+      new V(X1 - 0.31, 0, Math.min(z + 3.95, 11.2)),
+      jersey,
+      null,
+      WHITE,
+      { ref: UP, alongU: true, uv: 2 },
+    );
 
   // ---- Causeway rock armour ----
   for (const [x0, x1] of [
@@ -1415,7 +1948,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
           [12.0, SEA + 0.75],
           [13.9, SEA + 0.05],
         ])
-          rocks.push([x + (r() - 0.5) * 1.1, y + (r() - 0.5) * 0.3, s * (z + (r() - 0.5) * 0.8), 0.8 + r() * 0.3]);
+          rocks.push([
+            x + (r() - 0.5) * 1.1,
+            y + (r() - 0.5) * 0.3,
+            s * (z + (r() - 0.5) * 0.8),
+            0.8 + r() * 0.3,
+          ]);
 
   // ---- Bandra shore: land, promenade, headland, skyline ----
   const SHORE = PLAZA_X - 1;
@@ -1433,7 +1971,16 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   });
   // Promenade along the Bandra shore (|z| > 12).
   for (const s of [-1, 1]) {
-    landPlane(SHORE - 7, SHORE, s > 0 ? 11.5 : -420, s > 0 ? 420 : -11.5, -0.02, 2, 40, [0.72, 0.66, 0.56]);
+    landPlane(
+      SHORE - 7,
+      SHORE,
+      s > 0 ? 11.5 : -420,
+      s > 0 ? 420 : -11.5,
+      -0.02,
+      2,
+      40,
+      [0.72, 0.66, 0.56],
+    );
   }
   for (const s of [-1, 1])
     for (let z = 13; z < 420; z += 2.5) {
@@ -1447,7 +1994,12 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         [0.8, SEA + 0.8],
         [2.6, SEA + 0.1],
       ])
-        rocks.push([SHORE + dx + (r() - 0.5) * 1.2, y, s * (z + (r() - 0.5) * 1.2), 0.85 + r() * 0.3]);
+        rocks.push([
+          SHORE + dx + (r() - 0.5) * 1.2,
+          y,
+          s * (z + (r() - 0.5) * 1.2),
+          0.85 + r() * 0.3,
+        ]);
   // Bandra headland (Land's End) with fort ruins.
   {
     const g = new T.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -1458,16 +2010,31 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         y = pos.getY(i),
         z = pos.getZ(i),
         k = 0.85 + pn(x * 60 + 200, z * 60 + 200) * 0.3;
-      pos.setXYZ(i, x * k, y * (0.9 + pn(z * 50 + 100, x * 50 + 100) * 0.25), z * k);
+      pos.setXYZ(
+        i,
+        x * k,
+        y * (0.9 + pn(z * 50 + 100, x * 50 + 100) * 0.25),
+        z * k,
+      );
     }
-    const m = new T.Matrix4().compose(new V(-905, -3, -250), new T.Quaternion(), new V(80, 30, 62));
+    const m = new T.Matrix4().compose(
+      new V(-905, -3, -250),
+      new T.Quaternion(),
+      new V(80, 30, 62),
+    );
     land.geometry3(g, m, (p, n) =>
-      n.y > 0.75 ? [0.27, 0.36, 0.2] : n.y > 0.45 ? [0.38, 0.4, 0.27] : [0.42, 0.37, 0.31],
+      n.y > 0.75
+        ? [0.27, 0.36, 0.2]
+        : n.y > 0.45
+          ? [0.38, 0.4, 0.27]
+          : [0.42, 0.37, 0.31],
     );
     for (let a = 0; a < 6.28; a += 0.5) {
       const x = -905 + Math.cos(a) * 13,
         z = -250 + Math.sin(a) * 11;
-      conc.box(x, 25, z, 6.5, 5, 1.6, [0.74, 0.6, 0.45], { rotY: -a + Math.PI / 2 });
+      conc.box(x, 25, z, 6.5, 5, 1.6, [0.74, 0.6, 0.45], {
+        rotY: -a + Math.PI / 2,
+      });
     }
     conc.box(-905, 27, -250, 7, 4, 7, [0.7, 0.57, 0.43]);
     for (let i = 0; i < 70; i++) {
@@ -1475,25 +2042,49 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         d = 15 + r() * 50,
         x = -905 + Math.cos(a) * d,
         z = -250 + Math.sin(a) * d * 0.78;
-      tree(x, 30 * Math.sqrt(Math.max(0, 1 - (d / 70) ** 2)) - 3.5, z, 3 + r() * 2.5);
+      tree(
+        x,
+        30 * Math.sqrt(Math.max(0, 1 - (d / 70) ** 2)) - 3.5,
+        z,
+        3 + r() * 2.5,
+      );
     }
   }
 
   // Trees and palms (foliage batch).
   function tree(x, y, z, s) {
     const g = new T.IcosahedronGeometry(1, 1),
-      m = new T.Matrix4().compose(new V(x, y + s * 1.2, z), new T.Quaternion(), new V(s, s * 0.8, s)),
+      m = new T.Matrix4().compose(
+        new V(x, y + s * 1.2, z),
+        new T.Quaternion(),
+        new V(s, s * 0.8, s),
+      ),
       tone = 0.75 + r() * 0.4;
-    fol.geometry3(g, m, (p, n) => [0.2 * tone * (0.8 + n.y * 0.3), 0.33 * tone * (0.8 + n.y * 0.3), 0.15 * tone]);
-    fol.tube(new V(x, y, z), new V(x, y + s * 0.9, z), s * 0.08, [0.3, 0.24, 0.18], 5);
+    fol.geometry3(g, m, (p, n) => [
+      0.2 * tone * (0.8 + n.y * 0.3),
+      0.33 * tone * (0.8 + n.y * 0.3),
+      0.15 * tone,
+    ]);
+    fol.tube(
+      new V(x, y, z),
+      new V(x, y + s * 0.9, z),
+      s * 0.08,
+      [0.3, 0.24, 0.18],
+      5,
+    );
   }
   function palm(x, y, z, h) {
     const lean = new V((r() - 0.5) * 0.5, 1, (r() - 0.5) * 0.5).normalize();
     let p = new V(x, y, z);
     for (let i = 0; i < 4; i++) {
-      const q = p.clone().addScaledVector(lean, h / 4).add(new V(0, 0, 0));
+      const q = p
+        .clone()
+        .addScaledVector(lean, h / 4)
+        .add(new V(0, 0, 0));
       lean.lerp(UP, 0.3).normalize();
-      fol.tube(p, q, 0.22 - i * 0.03, [0.42, 0.36, 0.28], 6, { r2: 0.19 - i * 0.03 });
+      fol.tube(p, q, 0.22 - i * 0.03, [0.42, 0.36, 0.28], 6, {
+        r2: 0.19 - i * 0.03,
+      });
       p = q;
     }
     for (let f = 0; f < 9; f++) {
@@ -1504,11 +2095,19 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         w0 = 0.05;
       for (let k = 1; k <= 4; k++) {
         const t = k / 4,
-          q = p.clone().addScaledVector(dir, t * 3.4).add(new V(0, 0.8 * t - 2.1 * t * t, 0)),
+          q = p
+            .clone()
+            .addScaledVector(dir, t * 3.4)
+            .add(new V(0, 0.8 * t - 2.1 * t * t, 0)),
           w = 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.04,
           c = [0.22 + r() * 0.06, 0.36 + r() * 0.08, 0.14];
         fol.quad(
-          [prev.clone().addScaledVector(side, -w0), prev.clone().addScaledVector(side, w0), q.clone().addScaledVector(side, w), q.clone().addScaledVector(side, -w)],
+          [
+            prev.clone().addScaledVector(side, -w0),
+            prev.clone().addScaledVector(side, w0),
+            q.clone().addScaledVector(side, w),
+            q.clone().addScaledVector(side, -w),
+          ],
           [
             [0, 0],
             [1, 0],
@@ -1548,7 +2147,16 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
   function building(x, z, w, d, h, tint, rot) {
     bld.box(x, h / 2, z, w, h, d, tint, { rotY: rot, uv: 12, capUV: ROOF });
     // Parapet + rooftop clutter.
-    bld.box(x, h + 0.5, z, w * 0.98, 1, d * 0.98, tint.map((v) => v * 0.9), { rotY: rot, uv: 12, flatUV: ROOF });
+    bld.box(
+      x,
+      h + 0.5,
+      z,
+      w * 0.98,
+      1,
+      d * 0.98,
+      tint.map((v) => v * 0.9),
+      { rotY: rot, uv: 12, flatUV: ROOF },
+    );
     const c = Math.cos(rot),
       sn = Math.sin(rot);
     // Step the residential towers back from the street and vary their
@@ -1556,21 +2164,64 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     if (h > 36) {
       const variant = Math.floor(Math.abs(x * 3 + z)) % 4;
       const block = (dx, y, dz, width, height, depth, shade, solid = false) =>
-        bld.box(x + dx * c + dz * sn, y, z - dx * sn + dz * c, width, height, depth,
-          tint.map(v => v * shade), { rotY: rot, uv: 12, capUV: ROOF, flatUV: solid ? ROOF : null });
+        bld.box(
+          x + dx * c + dz * sn,
+          y,
+          z - dx * sn + dz * c,
+          width,
+          height,
+          depth,
+          tint.map((v) => v * shade),
+          { rotY: rot, uv: 12, capUV: ROOF, flatUV: solid ? ROOF : null },
+        );
       const side = variant % 2 ? -1 : 1;
       const crown = 3 + variant * 3;
-      block(-side*w*.095, h+crown*.5, 0, w*.68, crown, d*.72, .76);
-      block(-side*w*.095, h+crown+.45, 0, w*.71, .9, d*.75, .96, true);
-      block(side*w*.39, h*.5+1.7, d*.11, w*.23, h+3.4, d*.4, .52, true);
-      block(0, h*.25, -d*.32, w*1.17, h*.5, d*.6, .7);
+      block(
+        -side * w * 0.095,
+        h + crown * 0.5,
+        0,
+        w * 0.68,
+        crown,
+        d * 0.72,
+        0.76,
+      );
+      block(
+        -side * w * 0.095,
+        h + crown + 0.45,
+        0,
+        w * 0.71,
+        0.9,
+        d * 0.75,
+        0.96,
+        true,
+      );
+      block(
+        side * w * 0.39,
+        h * 0.5 + 1.7,
+        d * 0.11,
+        w * 0.23,
+        h + 3.4,
+        d * 0.4,
+        0.52,
+        true,
+      );
+      block(0, h * 0.25, -d * 0.32, w * 1.17, h * 0.5, d * 0.6, 0.7);
       if (variant === 1) {
-        for (let j=0; j<3; j++)
-          block(-w*.24 + j*w*.21,h*.5,d*.5,1.05,h+2,1.43,.96,true);
+        for (let j = 0; j < 3; j++)
+          block(
+            -w * 0.24 + j * w * 0.21,
+            h * 0.5,
+            d * 0.5,
+            1.05,
+            h + 2,
+            1.43,
+            0.96,
+            true,
+          );
       } else {
-        for (let y=9; y<h-1; y+=variant === 2 ? 6 : 12) {
-          block(0,y,0,w+1.7,.78,d+1.7,1.04,true);
-          block(0,y-.78,0,w+.26,.86,d+.26,.38,true);
+        for (let y = 9; y < h - 1; y += variant === 2 ? 6 : 12) {
+          block(0, y, 0, w + 1.7, 0.78, d + 1.7, 1.04, true);
+          block(0, y - 0.78, 0, w + 0.26, 0.86, d + 0.26, 0.38, true);
         }
       }
     }
@@ -1578,10 +2229,26 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       const ox = (r() - 0.5) * w * 0.6,
         oz = (r() - 0.5) * d * 0.6,
         sz = 2 + r() * 3;
-      bld.box(x + ox * c + oz * sn, h + sz / 2, z - ox * sn + oz * c, sz, sz, sz, [0.55, 0.53, 0.5], { rotY: rot, flatUV: ROOF });
+      bld.box(
+        x + ox * c + oz * sn,
+        h + sz / 2,
+        z - ox * sn + oz * c,
+        sz,
+        sz,
+        sz,
+        [0.55, 0.53, 0.5],
+        { rotY: rot, flatUV: ROOF },
+      );
     }
     if (r() < 0.6)
-      steel.tube(new V(x, h, z), new V(x, h + 4 + r() * 4, z), 0.06, DARK_STEEL, 4, { caps: false });
+      steel.tube(
+        new V(x, h, z),
+        new V(x, h + 4 + r() * 4, z),
+        0.06,
+        DARK_STEEL,
+        4,
+        { caps: false },
+      );
   }
   function skyline(x0, x1, z0, z1, n, near, far, skip) {
     for (let i = 0; i < n; i++) {
@@ -1589,11 +2256,18 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         z = z0 + r() * (z1 - z0);
       if (skip(x, z)) continue;
       const depth = (x0 - x) / (x0 - x1 || 1),
-        tall = r() < 0.12,
-        h = tall ? 70 + r() * 90 : near + r() * (far - near) * (0.4 + depth),
+        tall = Math.abs(z) > 220 && r() < 0.1,
+        h = tall ? 55 + r() * 60 : near + r() * (far - near) * (0.4 + depth),
         w = tall ? 18 + r() * 12 : 14 + r() * 26,
         d = tall ? 18 + r() * 12 : 12 + r() * 22,
-        tint = (tall && r() < 0.5 ? [0.62, 0.72, 0.82] : tints[Math.floor(r() * tints.length)]).map((v, _, a, k = 0.7 + ((x * 7.3 + z * 3.1) % 1 + 1) % 1 * 0.28) => v * k);
+        tint = (
+          tall && r() < 0.5
+            ? [0.62, 0.72, 0.82]
+            : tints[Math.floor(r() * tints.length)]
+        ).map(
+          (v, _, a, k = 0.7 + ((((x * 7.3 + z * 3.1) % 1) + 1) % 1) * 0.28) =>
+            v * k,
+        );
       building(x, z, w, d, h, tint, (r() - 0.5) * 0.4);
     }
   }
@@ -1628,19 +2302,45 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
         [0.9, 0.75, 0.2],
       ][i % 4];
     land.prism(A, B, hull, null, paintC, { ref: UP });
-    land.prism(B, B.clone().addScaledVector(dir, 1.8).add(new V(0, 0.5, 0)), hull, hull.map(([y, lat]) => [y + 0.2, lat * 0.15]), paintC, { ref: UP });
-    land.box(x - dir.x, SEA + 1.7, z - dir.z, 2.2, 1.3, 2, [0.9, 0.88, 0.82], { rotY: -a });
-    steel.tube(new V(x + dir.x * 1.5, SEA + 1, z + dir.z * 1.5), new V(x + dir.x * 1.5, SEA + 6.5, z + dir.z * 1.5), 0.06, [0.4, 0.32, 0.25], 4);
+    land.prism(
+      B,
+      B.clone()
+        .addScaledVector(dir, 1.8)
+        .add(new V(0, 0.5, 0)),
+      hull,
+      hull.map(([y, lat]) => [y + 0.2, lat * 0.15]),
+      paintC,
+      { ref: UP },
+    );
+    land.box(x - dir.x, SEA + 1.7, z - dir.z, 2.2, 1.3, 2, [0.9, 0.88, 0.82], {
+      rotY: -a,
+    });
+    steel.tube(
+      new V(x + dir.x * 1.5, SEA + 1, z + dir.z * 1.5),
+      new V(x + dir.x * 1.5, SEA + 6.5, z + dir.z * 1.5),
+      0.06,
+      [0.4, 0.32, 0.25],
+      4,
+    );
     for (let f = 0; f < 3; f++)
       fol.quad(
-        [new V(x + dir.x * 1.5, SEA + 6.3 - f * 0.6, z + dir.z * 1.5), new V(x + dir.x * 2.5, SEA + 6.2 - f * 0.6, z + dir.z * 2.5), new V(x + dir.x * 2.5, SEA + 5.9 - f * 0.6, z + dir.z * 2.5), new V(x + dir.x * 1.5, SEA + 5.9 - f * 0.6, z + dir.z * 1.5)],
+        [
+          new V(x + dir.x * 1.5, SEA + 6.3 - f * 0.6, z + dir.z * 1.5),
+          new V(x + dir.x * 2.5, SEA + 6.2 - f * 0.6, z + dir.z * 2.5),
+          new V(x + dir.x * 2.5, SEA + 5.9 - f * 0.6, z + dir.z * 2.5),
+          new V(x + dir.x * 1.5, SEA + 5.9 - f * 0.6, z + dir.z * 1.5),
+        ],
         [
           [0, 0],
           [1, 0],
           [1, 1],
           [0, 1],
         ],
-        [[0.9, 0.4, 0.1], [0.95, 0.85, 0.2], [0.8, 0.15, 0.2]][f],
+        [
+          [0.9, 0.4, 0.1],
+          [0.95, 0.85, 0.2],
+          [0.8, 0.15, 0.2],
+        ][f],
         UP,
       );
   }
@@ -1657,17 +2357,25 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     plaza: add(plaza, mats.plaza, { cast: false }),
     decal: add(decal, mats.decal, { cast: false }),
     concrete: add(conc, mats.concrete),
+    tower: add(tow, mats.tower),
     steel: add(steel, mats.steel),
-    cable: add(cable, mats.cable, { receive: false }),
     paint: add(paint, mats.paint),
     lens: add(lens, mats.lens, { cast: false, receive: false }),
+    reflector: add(refl, mats.reflector, { cast: false }),
     sign: add(sign, mats.sign),
     building: add(bld, mats.building, { cast: false, receive: false }),
     land: add(land, mats.land, { cast: false, srgb: true }),
-    foliage: add(fol, mats.foliage, { cast: false, receive: false, srgb: true }),
+    foliage: add(fol, mats.foliage, {
+      cast: false,
+      receive: false,
+      srgb: true,
+    }),
   };
   if (meshes.decal) meshes.decal.renderOrder = 1;
-  for (const p of beaconSpots) beacon.box(p.x, p.y, p.z, 0.45, 0.45, 0.45, WHITE);
+  meshes.cable = createCableMesh(stays, mats.cable);
+  group.add(meshes.cable);
+  for (const p of beaconSpots)
+    beacon.box(p.x, p.y, p.z, 0.45, 0.45, 0.45, WHITE);
   meshes.beacon = add(beacon, mats.beacon, { cast: false, receive: false });
   {
     // Concrete tetrapods, as armour the Mumbai sea faces.
@@ -1679,7 +2387,11 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
       [-1, 1, -1],
       [-1, -1, 1],
     ])
-      tp.tube(o, new V(...d).normalize().multiplyScalar(1.15), 0.44, WHITE, 6, { r2: 0.24, uv: 2, caps: "top" });
+      tp.tube(o, new V(...d).normalize().multiplyScalar(1.15), 0.44, WHITE, 6, {
+        r2: 0.24,
+        uv: 2,
+        caps: "top",
+      });
     const g = tp.geometry();
     g.deleteAttribute("color");
     const im = new T.InstancedMesh(g, mats.rock, rocks.length),
@@ -1711,12 +2423,18 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     update(dt, time) {
       // Medium-intensity obstacle lights: 40 flashes a minute.
       const ph = (time * (40 / 60)) % 1;
-      mats.beacon.emissiveIntensity = ph < 0.35 ? 4 * Math.sin((ph / 0.35) * Math.PI) + 0.15 : 0.15;
+      mats.beacon.emissiveIntensity =
+        ph < 0.35 ? 4 * Math.sin((ph / 0.35) * Math.PI) + 0.15 : 0.15;
     },
     spawn: { ...SPAWN },
     lanes: LANES,
     towers: TOWERS,
-    plaza: { x0: X1, x1: PLAZA_X, half: PLAZA_HALF, turn: { x: PLAZA_X - 22, z: 0 } },
+    plaza: {
+      x0: X1,
+      x1: PLAZA_X,
+      half: PLAZA_HALF,
+      turn: { x: PLAZA_X - 22, z: 0 },
+    },
     haze,
     group,
     meshes,

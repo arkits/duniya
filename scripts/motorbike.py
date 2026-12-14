@@ -1,10 +1,12 @@
-"""Build the 150cc street bike. Blender -b -P scripts/motorbike.py"""
+"""Build the 350cc gunmetal street bike (fat rear tyre, twin stacked silencers).
+Blender -b -P scripts/motorbike.py"""
 import sys, os, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from models import b, part, rod, box, chrome, rubber, light, mat, shell
 from math import pi, sin, cos
 b.ops.wm.read_factory_settings(use_empty=True)
-red, black, alloy, saddle = "ba3933", "27272a", "838280", "2f2624"
+red, black, alloy, saddle = "4c5157", "27272a", "838280", "1f1d1c"
+matte = "151517"
 
 def ring(p, r, tube, c, axis=1):
     b.ops.mesh.primitive_torus_add(major_radius=r, minor_radius=tube, major_segments=48, minor_segments=10,
@@ -34,7 +36,8 @@ def merge(name, objects, origin):
 for y in [-.67,.68]:
     before=set(b.context.scene.objects)
     t=.062 if y<0 else .052
-    ring((0,y,.318),.318-t,t,rubber)
+    tyre=ring((0,y,.318),.318-t,t,rubber)
+    if y<0: tyre.scale=(1,1,1.55)  # fat rear section (local z is the axle)
     ring((0,y,.318),.206,.014,chrome)
     for s in [-1,1]:
         ring((.032*s,y,.318),.211,.006,alloy)
@@ -74,9 +77,13 @@ for s in [-1,1]:
 # Engine fins and exhaust
 box(0,.055,.421,.306,.397,.204,black,.071)
 for i in range(9): box(0,.12+i*.009,.478+i*.02,.283,.172,.014,alloy,.006)
-rod((.146,.162,.38),(.208,-.33,.303),.026,chrome)
-rod((.208,-.33,.303),(.208,-.836,.413),.063,chrome)
-rod((.208,-.836,.413),(.208,-.85,.417),.045,black)
+# Header into a collector, then two short stacked silencers with chrome tips.
+rod((.146,.162,.38),(.2,-.25,.3),.026,chrome)
+for dz,r in [(0,.044),(.105,.04)]:
+    rod((.2,-.25,.3),(.215,-.36,.33+dz),.024,chrome)
+    rod((.215,-.36,.33+dz),(.225,-.84,.40+dz),r,matte,r*1.12)
+    rod((.225,-.84,.40+dz),(.226,-.875,.408+dz),r*1.12,chrome)
+    rod((.226,-.874,.408+dz),(.226,-.877,.409+dz),r*.75,black)
 box(0,-.414,.759,.339,.804,.115,saddle,.056).rotation_euler.x=-.091
 box(0,-.74,.68,.293,.267,.112,red,.034)
 box(0,-.85,.709,.226,.069,.084,"ec2521",.023)
