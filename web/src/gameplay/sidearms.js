@@ -161,6 +161,7 @@ export function createSidearms({
       );
       if (firing) fire(model, shoulder, spec);
       if (panel.dataset.slot !== slot) panel.dataset.slot = slot;
+      panel.classList.toggle("sights", focus * firstPerson > 0.6);
       panel.style.setProperty(
         "--gap",
         (6 + 8 * heat + kick * 4 - 2 * focus).toFixed(2) + "px",
@@ -198,6 +199,17 @@ export function createSidearms({
   return {
     get equipped() {
       return !!gear.slot;
+    },
+    get slot() {
+      return gear.slot;
+    },
+    ammo: gear.ammo,
+    /** Weapon wheel pick: a slot name, or null to put the gun away. */
+    equip(slot) {
+      if (slot === gear.slot) return;
+      if (!slot) return holster();
+      gear.equip(slot);
+      kick = heat = 0;
     },
     get focusing() {
       return aiming;

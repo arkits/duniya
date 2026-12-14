@@ -1,6 +1,7 @@
 import { mountRider } from "./player/rider.js";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
+import { createWeaponWheel } from "./gameplay/weapon-wheel.js";
 import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
@@ -1032,6 +1033,10 @@ const sidearms = createSidearms({
   wanted,
   hud: $("hud"),
 });
+const wheel = createWeaponWheel({ hud: $("hud"), sidearms });
+// The wheel is for picking a gun on foot, out in the city.
+const wheelReady = () =>
+  !active && !currentArena && !physics.busy(player.root) && !jump.vaulting;
 stage("Switching on the street lights");
 const places = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
@@ -1101,6 +1106,11 @@ function teleport(code) {
   chase.reset();
 }
 onkeydown = (e) => {
+  if (e.code === "Tab") {
+    e.preventDefault();
+    if (!e.repeat && wheelReady()) wheel.show();
+    return;
+  }
   if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
   if (e.repeat) return;
@@ -1168,9 +1178,11 @@ function restart(full) {
 }
 onkeyup = (e) => {
   keys.delete(e.code);
+  if (e.code === "Tab") wheel.hide(true);
   if (e.code === "KeyJ") sidearms.release();
 };
 onblur = () => {
+  wheel.hide(false);
   sidearms.cancel();
   keys.clear();
   drag = false;
@@ -1181,10 +1193,33 @@ renderer.domElement.addEventListener("wheel", (e) => {
   if (firstPerson.on) firstPerson.zoomBy((-e.deltaY * unit) / 500);
   else if (!active) chase.zoomBy((-e.deltaY * unit) / 500);
 });
-onpointerdown = () => (drag = true);
+// Shooter controls: the first click captures the mouse (pointer lock), then
+// moving it looks around, LMB fires and RMB raises the iron sights. Esc frees
+// the cursor. Without pointer lock, dragging looks and clicks fire as before.
+const canvas = renderer.domElement;
+const mouseLocked = () => document.pointerLockElement === canvas;
+function captureMouse() {
+  // Raw input where the platform offers it; plain lock otherwise.
+  const plain = () => canvas.requestPointerLock()?.catch?.(() => {});
+  try {
+    const raw = canvas.requestPointerLock({ unadjustedMovement: true });
+    raw?.catch?.(plain);
+  } catch {
+    plain();
+  }
+}
+onpointerdown = () => (drag = !mouseLocked());
 onpointerup = () => (drag = false);
-// Mouse button changes still arrive while the other button holds the orbit.
-renderer.domElement.addEventListener("mousedown", (e) => {
+// Mouse button changes still arrive while the other button is held.
+canvas.addEventListener("mousedown", (e) => {
+  if (wheel.open) {
+    if (e.button === 0) wheel.hide(true);
+    return;
+  }
+  if (!mouseLocked() && canvas.requestPointerLock) {
+    captureMouse();
+    return;
+  }
   if (e.button === 2) sidearms.focus(true);
   if (e.button === 0) sidearms.press();
 });
@@ -1192,15 +1227,19 @@ addEventListener("mouseup", (e) => {
   if (e.button === 2) sidearms.focus(false);
   if (e.button === 0) sidearms.release();
 });
-renderer.domElement.addEventListener("contextmenu", (e) => {
-  if (sidearms.equipped) e.preventDefault();
+document.addEventListener("pointerlockchange", () => {
+  if (mouseLocked()) return;
+  sidearms.focus(false);
+  sidearms.release();
 });
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 onpointercancel = () => {
   drag = false;
   sidearms.cancel();
 };
 onpointermove = (e) => {
-  if (drag) {
+  if (wheel.open) return wheel.move(e, mouseLocked());
+  if (mouseLocked() || drag) {
     const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
     yaw -= e.movementX * 0.005 * scale;
     pitch = clampPitch(pitch + e.movementY * 0.004 * scale);
@@ -1265,14 +1304,15 @@ function hud(pos) {
   const hint =
     (active ? "Exit" : nearest ? "Drive" : "") +
     (firstPerson.on ? "1p" : "") +
-    (sidearms.equipped ? "armed" : currentArena ? "arena" : "");
+    (sidearms.equipped ? "armed" : currentArena ? "arena" : "") +
+    (mouseLocked() ? "locked" : "");
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
     $("keys").innerHTML = (
       sidearms.equipped
         ? [
-            ["Q", "Switch"],
-            ["RMB", "Aim"],
+            ["Tab", "Weapons"],
+            ["RMB", "Iron sights"],
             ["LMB", "Fire"],
             ["R", "Reload"],
             ["H", "Holster"],
@@ -1285,10 +1325,10 @@ function hud(pos) {
               ? [
                   ["Space", "Jump"],
                   ["C", "Character"],
-                  ...(!currentArena ? [["Q", "Weapons"]] : [["J", "Attack"]]),
+                  ...(!currentArena ? [["Tab", "Weapons"]] : [["J", "Attack"]]),
                 ]
               : []),
-            ["Drag", "Look"],
+            [mouseLocked() ? "Mouse" : "Click", "Look"],
             ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
             ...(!currentArena
               ? [["V", firstPerson.on ? "Third person" : "First person"]]
@@ -1468,8 +1508,10 @@ document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
   sidearms.restore();
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const real = Math.min(0.05, (now - last) / 1000);
+  const dt = real * wheel.timeScale(real);
   last = now;
+  if (wheel.open && !wheelReady()) wheel.hide(false);
   const a = axis("A", "D"),
     f = axis("W", "S"),
     pos = active?.position ?? p;
@@ -1626,10 +1668,10 @@ function frame(now) {
   }
   const offset = T.MathUtils.damp(
     camera.view?.offsetX ?? innerWidth * 0.072,
-    active || firstPerson.on
+    active || firstPerson.on || sidearms.focusing
       ? 0
       : innerWidth * (sidearms.equipped ? 0.145 : 0.072),
-    6,
+    sidearms.focusing ? 24 : 6,
     dt,
   );
   camera.setViewOffset(
@@ -1656,6 +1698,7 @@ function frame(now) {
     active,
     root: player.root,
     enabled: !currentArena,
+    sight: sidearms.focusing && !active,
   });
   sidearms.update(
     dt,

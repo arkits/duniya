@@ -1,0 +1,330 @@
+/* Weapon wheel (hold Tab). The street behind slows, dims and desaturates. */
+#wheel {
+  --accent: #efe9dc;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-pop: cubic-bezier(0.2, 1.45, 0.35, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.16s ease-in,
+    visibility 0s 0.2s;
+}
+#wheel.open {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.14s ease-out;
+}
+#wheel .veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at center,
+      color-mix(in srgb, var(--accent) 9%, transparent) 0,
+      transparent 42%
+    ),
+    radial-gradient(ellipse at center, #05070a55 20%, #05070ae0 100%);
+  backdrop-filter: blur(3px) saturate(0.45) brightness(0.82);
+  transition: background 0.3s;
+}
+
+#wheel .dial {
+  --size: min(600px, 86vmin);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  font-family: var(--ui-font);
+  transform: scale(0.84) rotate(-10deg);
+  transition: transform 0.18s ease-in;
+}
+#wheel.open .dial {
+  transform: none;
+  transition: transform 0.42s var(--ease-pop);
+}
+#wheel svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#wheel svg * {
+  transform-box: view-box;
+  transform-origin: 0 0; /* the user-space origin: the dial centre */
+}
+
+/* Outer bezel: a faint disc and a slowly turning tick ring. */
+#wheel .disc {
+  fill: url(#wheel-glass);
+  stroke: #ffffff14;
+  stroke-width: 1;
+}
+#wheel .ticks {
+  stroke: #ffffff30;
+  stroke-width: 1.5;
+  animation: wheel-spin 60s linear infinite;
+}
+#wheel .ticks .long {
+  stroke: color-mix(in srgb, var(--accent) 70%, transparent);
+  stroke-width: 2.5;
+  transition: stroke 0.3s;
+}
+@keyframes wheel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Slices: stagger in on open, push out and light up on hover. */
+#wheel .slice {
+  transition: transform 0.28s var(--ease-pop);
+}
+#wheel .slice.on {
+  transform: translate(var(--dx), var(--dy));
+}
+#wheel .plate {
+  fill: #121518c8;
+  stroke: #ffffff1c;
+  stroke-width: 1.5;
+  opacity: 0;
+  transform: scale(0.88);
+  transition:
+    fill 0.22s,
+    stroke 0.22s,
+    opacity 0.12s,
+    transform 0.16s ease-in;
+}
+#wheel.open .plate {
+  opacity: 1;
+  transform: none;
+  transition:
+    fill 0.22s,
+    stroke 0.22s,
+    opacity 0.2s calc(0.03s + var(--i) * 0.045s),
+    transform 0.46s var(--ease-pop) calc(0.03s + var(--i) * 0.045s);
+}
+#wheel .slice.on .plate {
+  fill: color-mix(in srgb, var(--accent) 24%, #101316e0);
+  stroke: color-mix(in srgb, var(--accent) 85%, transparent);
+  filter: drop-shadow(
+    0 0 18px color-mix(in srgb, var(--accent) 45%, transparent)
+  );
+}
+#wheel .edge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.2s ease-in;
+}
+#wheel .slice.on .edge {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.38s var(--ease-out);
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+
+#wheel .pointer {
+  fill: var(--accent);
+  filter: drop-shadow(0 0 6px var(--accent));
+  transition:
+    transform 0.32s var(--ease-pop),
+    fill 0.25s;
+}
+
+/* Weapon labels on each slice. */
+#wheel .item {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  translate: -50% -50%;
+  text-transform: uppercase;
+  color: #ffffffa6;
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 0.12s,
+    scale 0.16s ease-in,
+    color 0.2s;
+}
+#wheel.open .item {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 0.22s calc(0.08s + var(--i) * 0.045s),
+    scale 0.5s var(--ease-pop) calc(0.08s + var(--i) * 0.045s),
+    color 0.2s;
+}
+#wheel.open .item.on {
+  color: #fff;
+  scale: 1.12;
+  transition:
+    scale 0.3s var(--ease-pop),
+    color 0.2s;
+}
+#wheel .item .silhouette {
+  background: currentColor;
+  transform: scale(1.35);
+  margin: 10px 0 12px;
+  transition: background 0.2s;
+}
+#wheel .item.on .silhouette {
+  background: #fff;
+  filter: drop-shadow(0 0 10px var(--accent));
+}
+#wheel .item strong {
+  font: 700 17px/1 var(--ui-font);
+  letter-spacing: 0.16em;
+}
+#wheel .item small {
+  font: 600 12px/1 var(--ui-font);
+  letter-spacing: 0.1em;
+  color: color-mix(in srgb, var(--accent) 80%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+#wheel .item.equipped strong::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+/* Holstered: an open ring crossed out. */
+#wheel .fist {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  margin: 8px 0 10px;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  transition: border-color 0.2s;
+}
+#wheel .fist::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: currentColor;
+  rotate: 45deg;
+}
+#wheel .item.on .fist {
+  filter: drop-shadow(0 0 8px var(--accent));
+}
+
+/* Centre readout for the hovered slot. */
+#wheel .core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 33%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle, #171b1fee 55%, #0b0d0ff2);
+  box-shadow:
+    inset 0 0 0 1px #ffffff1a,
+    inset 0 0 0 5px #0a0c0e,
+    inset 0 0 0 6px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 10px 40px #000a;
+  transition: box-shadow 0.3s;
+}
+#wheel .core-text {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-transform: uppercase;
+  text-align: center;
+}
+#wheel .core-text.swap > * {
+  animation: wheel-swap 0.32s var(--ease-out) both;
+}
+#wheel .core-text.swap > :nth-child(2) {
+  animation-delay: 0.03s;
+}
+#wheel .core-text.swap > :nth-child(n + 3) {
+  animation-delay: 0.06s;
+}
+@keyframes wheel-swap {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+    filter: blur(3px);
+  }
+}
+#wheel .core small {
+  font: 600 11px/1 var(--ui-font);
+  letter-spacing: 0.24em;
+  color: var(--accent);
+}
+#wheel .core strong {
+  font: 700 clamp(24px, 4.6vmin, 36px) / 1 var(--ui-font);
+  letter-spacing: 0.08em;
+}
+#wheel .meter {
+  width: 92px;
+  height: 3px;
+  background: #ffffff1f;
+  overflow: hidden;
+}
+#wheel .meter i {
+  display: block;
+  height: 100%;
+  width: var(--fill, 0%);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  transition: width 0.35s var(--ease-out);
+}
+#wheel .core span {
+  font: 600 12px/1 var(--ui-font);
+  letter-spacing: 0.12em;
+  color: #ffffffb0;
+  font-variant-numeric: tabular-nums;
+}
+
+#wheel .help {
+  position: absolute;
+  left: 50%;
+  bottom: -46px;
+  translate: -50% 0;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 12px;
+  color: #ffffff99;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+#wheel.open .help {
+  opacity: 1;
+  transition: opacity 0.3s 0.25s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #wheel .dial,
+  #wheel.open .dial,
+  #wheel .plate,
+  #wheel .item {
+    transform: none;
+    scale: none;
+  }
+  #wheel .ticks {
+    animation: none;
+  }
+}

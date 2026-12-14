@@ -68,6 +68,7 @@
     2% 41%
   );
 }
+.silhouette.smg,
 #sidearms[data-slot="smg"] .silhouette {
   width: 67px;
   height: 35px;
@@ -134,6 +135,13 @@
 }
 #reticle i:nth-child(4) {
   --angle: 270deg;
+}
+#reticle {
+  transition: opacity 0.08s;
+}
+/* The iron sights take over from the crosshair. */
+#sidearms.sights #reticle {
+  opacity: 0;
 }
 #sidearms.hit #reticle {
   transform: rotate(45deg);

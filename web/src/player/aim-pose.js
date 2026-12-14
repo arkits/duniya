@@ -75,7 +75,14 @@ export function aimPose(root) {
         smg ? -0.271 : -0.369,
       ).add(eye);
       // Wait until the chase camera has cleared the character's back.
-      model.position.lerp(first, MathUtils.smoothstep(blend, 0.94, 1));
+      const near = MathUtils.smoothstep(blend, 0.94, 1);
+      model.position.lerp(first, near);
+      // Iron sights: hold the gun on the eye line so its rear and front sights
+      // line up over the screen centre, where the shot goes.
+      model.position.lerp(
+        local(0, smg ? -0.14 : -0.111, smg ? -0.215 : -0.33).add(eye),
+        focus * near,
+      );
       model.position.add(
         local(0.037 * reload, -0.015 * reload, 0.045 * kick + 0.026 * reload),
       );

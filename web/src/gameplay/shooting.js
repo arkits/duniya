@@ -59,6 +59,9 @@ export function createLoadout() {
     get rounds() {
       return ammo[slot];
     },
+    ammo(kind) {
+      return ammo[kind];
+    },
     get reloadLeft() {
       return remaining;
     },
@@ -70,6 +73,9 @@ export function createLoadout() {
     },
     holster() {
       select(null);
+    },
+    equip(next) {
+      if (next !== slot) select(next);
     },
     press() {
       if (!held && !remaining) pending = true;

@@ -10,6 +10,7 @@
 import * as T from "three";
 
 const DURATION = 0.5; // seconds for a full move in or out
+const SIGHT_DURATION = 0.16; // snapping up to the iron sights from third person
 const FP_FOV = 72; // vertical; the chase camera's ~50 feels zoomed in first person
 const ZOOM_FOV = 18; // fully zoomed in with the mouse wheel
 const ray = new T.Raycaster(),
@@ -128,11 +129,14 @@ export function createFirstPerson(camera) {
   }
 
   /** Call right after the chase camera has posed `camera` for this frame. */
-  function update({ dt, yaw, pitch, active, root, enabled = true }) {
+  // `sight` holds the eye view only while the iron sights are up (RMB), and
+  // moves much faster than the V toggle so aiming feels immediate.
+  function update({ dt, yaw, pitch, active, root, enabled = true, sight }) {
     restore();
-    const target = on && enabled ? 1 : 0;
+    const target = (on || sight) && enabled ? 1 : 0;
     blend = T.MathUtils.clamp(
-      blend + Math.sign(target - blend) * (dt / DURATION),
+      blend +
+        Math.sign(target - blend) * (dt / (on ? DURATION : SIGHT_DURATION)),
       0,
       1,
     );
