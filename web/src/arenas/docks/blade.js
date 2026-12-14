@@ -159,6 +159,7 @@ export function playerBlade(map, clock) {
     edge: m.edge,
     gripAngle: 1.89,
     grip: 0.0185,
+    droop: 0.55,
     trail: {
       base: new T.Vector3(0, 0.11, 0),
       tip: new T.Vector3(-0.05, 0.61, 0),

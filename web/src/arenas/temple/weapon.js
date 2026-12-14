@@ -206,6 +206,7 @@ export function createWielder({
   },
   gripAngle = 0.58,
   grip = 0.026,
+  droop = 0,
 }) {
   const slash = slashTrail(weapon, trail);
   let owner,
@@ -277,8 +278,12 @@ export function createWielder({
         ),
       );
       limb(arm, fore, hand, target, local(-0.73, -1, -0.6));
+      // At rest the tip hangs forward and down. The droop eases out over
+      // the wind-up and returns after the follow-through.
+      const rest = Math.max(0, 1 - wind - cut);
       const rotation = owner.quaternion
         .clone()
+        .multiply(new Q().setFromAxisAngle(new V(1, 0, 0), droop * rest))
         .multiply(
           new Q().setFromEuler(
             new T.Euler(
