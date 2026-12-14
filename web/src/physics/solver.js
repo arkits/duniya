@@ -127,7 +127,8 @@ export function createPhysics({
       };
       bodies.set(root, b);
     }
-    b.entry = entry ?? b.entry;
+    // A carjacked body leaves its traffic entry for the parked list.
+    b.entry = entry;
     return b;
   }
 

@@ -1053,9 +1053,10 @@ export async function populate(scene, sites, shadow, movers) {
     }
   }
   // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
-  const drivers = movers
-    .map((t) => t.root)
-    .filter((o) => o.userData.half < 1 || o.userData.sedan);
+  // Read each entry's root every frame: a carjacking gives the entry a new
+  // body, which may be a different kind of vehicle.
+  const seated = (o) => o.userData.half < 1 || o.userData.sedan;
+  const drivers = movers;
   const riders = new T.InstancedMesh(
     models[0].frames[POSE.ride],
     models[0].mat,
@@ -1066,10 +1067,12 @@ export async function populate(scene, sites, shadow, movers) {
     models[0].frames[POSE.ride],
     Math.max(1, drivers.length),
   );
-  const riderLooks = drivers.map(() => ({
-    look3: outfit(dress(rnd, { female: false })),
-    extra: [0, 0, rnd(), 0],
-  }));
+  const riderLooks = drivers
+    .filter((t) => seated(t.root))
+    .map(() => ({
+      look3: outfit(dress(rnd, { female: false })),
+      extra: [0, 0, rnd(), 0],
+    }));
   for (const r of riderLooks) r.look3.c[0] = 0;
   riders.castShadow = riders.receiveShadow = true;
   riders.frustumCulled = false;
@@ -1104,8 +1107,12 @@ export async function populate(scene, sites, shadow, movers) {
   function seatDrivers(pos) {
     let count = 0,
       h = 0;
-    for (const [i, root] of drivers.entries()) {
-      if (!root.visible || root.position.distanceToSquared(pos) > 65 ** 2)
+    for (const [i, { root }] of drivers.entries()) {
+      if (
+        !seated(root) ||
+        !root.visible ||
+        root.position.distanceToSquared(pos) > 65 ** 2
+      )
         continue;
       const bike = root.userData.bike;
       if (root.userData.sedan) {
@@ -1119,7 +1126,7 @@ export async function populate(scene, sites, shadow, movers) {
       root.updateMatrix();
       ridePose.multiplyMatrices(root.matrix, seat);
       riders.setMatrixAt(count, ridePose);
-      write(riderAttrs, riders, count++, riderLooks[i]);
+      write(riderAttrs, riders, count++, riderLooks[i % riderLooks.length]);
       if (bike) {
         helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
       }

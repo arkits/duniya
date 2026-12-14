@@ -23,7 +23,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Left / right arrows | Orbit horizontally on foot |
 | Mouse wheel | Zoom between a full-body view and a close-up on foot |
 | G | Wave while standing still outside an arena |
-| E | Enter the closest parked taxi or auto-rickshaw, mount a motorcycle, or get out |
+| E | Enter the closest parked taxi or auto-rickshaw, mount a motorcycle, steal a slow or waiting vehicle from traffic, or get out |
 | F | Request or cancel a fare in a taxi or auto-rickshaw |
 | Space | Jump on foot or brake hard while driving |
 | Arrow keys | Drive and steer while in a vehicle |
@@ -38,6 +38,10 @@ From the starting point in Fort, turn around and follow the taxi-side kerb to th
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 
 Pedestrians take short steps around an approaching runner. Fast vehicles trigger evasive movement. Hard impacts send pedestrians into a joint simulation until they regain their footing. The crowd uses temporary meshes for falls while individual Fort commuters use their existing skeletons.
+
+## Stealing a vehicle
+
+Walk up to a car, van, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.js`.
 
 ## Taking a fare
 

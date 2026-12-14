@@ -5,6 +5,8 @@ import { repair } from "./damage.js";
 //   link   createSeaLink() result: lanes [{z, dir, x0, x1}], height(x, z)
 //   make   (x, z, yaw, small) => Object3D (main.js vehicle())
 //   traffic entries match traffic.js: { root, v, half, live, lastSpeed }
+//   takeover(car) -> the car's Object3D, left where it is; the entry gets a
+//   fresh body at the Bandra end of an eastbound lane (carjacking)
 //
 // Cars keep a gap to whatever is ahead in their lane (other cars, the player's
 // car or the player on foot) and follow the deck height and slope. Westbound
@@ -190,6 +192,32 @@ export function createBridgeTraffic(
     car.yawOff = yawOff;
   }
 
+  function takeover(car) {
+    const stolen = car.root,
+      lane = car.lane.dir > 0 ? car.lane : (partner(car.lane) ?? car.lane);
+    car.root = make(
+      lane.x0 + 6,
+      lane.z,
+      lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2,
+      stolen.userData.half < 1,
+    );
+    const livery = dressBridgeVehicle(car.root);
+    if (livery) liveries.push(livery);
+    Object.assign(car, {
+      lane,
+      half: car.root.userData.half,
+      offset: 0,
+      yawOff: 0,
+      knocked: false,
+      rejoin: false,
+      wreck: false,
+      v: 0,
+      lastSpeed: 0,
+    });
+    place(car);
+    return stolen;
+  }
+
   for (const car of traffic) place(car);
-  return { traffic, update };
+  return { traffic, update, takeover };
 }

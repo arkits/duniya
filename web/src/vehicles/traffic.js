@@ -282,12 +282,7 @@ export function createTraffic(vehicle, options = {}) {
   // Has `o` (holding o.turn) driven clear of turn `t`'s path?
   function clearOf(o, t) {
     const b = o.turn,
-      at =
-        o.seg === b
-          ? o.s
-          : o.seg === b.exit
-            ? b.len + o.s
-            : o.s - o.seg.len; // still on its approach lane
+      at = o.seg === b ? o.s : o.seg === b.exit ? b.len + o.s : o.s - o.seg.len; // still on its approach lane
     return at - o.half - 0.5 > passedAt(b, t);
   }
 
@@ -329,7 +324,14 @@ export function createTraffic(vehicle, options = {}) {
     if (people)
       for (const p of people)
         if (onRoad(p.x, p.z))
-          obstacles.push({ x: p.x, z: p.z, ax: 0, az: 0, r: p.r ?? 0.3, owner: null });
+          obstacles.push({
+            x: p.x,
+            z: p.z,
+            ax: 0,
+            az: 0,
+            r: p.r ?? 0.3,
+            owner: null,
+          });
     for (const t of traffic)
       if (t.live) obstacles.push(capsule(t.root, t.half, RADIUS, t));
     for (const c of cars)
@@ -400,7 +402,10 @@ export function createTraffic(vehicle, options = {}) {
   }
 
   function hasGreen(turn) {
-    return !cfg.greenLight || cfg.greenLight(X[turn.exit.i], Z[turn.exit.j], turn.din, clock);
+    return (
+      !cfg.greenLight ||
+      cfg.greenLight(X[turn.exit.i], Z[turn.exit.j], turn.din, clock)
+    );
   }
 
   function canEnter(car, t) {
@@ -413,7 +418,8 @@ export function createTraffic(vehicle, options = {}) {
       const older =
         o.waitSince < mine || (o.waitSince === mine && o.id < car.id);
       // A red approach should not block a conflicting green queue.
-      if (older && hasGreen(o.plan[0]) && !compatible(t, o.plan[0])) return false;
+      if (older && hasGreen(o.plan[0]) && !compatible(t, o.plan[0]))
+        return false;
     }
     // Do not enter a box that is physically blocked or whose exit is full.
     return (
@@ -497,7 +503,8 @@ export function createTraffic(vehicle, options = {}) {
   }
 
   function trySpawn(car, pos, cars, [minR, maxR]) {
-    if(pos.x<X[0]-maxR-J||pos.x>X[X.length-1]+maxR+J)return false;
+    if (pos.x < X[0] - maxR - J || pos.x > X[X.length - 1] + maxR + J)
+      return false;
     for (let attempt = 0; attempt < (cfg.spawnAttempts ?? 40); attempt++) {
       const seg = laneList[Math.floor(rand() * laneList.length)];
       if (seg.len < 24) continue;
@@ -616,7 +623,9 @@ export function createTraffic(vehicle, options = {}) {
           car,
           pos,
           cars,
-          i < (cfg.nearCount ?? 6) && cfg.nearSpawn ? cfg.nearSpawn : cfg.firstSpawn,
+          i < (cfg.nearCount ?? 6) && cfg.nearSpawn
+            ? cfg.nearSpawn
+            : cfg.firstSpawn,
         );
       gatherObstacles(pos, cars, active, people);
     }
@@ -637,9 +646,27 @@ export function createTraffic(vehicle, options = {}) {
     }
   }
 
-  function reset(){
-    for(const car of traffic)hide(car);
-    started=false;
+  function reset() {
+    for (const car of traffic) hide(car);
+    started = false;
   }
-  return { traffic, update, reset, lanes: laneList, occupants, clearOf };
+
+  // Carjacking: hand this car's body to the caller where it stands and give
+  // the pool entry a fresh body, which respawns out of sight like any other.
+  function takeover(car) {
+    const stolen = car.root;
+    car.root = vehicle(0, 0, 0, car.small);
+    car.half = car.root.userData?.half ?? (car.small ? 0.65 : 1.19);
+    hide(car);
+    return stolen;
+  }
+  return {
+    traffic,
+    update,
+    reset,
+    takeover,
+    lanes: laneList,
+    occupants,
+    clearOf,
+  };
 }

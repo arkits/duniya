@@ -26,6 +26,13 @@ import { dressFort } from "./world/fort-frontages.js";
 import { fitJunctions, greenLight } from "./world/fort-junctions.js";
 import { architecture } from "./world/architecture.js";
 import { createFares, district } from "./gameplay/fares.js";
+import {
+  pickJack,
+  doorSpot,
+  local,
+  createFugitive,
+  stepFugitive,
+} from "./gameplay/carjack.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { parkedBikes, BIKE_KERB } from "./world/street-layout.js";
@@ -552,6 +559,7 @@ const {
   traffic,
   update: updateTraffic,
   reset: resetTraffic,
+  takeover: takeoverTraffic,
 } = createTraffic(throughVehicle, {
   avenues: roads,
   greenLight,
@@ -568,7 +576,7 @@ const {
 });
 const bridge = sites.sealink
   ? createBridgeTraffic(sites.sealink, throughVehicle, { perLane: 17 })
-  : { traffic: [], update() {} };
+  : { traffic: [], update() {}, takeover() {} };
 // Everything that drives itself: city grid traffic plus sea link traffic.
 const movers = traffic.concat(bridge.traffic);
 const fares = createFares(scene);
@@ -597,7 +605,8 @@ let yaw = 0.518,
   speed = 0,
   drag = false,
   lookTime = 0,
-  nearest = null;
+  nearest = null,
+  jack = null; // traffic entry whose vehicle is `nearest`, when it is one
 const keys = new Set();
 function clearOnFoot(next) {
   if (currentArena) return currentArena.instance.clear(next, 0.32);
@@ -636,6 +645,11 @@ function interact() {
       break;
     }
   } else if (nearest && !jump.airborne) {
+    if (jack?.root === nearest) {
+      nearest = carjack(jack);
+      speed = 0;
+    }
+    jack = null;
     resetMotion();
     active = nearest;
     if (active.userData.bike || active.userData.auto) attachRider(active);
@@ -644,6 +658,92 @@ function interact() {
     player.root.visible = false;
     lookTime = 0;
   }
+}
+// Carjacking (gameplay/carjack.js): the vehicle leaves its traffic pool for
+// the parked list, the pool respawns a fresh one out of sight, and the driver
+// is pulled out and runs off.
+const STOLEN_KEPT = 6; // stolen vehicles left lying around before old ones go
+function carjack(entry) {
+  const stolen = (traffic.includes(entry) ? takeoverTraffic : bridge.takeover)(
+    entry,
+  );
+  stolen.userData.stolen = true;
+  stolen.visible = true;
+  delete stolen.userData.physics;
+  cars.push(stolen);
+  const standing = (x, z) => clearOnFoot({ x, y: coast.height(x, z), z });
+  spawnFugitive(doorSpot(stolen, standing) ?? local(stolen, 1.6, 0), stolen);
+  // Clear away the oldest abandoned ones, but never in view.
+  const abandoned = cars.filter(
+    (c) => c.userData.stolen && c !== stolen && c !== active,
+  );
+  for (const old of abandoned) {
+    if (abandoned.length <= STOLEN_KEPT) break;
+    if (old.position.distanceToSquared(stolen.position) < 90 ** 2) continue;
+    cars.splice(cars.indexOf(old), 1);
+    abandoned.splice(abandoned.indexOf(old), 1);
+    scene.remove(old);
+    visuals.delete(old);
+  }
+  return stolen;
+}
+// Stolen cars, vans and tempos are not taxis: only taxis and autos take fares.
+function forHire() {
+  const u = active?.userData;
+  if (!u || u.bike) return null;
+  return u.stolen && !u.sedan && !u.auto ? null : active;
+}
+const fugitives = [];
+let fugitiveSeed = 0;
+function spawnFugitive(at, from) {
+  let f = fugitives.find((f) => !f.root.visible);
+  if (!f && fugitives.length < 4) {
+    f = human(at.x, at.z);
+    // Own clothes, so each driver looks different from the last.
+    f.root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      if (o.name.includes("Outfit_Top"))
+        o.material.color.set(
+          [0xe8dfcb, 0xaa6560, 0x84a8ce, 0x555555, 0xc9a378][
+            fugitives.length % 5
+          ],
+        );
+      if (o.name.includes("Bottom"))
+        o.material.color.set(
+          [0x344661, 0xa9967c, 0x514d4a, 0x6e7581][fugitives.length % 4],
+        );
+    });
+    fugitives.push(f);
+  }
+  f ??= fugitives.reduce((a, b) => (a.state.t > b.state.t ? a : b));
+  f.state = createFugitive(at.x, at.z, from.position, fugitiveSeed++);
+  f.from = from;
+  f.root.visible = true;
+}
+const fugitivePeople = [];
+function stepFugitives(dt, pos) {
+  fugitivePeople.length = 0;
+  for (const f of fugitives) {
+    if (!f.root.visible) continue;
+    const s = stepFugitive(
+      f.state,
+      dt,
+      (x, z) => clearOnFoot({ x, y: coast.height(x, z), z }),
+      f.from.position,
+    );
+    if (s.done || (s.x - pos.x) ** 2 + (s.z - pos.z) ** 2 > 110 ** 2) {
+      f.root.visible = false;
+      continue;
+    }
+    f.root.position.set(s.x, groundAt(s.x, s.z), s.z);
+    f.root.rotation.y = s.yaw;
+    f.update(dt, s.gait, s.speed);
+    fugitivePeople.push({ x: s.x, z: s.z, r: 0.3 });
+  }
+  return fugitivePeople.length
+    ? physics.people.concat(fugitivePeople)
+    : physics.people;
 }
 // Follow ramps and the bridge deck: height from the waterfront, pitch from the slope.
 function settle(car) {
@@ -772,7 +872,7 @@ onkeydown = (e) => {
   if (e.code === "KeyE") {
     interact();
     // Let an immediate F keypress request a fare before the next animation frame.
-    fares.update(0, active?.userData.bike ? null : active, speed);
+    fares.update(0, forHire(), speed);
   }
   if (e.code === "KeyR" || e.code === "Digit1") {
     lookTime = 0;
@@ -941,11 +1041,15 @@ function hud(pos) {
   const prompt =
     !active && nearest && !jump.airborne
       ? "<kbd>E</kbd> " +
-        (nearest.userData.bike
-          ? "Ride motorcycle"
-          : nearest.userData.auto
-            ? "Drive auto-rickshaw"
-            : "Enter vehicle")
+        (jack?.root === nearest
+          ? nearest.userData.bike
+            ? "Pull off the rider"
+            : "Steal vehicle"
+          : nearest.userData.bike
+            ? "Ride motorcycle"
+            : nearest.userData.auto
+              ? "Drive auto-rickshaw"
+              : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   if (prompt) pinPrompt($("enter"), nearest);
@@ -1109,6 +1213,9 @@ function frame(now) {
         best = d;
       }
     }
+    // A slow or waiting car in traffic can be taken from its driver.
+    jack = currentArena ? null : pickJack(movers, p, Math.sqrt(best));
+    if (jack) nearest = jack.root;
   }
   for (const h of walkers) {
     const q = h.root.position;
@@ -1135,7 +1242,7 @@ function frame(now) {
   else sun.userData.lightAt(pos, sites.chowpatty);
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
-  updateTraffic(dt, pos, cars, active, physics.people);
+  updateTraffic(dt, pos, cars, active, stepFugitives(dt, pos));
   bridge.update(dt, pos, active);
   speed = physics.step(dt, {
     active,
@@ -1181,7 +1288,7 @@ function frame(now) {
       car === active && (keys.has("Space") || f * speed < 0),
     );
   }
-  fares.update(dt, active?.userData.bike ? null : active, speed);
+  fares.update(dt, forHire(), speed);
   hud(pos);
   render(currentArena?.instance.evening ?? sun.userData.evening.value);
   countFrame(now);
