@@ -62,6 +62,9 @@ import {
   BIKE_KERB,
 } from "./world/street-layout.js";
 import { repair } from "./vehicles/damage.js";
+import { createImpactFx } from "./vehicles/impact-fx.js";
+import { createDamageHud } from "./vehicles/damage-hud.js";
+import { righten } from "./physics/tipping.js";
 import { drive, specFor } from "./vehicles/physics.js";
 import { createPhysics } from "./physics/solver.js";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
@@ -567,6 +570,51 @@ function attachRider(car) {
     riders.set(key, mountRider(player.model, textiles, pose));
   car.add(riders.get(key));
 }
+// Crashing a bike: it goes over and the rider is thrown off along the way
+// they were travelling.
+const BIKE_CRASH = 6; // m/s lost in one hit
+let rideTime = 0,
+  scrapeTime = 0,
+  scrapeSpeed = 0;
+function crashBike(impact) {
+  // Bikes barely reverse, so the rider always goes over the front.
+  const bike = active,
+    lean = bike.rotation.z,
+    y = bike.rotation.y;
+  // Land the rider beside the bike, a little ahead, wherever there is room.
+  const spot =
+    [
+      [0, -1.1],
+      [0.9, -0.6],
+      [-0.9, -0.6],
+      [0.9, 0.4],
+      [-0.9, 0.4],
+      [0, 1.4],
+      [0, 0],
+    ]
+      .map(([x, z]) =>
+        new V(x, 0, z).applyQuaternion(bike.quaternion).add(bike.position),
+      )
+      .find((q) => clearOnFoot(q)) ?? bike.position.clone();
+  dismount();
+  active = null;
+  speed = 0;
+  // Falls the way it was leaning (or either way when upright).
+  const side = Math.abs(lean) > 0.05 ? -Math.sign(lean) : 0;
+  if (physics.topple(bike, side, impact) && bike.userData.tip)
+    bike.userData.tip.angle = Math.max(0.02, Math.abs(lean));
+  bike.rotation.z = lean;
+  p.set(spot.x, coast.height(spot.x, spot.z), spot.z);
+  resetMotion();
+  player.root.visible = true;
+  player.root.rotation.y = y + pi;
+  physics.knocks.hit(
+    player.root,
+    -Math.sin(y),
+    -Math.cos(y),
+    Math.min(12, 4.8 + 0.6 * impact),
+  );
+}
 function dismount() {
   for (const rider of riders.values()) rider.removeFromParent();
   if (active?.userData.bike) active.rotation.z = 0;
@@ -746,6 +794,9 @@ function interact() {
     jack = null;
     resetMotion();
     active = nearest;
+    // Pick a toppled bike back up.
+    if (active.userData.tip) righten(active);
+    rideTime = scrapeTime = 0;
     if (active.userData.bike || active.userData.auto) attachRider(active);
     delete active.userData.physics;
     yaw = active.rotation.y;
@@ -978,6 +1029,9 @@ const physics = createPhysics({
   pedClear: (x, z) => coast.clear({ x, z }, 0.25),
   footClear: clearOnFoot,
 });
+// Sparks, debris, body jolts and engine smoke; the damage diagram.
+const crashFx = createImpactFx(scene);
+const drawDamage = createDamageHud($("damage"));
 stage("Waking the commuters");
 const fort = {
   height: groundHeight,
@@ -1040,6 +1094,8 @@ function teleport(code) {
     delete car.userData.physics;
     car.position.set(s.x, 0, s.z);
     repair(car);
+    righten(car);
+    rideTime = scrapeTime = 0;
     car.visible = true;
     attachRider(car);
     car.rotation.set(0, s.yaw, 0);
@@ -1207,13 +1263,7 @@ function hud(pos) {
       .join("");
   }
   const speedLabel = active
-    ? Math.round(Math.abs(speed) * 3.6) +
-      " <span>KM/H</span>" +
-      (active.userData.damage
-        ? ' <span class="damage">' +
-          Math.ceil(active.userData.damage * 100) +
-          "% DAMAGE</span>"
-        : "")
+    ? Math.round(Math.abs(speed) * 3.6) + " <span>KM/H</span>"
     : "";
   if ($("speed").innerHTML !== speedLabel) $("speed").innerHTML = speedLabel;
   const streetLabel =
@@ -1505,6 +1555,21 @@ function frame(now) {
     speed,
     foot: active ? null : { root: player.root },
   });
+  if (active?.userData.bike) {
+    rideTime += dt;
+    const st = active.userData.physics ?? {};
+    // Grinding along a wall at speed pulls the bike down too.
+    // (Contact flickers frame to frame, so the grind time decays slowly.)
+    if (st.scrape?.speed > 7) {
+      scrapeTime += dt;
+      scrapeSpeed = st.scrape.speed;
+    } else scrapeTime = Math.max(0, scrapeTime - 0.5 * dt);
+    const impact = Math.max(
+      st.impact ?? 0,
+      scrapeTime > 0.25 ? scrapeSpeed : 0,
+    );
+    if (impact > BIKE_CRASH && rideTime > 0.5) crashBike(impact);
+  }
   for (const npc of movers) {
     const braking = npc.v < 0.3 || npc.v < npc.lastSpeed - 0.5 * dt;
     visuals.get(npc.root)(dt, braking);
@@ -1544,6 +1609,10 @@ function frame(now) {
       car === active && (keys.has("Space") || f * speed < 0),
     );
   }
+  crashFx.update(dt, { camera, active, speed });
+  crashFx.shakeCamera(camera);
+  $("damage").hidden = !active;
+  drawDamage(active, dt);
   fares.update(dt, forHire(), speed);
   hud(pos);
   render(currentArena?.instance.evening ?? sun.userData.evening.value);

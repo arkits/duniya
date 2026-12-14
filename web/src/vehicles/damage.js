@@ -1,7 +1,36 @@
 import { Matrix4, Vector3 } from "three";
 
+// Vehicle damage: dented geometry plus a per-part condition model.
+//
 // Damage belongs to the physical vehicle, not the driving session. Geometry
 // stays shared across the fleet until the first dent in a particular panel.
+//
+// root.userData.damage   0..1 overall wear (what the impulse solver charges).
+// root.userData.parts    per-part wear, 0..1, created on the first hit:
+//   front, rear, left, right   body panels (local -Z is the nose)
+//   engine                     under the bonnet (behind the cab on an auto,
+//                              mid-frame on a two-wheeler)
+//   wheels                     [{ key, x, z, damage }] in body space; key is
+//                              F/R + L/R ("FL", "RR", or "F"/"R" on a
+//                              centre-line wheel)
+//
+// condition(root) turns parts into handling: engine power and top speed,
+// steering pull and wobble from bent wheels, and grip.
+//
+// onImpact(fn) reports every noticeable hit (sparks, debris, camera shake):
+//   fn({ root, x, y, z, nx, nz, loss, amount, kind })
+// with the strike point in world space and (nx, nz) pointing into the
+// vehicle. kind is "hit", or "tip" when a two-wheeler goes over.
+
+const listeners = new Set();
+export function onImpact(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+export function emitImpact(event) {
+  for (const fn of listeners) fn(event);
+}
+
 const originals = new WeakMap();
 export function repair(root) {
   const saved = originals.get(root);
@@ -12,32 +41,189 @@ export function repair(root) {
     }
   originals.delete(root);
   delete root.userData.damage;
+  delete root.userData.parts;
+}
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const sizeOf = (data) => {
+  const half = data.half ?? 1.19;
+  return {
+    half,
+    width: data.halfWidth ?? (data.bike ? 0.39 : half < 1 ? 0.69 : 0.94),
+    nose: half + (data.bike ? 0.413 : 0.935),
+  };
+};
+
+// Wheel positions in body space, from the model's Wheel* nodes when it has
+// them, otherwise from the capsule size.
+function wheelsOf(root) {
+  const data = root.userData,
+    { half, width } = sizeOf(data);
+  const found = new Map();
+  if (root.traverse) {
+    root.updateWorldMatrix(true, true);
+    const toBody = root.matrixWorld.clone().invert(),
+      p = new Vector3();
+    root.traverse((o) => {
+      if (!o.name?.startsWith("Wheel") || o === root) return;
+      // Only the outermost Wheel node of a nested hierarchy.
+      for (let q = o.parent; q && q !== root; q = q.parent)
+        if (q.name?.startsWith("Wheel")) return;
+      p.setFromMatrixPosition(o.matrixWorld).applyMatrix4(toBody);
+      const key =
+        (p.z < 0 ? "F" : "R") +
+        (Math.abs(p.x) < 0.15 ? "" : p.x < 0 ? "L" : "R");
+      const w = found.get(key);
+      if (w) {
+        w.x = (w.x * w.n + p.x) / (w.n + 1);
+        w.z = (w.z * w.n + p.z) / (w.n + 1);
+        w.n++;
+      } else found.set(key, { key, x: p.x, z: p.z, n: 1 });
+    });
+  }
+  if (!found.size) {
+    const z = data.bike ? half + 0.2 : half + 0.08;
+    if (data.bike)
+      for (const [key, s] of [
+        ["F", -1],
+        ["R", 1],
+      ])
+        found.set(key, { key, x: 0, z: s * z });
+    else
+      for (const [key, sx, sz] of [
+        ["FL", -1, -1],
+        ["FR", 1, -1],
+        ["RL", -1, 1],
+        ["RR", 1, 1],
+      ])
+        found.set(key, { key, x: sx * (width - 0.16), z: sz * z });
+  }
+  return [...found.values()].map(({ key, x, z }) => ({ key, x, z, damage: 0 }));
+}
+
+export function partsOf(root) {
+  const data = root.userData;
+  return (data.parts ??= {
+    front: 0,
+    rear: 0,
+    left: 0,
+    right: 0,
+    engine: 0,
+    wheels: wheelsOf(root),
+  });
+}
+
+// Spread `amount` of wear over the parts around a strike at body-space
+// (x, z).
+function wearParts(root, amount, x, z) {
+  const data = root.userData,
+    parts = partsOf(root),
+    { width, nose } = sizeOf(data);
+  const u = Math.max(-1, Math.min(1, z / nose)),
+    v = Math.max(-1, Math.min(1, x / width));
+  const w = {
+    front: Math.max(0, -u - 0.2),
+    rear: Math.max(0, u - 0.2),
+    left: Math.max(0, -v - 0.3),
+    right: Math.max(0, v - 0.3),
+  };
+  const sum = w.front + w.rear + w.left + w.right || 1;
+  for (const k in w) parts[k] = clamp01(parts[k] + (2.2 * amount * w[k]) / sum);
+  // The engine sits in the nose, behind the cab of an auto rickshaw, and
+  // mid-frame on a bike where any hit can reach it.
+  const engineShare = data.bike
+    ? 0.45
+    : data.auto || (data.half ?? 1.19) < 0.9
+      ? w.rear / sum
+      : w.front / sum;
+  parts.engine = clamp01(parts.engine + 1.5 * amount * engineShare);
+  for (const wheel of parts.wheels) {
+    const d = ((x - wheel.x) ** 2 + (z - wheel.z) ** 2) / 0.95 ** 2;
+    if (d < 1) wheel.damage = clamp01(wheel.damage + 2.6 * amount * (1 - d));
+  }
+}
+
+// Scuffs that bypass the impulse model (a bike falling over).
+export function scuff(root, part, amount) {
+  const parts = partsOf(root);
+  parts[part] = clamp01(parts[part] + amount);
+  root.userData.damage = clamp01((root.userData.damage ?? 0) + amount * 0.3);
+}
+
+const HEALTHY = Object.freeze({
+  power: 1,
+  top: 1,
+  pull: 0,
+  wobble: 0,
+  grip: 1,
+});
+
+// Handling consequences of the current parts.
+export function condition(root) {
+  const data = root.userData,
+    parts = data?.parts;
+  if (!parts) {
+    const d = data?.damage ?? 0;
+    return d ? { ...HEALTHY, power: 1 - 0.68 * d, top: 1 - 0.51 * d } : HEALTHY;
+  }
+  const e = parts.engine;
+  let pull = 0,
+    worst = 0,
+    sum = 0;
+  for (const w of parts.wheels) {
+    // A bent wheel drags: the car pulls toward that side (+ is left).
+    const lever = w.key[0] === "F" ? 1 : 0.45;
+    if (w.x) pull += Math.sign(-w.x) * w.damage ** 1.5 * lever;
+    worst = Math.max(worst, w.damage);
+    sum += w.damage;
+  }
+  const mean = parts.wheels.length ? sum / parts.wheels.length : 0;
+  return {
+    power: Math.max(0.12, 1 - 0.8 * e ** 1.2) * (1 - 0.25 * mean),
+    top: Math.max(0.25, 1 - 0.6 * e) * (1 - 0.3 * worst),
+    pull: 0.09 * pull,
+    wobble: worst > 0.25 ? (worst - 0.25) / 0.75 : 0,
+    grip: 1 - (data.bike ? 0.4 : 0.28) * mean,
+  };
 }
 
 // Loss of speed normal to the contact in m/s. nx,nz point INTO the vehicle.
 // For wall contacts, locate the strike at the support point of its capsule.
 export function damageVehicle(root, loss, nx, nz, cx, cz) {
-  if (!(loss > 2.6)) return;
-  const data = root.userData,
-    previous = data.damage ?? 0;
-  const amount = Math.min(1 - previous, (loss - 2.6) ** 1.35 / 65);
+  if (!(loss > 1.4)) return;
+  const data = root.userData;
+  const c = Math.cos(root.rotation?.y ?? 0),
+    s = Math.sin(root.rotation?.y ?? 0);
+  const dx = c * nx - s * nz,
+    dz = s * nx + c * nz;
+  const { half, width } = sizeOf(data);
+  const px = root.position?.x ?? 0,
+    pz = root.position?.z ?? 0;
+  const x = cx == null ? -dx * width : c * (cx - px) - s * (cz - pz);
+  const z =
+    cz == null
+      ? -dz * width - Math.sign(dz) * half
+      : s * (cx - px) + c * (cz - pz);
+  const previous = data.damage ?? 0;
+  const raw = loss > 2.6 ? (loss - 2.6) ** 1.35 / 65 : 0,
+    amount = Math.min(1 - previous, raw);
+  emitImpact({
+    root,
+    kind: "hit",
+    x: px + c * x + s * z,
+    y: (root.position?.y ?? 0) + (data.bike ? 0.55 : 0.5),
+    z: pz - s * x + c * z,
+    nx,
+    nz,
+    loss,
+    amount,
+  });
+  if (raw <= 0) return;
+  // Parts keep wearing after the body as a whole is written off.
+  wearParts(root, raw, x, z);
   if (amount <= 0) return;
   data.damage = previous + amount;
   if (!root.traverse) return;
-  const c = Math.cos(root.rotation.y),
-    s = Math.sin(root.rotation.y);
-  const dx = c * nx - s * nz,
-    dz = s * nx + c * nz;
-  const half = data.half ?? 1.19,
-    radius = data.halfWidth ?? (half < 1 ? 0.69 : 0.94);
-  const x =
-    cx == null
-      ? -dx * radius
-      : c * (cx - root.position.x) - s * (cz - root.position.z);
-  const z =
-    cz == null
-      ? -dz * radius - Math.sign(dz) * half
-      : s * (cx - root.position.x) + c * (cz - root.position.z);
   const reach = data.bike ? 0.72 : half < 1 ? 1.03 : 1.45;
   const saved = originals.get(root) ?? new Map();
   originals.set(root, saved);
@@ -67,10 +253,13 @@ export function damageVehicle(root, loss, nx, nz, cx, cz) {
           attr = mesh.geometry.attributes.position;
         }
         // Shared coordinates at UV seams must receive identical displacements.
-        const crush = reach * 0.34 * amount * (1 - d) ** 2;
-        p.y += crush * (0.23 + 0.18 * Math.sin(23 * p.y + 6 * p.z));
-        p.x += dx * crush;
-        p.z += dz * crush;
+        // Panels crumple: the push follows the impact, with a ripple so a
+        // flat panel buckles instead of moving as one sheet.
+        const crush = reach * 0.5 * amount * (1 - d) ** 2;
+        const ripple = 0.75 + 0.25 * Math.sin(17 * p.x + 11 * p.z + 7 * p.y);
+        p.y += crush * (0.2 + 0.2 * Math.sin(23 * p.y + 6 * p.z));
+        p.x += dx * crush * ripple;
+        p.z += dz * crush * ripple;
         p.applyMatrix4(back);
         attr.setXYZ(i, p.x, p.y, p.z);
         changed = true;

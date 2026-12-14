@@ -52,7 +52,8 @@ import {
 } from "./rigid.js";
 import { createGrid } from "./grid.js";
 import { createKnockdown } from "./knockdown.js";
-import { damageVehicle } from "../vehicles/damage.js";
+import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.js";
+import { TIP_ANY, TIP_SIDE, stepTip, tipOver } from "./tipping.js";
 import { setVelocity } from "../vehicles/physics.js";
 
 export const SKIN = 0.05; // m: capsules closer than reach + SKIN touch
@@ -185,6 +186,8 @@ export function createPhysics({
     const n = Math.min(24, Math.max(1, Math.ceil((speed * dt) / SUBSTEP)));
     const h = dt / n;
     b.hitV = null;
+    // A bike on its side slides on bars, pegs and bodywork.
+    if (b.root.userData.tip) b.roll = b.slide = 0.5 * G;
     const trapped = !roadClear(b.root, b.root.position);
     for (let i = 0; i < n; i++) {
       tyreFriction(b, b.yaw, h, b.roll, b.slide);
@@ -211,6 +214,12 @@ export function createPhysics({
         const vn = b.vx * wn[0] + b.vz * wn[1];
         if (vn < 0) {
           damageVehicle(b.root, -vn, wn[0], wn[1]);
+          if (-vn > TIP_ANY)
+            knockOver(
+              b,
+              wn[0] * Math.cos(b.yaw) - wn[1] * Math.sin(b.yaw),
+              -vn,
+            );
           const e = Math.abs(vn) > 2 ? 0.18 : 0;
           b.vx -= (1 + e) * vn * wn[0];
           b.vz -= (1 + e) * vn * wn[1];
@@ -258,6 +267,29 @@ export function createPhysics({
         }
       }
     } else b.rest = 0;
+  }
+
+  // Two-wheelers (not the one being ridden) go over when shoved.
+  function knockOver(b, side, shove) {
+    if (b.kind !== "player") topple(b.root, side, shove);
+  }
+  function topple(root, side, shove) {
+    if (!root.userData.bike) return false;
+    if (!tipOver(root, side || (Math.random() < 0.5 ? -1 : 1), shove))
+      return false;
+    scuff(root, root.userData.tip.side > 0 ? "right" : "left", 0.12);
+    emitImpact({
+      root,
+      kind: "tip",
+      x: root.position.x,
+      y: root.position.y,
+      z: root.position.z,
+      nx: 0,
+      nz: 0,
+      loss: shove,
+      amount: 0,
+    });
+    return true;
   }
 
   // Try to move a body by (dx, dz) without entering static geometry.
@@ -735,10 +767,16 @@ export function createPhysics({
     // out of it; struck parked cars wake up.
     for (const b of list) {
       const was = before.get(b);
-      if (!was || b.kind === "player" || b.free) continue;
+      if (!was || b.kind === "player") continue;
       const dvx = b.vx - was.vx,
         dvz = b.vz - was.vz,
         dw = b.w - was.w;
+      if (b.root.userData.bike) {
+        const side = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw);
+        if (Math.abs(side) > TIP_SIDE || Math.hypot(dvx, dvz) > TIP_ANY)
+          knockOver(b, side, Math.hypot(dvx, dvz));
+      }
+      if (b.free) continue;
       if (Math.abs(dvx) + Math.abs(dvz) + Math.abs(dw) < 1e-4) continue;
       if (b.kind === "ai") {
         const fx = -Math.sin(b.yaw),
@@ -768,7 +806,10 @@ export function createPhysics({
       }
     }
 
-    // 4. Integrate free bodies (swept against the world and other cars).
+    // 4. Integrate free bodies (swept against the world and other cars), and
+    // let toppled bikes finish falling.
+    for (const b of list)
+      if (b.root.userData.tip && b.kind !== "player") stepTip(b.root, dt);
     for (const b of list)
       if (b.free) {
         integrate(b, dt);
@@ -861,6 +902,8 @@ export function createPhysics({
   return {
     step,
     knocks,
+    // Knock a two-wheeler over (also one the player just came off).
+    topple,
     bodies,
     // People near the player, for traffic to yield to (refreshed each step).
     get people() {

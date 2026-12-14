@@ -34,7 +34,7 @@
 // contact point on a head-on hit and depenetrates when already overlapping. Per-car state lives in
 // car.userData.physics.
 
-import { damageVehicle } from "./damage.js";
+import { condition, damageVehicle } from "./damage.js";
 
 const G = 9.81;
 
@@ -146,16 +146,13 @@ const has = (keys, ...codes) => codes.some((c) => keys.has(c));
 const toward = (v, target, step) =>
   v < target ? Math.min(target, v + step) : Math.max(target, v - step);
 
-function longitudinal(v, h, s, gas, rev, hard, damage) {
+function longitudinal(v, h, s, gas, rev, hard, cond) {
   if (hard) return toward(v, 0, s.hardBrake * h);
   if (gas && rev) return toward(v, 0, s.brake * h);
   let a = 0;
   if (gas) {
     if (v < -0.2) return toward(v, 0, s.brake * h);
-    a =
-      s.accel *
-      (1 - 0.68 * damage) *
-      Math.max(0, 1 - (v / (s.top * (1 - 0.51 * damage))) ** 2);
+    a = s.accel * cond.power * Math.max(0, 1 - (v / (s.top * cond.top)) ** 2);
   } else if (rev) {
     if (v > 0.2) return toward(v, 0, s.brake * h);
     a = -s.reverseAccel * Math.max(0, 1 - (v / s.reverseTop) ** 2);
@@ -185,6 +182,7 @@ export function drive(car, speed, dt, keys, roadClear) {
   });
   st.impact = 0;
   st.hitV = null;
+  st.scrape = null;
   if (!Number.isFinite(st.spin)) st.spin = 0;
   if (!Number.isFinite(speed)) speed = 0;
   if (!(dt > 0)) return speed;
@@ -245,14 +243,21 @@ export function drive(car, speed, dt, keys, roadClear) {
   const n = Math.min(16, Math.max(1, Math.ceil((Math.abs(speed) * dt) / 0.2)));
   const h = dt / n;
   let v = speed;
+  // Damaged parts: weaker engine, bent wheels that pull and shimmy, less grip.
+  const cond = condition(car);
+  const grip = s.grip * cond.grip;
 
   for (let i = 0; i < n; i++) {
-    v = longitudinal(v, h, s, gas, rev, hard, car.userData.damage ?? 0);
+    v = longitudinal(v, h, s, gas, rev, hard, cond);
     if (trapped) v = Math.max(-TRAPPED_TOP, Math.min(TRAPPED_TOP, v));
 
     // Speed-sensitive steering lock, smoothed.
     const lock = s.maxSteer / (1 + (v / s.steerSpeed) ** 2);
-    const target = input * lock;
+    const rolling = Math.min(1, Math.abs(v) / 6);
+    st.wobble = (st.wobble ?? 0) + Math.abs(v) * h * 1.7;
+    const target =
+      input * lock +
+      (cond.pull + cond.wobble * 0.035 * Math.sin(st.wobble)) * rolling;
     const rate =
       Math.abs(target) < Math.abs(st.steer) || target * st.steer < 0
         ? s.steerReturn
@@ -261,7 +266,7 @@ export function drive(car, speed, dt, keys, roadClear) {
 
     // Bicycle yaw rate, capped by available lateral grip.
     let yawRate = (v * Math.tan(st.steer)) / s.wheelbase;
-    const maxYaw = (s.grip * G * (hard ? 0.7 : 1)) / Math.max(Math.abs(v), 1);
+    const maxYaw = (grip * G * (hard ? 0.7 : 1)) / Math.max(Math.abs(v), 1);
     yawRate = Math.max(-maxYaw, Math.min(maxYaw, yawRate));
     // Tyre scrub: cornering load costs some forward speed.
     v = toward(v, 0, Math.abs(yawRate * v) * 0.1 * h);
@@ -272,7 +277,7 @@ export function drive(car, speed, dt, keys, roadClear) {
       st.spin = toward(
         st.spin * Math.exp(-1.5 * h),
         0,
-        s.grip * G * (hard ? 0.3 : 0.42) * h,
+        grip * G * (hard ? 0.3 : 0.42) * h,
       );
       if (Math.abs(st.spin) < 0.005) st.spin = 0;
     }
@@ -287,7 +292,7 @@ export function drive(car, speed, dt, keys, roadClear) {
     let lat = Math.cos(yaw1) * vx - Math.sin(yaw1) * vz;
     const recover = s.slipRecovery * (hard ? 0.55 : 1);
     lat *= Math.exp(-recover * h);
-    lat = toward(lat, 0, s.grip * G * 0.25 * h);
+    lat = toward(lat, 0, grip * G * 0.25 * h);
     if (!gas && !rev && Math.abs(fwd) < 0.05) fwd = 0;
 
     // The rear axle follows the velocity; the nose swings around it, so a
@@ -375,8 +380,14 @@ export function drive(car, speed, dt, keys, roadClear) {
           if (ok.length) break;
           continue;
         }
-        const [mx, mz, sg] = ok[0];
+        const [mx, mz] = ok[0];
         attempt(yaw0, mx, mz);
+        // Toward the surface being scraped (world), for sparks.
+        const wx = fx - mx,
+          wz = fz - mz,
+          wl = Math.hypot(wx, wz);
+        if (wl > 1e-6)
+          st.scrape = { x: wx / wl, z: wz / wl, speed: Math.abs(fwd) };
         if (!st.contact) {
           v = fwd * c;
           if (!st.pinned)

@@ -399,3 +399,26 @@ test("a knocked car left out of range is handed back to its AI", () => {
   assert.equal(npc.knocked, false);
   assert.equal(npc.rejoin, true);
 });
+
+test("a car driving into a parked motorcycle's flank knocks it over", () => {
+  // The bike stands across the car's path, broadside on.
+  const car = vehicle(0, 0),
+    bike = vehicle(0, -3.2, Math.PI / 2, { bike: true, half: 0.75 });
+  const cars = [car, bike];
+  const roadClear = makeRoadClear({ cars, canMove: world() });
+  const physics = createPhysics({ cars, roadClear });
+  let speed = 9;
+  for (let i = 0; i < 90; i++) {
+    speed = drive(car, speed, DT, new Set(), roadClear);
+    speed = physics.step(DT, { active: car, speed });
+  }
+  const tip = bike.userData.tip;
+  assert.ok(tip, "bike went over");
+  assert.ok(tip.down, "and came to rest on its side");
+  assert.ok(Math.abs(bike.rotation.z) > 1.2, "lying flat: " + bike.rotation.z);
+  // Pushed toward -Z, which is the bike's local +X at yaw π/2... so it
+  // falls away from the car.
+  const right = { x: Math.cos(bike.rotation.y), z: -Math.sin(bike.rotation.y) };
+  assert.equal(Math.sign(tip.side), Math.sign(-right.z));
+  assert.ok(bike.userData.parts.left + bike.userData.parts.right > 0);
+});

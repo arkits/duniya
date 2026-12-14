@@ -209,8 +209,22 @@ export function animateVehicle(root) {
         }
       }
     }
+    const parts = root.userData.parts;
     for (const wheel of wheels) {
       wheel.rotation.x -= distance / wheel.position.y;
+      // A bent wheel leans on its hub (Z before the spin in YXZ order), so
+      // it visibly wobbles as it turns.
+      if (!fork) {
+        const key =
+          (wheel.position.z < 0 ? "F" : "R") +
+          (Math.abs(wheel.position.x) < 0.15
+            ? ""
+            : wheel.position.x < 0
+              ? "L"
+              : "R");
+        const bent = parts?.wheels.find((w) => w.key === key)?.damage ?? 0;
+        wheel.rotation.z = bent > 0.2 ? (bent - 0.2) * 0.22 : 0;
+      }
       if (wheel.position.z < 0) {
         if (fork) {
           // Share the angled axle but keep the independent wheel spin.
@@ -220,6 +234,9 @@ export function animateVehicle(root) {
           wheel.rotation.y = T.MathUtils.damp(wheel.rotation.y, steer, 13, dt);
       }
     }
-    for (const m of lights) m.emissiveIntensity = braking ? 2.4 : 0.085;
+    // Smashed tail-lamps stay dark.
+    const lit = (parts?.rear ?? 0) < 0.6;
+    for (const m of lights)
+      m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : 0.085;
   };
 }
