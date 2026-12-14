@@ -623,7 +623,7 @@ export async function world(
                 face,
                 u,
                 shop,
-                ((u > 0 ? 1 : 0) + l + k + i) % 2,
+                (u > 0 ? 1 : 0) + 3 * l + 2 * k + 7 * i + 11 * j,
                 heritage && r === pi / 2 && l < 2,
               );
               if (

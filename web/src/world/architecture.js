@@ -38,17 +38,34 @@ export async function architecture() {
   };
 }
 
+// Kind (which interior photo), Marathi, English, board colour and lettering (index into letterings).
 const trades = [
-  ["chai", "इराणी चहा", "IRANI TEA HOUSE", "#86372a"],
-  ["fruit", "ताजी फळे", "KONKAN FRUITS", "#586f32"],
-  ["chemist", "आरोग्य औषधालय", "AAROGYA CHEMIST", "#147575"],
-  ["repair", "मोबाईल सेवा", "MEHTA MOBILE", "#254267"],
-  ["chai", "सागर उपाहारगृह", "CAFE SAGAR", "#16463e"],
-  ["fruit", "वरळी फळ भांडार", "WORLI FRUIT MART", "#985422"],
-  ["chemist", "जीवन मेडिकल", "JEEVAN MEDICAL", "#324e71"],
-  ["repair", "नवीन इलेक्ट्रॉनिक्स", "NAVEEN ELECTRONICS", "#813932"],
+  ["chai", "इराणी चहा", "IRANI TEA HOUSE", "#86372a", 0],
+  ["chai", "सागर उपाहारगृह", "CAFE SAGAR", "#16463e", 4],
+  ["chai", "अन्नपूर्णा उपाहारगृह", "ANNAPURNA LUNCH HOME", "#5b2a4a", 11],
+  ["chai", "मामा वडापाव", "MAMA VADA PAV", "#b2361c", 8],
+  ["chai", "गुरुकृपा चहा केंद्र", "GURUKRUPA TEA STALL", "#2f4a33", 9],
+  ["fruit", "ताजी फळे", "KONKAN FRUITS", "#586f32", 1],
+  ["fruit", "वरळी फळ भांडार", "WORLI FRUIT MART", "#985422", 5],
+  ["fruit", "हापूस आंबा केंद्र", "HAPUS MANGO CENTRE", "#1d5a3a", 10],
+  ["fruit", "हरी ओम फ्रूट्स", "HARI OM FRUITS", "#7a2340", 3],
+  ["fruit", "साई फळ विक्रेते", "SAI FRUIT STALL", "#24577a", 9],
+  ["chemist", "आरोग्य औषधालय", "AAROGYA CHEMIST", "#147575", 2],
+  ["chemist", "जीवन मेडिकल", "JEEVAN MEDICAL", "#324e71", 6],
+  ["chemist", "संजीवनी मेडिकल", "SANJEEVANI MEDICAL", "#1f6b4f", 7],
+  ["chemist", "श्री गणेश केमिस्ट", "SHREE GANESH CHEMIST", "#8c2f2f", 11],
+  ["chemist", "आधार औषधालय", "AADHAR PHARMACY", "#2a2f6e", 4],
+  ["repair", "मोबाईल सेवा", "MEHTA MOBILE", "#254267", 3],
+  ["repair", "नवीन इलेक्ट्रॉनिक्स", "NAVEEN ELECTRONICS", "#813932", 7],
+  ["repair", "पाटील रेडिओ हाऊस", "PATIL RADIO HOUSE", "#4a3a2a", 0],
+  ["repair", "जय मल्हार मोबाईल", "JAI MALHAR MOBILE", "#6a1f63", 8],
+  ["repair", "देसाई घड्याळ दुरुस्ती", "DESAI WATCH REPAIR", "#1e4f5f", 6],
 ];
-// One hand-painted look per shop: a Devanagari face, a Latin face, ink, frame and layout.
+// Shop kinds in the order the layout numbers them, each with the boards painted for it.
+const kinds = ["chai", "fruit", "chemist", "repair"].map((kind) =>
+  trades.flatMap((t, i) => (t[0] === kind ? [i] : [])),
+);
+// Hand-painted looks: a Devanagari face, a Latin face, ink, frame and layout.
 const face = (family, weight = 400, style = "normal", spacing = 0) => ({
   family,
   weight,
@@ -109,9 +126,34 @@ const letterings = [
     frame: "none",
     split: 820,
   },
+  {
+    local: face("Modak"),
+    en: face("Modak", 400, "normal", 2),
+    ink: "#fff4c2",
+    frame: "rule",
+  },
+  {
+    local: face("Kalam", 700),
+    en: face("Kalam", 700),
+    ink: "#ffffff",
+    frame: "none",
+  },
+  {
+    local: face("Khand", 600),
+    en: face("Bebas Neue", 400, "normal", 5),
+    ink: "#ffe9a8",
+    frame: "inset",
+    layout: "english-first",
+  },
+  {
+    local: face("Amita", 700),
+    en: face("Cinzel", 700, "normal", 2),
+    ink: "#f3dca2",
+    frame: "double",
+  },
 ];
 const fontSheet =
-  "https://fonts.googleapis.com/css2?family=Rozha+One&family=Abril+Fatface&family=Yatra+One&family=Lobster&family=Mukta:wght@800&family=Montserrat:wght@700&family=Teko:wght@600&family=Eczar:wght@700&family=Playfair+Display:ital,wght@1,700&family=Baloo+2:wght@800&family=Martel:wght@800&family=Roboto+Slab:wght@700&family=Sarpanch:wght@700&display=block";
+  "https://fonts.googleapis.com/css2?family=Rozha+One&family=Abril+Fatface&family=Yatra+One&family=Lobster&family=Mukta:wght@800&family=Montserrat:wght@700&family=Teko:wght@600&family=Eczar:wght@700&family=Playfair+Display:ital,wght@1,700&family=Baloo+2:wght@800&family=Martel:wght@800&family=Roboto+Slab:wght@700&family=Sarpanch:wght@700&family=Modak&family=Kalam:wght@700&family=Khand:wght@600&family=Bebas+Neue&family=Amita:wght@700&family=Cinzel:wght@700&display=block";
 const fontSpec = (f, px) =>
   f.style + " " + f.weight + " " + px + 'px "' + f.family + '"';
 
@@ -131,9 +173,9 @@ async function loadLettering() {
     link.addEventListener("error", resolve, { once: true });
   }).then(() =>
     Promise.all(
-      trades.flatMap(([, local, en], i) => [
-        document.fonts.load(fontSpec(letterings[i].local, 100), local),
-        document.fonts.load(fontSpec(letterings[i].en, 100), en),
+      trades.flatMap(([, local, en, , look]) => [
+        document.fonts.load(fontSpec(letterings[look].local, 100), local),
+        document.fonts.load(fontSpec(letterings[look].en, 100), en),
       ]),
     ),
   );
@@ -193,11 +235,13 @@ function fascia([, marathi, english, color], look) {
       c.font = fontSpec(f, px--) + "," + fall;
     } while (c.measureText(text).width > width && px > 30);
     const m = c.measureText(text);
+    const half = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2;
     c.fillText(
       text,
       cx,
       cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2,
     );
+    return { top: cy - half, bottom: cy + half };
   }
   const local = (cx, cy, w, px) =>
     write(marathi, look.local, fallback.local, cx, cy, w, px);
@@ -208,11 +252,13 @@ function fascia([, marathi, english, color], look) {
   const en = (cx, cy, w, px) =>
     write(latin, look.en, fallback.en, cx, cy, w, px);
   if (look.layout === "stack") {
-    local(W / 2, 76, 1300, 92);
-    c.shadowColor = "transparent";
-    c.fillRect(W / 2 - 200, 124, 400, 2);
-    c.shadowColor = "#0000005a";
-    en(W / 2, 164, 1200, 62);
+    const above = local(W / 2, 76, 1300, 92);
+    const below = en(W / 2, 164, 1200, 62);
+    // Only rule the gap when deep matras leave room for it.
+    if (below.top - above.bottom > 12) {
+      c.shadowColor = "transparent";
+      c.fillRect(W / 2 - 200, (above.bottom + below.top) / 2 - 1, 400, 2);
+    }
   } else {
     // Split board; english-first swaps the halves.
     const swap = look.layout === "english-first";
@@ -267,13 +313,16 @@ export async function shops(loader) {
     });
   });
   await lettering;
-  const signs = trades.map((t, i) => fascia(t, letterings[i]));
+  const signs = trades.map((t) => fascia(t, letterings[t[4]]));
   return (face, u, shop, variant, heritage = false) => {
     if (heritage) {
       face(u, 1.904, 6.036, 6, 3.562, 1, 0xffeedd, archPanels[u > 0 ? 1 : 0]);
       return;
     }
-    const id = shop + variant * 4;
+    // shop picks the kind; any integer variant picks one of that kind's boards.
+    const boards = kinds[shop];
+    const id =
+      boards[((variant % boards.length) + boards.length) % boards.length];
     const [key, , , color] = trades[id];
     // The opening matches the full 2:1 interior photo. An independent 7:1 sign sits proud of the wall.
     face(u, 1.613, 6.006, 5.5, 2.75, 1, 0xffffff, interiors[key]);

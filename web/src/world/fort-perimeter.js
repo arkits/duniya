@@ -56,7 +56,7 @@ export function perimeter({ box, faceAt, shopfront, surfaces, art, frontage }) {
           face,
           u,
           (2 * index + (u > 0 ? 1 : 0)) % 4,
-          (index >> 1) % 2,
+          index >> 1,
           garden || heritage,
         );
       for (const u of [-5.86, 5.86])
