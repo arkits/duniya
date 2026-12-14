@@ -1,4 +1,4 @@
-"""Build the playable character from the Fort District sheet with Blender 5.2."""
+"""Build the playable character and bake the packed atlas with Blender 5.2."""
 
 import sys
 from pathlib import Path

@@ -99,7 +99,7 @@ const [
     .map((n) =>
       track(
         loader.loadAsync(
-          `/${n}.glb` + (n === "kabir" ? "?v=4" : n === "motorbike" ? "?v=2" : ""),
+          `/${n}.glb` + (n === "kabir" ? "?v=5" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )
@@ -107,7 +107,7 @@ const [
       track(world(scene, architecture(), { staticBikes: false })),
       track(
         Promise.all(
-          ["trucker", "jeans", "leather"].map((name) =>
+          ["jeans", "leather"].map((name) =>
             new T.TextureLoader().loadAsync("/" + name + ".jpg"),
           ),
         ),

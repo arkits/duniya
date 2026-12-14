@@ -1,95 +1,57 @@
-"""Facial sections, orbital folds, ear cartilage and swept locks."""
+"""Surface-rooted facial hair and swept locks."""
 
 import itertools
 import random
 from math import cos, exp, pi, sin
 
-import numpy as np
 from mathutils import Vector
-from model import TAU, clamp, hair, mix, sides, signed, skin, smooth, strands, weights
+from model import TAU, clamp, hair, mix, signed, smooth, strands
 
-# Reference row, half breadth, front plane, occipital plane, nasal bridge relief.
+# Skull guide for the hair. Height, half breadth, front and back in mm.
 sections = [
-    (227, 9, 15, -18, 0),
-    (238, 34, 52, -50, 0),
-    (265, 59, 79, -83, 0),
-    (308, 72, 97, -98, 0),
-    (350, 75, 102, -101, 0),
-    (397, 74, 103, -98, 0),
-    (425, 73, 100, -96, 3),
-    (446, 73, 98, -94, 8),
-    (475, 74, 97, -91, 15),
-    (503, 73, 96, -83, 25),
-    (522, 72, 95, -77, 31),
-    (529, 71, 95, -74, 29),
-    (538, 70, 96, -69, 16),
-    (544, 69, 96, -64, 4),
-    (554, 68, 97, -60, 0),
-    (573, 66, 99, -50, 0),
-    (586, 64, 98, -40, 0),
-    (601, 61, 97, -33, 0),
-    (619, 56, 94, -30, 0),
-    (639, 50, 94, -17, 0),
-    (655, 42, 92, 6, 0),
-    (670, 31, 86, 18, 0),
-    (678, 21, 77, 15, 0),
-    (681, 2, 62, 19, 0),
+    (1757, 9, 15, -18),
+    (1752, 34, 52, -50),
+    (1738, 59, 79, -83),
+    (1716, 72, 97, -98),
+    (1695, 75, 102, -101),
+    (1671, 74, 103, -98),
+    (1657, 73, 100, -96),
+    (1646, 73, 98, -94),
+    (1631, 74, 97, -91),
+    (1617, 73, 96, -83),
+    (1607, 72, 95, -77),
+    (1596, 69, 96, -64),
+    (1581, 66, 99, -50),
+    (1567, 61, 97, -33),
+    (1548, 50, 94, -17),
 ]
-S = 0.508
 
 
-def profile(v):
+def profile(y):
     for a, b in itertools.pairwise(sections):
-        if v <= b[0]:
-            return [mix(p, q, (v - a[0]) / (b[0] - a[0])) for p, q in zip(a[1:], b[1:])]
+        if y >= b[0]:
+            return [
+                mix(p, q, clamp((y - a[0]) / (b[0] - a[0])))
+                for p, q in zip(a[1:], b[1:])
+            ]
     return sections[-1][1:]
 
 
-def relief(x, v, nose):
-    r = abs(x)
+def face():
+    from anatomy import binding, head
 
-    def bulge(cx, cy, w, h):
-        return exp(-(((r - cx) / w) ** 2) - ((v - cy) / h) ** 2)
-
-    # Nasal dorsum, lobule, alae and the notch under each nostril.
-    depth = nose * exp(-((x / (9.6 + 3.3 * smooth(v, 468, 523))) ** 2))
-    depth += 12 * bulge(15, 525, 5.3, 13) - 4 * bulge(12, 535, 4, 5)
-    depth += 2.5 * bulge(0, 519, 7, 9) - 1.6 * bulge(0, 557, 2.4, 10)
-    # Brow ridge, orbit, globe, zygomatic arch and submalar hollow.
-    depth += 2 * bulge(30, 417, 26, 13) - 3.2 * bulge(33, 449, 26, 24)
-    depth += 6.1 * bulge(32, 445, 13.8, 14) + 5.4 * bulge(46, 486, 19, 31)
-    depth -= 4.2 * bulge(51, 543, 13, 36) + 3.6 * bulge(32, 583, 13, 23)
-    depth += (
-        4.6 * bulge(7, 577, 18, 7)
-        + 5 * bulge(0, 596, 21, 8)
-        - 2 * bulge(0, 586, 28, 2.5)
-        + 2.2 * bulge(0, 643, 21, 15)
-    )
-    return depth
-
-
-def stubble(sample, rows):
-    """Grow tapered hairs from the actual cheek, chin and upper lip triangles."""
     rng = random.Random(202)
     pick = rng.uniform
-    # Choose follicles by surface area. The lip and nose loops are much
-    # closer together than those along the lower jaw.
-    patches = []
-    areas = []
-    for j, v in enumerate(rows):
-        if v < 468:
-            break
-        for i in range(8, 88):
-            quad = [
-                Vector(sample((i + a) / 96, (j + b) / (len(rows) - 1))[0])
-                for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))
-            ]
-            for a, b, c in ((quad[0], quad[1], quad[2]), (quad[0], quad[2], quad[3])):
-                cross = (b - a).cross(c - a)
-                if cross.length < 0.001:
-                    continue
-                patches.append((a, b, c, cross.normalized()))
-                areas.append(cross.length)
+    patches, areas = [], []
+    for triangle in head():
+        a, b, c = map(Vector, triangle)
+        if a.y > 1630 or a.y < 1524 or a.z < 15 or abs(a.x) > 69:
+            continue
+        cross = (b - a).cross(c - a)
+        if cross.length < 0.001:
+            continue
+        patches.append((a, b, c, cross.normalized()))
+        areas.append(cross.length)
     count = 0
     for a, b, c, n in rng.choices(patches, weights=areas, k=40000):
         f, g = rng.random(), rng.random()
@@ -99,12 +61,14 @@ def stubble(sample, rows):
         x, y, z = p
         s = 1 if x > 0 else -1
         r = abs(x)
-        if z < 0 or (z < 32 and r < 49):
+        if z < 19 or y < 1528 or (z < 41 and r < 49):
             continue
-        lip = z > 84 and r < 34 and 1580 < y < 1597
+        lip = z > 84 and r < 29 and 1581 < y < 1595 - 0.01 * r * r
         if lip:
             density = (
-                smooth(y, 1579, 1586) * (1 - smooth(y, 1590, 1596)) * smooth(r, 0, 6)
+                smooth(y, 1579, 1586)
+                * (1 - smooth(y + 0.01 * r * r, 1589, 1596))
+                * smooth(r, 0, 6)
             )
         elif z > 74 and r < 35:
             density = (1 - smooth(y, 1549, 1568)) + 0.7 * (1 - smooth(r, 4, 16)) * exp(
@@ -127,208 +91,13 @@ def stubble(sample, rows):
         along = (down - n * down.dot(n)).normalized()
         grow = (along + n * pick(0.29, 0.92)).normalized()
         transverse = n.cross(grow).normalized()
-        width = (transverse + n * pick(-0.64, 0.64)) * pick(0.085, 0.195)
-        length = pick(0.9, 2.4) if not lip else pick(1.2, 2.6)
+        width = (transverse + n * pick(-0.64, 0.64)) * pick(0.096, 0.22)
+        length = pick(0.9, 2.4) if not lip else pick(1.35, 2.9)
         hair.bristle(p - n * 0.07, width, p + grow * length)
+        hair.bones[-3:] = [binding(x, y, z)] * 3
         count += 1
         if count >= 7000:
             break
-
-
-def face():
-    # More loops near eyes, lips and nasal tip. Pull four rows around each
-    # eye into a curved aperture and close them onto a common lash line.
-    rows = [
-        681,
-        678,
-        674,
-        670,
-        664,
-        655,
-        648,
-        639,
-        628,
-        619,
-        609,
-        605,
-        601,
-        596,
-        591,
-        587,
-        585,
-        581,
-        577,
-        573,
-        566,
-        559,
-        554,
-        548,
-        544,
-        540,
-        538,
-        535,
-        532,
-        529,
-        525,
-        522,
-        518,
-        513,
-        508,
-        503,
-        495,
-        486,
-        478,
-        470,
-        465,
-        460,
-        457,
-        454,
-        450,
-        446,
-        442,
-        438,
-        435,
-        432,
-        428,
-        425,
-        420,
-        414,
-        407,
-        397,
-        385,
-        370,
-        350,
-        330,
-        308,
-        284,
-        265,
-        250,
-        238,
-        227,
-    ]
-
-    def sample(u, t):
-        v = rows[round(t * (len(rows) - 1))]
-        width, front, back, nose = profile(v)
-        # Spend two thirds of the loops between the ears.
-        a = (u - 0.5) * 1.5 * pi
-        a += (1 if a > 0 else -1) * max(0, abs(a) - pi / 2)
-        x = width * sin(a)
-        c = cos(a)
-        z = (front + back) / 2 + (front - back) / 2 * signed(c, 0.68 if c > 0 else 1)
-        r = abs(x)
-        f = smooth(c, 0, 0.55)
-        z += f * (0.54 * relief(x, v, nose) + 0.29 * nose * exp(-((x / 10) ** 2)))
-        y = 1646 + (446 - v) * S
-        # Raise the angle of the mandible relative to the chin.
-        y += (3 + (13 - 9 * smooth(v, 634, 681)) * (1 - c)) * smooth(v, 580, 681)
-        # Flatten only the central portrait. Past the cheekbones, unwrap
-        # around the head so a profile has its own texels through the nape.
-        b = abs(a)
-        distance = mix(r / S, 105 + 126 * (b - 0.83), smooth(b, 0.76, 0.98))
-        uvx = 1996 + distance * (1 if x >= 0 else -1)
-        uvy = v
-        z -= 9 * (1 - c * c) * smooth(v, 530, 675) * smooth(c, 0.21, -0.24)
-        # The underside of the chin slopes back into the throat.
-        y += 7 * smooth(b, 0.78, 1.67) * smooth(v, 547, 651)
-        z += f * (
-            2.7 * exp(-(((v - 583) / 22) ** 2)) - 1.8 * exp(-(((v - 614) / 12) ** 2))
-        )
-        lid = clamp(1 - ((r - 31.7) / 15.8) ** 2)
-        closure = f * lid * smooth(v, 424, 437) * (1 - smooth(v, 456, 467))
-        dy = clamp((v - 452) * S, -7.4, 2.2) * closure * (1 - smooth(r, 38, 43))
-        if closure:
-            z += 0.3 * lid * exp(-(((v - 438) / 3) ** 2))
-        return (x, y, z), (uvx, uvy), "Head", (0, dy, abs(dy) * 0.17)
-
-    skin.grid(96, len(rows) - 1, sample)
-    stubble(sample, rows)
-    for s, _ in sides:
-
-        def lash(u, t, _=_, s=s):
-            r = 18 + 27 * u
-            v = 450 - 12 * sin(pi * u) ** 0.83 + 1.8 * t - 2 * u
-            a = 0.5 + s * np.arcsin(r / 73) / (1.5 * pi)
-            (x, _y, z), _, _, _ = sample(a, 47 / (len(rows) - 1))
-            return (
-                (x, 1646 + (446 - v) * S, z + 0.35),
-                (955, 1275),
-                "Head",
-                (0, -6.4 * sin(pi * u) ** 1.65, 1),
-            )
-
-        hair.grid(12, 1, lash, flip=s > 0)
-
-        # The pinna is a recessed shell, tipped out from the skull. Shape
-        # its rim, antihelix and bowl in lateral coordinates, not by a front
-        # projection through both surfaces of the ear.
-        def ear(u, t, s=s):
-            a = u * TAU
-            r = sin(pi * t)
-            h = r * cos(a)
-            q = r * sin(a)
-            y = 1628 + 30 * h + 2.6 * q - 3 * q * q
-            z = 4 - 5 * h + (15 + 3.7 * h) * q - 4 * sin(3 * h) * q * q
-            bowl = exp(-(((q - 0.25) / 0.46) ** 2) - ((h + 0.065) / 0.45) ** 2)
-            ridge = exp(
-                -(((q + 0.23 - 0.37 * h) / 0.22) ** 2) - ((h - 0.14) / 0.47) ** 2
-            )
-            rim = exp(-(((r - 0.85) / 0.121) ** 2))
-            if t <= 0.5:
-                x = (
-                    80
-                    - 6 * q
-                    + 2 * h
-                    + 4 * rim
-                    + 3 * ridge
-                    - 4 * bowl
-                    + 3 * exp(-(((h - 0.46 - 0.27 * q) / 0.11) ** 2) - (q / 0.52) ** 2)
-                )
-            else:
-                x = 64 + 17 * r**5 - 6 * q + 2 * h
-            return (s * x, y, z), (1770 + 48 * q, 842 - 73 * h), "Head"
-
-        skin.grid(32, 24, ear, s < 0)
-
-        # Antihelix branches into two crura inside the upper rim.
-        def cartilage(u, t, s=s):
-            a = TAU * u
-            h = -0.51 + 1.09 * t
-            q = 0.24 - 0.64 * sin(pi * t)
-            r = 2.7 * sin(pi * t) ** 0.52
-            return (
-                (
-                    s * (81.6 - 6 * q + r * cos(a)),
-                    1628 + 30 * h,
-                    4 - 5 * h + 15 * q + r * sin(a),
-                ),
-                (1770 + 42 * q, 842 - 73 * h),
-                "Head",
-            )
-
-        skin.grid(6, 14, cartilage, s < 0)
-
-    # A sloping shoulder saddle, narrowing below the mandible and rounding
-    # out behind the ears. Move the throat with the neck and keep the base
-    # attached to the chest as the head turns.
-    def neck(u, t):
-        a = TAU * (u - 0.5)
-        c = cos(a)
-        y = 1426 + 176 * t
-        flare = (1 - smooth(t, 0.02, 0.51)) ** 1.31
-        radius = 43 + 9 * smooth(t, 0.6, 1) + 53 * flare
-        tendon = exp(-(((abs(a) - (0.28 + 1.22 * t)) / 0.21) ** 2)) * sin(pi * t)
-        x = (radius + 2.7 * tendon) * sin(a)
-        z = -8 + (45 + 27 * flare + 2.8 * tendon + 11 * smooth(t, 0.66, 1)) * c
-        z += 4 * exp(-((a / 0.27) ** 2) - ((t - 0.52) / 0.145) ** 2)
-        z -= 3 * smooth(t, 0.38, 0.72) + 4 * smooth(t, 0.68, 1)
-        uv = (982 + 294 * (u - 0.5), 1504 - 165 * t)
-        bone = weights("Spine2", "Neck", smooth(t, 0.26, 0.73))
-        if t > 0.73:
-            bone = weights("Neck", "Head", smooth(t, 0.73, 1))
-        return (x, y, z), uv, bone
-
-    skin.grid(48, 18, neck)
 
 
 def hairstyle():
@@ -405,7 +174,7 @@ def hairstyle():
             for j in range(7):
                 t = j / 6
                 y = mix(start, end, t)
-                r, front, back, _ = profile(max(227, 446 + (1646 - y) / S))
+                r, front, back = profile(y)
                 angle = a + sweep * (t - 0.54) + 0.145 * sin(6 * t + phase)
                 c = cos(angle)
                 depth = (front + back) / 2 + (front - back) / 2 * signed(

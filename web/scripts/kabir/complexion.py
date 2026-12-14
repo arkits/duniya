@@ -1,0 +1,78 @@
+"""Paint the head and iris in UV space, independent of scene illumination."""
+
+from pathlib import Path
+
+import numpy as np
+from textiles import line, smooth, swatch
+
+SKIN = np.array([0.639, 0.433, 0.336])
+
+
+def bake_skin(sheet):
+    rng = np.random.default_rng(209)
+    # Register the new diffuse to the head's UV landmarks. Keep the
+    # continuous temple, ear and jaw on a single island through the nape.
+    source = swatch(Path(__file__).with_name("skin.png"))
+    j, i = np.mgrid[2:710, 1586:2400]
+    x = (i - 1596) / 0.78 - 512
+    y = (j - 12) / 0.67
+    d = abs(x)
+
+    def tint(rgb, f):
+        diffuse[:] += (np.asarray(rgb) - diffuse) * np.clip(f, 0, 1)[..., None]
+
+    h, w = source.shape[:2]
+    rows = np.clip(y / 1024 * h, 0, h - 1).astype(int)
+    cols = np.clip((x + 512) / 1024 * w, 0, w - 1).astype(int)
+    diffuse = source[rows, cols] * [0.955, 1.05, 1.17]
+    pores = rng.normal(size=x.shape)
+    # Occlusion under the lower lip, jaw and upper lid. Avoid extending the
+    # beard shadow from the mandible onto the sternomastoid.
+    shade = (
+        1
+        - 0.14 * line(y - 534, 9) * line(d, 46)
+        - 0.18 * line(y - 634, 54) * line(d, 126)
+    )
+    shade += 0.45 * line(y - 309, 20) * line(d - 97, 62)
+    shade -= 0.24 * line(y - 460 - 0.0034 * d**2, 14) * smooth((105 - d) / 22)
+    edge = 536 - 62 * smooth((d - 40) / 98) - 69 * smooth((d - 145) / 89)
+    beard = (
+        smooth((y - edge + 7 * pores + 18) / 56)
+        * smooth((631 - 0.38 * d - y) / 53)
+        * smooth((267 - d) / 46)
+    )
+    diffuse *= shade[..., None]
+    tint([0.096, 0.07, 0.054], beard * (0.17 + 0.41 * rng.random(x.shape)))
+    # Feather the hairline beneath the cutout locks.
+    hairline = (
+        198
+        + 5 * np.sin(0.061 * x)
+        + 54 * smooth((d - 103) / 94)
+        + 64 * smooth((d - 190) / 49)
+        + 69 * line(d - 242, 17)
+        + 93 * smooth((d - 344) / 84)
+        - 52 * line(d - 304, 39)
+    )
+    roots = smooth((hairline - y + 22 + 7 * pores) / 42)
+    tint([0.098, 0.073, 0.062], roots * (0.96 + 0.045 * pores))
+    sheet[2:710, 1586:2400, :3] = diffuse
+    # Sclera, limbal ring, amber radial fibres and pupil.
+    y, x = np.mgrid[-72:72, -72:72] / 3.14
+    r = np.hypot(x, y) * 1.063
+    a = np.arctan2(y, x)
+    diffuse = (
+        np.array([0.675, 0.615, 0.57])
+        * (0.91 - 0.28 * smooth((r - 4) / 10) - 0.21 * smooth((-y + 1) / 6))[..., None]
+    )
+    fibres = (
+        0.81 + 0.16 * np.sin(63 * a + np.sin(7 * r)) + 0.19 * np.sin(113 * a + 0.91 * r)
+    )
+    fibres *= 0.62 + 0.54 * line(r - 4.3, 1.48)
+    tint(np.array([0.32, 0.168, 0.076]) * fibres[..., None], smooth((6.7 - r) / 0.72))
+    tint([0.048, 0.032, 0.029], smooth((3.37 - r) / 0.56) + 0.89 * line(r - 6.21, 0.59))
+    tint(
+        [0.99, 0.98, 0.94],
+        1.12 * line(x + 2.2, 0.9) * line(y + 0.74, 0.84)
+        + 0.45 * line(x - 2, 0.54) * line(y - 2.9, 0.46),
+    )
+    sheet[758:902, 1684:1828, :3] = diffuse

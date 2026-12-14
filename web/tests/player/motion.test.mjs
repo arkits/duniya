@@ -24,7 +24,7 @@ async function read(name) {
   );
 }
 const source = await read("Xbot");
-const textures = [new T.Texture(), new T.Texture(), new T.Texture()];
+const textures = [new T.Texture(), new T.Texture()];
 
 test("the shipped commuter skeleton falls at the hips and restores its pose", async () => {
   const { scene } = await read("commuter");
@@ -161,6 +161,40 @@ for (const name of ["kabir", "mira"]) {
     },
   );
 
+  if (name === "kabir")
+    test("Kabir's sleeves and jeans only split their UVs at the inner seam", () => {
+      for (const part of ["Cloth", "Denim"]) {
+        const { position, uv } = model.scene.getObjectByName("Kabir_" + part)
+          .geometry.attributes;
+        const vertices = new Map();
+        const seams = new Set();
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i),
+            y = position.getY(i),
+            z = position.getZ(i);
+          // Between the shoulder and cuff, or below the cargo pockets.
+          if (
+            part === "Cloth"
+              ? Math.abs(x) < 0.26 || Math.abs(x) > 0.49
+              : y < 0.2 || y > 0.56
+          )
+            continue;
+          const key = [x, y, z].map((v) => Math.round(v * 1e5)).join();
+          if (
+            vertices.has(key) &&
+            Math.abs(uv.getX(i) - vertices.get(key)) > 0.01
+          ) {
+            assert.ok(
+              part === "Cloth" ? y < 1.39 : Math.abs(x) < 0.04,
+              part + " exposed UV split at " + key,
+            );
+            seams.add(Math.sign(x));
+          }
+          vertices.set(key, uv.getX(i));
+        }
+        assert.equal(seams.size, 2, part + " needs a wrap on both sides");
+      }
+    });
   if (name === "kabir")
     test("Kabir keeps the authored bind geometry and the eyelids and lashes blink together", () => {
       const authored = model.scene

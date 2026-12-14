@@ -19,6 +19,7 @@ from model import (
     torso,
     weights,
 )
+from textiles import uv as pattern
 
 
 def section(rows, y):
@@ -31,16 +32,16 @@ def section(rows, y):
     return rows[-1][1:]
 
 
-def button(x, y, z, r, group, uv, part=gear):
+def button(x, y, z, r, group):
     def sample(u, t):
         a = u * TAU
         return (
             (x + r * t * cos(a), y + r * t * sin(a), z + r * 0.42 * (1 - t**4)),
-            (uv[0] + r * t * 0.67 * cos(a), uv[1] - r * t * 0.67 * sin(a)),
+            pattern("snap", 0.5 + 0.47 * t * cos(a), 0.5 - 0.47 * t * sin(a)),
             group,
         )
 
-    part.grid(10, 2, sample, True)
+    gear.grid(10, 2, sample, True)
 
 
 # Y, half width, front depth and rear depth
@@ -81,23 +82,19 @@ def jacket():
         )
         z += 14 * max(0, cos(a)) * t**4
         fit = smooth(t, 0.858, 1)
-        x = mix(x, 68 * sin(a), fit)
-        z = mix(z, -6 + 67 * cos(a), fit)
-        uv = (
-            (1585 + clamp(x * 0.57, -46, 46), 1300 - 347 * t)
-            if cos(a) > 0
-            else (595 + x * 0.46, 839 - 5 * t)
-        )
+        x = mix(x, 60 * sin(a), fit)
+        z = mix(z, -7 + 63 * cos(a), fit)
+        uv = pattern("tee", 0.5 + clamp(x / 176, -0.48, 0.48), 1 - t)
         return (x, y, z), uv, torso(y)
 
-    cloth.grid(36, 24, tee)
+    cloth.grid(32, 22, tee)
 
     # Rolled ribbing around the scooped crew neck.
     def crew(u, t):
         p, _uv, wt = tee(u, 0.964 + t * 0.036)
         return (
             (p[0] * 1.027, p[1], p[2] * (1.04 + 0.019 * sin(pi * t))),
-            (2166 + 61 * sin(TAU * (u - 0.5)), 824 - 12 * t),
+            pattern("tee", u, 0.97 - 0.025 * t),
             wt,
         )
 
@@ -122,18 +119,11 @@ def jacket():
             taper = smooth(y, 930, 960) * (1 - smooth(y, 1380, 1470))
             z += folds * cos(a) * taper
             x += folds * sin(a) * 0.45 * taper
-            if back:
-                uv = (
-                    602
-                    - mix(clamp(0.506 * x, -119, 119), a * 77, smooth(y, 1350, 1430)),
-                    818 - 427 * t,
-                )
-            else:
-                uv = (
-                    1354
-                    + mix(clamp(x * 0.61, -117, 117), a * 77, smooth(y, 1350, 1430)),
-                    841 - 425 * t,
-                )
+            uv = (
+                pattern("back", u, 1 - t)
+                if back
+                else pattern("front", abs(2 * u - 1), 1 - t)
+            )
             return (x, y, -z if back else z), uv, torso(y)
 
         if back:
@@ -154,14 +144,15 @@ def jacket():
             z = surface(x, y) + 8 + 2 * sin(u * pi) + 6 * smooth(y, 1390, 1443)
             return (
                 (x, y, z),
-                (1391 + 7 * u, 778 - 137 * t),
+                pattern("placket", u, 1 - t),
                 torso(y),
             )
 
         cloth.grid(4, 24, placket, s < 0)
-        for y in range(927, 1390, 96):
-            x = -opening(y) - 12
-            button(x, y, surface(x, y) + 12, 7, torso(y), (1434, 544))
+        if s < 0:
+            for y in range(927, 1390, 96):
+                x = -opening(y) - 12
+                button(x, y, surface(x, y) + 12, 7, torso(y))
 
         # Pleated chest pockets with a shaped flap.
         def pocket(u, t, s=s):
@@ -169,7 +160,7 @@ def jacket():
             y = 1218 + 119 * t + 19 * abs(2 * u - 1) * (1 - t)
             return (
                 (x, y, surface(x, y) + 9 + 2 * sin(pi * u)),
-                (1396 + 67 * u, 622 - 96 * t),
+                pattern("pocket", u, 1 - t),
                 torso(y),
             )
 
@@ -178,9 +169,10 @@ def jacket():
         def flap(u, t, s=s):
             x = s * (76 + 96 * u)
             y = 1295 + 45 * t + 14 * abs(2 * u - 1) * (1 - t)
-            return (x, y, surface(x, y) + 15), (1395 + 71 * u, 557 - 33 * t), torso(y)
+            return (x, y, surface(x, y) + 15), pattern("flap", u, 1 - t), torso(y)
 
         cloth.grid(8, 3, flap, s < 0)
+        button(s * 124, 1315, surface(124, 1315) + 16, 7, torso(1315))
 
         # A single rolled leaf on each side, from centre back to the
         # point. Each section joins the inner fold to its turned hem.
@@ -209,8 +201,11 @@ def jacket():
             p.x += roll * sin(pi * t)
             p.z -= roll * cos(pi * t)
             p.y -= (4 * sin(pi * u) + 5 * u) * t**4
+            # The sling presses the left collar point against the chest.
+            if s > 0:
+                p.z -= 14 * smooth(u, 0.16, 0.76) * smooth(t, 0.68, 0.98)
             p.x *= s
-            uv = (2305 + 5 * t + (25 + 44 * t) * u, 723 + 82 * t - 6 * u)
+            uv = pattern("collar", u, t)
             return p, uv, torso(p.y)
 
         cloth.grid(9, 18, collar, s < 0)
@@ -222,7 +217,7 @@ def jacket():
             p.y -= u * (56 - 22 * t)
             p.x *= 1 + 0.08 * u
             p.z = p.z * (1 - 0.18 * u) - 13 * u * t
-            return p, (593 + 52 * t, 415 + 39 * u), torso(p.y)
+            return p, pattern("collar", 0.03 * u, t), torso(p.y)
 
         cloth.grid(1, 12, lining, s > 0)
 
@@ -231,7 +226,7 @@ def jacket():
         def edging(u, t, collar=collar, s=s):
             p, _, group = collar(u, 1)
             p += Vector((-s * 1.5 * t, -2.9 * t, -4 * t))
-            return p, (2315 + 61 * u, 809 + 4 * t), group
+            return p, pattern("collar", u, 1 - 0.02 * t), group
 
         cloth.grid(12, 2, edging, s < 0)
         for row in (0.948, 0.969):
@@ -239,7 +234,7 @@ def jacket():
             def seam(u, t, row=row, collar=collar):
                 p, _, group = collar(u, row + t * 0.008)
                 p.z += 0.52
-                return p, (2320 + 48 * u, 804 + t), group
+                return p, pattern("collar", u, 0.99 - 0.006 * t), group
 
             cloth.grid(12, 1, seam, s < 0)
 
@@ -269,29 +264,38 @@ def arms():
                 return weights(side + "Shoulder", side + "Arm", smooth(x, 175, 251))
             return weights(side + "Arm", side + "ForeArm", smooth(x, 402, 537))
 
-        def sleeve(u, t, back, s=s):
-            a = (u - 0.5) * pi + (pi if back else 0)
+        # Keep the entire shoulder and sleeve on a single continuous wrap.
+        def sleeve(u, t, s=s):
+            a = (u - 0.25) * TAU
             x = 131 + 423 * t
             (r,) = section(sleeve_shape, x)
-            ripple = sin(56 * t + 2 * sin(a * 2 + 5 * t)) * (
-                1.5 + 3.1 * smooth(t, 0.33, 0.71)
+            fold = 1.5 * sin(4 * a + 5 * t) + 2.4 * cos(6 * a + 7 * t)
+            for center, bias, size in (
+                (0.39, 1, 3),
+                (0.54, -1, 5),
+                (0.69, 0.7, 6),
+                (0.82, -0.4, 4),
+            ):
+                d = t - center + 0.061 * bias * cos(a) + 0.021 * sin(3 * a + center * 7)
+                fold += size * (
+                    exp(-((d / 0.052) ** 2)) - 1.34 * exp(-(((d + 0.043) / 0.031) ** 2))
+                )
+            r += fold
+            return (
+                (s * x, 1428 + r * sin(a), -30 + r * 1.13 * cos(a)),
+                pattern("sleeve", u, t),
+                arm_weights(x),
             )
-            r += ripple + 2.7 * cos(6 * a + 5 * t)
-            y = 1428 + r * sin(a)
-            z = -30 + r * 1.13 * cos(a)
-            uv = 848 + 145 * (u + (1 if back else 0)), 410 + 382 * t
-            return (s * x, y, z), uv, arm_weights(x)
 
-        for back in (False, True):
-            cloth.grid(10, 34, lambda u, t, back=back: sleeve(u, t, back), s > 0)
+        cloth.grid(20, 34, sleeve, s > 0)
 
         def cuff(u, t, s=s):
-            a = TAU * u
+            a = TAU * (u - 0.25)
             x = 503 + 55 * t + 3 * sin(2 * a)
             r = 65 + 5 * sin(pi * t) + 2 * cos(3 * a + t) - 27 * smooth(t, 0.77, 1)
             return (
                 (s * x, 1428 + r * sin(a), -30 + 1.07 * r * cos(a)),
-                (1547 + 23 * sin(a), 690 + 24 * t),
+                pattern("cuff", u, t),
                 arm_weights(x),
             )
 
@@ -319,7 +323,7 @@ def arms():
             group = weights(side + "ForeArm", side + "Hand", smooth(x, 685, 742))
             return (
                 (s * x, y, z),
-                (1181 - 17 * t + 12 * sin(a), 734 + 73 * min(1, t * 1.48)),
+                pattern("arm", u, t),
                 group,
             )
 
@@ -338,7 +342,7 @@ def arms():
                 prev = side + "Hand" if i == 0 else bone + str(i)
                 return (
                     (s * x, y + r * sin(u * TAU), z + r * cos(u * TAU)),
-                    (1168 + 6 * sin(u * TAU), 768 + 31 * t),
+                    pattern("arm", u, 0.77 + 0.23 * t),
                     weights(prev, bone + str(i + 1), smooth(t * 3 - i, 0, 0.53)),
                 )
 
@@ -353,7 +357,7 @@ def arms():
                     1428 + r * sin(a),
                     -30 + (r + 4) * cos(a),
                 ),
-                (1540 + 8 * sin(a), 816 + 9 * t),
+                pattern("belt", t, u),
                 side + "ForeArm",
             )
 
@@ -375,6 +379,7 @@ def sling():
     # Front belt, shoulder pad, side return and short back strap follow
     # identical weights to the corresponding horizontal coat sections.
     path = [
+        (-150, 1087, -142),
         (-155, 1044, -85),
         (-183, 1037, -42),
         (-187, 1040, 0),
@@ -385,8 +390,8 @@ def sling():
         (-34, 1260, 157),
         (12, 1317, 162),
         (55, 1372, 151),
-        (118, 1428, 116),
-        (132, 1465, 79),
+        (100, 1428, 132),
+        (134, 1465, 89),
         (141, 1492, 38),
         (141, 1502, -3),
         (139, 1493, -48),
@@ -396,42 +401,55 @@ def sling():
         (95, 1359, -144),
         (80, 1307, -151),
         (61, 1251, -151),
+        (55, 1225, -160),
     ]
 
-    def belt(u, t):
-        i = round(t * (len(path) - 1))
+    def guide(u, i):
         p = Vector(path[i])
         tangent = (
             Vector(path[min(i + 1, len(path) - 1)]) - Vector(path[max(i - 1, 0)])
         ).normalized()
         n = Vector((p.x * 0.32, max(0, p.y - 1420), p.z)).normalized()
         across = tangent.cross(n).normalized()
-        pad = 10 <= i <= 16
-        p += across * (u - 0.5) * (59 if pad else 39)
+        pad = 10 <= i <= 17
+        p += across * (u - 0.5) * (51 if pad else 39)
         p += n * (2 * sin(pi * u) + 1)
-        if i >= 4 and i <= 11:
+        if 5 <= i <= 12:
             p.z = (
                 surface(p.x, p.y)
-                + (17 if i in (4, 5, 6, 9) else 12)
-                + 10 * smooth(i, 8, 10)
+                + (17 if i in (5, 6, 7, 10) else 12)
+                + 10 * smooth(i, 9, 11)
             )
-        if i in (9, 10, 11):
-            p.z = max(p.z, 118 - 0.55 * (p.y - 1395) - 0.19 * (p.x - 85))
-        if i >= 15:
-            p.z = -surface(p.x, p.y, True) - (18 if i == 15 else 12)
-        if 11 <= i <= 14:
-            p.y -= 13
-        return p, (835 + 77 * u, 998 + 202 * t), torso(p.y)
+        if i in (10, 11, 12):
+            p.z = max(p.z, 133 - 0.64 * max(0, p.y - 1405) - 0.1 * (p.x - 85))
+        if 16 <= i < 21:
+            p.z = -surface(p.x, p.y, True) - (18 if i == 16 else 12)
+        if 12 <= i <= 15:
+            p.y -= 8
+        return p
 
-    gear.grid(8, len(path) - 1, belt)
+    def belt(u, t):
+        # Round the change in direction as the pad passes over the collar.
+        f = t * (len(path) - 1)
+        i = round(f)
+        p = guide(u, i)
+        if 0 < i < len(path) - 1:
+            a = guide(u, i - 1)
+            b = guide(u, i + 1)
+            p += (a - p) * (0.5 * (i + 0.5 - f) ** 2) + (b - p) * (
+                0.5 * (f - i + 0.5) ** 2
+            )
+        return p, pattern("belt", u, t), torso(p.y)
+
+    gear.grid(8, 2 * (len(path) - 1), belt)
     for edge in [0.07, 0.93]:
 
         def piping(u, t, edge=edge):
             p, _uv, group = belt(edge + u * 0.03, t)
             n = Vector((p.x * 0.34, max(0, p.y - 1420), p.z)).normalized()
-            return p + n * 1.1, (2376 + u * 2, 731 + 25 * t), group
+            return p + n * 1.1, pattern("belt", 0.11 + 0.01 * u, t), group
 
-        gear.grid(1, len(path) - 1, piping)
+        gear.grid(1, 2 * (len(path) - 1), piping)
 
     # Leather pouch, inset panel and zipper on the biased lower seam.
     def pouch(u, t):
@@ -441,7 +459,7 @@ def sling():
         x = 41 + 0.842 * l - 0.54 * h
         y = 1161 - 0.54 * l - 0.842 * h
         z = -139 - 51 * signed(cos(a), 0.61) * sin(pi * t) ** 0.3 + 46 * (x / 180) ** 2
-        uv = 1963 + l * 0.77 - 0.47 * h, 1316 + l * 0.47 + 0.77 * h
+        uv = pattern("pouch", 0.5 + l / 300, 0.5 + h / 175)
         return (-x, y, z), uv, torso(y)
 
     gear.grid(32, 16, pouch)
@@ -472,11 +490,13 @@ def legs():
                 return weights(side + "Leg", side + "UpLeg", smooth(y, 433, 563))
             return weights(side + "UpLeg", "Hips", smooth(y, 808, 966))
 
-        def jeans(u, t, back, s=s):
+        def jeans(u, t, s=s):
             y = 103 + 863 * t
-            a = (u - 0.5) * pi + (pi if back else 0)
+            a = (u - 0.25) * TAU
             rx, rz = section(leg, y)
-            crease = sin(y * 0.146 + sin(a * 2.6) * 2) * 4 + 3 * sin(5 * a + t * 22)
+            crease = sin(y * 0.146 + sin(a * 3 + 4 * t) * 2) * 4 + 3 * sin(
+                5 * a + t * 22
+            )
             crease *= (
                 0.28 + exp(-(((y - 487) / 86) ** 2)) + exp(-(((y - 170) / 76) ** 2))
             )
@@ -487,14 +507,9 @@ def legs():
                 - 12 * smooth(y, 507, 895)
                 + (rz + crease) * cos(a)
             )
-            if not back:
-                uv = 1359 + s * (81 + sin(a) * 42 + 25 * (1 - t)), 1352 - 491 * t
-            else:
-                uv = 600 - s * (77 + sin(a) * 42 + 31 * (1 - t)), 1366 - 513 * t
-            return (s * x, y, z), uv, lower(y)
+            return (s * x, y, z), pattern("leg", u, 1 - t), lower(y)
 
-        for back in (False, True):
-            denim.grid(11, 49, lambda u, t, back=back: jeans(u, t, back), s < 0)
+        denim.grid(22, 49, jeans, s < 0)
 
         def cargo(u, t, s=s):
             y = 590 + 161 * t + 6 * cos(u * TAU)
@@ -502,7 +517,7 @@ def legs():
                 1 - 1.48 * (u - 0.5) ** 2
             )
             z = -54 + 114 * u
-            return (s * x, y, z), (458 + 24 * u, 1055 - 107 * t), lower(y)
+            return (s * x, y, z), pattern("cargo", u, 1 - t), lower(y)
 
         denim.grid(6, 8, cargo, s > 0)
 
@@ -532,7 +547,7 @@ def legs():
             z = c + d * signed(cos(a), 0.75)
             return (
                 (s * x, y, z),
-                (1480 + 31 * sin(a), 1449 - min(86, y * 0.94)),
+                pattern("boots", u, 1 - y / 181),
                 weights(side + "Foot", side + "ToeBase", smooth(z, 83, 133)),
             )
 
@@ -548,7 +563,12 @@ def legs():
             def lace(u, t, j=j, s=s, side=side):
                 x = 81 + (u - 0.5) * 62
                 y = 74 + j * 11 + 4 * t + 6 * u
-                z = 137 - j * 17 - 19 * (2 * u - 1) ** 2
-                return (s * x, y, z), (1921 + 12 * u, 1288 + 2 * t), side + "Foot"
+                (depth,) = section([(72, 136), (83, 109), (99, 83), (122, 63)], y)
+                z = depth + 3.6 - 10 * abs(2 * u - 1) ** 2.6
+                return (
+                    (s * x, y, z),
+                    pattern("belt", u, 0.226 + 0.014 * t),
+                    weights(side + "Foot", side + "ToeBase", smooth(z, 83, 133)),
+                )
 
             gear.grid(8, 1, lace, s < 0)

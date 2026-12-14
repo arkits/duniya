@@ -30,7 +30,7 @@ test("both cheeks have texture coverage from the cheekbone back past the ear", (
     const columns = [];
     for (let i = 0; i < json.accessors[attributes.POSITION].count; i++) {
       const x = side * position(i, 0), y = position(i, 1), z = position(i, 2);
-      // Exclude the pinna, which has its own island in the lower atlas.
+      // Check only the upper atlas where the continuous head island lives.
       if (y > 1.62 && y < 1.64 && x > 0.05 && z > -0.04 && z < 0.066 && uv(i, 1) < 0.43)
         columns.push(uv(i, 0));
     }

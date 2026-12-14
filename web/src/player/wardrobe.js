@@ -1,30 +1,6 @@
 import * as T from "three";
 
-// Kabir ships with his final rig, silhouette, blink shapes and atlas.
-// Add only fine cloth grain in bind space so it stays fixed during animation.
-function fabricDetail(mat, texture) {
-  mat.customProgramCacheKey = () => mat.name;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.weave = { value: texture };
-    shader.vertexShader =
-      "varying vec3 garment;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\n garment=position;",
-      );
-    shader.fragmentShader =
-      "varying vec3 garment; uniform sampler2D weave;\n" +
-      shader.fragmentShader.replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-      vec2 coord = (garment.xy + vec2(.61,.37)*garment.z)*3.8;
-      vec3 grain = texture2D(weave,coord).rgb;
-      diffuseColor.rgb *= clamp(.93 + grain.g * .85, .94, 1.18);`,
-      );
-  };
-}
-
-export function dressPlayer(body, [twill, jeans, leather]) {
+export function dressPlayer(body, [jeans, leather] = []) {
   let kabir = false;
   body.traverse((o) => {
     if (!o.isMesh) return;
@@ -34,8 +10,11 @@ export function dressPlayer(body, [twill, jeans, leather]) {
     if (mat.name.startsWith("Kabir_")) {
       kabir = true;
       mat.side = T.DoubleSide;
-      if (mat.name === "Kabir_Cloth") fabricDetail(mat, twill);
-      if (mat.name === "Kabir_Leather") fabricDetail(mat, leather);
+      // Follow the authored seams and weave through every pose.
+      if (/^Kabir_(Cloth|Denim|Leather)$/.test(mat.name)) {
+        mat.bumpMap = mat.map;
+        mat.bumpScale = mat.name === "Kabir_Leather" ? 0.045 : 0.07;
+      }
       return;
     }
     if (mat.name.includes("Hair")) {

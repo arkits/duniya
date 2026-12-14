@@ -163,6 +163,19 @@ class Part:
                 radial.x *= 1.25
                 normals.append(v.normal.lerp(radial.normalized(), 0.37).normalized())
             mesh.normals_split_custom_set_from_vertices(normals)
+        elif self in (cloth, denim, gear, skin):
+            # The two endpoints of a wrap have distinct UVs but one normal.
+            groups = {}
+            for v in mesh.vertices:
+                groups.setdefault(v.co.to_tuple(6), []).append(v.index)
+            normals = [v.normal.copy() for v in mesh.vertices]
+            for group in groups.values():
+                if len(group) != 2:
+                    continue
+                a, b = group
+                if normals[a].dot(normals[b]) > 0.5:
+                    normals[a] = normals[b] = (normals[a] + normals[b]).normalized()
+            mesh.normals_split_custom_set_from_vertices(normals)
         uv = mesh.uv_layers.new(name="Sheet")
         for loop in mesh.loops:
             uv.data[loop.index].uv = self.uv[loop.vertex_index]
@@ -216,155 +229,16 @@ skin, hair, cloth, denim, gear, strands = parts = [
 ]
 
 
-def bake_profile(sheet):
-    """Unwrap the temple, jaw and throat in their own areas of the atlas."""
-    rng = np.random.default_rng(109)
-
-    def ramp(x, a, b):
-        f = np.clip((x - a) / (b - a), 0, 1)
-        return f * f * (3 - 2 * f)
-
-    def blend(a, b, t):
-        return a + (b - a) * t[..., None]
-
-    y, x = np.mgrid[212:700, -401:402]
-    d = abs(x)
-    # Use the front portrait until the outer orbital rim. Build out the
-    # cheek and the beard independently of the foreshortened front view.
-    front = sheet[y, 2166 + np.clip(x, -135, 135), :3]
-    noise = rng.normal(0, 1, x.shape)
-    stubble = rng.random(x.shape)
-    # Short diagonal strokes at the base of the geometric stubble.
-    stubble = np.maximum(stubble, 0.82 * np.roll(stubble, 1, axis=0))
-    stubble = np.where(
-        x > 0,
-        np.maximum(stubble, 0.75 * np.roll(stubble, (1, 1), (0, 1))),
-        np.maximum(stubble, 0.75 * np.roll(stubble, (1, -1), (0, 1))),
-    )
-    warm = np.array([0.615, 0.391, 0.286])
-    side = warm * (1 + 0.045 * noise + 0.045 * np.sin(y * 0.061 + x * 0.024))[..., None]
-    beard = ramp(
-        y + noise * 4, 522 - 27 * ramp(d, 111, 195), 601 - 38 * ramp(d, 111, 195)
-    )
-    beard *= 1 - ramp(d, 204, 275)
-    beard *= 1 - 0.28 * ramp(y, 604, 686) * ramp(d, 141, 220)
-    beard = np.maximum(
-        beard,
-        ramp(y, 475, 524)
-        * (1 - ramp(y, 518, 592))
-        * np.exp(-(((d - 174) / 25) ** 2))
-        * 0.52,
-    )
-    beard = np.clip(beard * (0.14 + 0.62 * stubble), 0, 1)
-    side = blend(side, np.array([0.123, 0.086, 0.067]), beard)
-    side *= 1 - 0.24 * ramp(d, 209, 268)[..., None]
-    image = blend(
-        front, side, ramp(d, 96 - 42 * ramp(y, 558, 665), 146 - 65 * ramp(y, 575, 669))
-    )
-    image *= 1 - 0.33 * (ramp(y, 599, 679) * ramp(d, 49, 125))[..., None]
-    # Treat the scalp under the locks as short dark roots. Feather into
-    # stubble at the temples, leaving a curved opening for the ear.
-    line = 306 - 12 * np.sin(x * 0.036) + 72 * ramp(d, 89, 153) + 58 * ramp(d, 132, 177)
-    line += 36 * np.exp(-(((d - 169) / 21) ** 2)) + 131 * ramp(d, 208, 290)
-    roots = 1 - ramp(y + 5.7 * noise, line - 19, line + 18)
-    root = np.array([0.089, 0.068, 0.06]) * (1 + 0.21 * noise[..., None])
-    sheet[212:700, 1595:2398, :3] = blend(image, root, roots)
-
-    y, x = np.mgrid[755:933, 1700:1840]
-    q, h = (x - 1770) / 48, (842 - y) / 73
-    r = np.hypot(q, h)
-    shade = (
-        1.07
-        + 0.195 * np.exp(-(((r - 0.85) / 0.092) ** 2))
-        - 0.27 * np.exp(-(((r - 0.64) / 0.104) ** 2))
-        - 0.61 * np.exp(-(((q - 0.24) / 0.39) ** 2) - ((h + 0.04) / 0.33) ** 2)
-        + 0.39
-        * np.exp(-(((q + 0.26 - 0.35 * h) / 0.155) ** 2) - ((h - 0.07) / 0.53) ** 2)
-        + 0.23 * np.exp(-(((h - 0.39 - 0.24 * q) / 0.112) ** 2) - (q / 0.52) ** 2)
-        + 0.036 * rng.normal(size=x.shape)
-    )
-    sheet[755:933, 1700:1840, :3] = np.array([0.69, 0.425, 0.299]) * shade[..., None]
-    y, x = np.mgrid[1320:1520, 820:1144]
-    t = (1504 - y) / 165
-    a = abs((x - 982) / 294 * TAU)
-    shade = (
-        0.91
-        - 0.15 * ramp(t, 0.23, 0.61)
-        - 0.48 * ramp(t + 0.115 * np.cos(a), 0.48, 0.75)
-        + 0.06 * np.exp(-(((a - 0.3 - 1.1 * t) / 0.21) ** 2))
-        - 0.13 * np.exp(-(((t - 0.27) / 0.09) ** 2) - (a / 0.3) ** 2)
-        + 0.05 * rng.normal(size=x.shape)
-    )
-    sheet[1320:1520, 820:1144, :3] = warm * shade[..., None]
-
-
 def bake_sheet():
+    from complexion import SKIN, bake_skin
+    from textiles import bake_clothes
+
     bpy.context.scene.unit_settings.system = "METRIC"
-    # Reproject the project's turnaround into one shared, packed game material atlas.
-    source = bpy.data.images.load(
-        str(next((WEB / "docs/mocks").glob("*9t7nt69*.jpeg")))
-    )
-    source.colorspace_settings.name = "Non-Color"
-    w, h = source.size
-    if (w, h) != (2720, 1530):
-        raise ValueError("Expected the 2720 x 1530 Kabir turnaround")
-    data = np.empty(w * h * 4, np.float32)
-    source.pixels.foreach_get(data)
-    sheet = data.reshape(h, w, 4)[::-1].copy()
-    # Remove directional illumination from the portrait before applying scene lighting.
-    v, u = np.mgrid[0:h, 0:w]
-    face = (u > 1980) & (u < 2350) & (v > 290) & (v < 755)
-    exposure = 1.075 + 0.24 * np.tanh((2168 - u) / 57)
-    exposure += 0.43 * np.exp(
-        -(((v - 445) / 21) ** 2) - ((abs(u - 2167) - 64) / 43) ** 2
-    )
-    exposure += 0.17 * np.exp(-(((v - 635) / 49) ** 2)) + 0.09 * np.exp(
-        -(((v - 582) / 52) ** 2)
-    )
-    sheet[face, :3] *= exposure[face, None]
-
-    # The strap and pouch are separate geometry. Sample clean fabric under them.
-    def patch(mask, x, y):
-        sheet[mask] = sheet[y[mask].astype(int), x[mask].astype(int)]
-
-    patch(
-        (u > 1200)
-        & (u < 1490)
-        & (v > 420)
-        & (v < 781)
-        & (abs(u - (1463 - 0.81 * (v - 415))) < 23),
-        2704 - u,
-        v,
-    )
-    patch(
-        (u > 493)
-        & (u < 735)
-        & (v > 414)
-        & (v < 780)
-        & (
-            (abs(u - 505 - 0.31 * (v - 425)) < 19)
-            | ((v > 540) & (v < 746) & (abs(u - 619) < 99))
-        ),
-        550 + abs(u - 605) % 100,
-        482 + (v % 55),
-    )
-    # Lay in an uninterrupted indigo centre panel below the yoke. Blend the
-    # folds out toward the side seams and bottom band.
-    field = (u >= 472) & (u <= 731) & (v >= 485) & (v <= 791)
-    xi = (566 + ((u[field] - 472) * 0.49)).astype(int)
-    yi = (510 + 16 * np.sin((v[field] - 480) * 0.023 + u[field] * 0.014)).astype(int)
-    base = sheet[yi, xi, :3]
-    shade = (
-        1
-        + 0.08 * np.sin(u[field] * 0.07 + v[field] * 0.024)
-        + 0.07 * np.sin(v[field] * 0.074)
-    )
-    sheet[field, :3] = base * shade[:, None]
-    # Balance the value of the darker rear view and of the raw denim.
-    sheet[378:1390, 374:815, :3] *= 1.38
-    sheet[865:1357, 1212:1516, :3] *= 1.22
-    sheet[408:850, 1207:1519, :3] *= 1.1
-    sheet[390:856, 1135:1590, 2] *= 1.1
+    w, h = 2400, 1536
+    sheet = np.ones((h, w, 4), np.float32)
+    bake_skin(sheet)
+    bake_clothes(sheet, WEB / "public", SKIN)
+    sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
     # Rooted tufts and sparse flyaways share one RGBA atlas with the
     # opaque body. Taper individual fibres at different lengths.
     rng = np.random.default_rng(17)
@@ -388,72 +262,6 @@ def bake_sheet():
             shade[..., None] * np.array([1, 0.94, 0.89]) / 255
         )
         sheet[1000:1256, start : start + 128, 3] = coverage * np.clip(t * 14, 0, 1)
-    # Straighten a strip of leather from the shoulder pad for both sides.
-    y0, x0 = np.mgrid[0:224, 0:84]
-    sheet[988:1212, 832:916, :3] = sheet[
-        714 + y0 // 4 + x0 // 6, 2392 + x0 // 2 - y0 // 11, :3
-    ] * np.array([0.82, 0.77, 0.74])
-    sheet[988:1212, 832:916, :3] *= (
-        0.79 + 0.39 * np.exp(-(((abs(x0 - 41) - 32) / 1.6) ** 2))
-    )[:, :, None]
-    sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
-    # Continue each side of the yoke up to its own shoulder seam.
-    # Sampling across the neck of the turnaround would bake skin onto cloth.
-    y, x = np.mgrid[374:507, 466:739]
-    field = sheet[493 + (y % 41), 558 + (x - 466) % 103, :3].copy()
-    sheet[374:485, 466:739, :3] = field[:111] * (
-        1 + 0.16 * np.sin(x[:111, :, None] * 0.055)
-    )
-    sheet[473:475, 466:739, :3] *= 1.24
-    sheet[478:480, 466:739, :3] *= 0.69
-    y, x = np.mgrid[390:507, 1212:1481]
-    field = sheet[798 + (y % 99), 1889 + (x % 85), :3].copy()
-    field *= (
-        0.96
-        + 0.07 * np.sin(x[:, :, None] * 0.16)
-        + 0.032 * np.cos(3 * x[:, :, None] - y[:, :, None])
-    )
-    sheet[390:507, 1212:1481, :3] = field
-    sheet[493:495, 1212:1481, :3] *= 0.72
-
-    # Match the two outer edges under the sleeve with a continuous
-    # olive-to-indigo transition at the shoulder.
-    for s in (-1, 1):
-        y, x = np.mgrid[0:103, 0:123]
-        colour = sheet[790 + y, 1890 + ((x + 3 * y // 7) % 81), :3]
-        back = sheet[388 + y, 602 - s * x, :3]
-        front = sheet[413 + y, 1354 + s * x, :3]
-        shade = np.clip((x - 56) / 60, 0, 1)[..., None]
-        edge = colour * 0.53 + back * 0.47
-        sheet[388 + y, 602 - s * x, :3] = back * (1 - shade) + shade * edge
-        sheet[413 + y, 1354 + s * x, :3] = front * (1 - shade) + shade * edge
-    # Unroll both sleeve panels into a shared swatch. Keep contrast at
-    # the cuff, with a gradual colour change around the shoulder seam.
-    y, x = np.mgrid[400:806, 835:1152]
-    a = (x - 848) * pi / 145 - pi / 2
-    f = (y - 410) / 382
-    fore = sheet[
-        (483 + 196 * f).astype(int), (1508 + 22 * f + 23 * np.sin(a)).astype(int), :3
-    ]
-    rear = sheet[
-        (476 + 216 * f).astype(int), (741 + 46 * f + 19 * np.sin(a)).astype(int), :3
-    ]
-    blend = np.clip(0.5 - 0.89 * np.cos(a), 0, 1)[..., None]
-    pigment = fore * (1 - blend) + rear * blend
-    pigment *= (
-        1 + 0.046 * rng.normal(size=x.shape) + 0.035 * np.sin(3.01 * y + 0.63 * x)
-    )[..., None]
-    sheet[400:806, 835:1152, :3] = pigment
-
-    # Separate the tee from the open jacket. The strap on the original
-    # turnaround crosses the print just below the scoop.
-    y, x = np.mgrid[943:1307, 1530:1642]
-    y = y - 487
-    pigment = sheet[y, 1334 + np.clip(x - 1585, -29, 23), :3].copy()
-    jersey = sheet[843 + np.minimum((y - 456) // 2, 60), 2164 + x - 1585, :3]
-    fade = np.clip((y - 512) / 47, 0, 1)[..., None]
-    sheet[943:1307, 1530:1642, :3] = pigment * fade + jersey * (1 - fade)
-    bake_profile(sheet)
     # Retain only the sampled islands plus a margin for the lower mip levels.
     used = np.zeros((h, w), dtype=bool)
     for part in parts:
@@ -470,9 +278,7 @@ def bake_sheet():
     sheet[~used, :3] = 0.14
     atlas = bpy.data.images.new("Fort District", width=2048, height=1536, alpha=True)
     atlas.colorspace_settings.name = "Non-Color"
-    pixels = np.ascontiguousarray(
-        np.pad(sheet[:, 352:2400], ((0, 1536 - h), (0, 0), (0, 0)))[::-1]
-    ).ravel()
+    pixels = np.ascontiguousarray(sheet[::-1, 352:]).ravel()
     atlas.pixels.foreach_set(pixels)
     with TemporaryDirectory() as tmp:
         atlas.filepath_raw = str(Path(tmp) / "Fort.png")
@@ -482,7 +288,6 @@ def bake_sheet():
         packed.pack()
         packed.filepath = "//Fort.png"
     bpy.data.images.remove(atlas)
-    bpy.data.images.remove(source)
     return packed
 
 

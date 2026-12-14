@@ -3,6 +3,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { createBlink } from "../src/player/kabir.js";
 import { dressPlayer } from "../src/player/wardrobe.js";
 
 /**
@@ -194,21 +195,14 @@ addEventListener("resize", () => {
 });
 
 const loader = new GLTFLoader();
-const [kabir, bot, ...textiles] = await Promise.all([
+const [kabir, bot] = await Promise.all([
   loader.loadAsync("/kabir.glb"),
   loader.loadAsync("/Xbot.glb"),
-  ...["trucker", "jeans", "leather"].map((n) =>
-    new T.TextureLoader().loadAsync("/" + n + ".jpg"),
-  ),
 ]);
-for (const t of textiles) {
-  t.colorSpace = T.SRGBColorSpace;
-  t.wrapS = t.wrapT = T.MirroredRepeatWrapping;
-  t.anisotropy = 8;
-}
 const root = kabir.scene;
 // Same garment shaders and body scale as the game (skip with ?raw).
-if (!P.has("raw")) dressPlayer(root, textiles);
+if (!P.has("raw")) dressPlayer(root);
+const blink = createBlink(root);
 let tris = 0;
 const mats = new Set();
 root.traverse((o) => {
@@ -285,6 +279,7 @@ renderer.setAnimationLoop(() => {
   // keep walking/running in place for inspection
   const hips = root.getObjectByName("Hips");
   if (hips && freeze === null && anim !== "idle") hips.position.z = 0;
+  blink(freeze ?? clock.elapsedTime);
   renderer.render(scene, camera);
 });
 window.__kabir = {

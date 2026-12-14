@@ -78,7 +78,7 @@ for (const name of ["kabir", "mira"]) {
           scene,
         ),
       );
-      dressPlayer(scene, [new T.Texture(), new T.Texture(), new T.Texture()]);
+      dressPlayer(scene, [new T.Texture(), new T.Texture()]);
       const mixer = new T.AnimationMixer(scene);
       const sole = createSoleProbe(root);
       root.position.set(12, 0.2, 18);

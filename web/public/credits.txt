@@ -45,7 +45,7 @@ https://sketchfab.com/models/acf520f450d14dd799f98a6fede3edf5
 Crowd adaptations under CC BY 4.0. Rescaled, posed and animated, with clothing colour variations.
 https://creativecommons.org/licenses/by/4.0/
 
-Kabir (web) - original Blender model and rig, with texture projections from the Duniya character sheet.
+Kabir (web) - head and eyes adapted from the Ready Player Me Three.js example credited above. Subdivided and reshaped face, custom blink, generated skin texture, modeled facial hair, custom hair, body, clothing, accessories and rig.
 
 Indian Man by Nodeaxis Interactive
 https://sketchfab.com/ar.jethin
