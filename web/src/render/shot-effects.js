@@ -120,6 +120,24 @@ export function shotAudio() {
       }
       if (ctx.state === "suspended") void ctx.resume();
     },
+    /** A short rubbery snap for a popped balloon. */
+    pop() {
+      if (!ctx) return;
+      const now = ctx.currentTime,
+        env = ctx.createGain(),
+        hiss = ctx.createBufferSource(),
+        filter = ctx.createBiquadFilter();
+      hiss.buffer = noise;
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(3200, now);
+      filter.frequency.exponentialRampToValueAtTime(700, now + 0.06);
+      filter.Q.value = 0.8;
+      hiss.connect(filter).connect(env).connect(ctx.destination);
+      env.gain.setValueAtTime(0.5, now);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+      hiss.start(now);
+      hiss.stop(now + 0.1);
+    },
     play(slot) {
       if (!ctx) return;
       const now = ctx.currentTime,

@@ -1,4 +1,4 @@
-import { Box3, Matrix4, Ray, Vector3 } from "three";
+import { Box3, Matrix4, Ray, Sphere, Vector3 } from "three";
 import { SEA_LEVEL } from "../render/atmosphere.js";
 
 // Index solid scenery once. Query the swept envelope of a bolt instead
@@ -59,13 +59,15 @@ export function createCityCast({
   movers,
   walkers,
   agents,
+  targets = () => [],
 }) {
   let cells;
   const ray = new Ray(),
     local = new Ray(),
     scratch = new Box3(),
     point = new Vector3(),
-    inverse = new Matrix4();
+    inverse = new Matrix4(),
+    ball = new Sphere();
   return (from, to) => {
     cells ??= scenery(objects);
     ray.origin.copy(from);
@@ -129,6 +131,18 @@ export function createCityCast({
         a,
         a.mode === "fallen" ? 0.38 : a.seated ? 1.1 : (a.height ?? 1.7),
       );
+    // Small breakables such as balloons: { kind, center, radius, ref }.
+    for (const t of targets()) {
+      const { center: c, radius: r } = t;
+      if (c.x < x0 - r || c.x > x1 + r || c.z < z0 - r || c.z > z1 + r)
+        continue;
+      ball.set(c, r);
+      if (ray.intersectSphere(ball, point)) {
+        const before = hit;
+        accept(point, t.kind, t.ref);
+        if (hit !== before) hit.target = t;
+      }
+    }
     // Follow the same sloped bridge and beach surfaces as player movement.
     const above = (t) => {
       ray.at(t, point);

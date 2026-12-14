@@ -2395,6 +2395,10 @@ export async function createChowpatty(scene) {
 
   // ------------------------------------------------------------ sellers: balloons and pinwheels
   const bobbers = [];
+  // Every balloon is a shootable target; the seller blows up a fresh one
+  // a while after it pops.
+  const balloons = [];
+  const BALLOON_REGROW = 18;
   for (const s of L.sellers) {
     const gy = beachHeight(s.x, s.z);
     beam(
@@ -2429,15 +2433,20 @@ export async function createChowpatty(scene) {
         dummy.scale.set(0.34, 0.42, 0.34);
         dummy.updateMatrix();
         inst.setMatrixAt(k, dummy.matrix);
-        inst.setColorAt(
-          k,
-          new T.Color(
-            [
-              0xff1744, 0xffea00, 0x2979ff, 0x00e676, 0xff4081, 0xff9100,
-              0xd500f9,
-            ][k % 7],
-          ),
-        );
+        const tint = [
+          0xff1744, 0xffea00, 0x2979ff, 0x00e676, 0xff4081, 0xff9100, 0xd500f9,
+        ][k % 7];
+        inst.setColorAt(k, new T.Color(tint));
+        balloons.push({
+          group: g,
+          mesh: inst,
+          index: k,
+          local: p.clone(),
+          matrix: dummy.matrix.clone(),
+          color: tint,
+          radius: 0.23,
+          regrow: 0,
+        });
         lines.push(0, 0, 0, p.x, p.y - 0.21, p.z);
       }
       inst.castShadow = true;
@@ -2751,6 +2760,12 @@ export async function createChowpatty(scene) {
       g.rotation.z = Math.sin(time * 0.9 + ph) * 0.06;
       g.rotation.x = Math.sin(time * 0.7 + ph * 1.3) * 0.04;
     }
+    for (const b of balloons) {
+      if (!b.regrow || (b.regrow -= dt) > 0) continue;
+      b.regrow = 0;
+      b.mesh.setMatrixAt(b.index, b.matrix);
+      b.mesh.instanceMatrix.needsUpdate = true;
+    }
     for (const { g, ph, kind } of bobbers) {
       g.rotation.z = Math.sin(time * 1.3 + ph) * 0.06;
       g.rotation.x = Math.sin(time * 1.1 + ph * 0.7) * 0.05;
@@ -2816,6 +2831,31 @@ export async function createChowpatty(scene) {
     mats: L.mats.map((m) => ({ ...m })),
     sellers: L.sellers.map((s) => ({ ...s })),
     group: root,
+    /** Live balloons for the shot cast: world centre, radius and pop(). */
+    *targets() {
+      if (!root.visible) return;
+      for (const b of balloons) {
+        if (b.regrow) continue;
+        b.group.updateWorldMatrix(true, false);
+        yield {
+          kind: "balloon",
+          center: b.local.clone().applyMatrix4(b.group.matrixWorld),
+          radius: b.radius,
+          color: b.color,
+          ref: b,
+        };
+      }
+    },
+    pop(b) {
+      if (b.regrow) return false;
+      b.regrow = BALLOON_REGROW;
+      dummy.scale.setScalar(0);
+      dummy.position.set(0, 0, 0);
+      dummy.updateMatrix();
+      b.mesh.setMatrixAt(b.index, dummy.matrix);
+      b.mesh.instanceMatrix.needsUpdate = true;
+      return true;
+    },
     /** 0 = daylight (no glow), 1 = full dusk/night glow. */
     setNight(v) {
       uniforms.night.value = clamp(v, 0, 1);

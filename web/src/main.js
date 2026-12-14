@@ -1039,6 +1039,8 @@ const sidearms = createSidearms({
   physics,
   wanted,
   hud: $("hud"),
+  targets: () => chowpatty.targets(),
+  pop: (b) => chowpatty.pop(b),
 });
 const wheel = createWeaponWheel({ hud: $("hud"), sidearms });
 // The wheel is for picking a gun on foot, out in the city.

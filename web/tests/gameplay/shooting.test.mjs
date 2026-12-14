@@ -132,3 +132,20 @@ test("both props are batched and sample all four atlas swatches without bleeding
     assert.equal(swatches.size, 4);
   }
 });
+test("balloons are shootable targets in front of the far wall but ignored when off the line", () => {
+  const ref = {};
+  const balloon = {
+    kind: "balloon",
+    center: new T.Vector3(0, 2, -5),
+    radius: 0.23,
+    ref,
+  };
+  const cast = city({ targets: () => [balloon] });
+  const hit = cast(new T.Vector3(0, 2, 0), new T.Vector3(0, 2, -20));
+  assert.equal(hit.kind, "balloon");
+  assert.equal(hit.ref, ref);
+  assert.equal(hit.target, balloon);
+  assert.ok(Math.abs(hit.point.z + 4.77) < 1e-6);
+  const miss = cast(new T.Vector3(1, 2, 0), new T.Vector3(1, 2, -20));
+  assert.equal(miss, null);
+});

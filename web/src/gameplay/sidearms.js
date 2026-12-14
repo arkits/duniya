@@ -19,6 +19,8 @@ export function createSidearms({
   physics,
   wanted,
   hud,
+  targets,
+  pop = () => false,
 }) {
   const cast = createCityCast({
     objects,
@@ -27,6 +29,7 @@ export function createSidearms({
     movers,
     walkers,
     agents: crowd.agents,
+    targets,
   });
   const gear = createLoadout(),
     fx = shotEffects(scene),
@@ -85,8 +88,17 @@ export function createSidearms({
   }
   function impact(hit, shot) {
     const spec = loadout[shot.slot];
-    fx.burst(hit.point, spec.color);
     const { kind, ref, point } = hit;
+    if (kind === "balloon") {
+      if (pop(ref)) {
+        fx.burst(point, hit.target.color);
+        fx.burst(point, hit.target.color);
+        audio.pop();
+        marker = 0.16;
+      }
+      return;
+    }
+    fx.burst(point, spec.color);
     if (!ref) return;
     const dir = shot.velocity.clone().setY(0).normalize();
     const force = shot.slot === "pistol" ? 5.4 : 3.25;
