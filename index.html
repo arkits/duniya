@@ -143,18 +143,20 @@
         }
       }
 
+      /* The film pass draws the optical vignette; keep only a faint floor
+         gradient here so the bottom HUD stays legible. */
       #hud {
-        background:
-          radial-gradient(ellipse at center, transparent 54%, #23150b38),
-          linear-gradient(0deg, #170f0738, transparent 22%);
+        background: linear-gradient(0deg, #120c0630, transparent 18%);
       }
+      /* Circular minimap: dark bezel with a thin light rim, like the mocks. */
       #map {
-        border: 3px solid #191a1a;
+        border: 4px solid #141616e6;
         box-shadow:
-          0 0 0 2px #beb7a855,
-          inset 0 0 0 3px #0008,
-          0 3px 8px #0006;
-        opacity: 0.92;
+          0 0 0 1.5px #e8e2d466,
+          0 0 0 6px #0b0c0c55,
+          inset 0 0 14px #000a,
+          0 4px 12px #0007;
+        opacity: 0.94;
       }
       #place {
         bottom: 27px;
@@ -179,50 +181,55 @@
         text-shadow: 0 1px 3px #000;
         letter-spacing: 0.02em;
       }
+      /* Objective pill: slim translucent bar, gold edge, diamond marker. */
       #objective {
-        top: 5%;
+        top: 5.4%;
         left: 2.6%;
+        font-size: clamp(13px, 1.12vw, 21px);
+        letter-spacing: 0.035em;
         background: linear-gradient(
           90deg,
-          #100e0ce6,
-          #14110fd9 72%,
+          #0d0c0bd0,
+          #12100ebb 70%,
           transparent
         );
-        border-left: 3px solid #efb847;
-        padding: 0.6em 3em 0.6em 2.38em;
+        border-left: 2px solid #e9b44c;
+        padding: 0.5em 3.4em 0.5em 2.2em;
       }
       #objective:before {
         content: "";
         position: absolute;
-        left: 0.78em;
-        top: 0.79em;
-        width: 0.54em;
-        height: 0.54em;
-        background: #efbf5e;
+        left: 0.74em;
+        top: 50%;
+        width: 0.5em;
+        height: 0.5em;
+        margin-top: -0.25em;
+        background: #eebd5a;
         transform: rotate(45deg);
         box-shadow:
-          0 0 0 3px #221d16,
-          0 0 0 4.5px #efbf5e;
+          0 0 0 2.5px #1d1914,
+          0 0 0 3.8px #eebd5a;
       }
+      /* Money: compact dark plate, right aligned. */
       #wallet {
-        top: 5%;
+        top: 5.2%;
         right: 2.6%;
-        padding: 0.37em 0.58em 0.37em 2em;
-        background: linear-gradient(90deg, transparent, #14110fa8);
-        font-size: clamp(18px, 1.75vw, 30px);
+        padding: 0.3em 0.55em 0.3em 1.6em;
+        background: linear-gradient(90deg, transparent, #12100eb8 38%);
+        border-right: 2px solid #ffffff2e;
+        font-size: clamp(17px, 1.55vw, 28px);
         font-variant-numeric: tabular-nums;
       }
+      /* Context prompt chip: key glyph + action on a rounded dark chip. */
       #enter {
         bottom: 19%;
         right: 16%;
-        font-size: clamp(13px, 1.18vw, 21px);
-        padding: 0.5em 0.82em;
-        background: linear-gradient(
-          90deg,
-          #0e0e0dbb,
-          #0e0e0d87 86%,
-          transparent
-        );
+        font-size: clamp(12px, 1.05vw, 19px);
+        letter-spacing: 0.04em;
+        padding: 0.42em 0.9em 0.42em 0.5em;
+        border-radius: 4px;
+        background: #0e0e0dad;
+        box-shadow: 0 0 0 1px #ffffff1f;
       }
       #enter kbd,
       #keys kbd {

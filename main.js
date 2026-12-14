@@ -32,7 +32,7 @@ const renderer = new T.WebGLRenderer({
 });
 document.body.appendChild(renderer.domElement);
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(51, 1, 0.08, 2500);
+  camera = new T.PerspectiveCamera(50, 1, 0.08, 2500);
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);

@@ -1,0 +1,121 @@
+// HDR -> display composite: ambient occlusion, aerial perspective (height fog
+// with sun-direction inscattering), bloom, exposure / white balance, ACES
+// tone mapping and a parametric colour grade. Writes sRGB-encoded colour with
+// luma in alpha for the anti-aliasing pass. Each block corresponds to a UE
+// post-process volume setting (see post/grades.js).
+import * as T from "three";
+import { fullscreen, VIEW_POS_GLSL } from "./pass.js";
+
+export function createComposite() {
+  const u = {
+    source: { value: null },
+    depth: { value: null },
+    ao: { value: null },
+    bloom: { value: null },
+    aoPixel: { value: new T.Vector2() },
+    aoStrength: { value: 1 },
+    projInv: { value: new T.Matrix4() },
+    camWorld: { value: new T.Matrix4() },
+    camY: { value: 0 },
+    sunDir: { value: new T.Vector3(0, 1, 0) },
+    hazeColor: { value: new T.Vector3(0.8, 0.7, 0.6) },
+    hazeSun: { value: new T.Vector3(1, 0.7, 0.4) },
+    haze: { value: new T.Vector4(0.003, 0.03, 20, 6) }, // density, falloff, start, sunPower
+    hazeOpacity: { value: 0.85 },
+    bloomMix: { value: 0.05 },
+    bloomLevels: { value: 6 },
+    exposure: { value: 1 },
+    wb: { value: new T.Vector3(1, 1, 1) },
+    contrast: { value: 1 },
+    saturation: { value: 1 },
+    lift: { value: new T.Vector3() },
+    gamma: { value: new T.Vector3(1, 1, 1) },
+    gain: { value: new T.Vector3(1, 1, 1) },
+    shadowTint: { value: new T.Vector3(0.5, 0.5, 0.5) },
+    highlightTint: { value: new T.Vector3(0.5, 0.5, 0.5) },
+    vignette: { value: 0.2 },
+    aspect: { value: 16 / 9 },
+    debugView: { value: 0 }, // 1 = ambient occlusion only
+  };
+  const pass = fullscreen(
+    u,
+    `${VIEW_POS_GLSL}
+uniform sampler2D source,depth,ao,bloom;
+uniform vec2 aoPixel;
+uniform mat4 camWorld;
+uniform vec3 sunDir,hazeColor,hazeSun,wb,lift,gamma,gain,shadowTint,highlightTint;
+uniform vec4 haze;
+uniform float debugView,camY,hazeOpacity,bloomMix,bloomLevels,exposure,contrast,saturation,aoStrength,vignette,aspect;
+
+// Bilateral upsample of the half-res AO (r) using its stored distance (g).
+float occlusion(vec2 uv,float z){
+  vec2 base=(floor(uv/aoPixel-.5)+.5)*aoPixel;
+  float sum=0.,wsum=1e-4;
+  for(int j=0;j<2;j++)for(int i=0;i<2;i++){
+    vec2 p=base+vec2(float(i),float(j))*aoPixel;
+    vec2 s=texture2D(ao,p).rg;
+    vec2 f=1.-abs((uv-p)/aoPixel);
+    float w=max(f.x*f.y,1e-3)/(1e-3+abs(s.g-z)/(.05*z+.02));
+    sum+=s.r*w;wsum+=w;
+  }
+  return sum/wsum;
+}
+// three.js ACESFilmicToneMapping (Hill's RRT+ODT fit), identical look.
+vec3 RRTAndODTFit(vec3 v){vec3 a=v*(v+.0245786)-.000090537;vec3 b=v*(.983729*v+.4329510)+.238081;return a/b;}
+vec3 aces(vec3 color){
+  const mat3 IN=mat3(vec3(.59719,.07600,.02840),vec3(.35458,.90834,.13383),vec3(.04823,.01566,.83777));
+  const mat3 OUT=mat3(vec3(1.60475,-.10208,-.00327),vec3(-.53108,1.10813,-.07276),vec3(-.07367,-.00605,1.07602));
+  color*=1./.6;
+  color=IN*color;color=RRTAndODTFit(color);color=OUT*color;
+  return clamp(color,0.,1.);
+}
+vec3 toSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
+float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+void main(){
+  vec3 c=texture2D(source,v).rgb;
+  float d=texture2D(depth,v).r;
+  bool sky=d>=.99999;
+  vec3 vp=viewPosAt(v,sky?.9999:d);
+  float z=-vp.z;
+  float dist=sky?1400.:length(vp);
+  // Ambient occlusion: full in shade, eased on very bright (sunlit) pixels.
+  if(!sky&&z<70.){
+    float a=occlusion(v,z);
+    float lit=smoothstep(.6,3.,luma(c));
+    c*=mix(1.,a,aoStrength*(1.-.45*lit));
+    if(debugView>.5){gl_FragColor=vec4(vec3(a),1.);return;}
+  }
+  // Aerial perspective: exponential height fog, warm toward the sun.
+  vec3 dir=normalize((camWorld*vec4(vp,0.)).xyz);
+  float ry=dir.y*max(dist-haze.z,0.);
+  float fall=haze.y*ry;
+  float line=abs(fall)>.001?(1.-exp(-fall))/fall:1.-.5*fall;
+  float density=haze.x*exp(-haze.y*max(camY,0.));
+  float amount=(1.-exp(-density*max(dist-haze.z,0.)*line))*hazeOpacity*(sky?.7:1.);
+  float mu=max(dot(dir,sunDir),0.);
+  vec3 fogCol=hazeColor+hazeSun*(.55*pow(mu,haze.w)+.9*pow(mu,haze.w*6.));
+  c=mix(c,fogCol,amount);
+  // Bloom: energy-conserving mix of the blurred chain.
+  c=mix(c,texture2D(bloom,v).rgb/bloomLevels,bloomMix);
+  // Exposure and white balance in scene-linear, then the filmic curve.
+  c=aces(c*exposure*wb);
+  vec3 g=toSRGB(c);
+  // Grade in display space: contrast around mid grey, lift/gamma/gain,
+  // split toning, saturation.
+  g=clamp((g-.45)*contrast+.45,0.,1.);
+  g=gain*(g+lift*(1.-g));
+  g=pow(max(g,0.),1./gamma);
+  float l=luma(g);
+  vec3 st=shadowTint/max(luma(shadowTint),1e-4)-1.,ht=highlightTint/max(luma(highlightTint),1e-4)-1.;
+  g+=st*.035*(1.-smoothstep(0.,.5,l))+ht*.03*smoothstep(.4,1.,l)*l;
+  l=luma(g);
+  g=mix(vec3(l),g,saturation);
+  // Vignette (optical falloff), slightly oval.
+  vec2 q=(v-.5)*vec2(aspect,1.)/aspect*1.9;
+  g*=1.-vignette*smoothstep(.35,1.25,dot(q,q));
+  g=clamp(g,0.,1.);
+  gl_FragColor=vec4(g,sqrt(luma(g)));
+}`,
+  );
+  return { uniforms: u, render: (renderer) => pass.render(renderer) };
+}
