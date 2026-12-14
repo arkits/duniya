@@ -34,8 +34,8 @@
 // momentum-exchange speed and reports it: crowd residents through
 // crowd.impact(agent, nx, nz, speed) (crowd.js), market walkers and the
 // player through the knockdown module. The car loses the matching momentum.
-// The player on foot shoulders through residents and walkers, staggering
-// them when sprinting.
+// The player on foot shoulders through residents and walkers: a walking
+// bump makes them turn round, a sprint sends them stumbling or down.
 
 import {
   PED_MASS,
@@ -565,8 +565,16 @@ export function createPhysics({
           q.z = next.z;
         }
       }
-      if (!anchored && closing > 2.2)
-        react(p, nx, nz, closing * 0.55, crowdApi);
+      // Walking into someone is a bump they turn round at; a sprint
+      // sends them stumbling and can floor them.
+      if (!anchored && closing > 0.5)
+        react(
+          p,
+          nx,
+          nz,
+          closing > 2.2 ? closing * 0.62 : Math.min(0.9, closing * 0.45),
+          crowdApi,
+        );
     });
   }
 

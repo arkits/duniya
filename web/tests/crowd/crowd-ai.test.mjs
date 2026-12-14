@@ -176,7 +176,7 @@ test("impact knocks people over or makes them stagger, then they go back", () =>
   run(sim, 15, away);
   assert.equal(a.mode, "idle");
   assert.ok(Math.hypot(a.x, a.z) < 0.01, "back on the spot");
-  assert.equal(a.pose, 1);
+  assert.ok(a.pose <= 2, "back to chatting " + a.pose);
   sim.impact(b, 0, 1, 1.5);
   assert.equal(b.mode, "stagger");
   assert.equal(b.pose, POSE.flinch);
@@ -254,4 +254,85 @@ test("agents far from the player are left alone", () => {
   run(sim, 3, { x: 0, z: 300 });
   assert.equal(a.x, 0);
   assert.equal(a.z, 0);
+});
+
+test("people standing alone fidget, glance about, check phones and stroll", () => {
+  const site = plaza();
+  const sim = createSim({ rnd: lcg(21) });
+  const people = Array.from({ length: 8 }, (_, i) =>
+    sim.add({ x: -14 + i * 4, z: 0, yaw: 0, site, pose: 0 }),
+  );
+  sim.add({ x: -16, z: -8, site, mode: "wander", home: { r: 12, x: 0, z: 0 } });
+  const did = new Set();
+  run(sim, 60, away, () => {
+    for (const a of people) {
+      if (a.rest === POSE.phone) did.add("phone");
+      if (a.mode === "goto" || a.mode === "linger") did.add("stroll");
+      if (Math.abs(a.face) > 0.05) did.add("turn");
+      if (a.rest !== 0 && a.rest <= 2) did.add("stance");
+      if (a.glanceAt) did.add("glance");
+    }
+  });
+  for (const k of ["phone", "stroll", "turn", "stance", "glance"])
+    assert.ok(did.has(k), "never " + k + ": " + [...did]);
+  // They wander back to where they belong.
+  run(sim, 40, away, () => {
+    for (const a of people) a.fidget = 99;
+  });
+  for (const a of people)
+    assert.ok(Math.hypot(a.x - a.anchor.x, a.z - a.anchor.z) < 0.7);
+});
+
+test("a chat takes turns: one speaks, the others look at them", () => {
+  const site = plaza();
+  const sim = createSim({ rnd: lcg(22) });
+  const g = [0, 1, 2].map((i) => sim.add({ x: i * 0.9, z: 0, site, pose: i }));
+  sim.talkGroup(g);
+  const speakers = new Set();
+  run(sim, 30, away, () => {
+    const on = g.filter((m) => m.talking);
+    assert.ok(on.length <= 1);
+    if (on[0]) speakers.add(on[0]);
+  });
+  assert.ok(speakers.size >= 2);
+  assert.ok(g.some((m) => g.includes(m.glanceAt?.who)));
+});
+
+test("a shove makes people step and lean instead of sliding", () => {
+  const site = plaza();
+  const sim = createSim({ rnd: lcg(23) });
+  const a = sim.add({ x: 0, z: 0, yaw: 0, site, pose: 0 });
+  run(sim, 0.5, away);
+  let stepped = false,
+    lean = 0,
+    phase = a.phase;
+  for (let i = 0; i < 30; i++) {
+    a.x += 0.02; // pushed sideways by the physics
+    sim.update(1 / 60, away);
+    stepped ||= a.pose === POSE.walk && a.phase !== phase;
+    lean = Math.max(lean, a.tiltX);
+  }
+  assert.ok(stepped, "feet move with the push");
+  assert.ok(lean > 0.02, "leans with the push " + lean);
+  run(sim, 3, away);
+  assert.ok(Math.abs(a.tiltX) < 0.01 && Math.abs(a.tiltZ) < 0.01, "settles");
+  assert.notEqual(a.pose, POSE.walk);
+});
+
+test("light bumps turn people round; sprint hits can knock them down", () => {
+  const site = plaza();
+  const sim = createSim({ rnd: lcg(24) });
+  const a = sim.add({ x: 0, z: 0, yaw: 0, site, pose: 2 });
+  run(sim, 0.2, away);
+  sim.impact(a, 0, 1, 0.8);
+  assert.equal(a.mode, "stagger");
+  assert.equal(a.pose, 2, "no flinch for a brush");
+  assert.ok(a.look, "turns to look");
+  let floored = 0;
+  for (let i = 0; i < 40; i++) {
+    const b = sim.add({ x: -18 + i * 0.9, z: 10, site, pose: 0 });
+    sim.impact(b, 1, 0, 3.4);
+    if (b.mode === "fallen") floored++;
+  }
+  assert.ok(floored > 5 && floored < 35, "floored " + floored);
 });

@@ -301,16 +301,17 @@ test("a market walker struck by a car falls, slides and gets back up", () => {
   assert.ok(Math.abs(walker.position.y) < 1e-9, "lift removed");
 });
 
-test("the player on foot shoulders through residents, staggering them when sprinting", () => {
+test("the player on foot bumps residents when walking and staggers them when sprinting", () => {
   const player = new Object3D();
   const agent = { x: 0, z: -2, y: 0 };
   const sim = setup({ agents: [agent] });
-  // Walk at 1.85 m/s into the resident: they step aside, no impact.
+  // Walk at 1.85 m/s into the resident: a light bump, never a fall.
   for (let t = 0; t < 1.5; t += DT) {
     player.position.z -= 1.85 * DT;
     sim.physics.step(DT, { foot: { root: player } });
   }
-  assert.equal(sim.hits.length, 0);
+  assert.ok(sim.hits.length >= 1);
+  assert.ok(sim.hits.every((h) => h.speed < 1));
   assert.ok(
     Math.hypot(agent.x - player.position.x, agent.z - player.position.z) >=
       0.59,

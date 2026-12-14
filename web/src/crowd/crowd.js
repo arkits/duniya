@@ -480,6 +480,7 @@ export async function populate(scene, sites, shadow, movers) {
       speed: (1.05 + rnd() * 0.3) * who.scale * (who.child ? 0.85 : 1),
       // A walker with a phone stops to read it.
       stand: who.o.mask & PIECES.phone ? POSE.phone : POSE.talk,
+      canPhone: !who.child,
     });
     a.model = who.model;
     a.girth = who.girth;
@@ -1010,11 +1011,22 @@ export async function populate(scene, sites, shadow, movers) {
       }
       b.mesh.setMorphAt(i, weights);
     } else if (pose < 3) {
-      // Talking: a little of the other two gestures.
+      // Talking: a little of the other two gestures; whoever has the floor
+      // in a chat gestures in bursts, phrase by phrase.
       const phase = a.gesture + elapsed * (0.98 + 0.09 * a.gesture);
-      pair.morphTargetInfluences[0] = 0.04 + 0.04 * Math.sin(phase);
+      a.speak = T.MathUtils.damp(a.speak ?? 0, a.talking ?? 0, 3, a.dt ?? 0);
+      const burst =
+        a.speak *
+        Math.max(0, Math.sin(elapsed * 1.3 + a.gesture * 2)) ** 2 *
+        (0.7 + 0.3 * Math.sin(elapsed * 4.1 + a.gesture));
+      pair.morphTargetInfluences[0] =
+        0.04 +
+        0.04 * Math.sin(phase) +
+        burst * 0.32 * (0.5 + 0.5 * Math.sin(phase * 0.7));
       pair.morphTargetInfluences[1] =
-        0.044 + 0.044 * Math.sin(phase * 1.78 + 0.8);
+        0.044 +
+        0.044 * Math.sin(phase * 1.78 + 0.8) +
+        burst * 0.26 * (0.5 + 0.5 * Math.cos(phase * 0.9));
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.vend) {
       // Stirring on the griddle; every few seconds a plate is handed over.
@@ -1031,6 +1043,10 @@ export async function populate(scene, sites, shadow, movers) {
       b.mesh.setMorphAt(i, one);
     }
   }
+  const yawQ = new T.Quaternion(),
+    tiltQ = new T.Quaternion(),
+    tiltAxis = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0);
   const frustum = new T.Frustum();
   const projectionView = new T.Matrix4();
   const bounds = new T.Sphere(new T.Vector3(), 4);
@@ -1087,26 +1103,57 @@ export async function populate(scene, sites, shadow, movers) {
       const b = fall?.batch ?? batchOf[a.model][a.pose];
       if (!b) continue;
       const i = fall ? 0 : b.n++;
+      a.dt = dt;
       dummy.position.set(x, a.y + 0.006, z);
-      dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
-      dummy.rotation.set(0, a.yaw, 0);
+      // Breathing and a slow shift of weight from foot to foot.
+      const standing = !fall && !a.seated && a.pose !== POSE.walk;
+      const breath = standing
+        ? 1 + 0.004 * Math.sin(elapsed * 1.7 + a.gesture)
+        : 1;
+      dummy.scale.set(a.scale * a.girth, a.scale * breath, a.scale * a.girth);
+      yawQ.setFromAxisAngle(up, a.yaw);
+      let tx = fall ? 0 : a.tiltX,
+        tz = fall ? 0 : a.tiltZ;
+      if (standing) {
+        const sway =
+          0.012 * Math.sin(elapsed * 0.55 + a.gesture * 1.7) +
+          0.006 * Math.sin(elapsed * 1.31 + a.gesture);
+        // Sideways, across the way they face.
+        tx += Math.cos(a.yaw) * sway;
+        tz -= Math.sin(a.yaw) * sway;
+      }
+      const lean = Math.hypot(tx, tz);
+      if (lean > 1e-5) {
+        tiltAxis.set(tz / lean, 0, -tx / lean);
+        tiltQ.setFromAxisAngle(tiltAxis, lean);
+        dummy.quaternion.multiplyQuaternions(tiltQ, yawQ);
+      } else dummy.quaternion.copy(yawQ);
       dummy.updateMatrix();
       b.mesh.setMatrixAt(i, dummy.matrix);
-      if (a.seated && a.mode === "idle") {
+      if (fall) a.extra[3] = 0;
+      else if (a.pose !== POSE.walk || a.glanceAt) {
+        // Head turns towards whoever they are watching, else idles about.
         const phase = elapsed * (0.5 + 0.04 * a.gesture) + a.gesture;
-        const look = Math.sin(phase) * 0.18 + Math.sin(phase * 2.7) * 0.065;
-        const relative = Math.atan2(pos.x - x, pos.z - z) - a.yaw;
-        const target =
-          d < 7 && Math.cos(relative) > 0.35 ? Math.sin(relative) * 0.35 : look;
-        a.extra[3] = T.MathUtils.damp(a.extra[3], target, 5, dt);
+        let target = a.seated
+          ? Math.sin(phase) * 0.18 + Math.sin(phase * 2.7) * 0.065
+          : 0.075 * Math.sin(elapsed * 0.9 + a.gesture) +
+            0.046 * Math.sin(elapsed * 0.37 + 3 * a.gesture);
+        const who =
+          a.glanceAt?.who ??
+          (a.seated && a.mode === "idle" && d < 49 ? pos : null);
+        if (who) {
+          const relative = Math.atan2(who.x - x, who.z - z) - a.yaw;
+          if (Math.cos(relative) > 0.2) target = Math.sin(relative) * 0.38;
+        }
+        a.extra[3] = T.MathUtils.damp(a.extra[3], target, 4, dt);
       } else
-        a.extra[3] = fall
-          ? 0
-          : 0.075 * Math.sin(elapsed * 1.7 + a.gesture) +
-            0.046 * Math.sin(elapsed * 0.63 + 3 * a.gesture);
+        a.extra[3] =
+          0.075 * Math.sin(elapsed * 1.7 + a.gesture) +
+          0.046 * Math.sin(elapsed * 0.63 + 3 * a.gesture);
       write(b.attrs, b.mesh, i, a);
       if (a.pose !== POSE.phone && a.pose !== POSE.photo)
         b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
+      else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
       if (fall) {
         b.mesh.visible = b.cloth.visible = true;
         b.mesh.instanceMatrix.needsUpdate =

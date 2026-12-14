@@ -14,8 +14,15 @@
 //   goto     walks to `goal`, then takes its pose and mode
 //   yield    steps out of the player's way, waits, then goes back
 //   dodge    hops out of the path of a fast vehicle
-//   stagger  flinches after a bump, sliding with the push
+//   linger   stands a while somewhere new after a short stroll, then goes back
+//   stagger  stumbles after a bump, stepping with the push, then flinches
 //   fallen   knocked down, then gets up and goes back to what it was doing
+//
+// Standing people are never quite still: they shift their weight, glance at
+// passers-by, take turns to speak in a chat, check their phones and stroll a
+// few steps. Pushes (knock-back or a physics write) make them step with it
+// and lean on a damped spring (tiltX, tiltZ: radians towards +x, +z) rather
+// than slide.
 
 export const POSE = {
   talk: 0,
@@ -38,6 +45,15 @@ export const STRIDE = 1.388;
 const TURN = 3.9; // rad/s while walking
 const CELL = 2;
 const MOVING = new Set(["wander", "slot", "goto", "yield", "dodge"]);
+// Roles free to fidget, check a phone or take a few steps when alone.
+const LIVELY = new Set([
+  "idle",
+  "group",
+  "promenade",
+  "beach",
+  "surf",
+  "customer",
+]);
 const BUSY = new Set(["stagger", "fallen", "dodge", "yield"]);
 
 // District layouts are static, so obstacle tests are memoised on a 10 cm
@@ -121,6 +137,21 @@ export function createSim({ rnd = Math.random } = {}) {
       dvz: 0,
       moving: false,
       awake: -1,
+      canPhone: o.canPhone ?? true,
+      fidget: 1 + rnd() * 6,
+      glanceAt: null,
+      talking: 0,
+      // Balance: lean towards +x / +z (rad) and its rate, a damped spring.
+      tiltX: 0,
+      tiltZ: 0,
+      tiltVX: 0,
+      tiltVZ: 0,
+      // Passive motion this frame (knock-back, physics shoves), m/s.
+      shoveX: 0,
+      shoveZ: 0,
+      lx: null,
+      lz: null,
+      stumble: 0,
     };
     if (a.mode === "wander") a.anchor = null;
     a.y = a.ground(a.x, a.z) + a.lift;
@@ -346,11 +377,83 @@ export function createSim({ rnd = Math.random } = {}) {
     return g;
   }
   function tickTalk(g, dt) {
+    // Take turns: one speaks and gestures, the others look at them.
+    if ((g.turn = (g.turn ?? 0) - dt) <= 0) {
+      g.turn = 2.5 + rnd() * 5;
+      const prev = g.speaker,
+        n = g.members.length;
+      g.speaker = g.members[Math.floor(rnd() * n)];
+      if (g.speaker === prev && rnd() < 0.7)
+        g.speaker = g.members[(g.members.indexOf(prev) + 1) % n];
+    }
     for (const m of g.members) {
+      m.talking = m === g.speaker && m.mode === "idle" ? 1 : 0;
+      if (m !== g.speaker && m.mode === "idle" && !m.glanceAt)
+        m.glanceAt = { who: g.speaker, t: 0.8 + rnd() * 1.5 };
       if (m.mode !== "idle" || m.rest > 2) continue;
       if ((m.timer -= dt) < 0) {
         m.timer = 5 + rnd() * 10;
         m.rest = Math.floor(rnd() * 3);
+      }
+    }
+  }
+
+  // Small things a standing person does now and then.
+  function life(a, dt) {
+    if (a.glanceAt && (a.glanceAt.t -= dt) <= 0) a.glanceAt = null;
+    if (a.phoneT > 0 && (a.phoneT -= dt) <= 0) a.rest = a.anchor?.pose ?? 0;
+    if (a.seated || (a.fidget -= dt) > 0) return;
+    a.fidget = 3 + rnd() * 7;
+    // Notice someone walking past, or the player coming close.
+    let who = null,
+      best = 25;
+    near(a.x, a.z, 5, (b) => {
+      if (b === a || !b.moving) return;
+      const d = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
+      if (d < best) {
+        best = d;
+        who = b;
+      }
+    });
+    const pd = (player.x - a.x) ** 2 + (player.z - a.z) ** 2;
+    if (pd < 20 && rnd() < 0.6)
+      a.glanceAt = { who: player, t: 1.5 + rnd() * 2.5 };
+    else if (who && rnd() < 0.55) a.glanceAt = { who, t: 1.2 + rnd() * 2 };
+    if (a.group || !a.anchor || !LIVELY.has(a.role)) return;
+    const home = a.anchor.pose;
+    if (home > 2 && home !== POSE.phone) return;
+    const r = rnd();
+    if (a.rest === POSE.phone) {
+      // Look up from the phone for a moment.
+      if (r < 0.3) {
+        a.rest = Math.floor(rnd() * 3);
+        a.phoneT = 2 + rnd() * 4;
+      }
+    } else if (r < 0.3) a.rest = Math.floor(rnd() * 3);
+    else if (r < 0.55) a.face = a.anchor.yaw + (rnd() - 0.5) * 1.6;
+    else if (r < 0.7 && a.canPhone) {
+      a.rest = POSE.phone;
+      a.phoneT = 5 + rnd() * 10;
+    } else if (r < 0.85 && pd > 9) {
+      // A few steps somewhere, a pause, then back.
+      for (let k = 0; k < 6; k++) {
+        const ang = rnd() * Math.PI * 2,
+          d = 1.2 + rnd() * 2;
+        const x = a.anchor.x + Math.sin(ang) * d,
+          z = a.anchor.z + Math.cos(ang) * d;
+        if (
+          !open(a, x, z, a.radius + 0.1) ||
+          blockedByPeople(a, x, z, a.radius)
+        )
+          continue;
+        goto(a, x, z, {
+          yaw: rnd() * Math.PI * 2,
+          pose: Math.floor(rnd() * 3),
+          then: "linger",
+          speed: a.speed * 0.8,
+        });
+        a.timer = 4 + rnd() * 8;
+        break;
       }
     }
   }
@@ -525,7 +628,7 @@ export function createSim({ rnd = Math.random } = {}) {
       player.speed > 0.7 &&
       (dx * player.vx + dz * player.vz) / (Math.sqrt(d2) * player.speed) > 0.82;
     if (
-      a.mode === "idle" &&
+      (a.mode === "idle" || a.mode === "linger") &&
       a.role !== "police" &&
       a.role !== "vendor" &&
       a.role !== "seller" &&
@@ -561,6 +664,7 @@ export function createSim({ rnd = Math.random } = {}) {
 
   const MODES = {
     idle(a, dt) {
+      life(a, dt);
       a.pose = a.rest;
       // Shoved off their spot (by physics writing x, z): drift back.
       if (
@@ -587,7 +691,13 @@ export function createSim({ rnd = Math.random } = {}) {
       }
       steer(a, a.target.x, a.target.z, a.speed, dt);
     },
+    linger(a, dt) {
+      life(a, dt);
+      a.pose = a.rest;
+      if ((a.timer -= dt) <= 0) recover(a);
+    },
     pause(a, dt) {
+      if (a.glanceAt && (a.glanceAt.t -= dt) <= 0) a.glanceAt = null;
       a.pose = a.stand;
       if ((a.timer -= dt) <= 0) a.mode = "wander";
     },
@@ -644,8 +754,12 @@ export function createSim({ rnd = Math.random } = {}) {
       if ((a.timer -= dt) <= 0) recover(a);
     },
     stagger(a, dt) {
-      a.pose = POSE.flinch;
-      if ((a.timer -= dt) <= 0) recover(a);
+      // A light bump only turns them round; a real shove makes them flinch.
+      a.pose = a.light ? (a.rest <= 2 ? a.rest : POSE.talk) : POSE.flinch;
+      if ((a.timer -= dt) <= 0) {
+        a.light = false;
+        recover(a);
+      }
     },
     fallen(a, dt) {
       a.pose = POSE.lounge;
@@ -796,6 +910,32 @@ export function createSim({ rnd = Math.random } = {}) {
     a.vx = a.moving ? (Math.sin(a.yaw) * moved) / dt : 0;
     a.vz = a.moving ? (Math.cos(a.yaw) * moved) / dt : 0;
     a.phase = (a.phase + (moved / (STRIDE * a.scale)) * 8) % 8;
+    // Pushed while standing: short quick steps with the push instead of
+    // gliding over the ground, backwards when shoved from the front.
+    const push = Math.hypot(a.shoveX + a.kx, a.shoveZ + a.kz);
+    if (!a.moving && !a.seated && a.mode !== "fallen" && push > 0.22) {
+      const along =
+        (a.shoveX + a.kx) * Math.sin(a.yaw) +
+        (a.shoveZ + a.kz) * Math.cos(a.yaw);
+      a.phase =
+        (a.phase +
+          Math.sign(along || 1) * ((push * dt) / (STRIDE * a.scale)) * 8 * 1.7 +
+          8) %
+        8;
+      a.stumble = 0.18;
+    } else a.stumble = Math.max(0, a.stumble - dt);
+    // Balance: lean with the push, overshoot a little and settle.
+    if (a.mode === "fallen") {
+      a.tiltX = a.tiltZ = a.tiltVX = a.tiltVZ = 0;
+    } else {
+      const lim = 0.05,
+        tx = Math.max(-0.3, Math.min(0.3, (a.shoveX + a.kx) * lim)),
+        tz = Math.max(-0.3, Math.min(0.3, (a.shoveZ + a.kz) * lim));
+      a.tiltVX += (-55 * (a.tiltX - tx) - 4.5 * a.tiltVX) * dt;
+      a.tiltVZ += (-55 * (a.tiltZ - tz) - 4.5 * a.tiltVZ) * dt;
+      a.tiltX = Math.max(-0.45, Math.min(0.45, a.tiltX + a.tiltVX * dt));
+      a.tiltZ = Math.max(-0.45, Math.min(0.45, a.tiltZ + a.tiltVZ * dt));
+    }
     if (MOVING.has(a.mode)) {
       // Walk while actually moving; stand rather than freeze mid-stride.
       if (a.moving) {
@@ -804,7 +944,11 @@ export function createSim({ rnd = Math.random } = {}) {
       } else if ((a.still += dt) > 0.25 || a.pose !== POSE.walk)
         a.pose = a.mode === "goto" || a.mode === "yield" ? POSE.talk : a.stand;
     }
+    if (a.stumble > 0 && !a.moving) a.pose = POSE.walk;
     a.seated = isSeated(a.pose);
+    a.lx = a.x;
+    a.lz = a.z;
+    a.lclock = clock;
     if (a.x !== a.gx || a.z !== a.gz) {
       a.gx = a.x;
       a.gz = a.z;
@@ -849,6 +993,17 @@ export function createSim({ rnd = Math.random } = {}) {
       else tickTalk(g, dt);
     }
     for (const a of active) {
+      // Moved by someone else (physics) since our last step: a shove.
+      let ex = 0,
+        ez = 0;
+      if (a.lclock === clock - 1) {
+        ex = (a.x - a.lx) / dt;
+        ez = (a.z - a.lz) / dt;
+        if (ex * ex + ez * ez > 100) ex = ez = 0;
+      }
+      const k = 1 - Math.exp(-14 * dt);
+      a.shoveX += (ex - a.shoveX) * k;
+      a.shoveZ += (ez - a.shoveZ) * k;
       a.dvx = a.dvz = 0;
       if (a.look && (a.look.t -= dt) <= 0) a.look = null;
       react(a, dt);
@@ -874,19 +1029,35 @@ export function createSim({ rnd = Math.random } = {}) {
       a.target = null;
     }
     const from = { x: a.x - nx * 3, z: a.z - nz * 3 };
-    if (v > 3.2 || (a.seated && v > 1.6)) {
+    // Thrown off balance: the body lurches with the hit.
+    if (!a.seated) {
+      a.tiltVX += nx * Math.min(2.2, v * 0.55);
+      a.tiltVZ += nz * Math.min(2.2, v * 0.55);
+    }
+    // Hard hits always floor people; medium ones may, more so when they are
+    // already stumbling from an earlier shove.
+    const reeling = a.mode === "stagger" && !a.light;
+    const floored =
+      v > 4.2 ||
+      (a.seated && v > 1.6) ||
+      (v > 2.6 && rnd() < (v - 2.6) / 1.6 + (reeling ? 0.4 : 0)) ||
+      (reeling && v > 1.5 && rnd() < 0.45);
+    if (floored) {
       // Knocked over backwards, facing whatever hit them.
       a.fallSpeed = v;
+      a.light = false;
       a.mode = "fallen";
       a.timer = 2.2 + v * 0.25 + rnd();
       a.pose = POSE.lounge;
       a.yaw = Math.atan2(-nx, -nz);
       a.look = null;
     } else if (v > 0.45 && a.mode !== "fallen") {
+      a.light = v < 1 && a.mode !== "stagger";
       a.mode = "stagger";
-      a.timer = 0.6 + v * 0.35;
-      a.pose = POSE.flinch;
-      a.look = { ...from, t: a.timer + 1.5 };
+      a.timer = a.light ? 0.7 + rnd() * 0.5 : 0.6 + v * 0.35;
+      a.pose = a.light ? (a.rest <= 2 ? a.rest : POSE.talk) : POSE.flinch;
+      // Turn to see who did it.
+      a.look = { ...from, t: a.timer + 1.5 + rnd() * 1.5 };
     } else if (a.mode === "idle") a.look = { ...from, t: 2 };
     a.seated = isSeated(a.pose);
     if (a.group)
