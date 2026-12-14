@@ -43,17 +43,18 @@ def bake_skin(sheet):
     )
     diffuse *= shade[..., None]
     tint([0.096, 0.07, 0.054], beard * (0.17 + 0.41 * rng.random(x.shape)))
-    # Feather the hairline beneath the cutout locks.
+    # Fade the short roots at the temples, over each ear and at the nape.
     hairline = (
         198
         + 5 * np.sin(0.061 * x)
         + 54 * smooth((d - 103) / 94)
         + 64 * smooth((d - 190) / 49)
-        + 69 * line(d - 242, 17)
-        + 93 * smooth((d - 344) / 84)
+        + 52 * line(d - 242, 14)
+        + 86 * smooth((d - 344) / 84)
         - 52 * line(d - 304, 39)
     )
-    roots = smooth((hairline - y + 22 + 7 * pores) / 42)
+    fade = 24 + 55 * smooth((d - 175) / 82)
+    roots = smooth((hairline - y + 14 + 5 * pores) / fade)
     tint([0.098, 0.073, 0.062], roots * (0.96 + 0.045 * pores))
     sheet[2:710, 1586:2400, :3] = diffuse
     # Sclera, limbal ring, amber radial fibres and pupil.

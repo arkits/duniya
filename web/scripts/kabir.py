@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "kabir"))
 from model import export, rigging
 from outfit import arms, jacket, legs, sling
-from portrait import face, hairstyle
+from portrait import face
+from groom import hairstyle
 
 rigging()
 face()

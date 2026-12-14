@@ -101,7 +101,7 @@ const [
       track(
         loader.loadAsync(
           `/${n}.glb` +
-            (n === "kabir" ? "?v=6" : n === "motorbike" ? "?v=2" : ""),
+            (n === "kabir" ? "?v=7" : n === "motorbike" ? "?v=2" : ""),
         ),
       ),
     )

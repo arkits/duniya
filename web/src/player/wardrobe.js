@@ -10,6 +10,25 @@ export function dressPlayer(body, [jeans, leather] = []) {
     if (mat.name.startsWith("Kabir_")) {
       kabir = true;
       mat.side = T.DoubleSide;
+      if (mat.name === "Kabir_Strands") {
+        mat.side = T.FrontSide;
+        // A grazing lock can cover only one MSAA sample. The extrapolated
+        // pixel centre and coarse mip levels can both reach unrelated atlas
+        // islands. Fade to the mean fibre colour beyond the useful footprint.
+        mat.customProgramCacheKey = () => "Kabir_Strands";
+        mat.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <map_fragment>",
+            `vec2 texels = vec2(textureSize(map, 0));
+             vec2 uvPx = vMapUv * texels;
+             vec2 hairUV = clamp(uvPx, vec2(592., 1004.), vec2(840., 1252.)) / texels;
+             vec2 footprint = fwidth(uvPx);
+             float fade = smoothstep(3., 14., max(footprint.x, footprint.y));
+             vec3 grain = texture2D(map, hairUV).rgb;
+             diffuseColor.rgb *= mix(grain, vec3(.011, .009, .008), fade);`,
+          );
+        };
+      }
       // Follow the authored seams and weave through every pose.
       if (/^Kabir_(Cloth|Denim|Leather)$/.test(mat.name)) {
         mat.bumpMap = mat.map;

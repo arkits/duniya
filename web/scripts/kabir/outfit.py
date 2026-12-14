@@ -46,14 +46,15 @@ def button(x, y, z, r, group):
 
 # Y, half width, front depth and rear depth
 body_shape = [
-    (872, 186, 136, 146),
-    (925, 188, 132, 145),
-    (985, 182, 116, 132),
-    (1080, 170, 100, 111),
-    (1154, 174, 107, 111),
-    (1223, 182, 115, 119),
-    (1280, 190, 127, 128),
-    (1342, 201, 130, 134),
+    (872, 190, 137, 146),
+    (925, 191, 137, 145),
+    (985, 190, 136, 136),
+    (1055, 185, 136, 121),
+    (1115, 184, 133, 117),
+    (1170, 184, 129, 117),
+    (1223, 188, 127, 123),
+    (1280, 193, 131, 130),
+    (1342, 201, 131, 134),
     (1395, 206, 111, 124),
     (1438, 213, 89, 109),
     (1465, 175, 70, 88),
@@ -80,7 +81,7 @@ def jacket():
         z = (f - 9 if cos(a) > 0 else b - 7) * signed(cos(a), 0.77) + 2 * sin(
             35 * t + 2 * a
         )
-        z += 14 * max(0, cos(a)) * t**4
+        z += (14 * t**4 + 7 * exp(-(((y - 1390) / 42) ** 2))) * max(0, cos(a))
         fit = smooth(t, 0.858, 1)
         x = mix(x, 60 * sin(a), fit)
         z = mix(z, -7 + 63 * cos(a), fit)
@@ -104,19 +105,33 @@ def jacket():
         def panel(u, t, back=back):
             a = (u - 0.5) * pi
             y = 890 + 622 * t
-            w, _f, _b = section(body_shape, y)
+            # Continue the chest and back to the same shoulder seam.
+            # Round the top over the clavicle before it enters the sleeve.
+            start = 1388
+            h = min(start, y)
+            w, _f, _b = section(body_shape, h)
             x = w * signed(sin(a), 0.82)
             if not back:
-                gap = mix(opening(y), 55, smooth(y, 1370, 1500))
+                gap = mix(opening(h), 55, smooth(h, 1370, start))
                 x = (1 if u >= 0.5 else -1) * mix(gap, w, abs(sin(a)))
-            z = surface(x, y, back) * smooth(abs(a), pi / 2, pi / 2 - 0.02)
-            if not back:
-                z -= 21 * smooth(y, 1432, 1495) * (1 - abs(sin(a)))
+            z = surface(x, h, back) * smooth(abs(a), pi / 2, pi / 2 - 0.02)
+            if y > start:
+                angle = (y - start) / (1512 - start) * pi / 2
+                span = abs(2 * u - 1)
+                end = 55 + 123 * span
+                if back:
+                    end = 220 * span if span < 0.25 else 55 + 123 * (span - 0.25) / 0.75
+                x = mix(x, (-1 if u < 0.5 else 1) * end, 1 - cos(angle))
+                top = 1492 - 0.316 * max(0, end - 55) - 17 * smooth(end, 145, 178)
+                y = start + (top - start) * sin(angle)
+                z = mix(17 if back else -17, z, cos(angle))
+                if not back:
+                    z -= 12 * sin(2 * angle) * smooth(abs(x), 148, 98)
             folds = 3.1 * sin(11 * a + 2 * sin(t * 7)) + (2 + 3 * (1 - t)) * sin(
                 25 * a + 2 * sin(t * 8)
             )
             folds += 5 * sin(52 * t + 4 * a) * exp(-(((t - 0.21) / 0.14) ** 2))
-            taper = smooth(y, 930, 960) * (1 - smooth(y, 1380, 1470))
+            taper = smooth(y, 930, 960) * (1 - smooth(y, 1360, 1420))
             z += folds * cos(a) * taper
             x += folds * sin(a) * 0.45 * taper
             uv = (
@@ -141,7 +156,7 @@ def jacket():
         def placket(u, t, s=s):
             y = 890 + 567 * t - 13 * u * t**5
             x = s * (opening(y) + 31 * u - 3 - 25 * smooth(y, 1360, 1443))
-            z = surface(x, y) + 8 + 2 * sin(u * pi) + 6 * smooth(y, 1390, 1443)
+            z = surface(x, y) + 8 + 2 * sin(u * pi) - 4 * smooth(y, 1390, 1443)
             return (
                 (x, y, z),
                 pattern("placket", u, 1 - t),
@@ -204,6 +219,7 @@ def jacket():
             # The sling presses the left collar point against the chest.
             if s > 0:
                 p.z -= 14 * smooth(u, 0.16, 0.76) * smooth(t, 0.68, 0.98)
+            p.y += 8 * u * sin(pi * t)
             p.x *= s
             uv = pattern("collar", u, t)
             return p, uv, torso(p.y)
@@ -241,10 +257,12 @@ def jacket():
 
 def arms():
     sleeve_shape = [
-        (131, 61),
-        (162, 80),
-        (203, 82),
-        (240, 77),
+        (115, 31),
+        (142, 44),
+        (165, 52),
+        (188, 62),
+        (217, 70),
+        (240, 76),
         (282, 73),
         (352, 65),
         (412, 62),
@@ -267,7 +285,7 @@ def arms():
         # Keep the entire shoulder and sleeve on a single continuous wrap.
         def sleeve(u, t, s=s):
             a = (u - 0.25) * TAU
-            x = 131 + 423 * t
+            x = 115 + 439 * t
             (r,) = section(sleeve_shape, x)
             fold = 1.5 * sin(4 * a + 5 * t) + 2.4 * cos(6 * a + 7 * t)
             for center, bias, size in (
@@ -280,7 +298,7 @@ def arms():
                 fold += size * (
                     exp(-((d / 0.052) ** 2)) - 1.34 * exp(-(((d + 0.043) / 0.031) ** 2))
                 )
-            r += fold
+            r += fold * smooth(t, 0.12, 0.32)
             return (
                 (s * x, 1428 + r * sin(a), -30 + r * 1.13 * cos(a)),
                 pattern("sleeve", u, t),
@@ -380,21 +398,21 @@ def sling():
     # identical weights to the corresponding horizontal coat sections.
     path = [
         (-150, 1087, -142),
-        (-155, 1044, -85),
-        (-183, 1037, -42),
-        (-187, 1040, 0),
-        (-179, 1050, 63),
-        (-148, 1103, 99),
-        (-112, 1156, 119),
+        (-163, 1044, -92),
+        (-194, 1037, -47),
+        (-199, 1040, 0),
+        (-189, 1050, 66),
+        (-148, 1103, 121),
+        (-112, 1156, 132),
         (-76, 1203, 137),
         (-34, 1260, 157),
         (12, 1317, 162),
         (55, 1372, 151),
         (100, 1428, 132),
-        (134, 1465, 89),
-        (141, 1492, 38),
-        (141, 1502, -3),
-        (139, 1493, -48),
+        (134, 1456, 89),
+        (141, 1477, 38),
+        (141, 1477, -3),
+        (139, 1471, -48),
         (132, 1471, -81),
         (123, 1443, -124),
         (109, 1405, -138),
@@ -417,15 +435,17 @@ def sling():
         if 5 <= i <= 12:
             p.z = (
                 surface(p.x, p.y)
-                + (17 if i in (5, 6, 7, 10) else 12)
+                + (17 if i in (5, 6, 7) else 9)
                 + 10 * smooth(i, 9, 11)
             )
         if i in (10, 11, 12):
-            p.z = max(p.z, 133 - 0.64 * max(0, p.y - 1405) - 0.1 * (p.x - 85))
+            p.z = max(p.z, 127 - 0.58 * max(0, p.y - 1405) - 0.1 * (p.x - 85))
         if 16 <= i < 21:
             p.z = -surface(p.x, p.y, True) - (18 if i == 16 else 12)
-        if 12 <= i <= 15:
-            p.y -= 8
+        if 12 <= i <= 16:
+            # Match the slope of the yoke across the entire pad.
+            crest = (1457, 1468, 1472, 1466, 1452)[i - 12]
+            p.y = crest - 0.46 * (p.x - 141) + 2 * sin(pi * u)
         return p
 
     def belt(u, t):

@@ -155,14 +155,9 @@ class Part:
         mesh.update()
         mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=bool))
         if self is strands:
-            # Blend the card normals toward the scalp to keep highlights
-            # continuous between tufts while retaining the wave relief.
-            normals = []
-            for v in mesh.vertices:
-                radial = v.co - xyz((0, 1655, 0))
-                radial.x *= 1.25
-                normals.append(v.normal.lerp(radial.normalized(), 0.37).normalized())
-            mesh.normals_split_custom_set_from_vertices(normals)
+            # The groom stores one blended normal per vertex. Smooth across
+            # the UV seam and keep highlights broad over neighbouring locks.
+            mesh.normals_split_custom_set_from_vertices(self.normals)
         elif self in (cloth, denim, gear, skin):
             # The two endpoints of a wrap have distinct UVs but one normal.
             groups = {}
@@ -206,12 +201,6 @@ class Part:
         tex = tree.nodes.new("ShaderNodeTexImage")
         tex.image, tex.location = atlas, (-550, 280)
         tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
-        if self is strands:
-            clip = tree.nodes.new("ShaderNodeMath")
-            clip.operation = "GREATER_THAN"
-            clip.inputs[1].default_value = 0.32
-            tree.links.new(tex.outputs["Alpha"], clip.inputs[0])
-            tree.links.new(clip.outputs[0], shader.inputs["Alpha"])
         mesh.materials.append(mat)
         print(self.name, sum(len(f) - 2 for f in self.faces), "triangles")
 
@@ -224,7 +213,7 @@ skin, hair, cloth, denim, gear, strands = parts = [
         ("Cloth", 0.91),
         ("Denim", 0.87),
         ("Leather", 0.65),
-        ("Strands", 0.78),
+        ("Strands", 0.91),
     ]
 ]
 
@@ -239,29 +228,9 @@ def bake_sheet():
     bake_skin(sheet)
     bake_clothes(sheet, WEB / "public", SKIN)
     sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
-    # Rooted tufts and sparse flyaways share one RGBA atlas with the
-    # opaque body. Taper individual fibres at different lengths.
-    rng = np.random.default_rng(17)
-    t, x = np.mgrid[0:256, 0:128]
-    t = t / 255
-    for start, count in [(940, 91), (1068, 27)]:
-        coverage = np.zeros_like(t)
-        shade = np.zeros_like(t)
-        for _ in range(count):
-            offset = np.clip(rng.normal(0, 22), -51, 51)
-            phase = rng.uniform(0, 2 * pi)
-            reach = rng.uniform(0.67, 1.04) - 0.12 * abs(offset) / 51
-            flow = 64 + offset * (0.64 + 0.32 * np.sin(pi * t))
-            flow += rng.uniform(-17, 17) * t**2 + 3 * np.sin(6 * t + phase)
-            radius = rng.uniform(0.72, 1.68) * np.clip((reach - t) * 6, 0, 1)
-            a = np.clip(radius + 0.48 - abs(x - flow), 0, 1) * (t < reach)
-            tone = rng.uniform(11, 56) * (0.43 + 0.68 * np.sin(pi * t) ** 0.74)
-            shade = np.where(a > coverage, tone, shade)
-            coverage = np.maximum(coverage, a)
-        sheet[1000:1256, start : start + 128, :3] = (
-            shade[..., None] * np.array([1, 0.94, 0.89]) / 255
-        )
-        sheet[1000:1256, start : start + 128, 3] = coverage * np.clip(t * 14, 0, 1)
+    from groom import bake_hair
+
+    bake_hair(sheet)
     # Retain only the sampled islands plus a margin for the lower mip levels.
     used = np.zeros((h, w), dtype=bool)
     for part in parts:
