@@ -21,6 +21,7 @@
 //   enter(), exit(),                 // swap lighting / sky / fog in and out
 //   update(dt, t, { pos, keys, camera, player }),
 //   evening?: number,                // value passed to the film pass (0..1)
+//   drawMap?(ctx2d, { pos, yaw }),   // draw the 400×400 minimap; blank if absent
 // }
 //
 // Keep game rules (health, phases, attack timings) in plain functions that do

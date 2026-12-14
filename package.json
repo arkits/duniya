@@ -6,7 +6,7 @@
     "test": "node test.mjs",
     "dev": "vite",
     "build": "vite build",
-    "test:unit": "node --test *.test.mjs"
+    "test:unit": "node --test *.test.mjs arenas/*/*.test.mjs"
   },
   "type": "module",
   "dependencies": {

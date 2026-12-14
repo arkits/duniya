@@ -12,6 +12,10 @@ Run `npm ci` with a recent version of Node.js, then `npm run dev`. Open the URL 
 | 2 | [Girgaum Chowpatty](docs/chowpatty.jpg) at dusk |
 | 3 | [Bandra–Worli Sea Link](docs/sea-link.jpg) on a motorcycle |
 | 4 | [Gateway of India](docs/gateway.jpg) at Apollo Bunder |
+| 5 | Boss arena: flooded temple, Asuri Taraka |
+| 6 | Boss arena: Marine Drive in a monsoon storm, Asura Vritra |
+| 7 | Boss arena: derelict textile mill, Asura Mahishasura |
+| J / click, O or Q | Attack, and dodge or evade, inside a boss arena |
 | C | Switch between Kabir and [Mira](docs/mira.jpg) while standing or walking |
 | WASD | Walk relative to the camera, or accelerate, reverse and steer |
 | Shift | Sprint |
@@ -32,6 +36,8 @@ Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jp
 - `gateway.js`, `chowpatty.js`, `sealink.js` and `coast.js` build the waterfront, its walkable surfaces and the elevated highway. Lighting changes with location. The beach uses a dusk sky, while the bridge and city streets use afternoon light.
 - `atmosphere.js`, `monsoon.js` and `film.js` handle coastal haze, animated water, reflected puddles, HDR rendering, contact shading and glare. Vehicle paint and glass use a shared street reflection probe.
 - `crowd.js` animates groups of pedestrians using instanced geometry and baked poses. `retarget.js`, `wardrobe.js` and `rider.js` handle the two playable rigs, clothing materials and motorcycle poses. `jump.js`, `grounding.js` and `camera.js` handle jumps, landing height and camera clearance.
+- `film.js` runs the post stack in `post/`: ambient occlusion, bloom, composite with height haze and per-location grades (`post/grades.js`, Unreal-style parameters), FXAA, lens and fitted soft shadows. Add `?quality=low` to the URL for slower GPUs.
+- `arenas/registry.js` defines the contract for self-contained set pieces. Each arena in `arenas/<key>/` brings its own ground, lighting, HUD and fight rules. The rules are plain functions with no three.js import, so they can be tested and ported to another engine.
 - `physics.js` and `collisions.js` handle grip, steering, braking and collision response. `traffic.js` routes a pool of 52 vehicles through left-hand lanes using junction reservations. `bridge-traffic.js` manages a separate pool of 68 vehicles. `coachwork.js` and `vehicle-visuals.js` add trim, articulated wheels and brake lights.
 
 ## Rebuilding the assets

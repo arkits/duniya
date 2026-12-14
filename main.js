@@ -746,6 +746,12 @@ function hud(pos) {
       Math.min(270, Math.abs(speed) * 7.2) + "deg",
     );
   const c = map;
+  if (currentArena) {
+    // Arenas are not on the city map: let them draw their own or show none.
+    c.clearRect(0, 0, 400, 400);
+    currentArena.instance.drawMap?.(c, { pos, yaw });
+    return;
+  }
   c.save();
   c.translate(200, 200);
   c.rotate(yaw);
