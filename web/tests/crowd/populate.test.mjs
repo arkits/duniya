@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
+import { createFall } from "../../src/crowd/fall.js";
 import {
   loadCrowd,
   policeModel,
@@ -20,7 +21,7 @@ globalThis.fetch = async (url) => {
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
 
-test("fitted police arms leave the chest, fingers and civilian scan intact", async () => {
+test("the police carry pose preserves the chest, trousers, free hand and civilian scan", async () => {
   const scan = await loadCrowd("a46bc9");
   const rest = scan.frames[0].attributes.position.clone();
   const fitted = policeModel(scan);
@@ -34,7 +35,7 @@ test("fitted police arms leave the chest, fingers and civilian scan intact", asy
     const { position, normal, patternPoint } = frame.attributes;
     assert.ok(position.array.every(Number.isFinite));
     assert.ok(normal.array.every(Number.isFinite));
-    assert.equal(patternPoint, fitted.frames[0].attributes.position);
+    assert.equal(patternPoint, fitted.frames[0].attributes.patternPoint);
     let changed = 0;
     for (let i = 0; i < position.count; i++) {
       if (
@@ -43,15 +44,62 @@ test("fitted police arms leave the chest, fingers and civilian scan intact", asy
         source.getZ(i) === position.getZ(i)
       )
         continue;
-      // The inside of the left sleeve comes within 116 mm of centre.
-      assert.ok(
-        Math.abs(rest.getX(i)) > 0.11 &&
-          rest.getY(i) > 0.945 &&
-          rest.getY(i) < 1.35,
-      );
+      // Only the right fingers close. Check the scan's limb weights too:
+      // the trousers and hand overlap in a front projection.
+      const x = rest.getX(i),
+        y = rest.getY(i);
+      assert.equal(frame.attributes.zone.getZ(i), 0);
+      assert.ok(Math.abs(x) > 0.11 && y > (x < 0 ? 0.79 : 0.945) && y < 1.35);
       changed++;
     }
     assert.ok(changed > 300, `pose ${pose} must reshape both sleeves`);
+  }
+});
+
+test("the wooden lathi follows the palm through gestures, strides and falls", async () => {
+  const scan = await loadCrowd("a46bc9");
+  const model = policeModel(scan);
+  const { start, bottom, top } = model.garments[0].userData.handProp;
+  assert.equal(start, scan.garments[0].attributes.position.count);
+  const rest = scan.frames[0].attributes.position;
+  const fingers = [];
+  for (let i = 0; i < rest.count; i++)
+    if (rest.getX(i) < -0.2 && rest.getY(i) < 0.86 && rest.getY(i) > 0.8)
+      fingers.push(i);
+  assert.ok(fingers.length > 100);
+  function check(body, gear) {
+    const { position, gAttr } = gear.attributes;
+    const a = new T.Vector3().fromBufferAttribute(position, start);
+    let end = start;
+    for (let i = start; i < position.count; i++) {
+      assert.equal(gAttr.getX(i), 6);
+      assert.ok(position.getY(i) >= -1e-6);
+      if (gAttr.getY(i) > gAttr.getY(end)) end = i;
+    }
+    const b = new T.Vector3().fromBufferAttribute(position, end);
+    assert.ok(Math.abs(b.distanceTo(a) - (top - bottom)) < 1e-5);
+    const palm = a.lerp(b, -bottom / (top - bottom));
+    const finger = new T.Vector3();
+    for (const i of fingers)
+      assert.ok(
+        finger
+          .fromBufferAttribute(body.attributes.position, i)
+          .distanceTo(palm) < 0.09,
+      );
+  }
+  for (const i of [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, POSE.flinch])
+    check(model.frames[i], model.garments[i]);
+  for (const i of [0, 1, 2, POSE.walk]) {
+    for (const key of model.garments[i].morphAttributes.position)
+      assert.equal(key.count, model.garments[i].attributes.position.count);
+  }
+  const fall = createFall(model, 5, (body, gear) => ({
+    mesh: { geometry: body },
+    cloth: { geometry: gear },
+  }));
+  for (let step = 0; step < 24; step++) {
+    fall.update(1 / 30, 1);
+    check(fall.batch.mesh.geometry, fall.batch.cloth.geometry);
   }
 });
 

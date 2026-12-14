@@ -1,7 +1,28 @@
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, Quaternion, Vector3 } from "three";
 import { ragdoll, standingJoints, segment } from "../physics/ragdoll.js";
 
 const ramp = MathUtils.smoothstep;
+// Rotate a rigid hand prop about the palm when its end meets the floor.
+// The height-based limb weights below would bend it around the knee.
+function handTransform(prop, forearm) {
+  const { centre, axis, bottom, top, radius } = prop;
+  const palm = centre.clone().applyMatrix4(forearm);
+  palm.y = Math.max(radius, palm.y);
+  const from = axis.clone().transformDirection(forearm);
+  const y = MathUtils.clamp(
+    from.y,
+    (radius - palm.y) / top,
+    (radius - palm.y) / bottom,
+  );
+  const to = new Vector3(from.x, 0, from.z);
+  if (to.lengthSq() < 1e-12) to.x = 1;
+  to.setLength(Math.sqrt(Math.max(0, 1 - y * y)));
+  to.y = y;
+  const rot = new Quaternion().setFromUnitVectors(from, to);
+  const m = forearm.clone().setPosition(0, 0, 0);
+  m.premultiply(forearm.clone().makeRotationFromQuaternion(rot));
+  return m.setPosition(palm.sub(centre.clone().applyMatrix4(m)));
+}
 // The baked scans have no skeleton at runtime. Only a fallen resident
 // leaves the shared batch. Bind its scan and clothing to the same links.
 export function createFall(model, speed, makeBatch) {
@@ -18,8 +39,15 @@ export function createFall(model, speed, makeBatch) {
     const pos = src.attributes.position,
       zone = src.attributes.zone;
     const out = dst.attributes.position;
+    const prop = src.userData.handProp;
+    const carry = prop && handTransform(prop, limbs[0][1]);
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i);
+      if (carry && i >= prop.start) {
+        p.applyMatrix4(carry);
+        out.setXYZ(i, p.x, p.y, p.z);
+        continue;
+      }
       const h = p.y / height,
         x = Math.abs(p.x) / height;
       const [arm, fore, thigh, shin] = limbs[+(p.x > 0)];

@@ -2,6 +2,7 @@ import * as T from "three";
 import { ridingHelmet } from "../player/helmet.js";
 import { createFall } from "./fall.js";
 import { fitArms, fitCap, UNIFORM, CAP_COLOUR } from "./police.js";
+import { LATHI_COLOUR, patrolGear } from "./lathi.js";
 import { dress, stature, idlePose, PIECES } from "./crowd-outfits.js";
 import { createSim, POSE, ACTIVE } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
@@ -322,6 +323,8 @@ const GARMENT_COLOR =
   if(vStyle.x>=128.){
    ${CAP_COLOUR}
   } else c*=vG.w>.5?.7:1.;
+ } else if(piece>5.5){
+  ${LATHI_COLOUR}
  } else if(piece>4.5){
   c=mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
  } else {
@@ -529,19 +532,14 @@ export async function loadCrowd(id) {
   return { frames, garments, mat, gMat, gDepth, height };
 }
 
-// Share the scan's textures and garment buffers, keeping per-instance
-// attributes independent for the fitted uniform.
+// Share textures with the scan, fitting the uniform and the carry pose
+// before deriving normals and morph targets.
 export function policeModel(scan) {
-  const frames = fitArms(scan.frames);
+  const { frames, arms } = fitArms(scan.frames);
+  const garments = patrolGear(frames, arms, scan.garments);
   weldNormals(frames);
   morphs(frames);
-  const garments = scan.garments.map((source) => {
-    const g = new T.BufferGeometry();
-    g.setIndex(source.index);
-    g.attributes = { ...source.attributes };
-    g.morphAttributes = source.morphAttributes;
-    return g;
-  });
+  morphs(garments);
   return { ...scan, frames, garments };
 }
 

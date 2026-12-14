@@ -24,8 +24,7 @@ export function fitArms(frames) {
     }
   }
   for (const i of arms)
-    for (const j of edges[i])
-      if (rest.getY(j) < 1.39 && rest.getY(j) > 0.91) arms.add(j);
+    for (const j of edges[i]) if (rest.getY(j) < 1.39) arms.add(j);
 
   // Preserve the hands and shoulder seams. Smooth the jacket folds
   // before the game blends the stride keys, tapering at the wrist.
@@ -60,9 +59,9 @@ export function fitArms(frames) {
     geometry.setAttribute("zone", zone);
     return geometry;
   });
-  for (const g of fitted)
-    g.setAttribute("patternPoint", fitted[0].attributes.position);
-  return fitted;
+  const pattern = fitted[0].attributes.position.clone();
+  for (const g of fitted) g.setAttribute("patternPoint", pattern);
+  return { frames: fitted, arms };
 }
 
 // CRW2 carries a rigid head transform in the five rings of piece 3.
