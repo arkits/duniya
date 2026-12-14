@@ -123,6 +123,13 @@ class Part:
         self.name, self.roughness = "Kabir_" + name, roughness
         self.verts, self.uv, self.bones, self.faces, self.blink = [], [], [], [], {}
 
+    def bristle(self, base, width, tip):
+        start = len(self.verts)
+        self.verts.extend((xyz(base - width), xyz(base + width), xyz(tip)))
+        self.uv.extend([((955 - 352) / 2048, 1 - 1275 / 1536)] * 3)
+        self.bones.extend([{"Head": 1}] * 3)
+        self.faces.append((start, start + 1, start + 2))
+
     def grid(self, cols, rows, sample, flip=False):
         """Sample a patch. Each point returns position, sheet pixel, weights and optional blink delta."""
         start = len(self.verts)
@@ -147,6 +154,15 @@ class Part:
         mesh.from_pydata(self.verts, [], self.faces)
         mesh.update()
         mesh.polygons.foreach_set("use_smooth", np.ones(len(mesh.polygons), dtype=bool))
+        if self is strands:
+            # Blend the card normals toward the scalp to keep highlights
+            # continuous between tufts while retaining the wave relief.
+            normals = []
+            for v in mesh.vertices:
+                radial = v.co - xyz((0, 1655, 0))
+                radial.x *= 1.25
+                normals.append(v.normal.lerp(radial.normalized(), 0.37).normalized())
+            mesh.normals_split_custom_set_from_vertices(normals)
         uv = mesh.uv_layers.new(name="Sheet")
         for loop in mesh.loops:
             uv.data[loop.index].uv = self.uv[loop.vertex_index]
@@ -177,11 +193,17 @@ class Part:
         tex = tree.nodes.new("ShaderNodeTexImage")
         tex.image, tex.location = atlas, (-550, 280)
         tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+        if self is strands:
+            clip = tree.nodes.new("ShaderNodeMath")
+            clip.operation = "GREATER_THAN"
+            clip.inputs[1].default_value = 0.32
+            tree.links.new(tex.outputs["Alpha"], clip.inputs[0])
+            tree.links.new(clip.outputs[0], shader.inputs["Alpha"])
         mesh.materials.append(mat)
-        print(self.name, 2 * len(self.faces), "triangles")
+        print(self.name, sum(len(f) - 2 for f in self.faces), "triangles")
 
 
-skin, hair, cloth, denim, gear = parts = [
+skin, hair, cloth, denim, gear, strands = parts = [
     Part(*pair)
     for pair in [
         ("Skin", 0.69),
@@ -189,6 +211,7 @@ skin, hair, cloth, denim, gear = parts = [
         ("Cloth", 0.91),
         ("Denim", 0.87),
         ("Leather", 0.65),
+        ("Strands", 0.78),
     ]
 ]
 
@@ -211,12 +234,20 @@ def bake_profile(sheet):
     front = sheet[y, 2166 + np.clip(x, -135, 135), :3]
     noise = rng.normal(0, 1, x.shape)
     stubble = rng.random(x.shape)
+    # Short diagonal strokes at the base of the geometric stubble.
+    stubble = np.maximum(stubble, 0.82 * np.roll(stubble, 1, axis=0))
+    stubble = np.where(
+        x > 0,
+        np.maximum(stubble, 0.75 * np.roll(stubble, (1, 1), (0, 1))),
+        np.maximum(stubble, 0.75 * np.roll(stubble, (1, -1), (0, 1))),
+    )
     warm = np.array([0.615, 0.391, 0.286])
     side = warm * (1 + 0.045 * noise + 0.045 * np.sin(y * 0.061 + x * 0.024))[..., None]
     beard = ramp(
-        y + noise * 4, 530 - 33 * ramp(d, 111, 195), 602 - 37 * ramp(d, 111, 195)
+        y + noise * 4, 522 - 27 * ramp(d, 111, 195), 601 - 38 * ramp(d, 111, 195)
     )
-    beard *= 1 - ramp(d, 235, 290)
+    beard *= 1 - ramp(d, 204, 275)
+    beard *= 1 - 0.28 * ramp(y, 604, 686) * ramp(d, 141, 220)
     beard = np.maximum(
         beard,
         ramp(y, 475, 524)
@@ -224,17 +255,18 @@ def bake_profile(sheet):
         * np.exp(-(((d - 174) / 25) ** 2))
         * 0.52,
     )
-    beard = np.clip(beard * (0.36 + 0.66 * stubble), 0, 1)
+    beard = np.clip(beard * (0.14 + 0.62 * stubble), 0, 1)
     side = blend(side, np.array([0.123, 0.086, 0.067]), beard)
     side *= 1 - 0.24 * ramp(d, 209, 268)[..., None]
     image = blend(
-        front, side, ramp(d, 98 - 21 * ramp(y, 593, 667), 134 - 48 * ramp(y, 575, 669))
+        front, side, ramp(d, 96 - 42 * ramp(y, 558, 665), 146 - 65 * ramp(y, 575, 669))
     )
+    image *= 1 - 0.33 * (ramp(y, 599, 679) * ramp(d, 49, 125))[..., None]
     # Treat the scalp under the locks as short dark roots. Feather into
     # stubble at the temples, leaving a curved opening for the ear.
     line = 306 - 12 * np.sin(x * 0.036) + 72 * ramp(d, 89, 153) + 58 * ramp(d, 132, 177)
-    line += 51 * np.exp(-(((d - 169) / 18) ** 2)) + 123 * ramp(d, 220, 293)
-    roots = 1 - ramp(y + 3.1 * noise, line - 12, line + 10)
+    line += 36 * np.exp(-(((d - 169) / 21) ** 2)) + 131 * ramp(d, 208, 290)
+    roots = 1 - ramp(y + 5.7 * noise, line - 19, line + 18)
     root = np.array([0.089, 0.068, 0.06]) * (1 + 0.21 * noise[..., None])
     sheet[212:700, 1595:2398, :3] = blend(image, root, roots)
 
@@ -333,14 +365,29 @@ def bake_sheet():
     sheet[865:1357, 1212:1516, :3] *= 1.22
     sheet[408:850, 1207:1519, :3] *= 1.1
     sheet[390:856, 1135:1590, 2] *= 1.1
-    # Root-to-tip colour variation and fine, slightly meandering fibres.
-    t, x = np.mgrid[0:256, 0:256]
+    # Rooted tufts and sparse flyaways share one RGBA atlas with the
+    # opaque body. Taper individual fibres at different lengths.
     rng = np.random.default_rng(17)
-    grain = rng.normal(0, 1, (1, 256))
-    strand = x + 1.3 * np.sin(t * 0.032 + x * 0.081)
-    sheen = 27 + 14 * grain + 11 * np.cos(strand * 0.36) + 6 * np.sin(strand * 1.32)
-    sheen = np.maximum(14, sheen) * (0.52 + 0.72 * np.sin(pi * t / 256) ** 0.65)
-    sheet[1000:1256, 940:1196, :3] = sheen[:, :, None] * np.array([1, 0.93, 0.87]) / 255
+    t, x = np.mgrid[0:256, 0:128]
+    t = t / 255
+    for start, count in [(940, 91), (1068, 27)]:
+        coverage = np.zeros_like(t)
+        shade = np.zeros_like(t)
+        for _ in range(count):
+            offset = np.clip(rng.normal(0, 22), -51, 51)
+            phase = rng.uniform(0, 2 * pi)
+            reach = rng.uniform(0.67, 1.04) - 0.12 * abs(offset) / 51
+            flow = 64 + offset * (0.64 + 0.32 * np.sin(pi * t))
+            flow += rng.uniform(-17, 17) * t**2 + 3 * np.sin(6 * t + phase)
+            radius = rng.uniform(0.72, 1.68) * np.clip((reach - t) * 6, 0, 1)
+            a = np.clip(radius + 0.48 - abs(x - flow), 0, 1) * (t < reach)
+            tone = rng.uniform(11, 56) * (0.43 + 0.68 * np.sin(pi * t) ** 0.74)
+            shade = np.where(a > coverage, tone, shade)
+            coverage = np.maximum(coverage, a)
+        sheet[1000:1256, start : start + 128, :3] = (
+            shade[..., None] * np.array([1, 0.94, 0.89]) / 255
+        )
+        sheet[1000:1256, start : start + 128, 3] = coverage * np.clip(t * 14, 0, 1)
     # Straighten a strip of leather from the shoulder pad for both sides.
     y0, x0 = np.mgrid[0:224, 0:84]
     sheet[988:1212, 832:916, :3] = sheet[
@@ -411,13 +458,17 @@ def bake_sheet():
     used = np.zeros((h, w), dtype=bool)
     for part in parts:
         uv = np.array(part.uv) * [2048, -1536] + [352, 1536]
-        faces = uv[np.array(part.faces)]
+        faces = uv[
+            np.array(
+                [(*face, face[0]) if len(face) == 3 else face for face in part.faces]
+            )
+        ]
         for (x0, y0), (x1, y1) in zip(
             faces.min(axis=1).astype(int), faces.max(axis=1).astype(int)
         ):
             used[max(0, y0 - 10) : y1 + 11, max(0, x0 - 10) : x1 + 11] = True
     sheet[~used, :3] = 0.14
-    atlas = bpy.data.images.new("Fort District", width=2048, height=1536, alpha=False)
+    atlas = bpy.data.images.new("Fort District", width=2048, height=1536, alpha=True)
     atlas.colorspace_settings.name = "Non-Color"
     pixels = np.ascontiguousarray(
         np.pad(sheet[:, 352:2400], ((0, 1536 - h), (0, 0), (0, 0)))[::-1]
@@ -462,6 +513,5 @@ def export():
         export_format="GLB",
         export_animations=False,
         export_morph_normal=False,
-        export_image_format="JPEG",
-        export_image_quality=97,
+        export_image_format="AUTO",
     )

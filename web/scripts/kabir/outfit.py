@@ -215,6 +215,17 @@ def jacket():
 
         cloth.grid(9, 18, collar, s < 0)
 
+        # Close the inside of the stand down to the yoke. The fold and
+        # lining share the upper edge even when the head turns away.
+        def lining(u, t, collar=collar):
+            p, _, _ = collar(0, t * 5 / 9)
+            p.y -= u * (56 - 22 * t)
+            p.x *= 1 + 0.08 * u
+            p.z = p.z * (1 - 0.18 * u) - 13 * u * t
+            return p, (593 + 52 * t, 415 + 39 * u), torso(p.y)
+
+        cloth.grid(1, 12, lining, s > 0)
+
         # Turn the free edge under and put a double line of topstitching
         # along the point. Follow the same skin weights as the cloth.
         def edging(u, t, collar=collar, s=s):

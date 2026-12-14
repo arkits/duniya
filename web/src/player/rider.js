@@ -279,7 +279,7 @@ export function mountRider(model, textiles, auto = false) {
     body.updateMatrixWorld(true);
     chest.attach(pack);
     rider.add(helmet);
-    body.getObjectByName("Kabir_Hair")?.removeFromParent();
+    body.getObjectByName("Kabir_Strands")?.removeFromParent();
   }
   rider.traverse((o) => {
     if (o.isMesh) {

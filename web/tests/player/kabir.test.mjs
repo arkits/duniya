@@ -91,7 +91,18 @@ test("Y-up, feet at 0, ~1.78 m tall (bind-pose bounds)", () => {
   assert.ok(maxY > 1.76 && maxY < 1.81, `maxY ${maxY}`);
 });
 
-test("Kabir exports opaque hair, open eyes and embedded texture data", () => {
+test("Kabir exports cutout locks separately from the beard and eyelashes", () => {
+  const locks = json.meshes.find((m) => m.name === "Kabir_Strands").primitives[0];
+  const material = json.materials[locks.material];
+  assert.equal(material.alphaMode, "MASK");
+  assert.ok(material.alphaCutoff > 0 && material.alphaCutoff < 1);
+  const faceHair = json.meshes.find((m) => m.name === "Kabir_Hair").primitives[0];
+  const position = json.accessors[faceHair.attributes.POSITION];
+  assert.ok(position.min[1] < 1.55 && position.max[1] < 1.67);
+  assert.ok(json.accessors[faceHair.indices].count / 3 > 5000, "missing modeled stubble");
+});
+
+test("Kabir exports opaque facial hair, open eyes and embedded texture data", () => {
   const hair = json.materials.find((m) => m.name === "Kabir_Hair");
   assert.equal(hair.alphaMode ?? "OPAQUE", "OPAQUE");
   for (const name of ["Kabir_Skin", "Kabir_Hair"]) {

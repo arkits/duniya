@@ -43,6 +43,14 @@ for (const name of ["kabir", "mira"]) {
       if (name === "kabir") {
         const skin = scene.getObjectByName("Kabir_Skin"),
           points = skin.geometry.attributes.position;
+        const throat = new T.Box3();
+        for (let i = 0; i < points.count; i++) {
+          const y = points.getY(i);
+          if (y > 1.51 && y < 1.525)
+            throat.expandByPoint(new T.Vector3().fromBufferAttribute(points, i));
+        }
+        const width = throat.getSize(new T.Vector3()).x;
+        assert.ok(width > 0.08 && width < 0.1, "neck width in metres " + width);
         for (const side of [-1, 1]) {
           const bounds = new T.Box3();
           for (let i = 0; i < points.count; i++)
@@ -97,6 +105,10 @@ for (const name of ["kabir", "mira"]) {
       new T.Texture(),
       new T.Texture(),
     ]);
+    if (name === "kabir") {
+      assert.ok(rider.getObjectByName("Kabir_Hair"), "keep stubble and lashes");
+      assert.ok(!rider.getObjectByName("Kabir_Strands"), "hair under helmet");
+    }
     for (const side of ["Left", "Right"]) {
       const joint = (n) =>
         rider.getObjectByName(side + n).getWorldPosition(new T.Vector3());
