@@ -269,7 +269,12 @@ export async function createOpenWorld(
       if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) return false;
     }
     const feet = y ?? -Infinity;
-    return !solid(x, z, r, (s) => s.style != null || feet < s.y + s.h);
+    return !solid(
+      x,
+      z,
+      r,
+      (s) => s.style != null || (!s.overhead && feet < s.y + s.h),
+    );
   }
 
   const seen = new Set();

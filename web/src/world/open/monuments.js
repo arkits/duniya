@@ -1,17 +1,22 @@
 // Original, compressed exteriors for the map pins. Local +Z faces the
 // entrance. Bake the parts into a single vertex-coloured draw per site, with
 // a finish number in the unused UV channel.
+import {
+  bandraStation,
+  kanheri,
+  STONE,
+  GLASS,
+  CLIFF,
+  PAVING,
+  TILE_ROOF,
+} from "./heritage.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-const STONE = 1,
-  GLASS = 2,
-  GOLD = 3,
+const GOLD = 3,
   MOON = 4,
-  SCREEN = 5,
-  CLIFF = 6,
-  PAVING = 7;
+  SCREEN = 5;
 const limestone = 0xe6dcc0,
   basalt = 0x746658,
   slate = 0x343b42,
@@ -60,6 +65,10 @@ export const monumentShader = {
       float bed=fract(vLocal.y*.37+.22*seam+.026*vLocal.x);
       paint*=(.48+.94*seam+.31*patina)*(.69+.31*smoothstep(.01,.085,bed));
       paint=mix(paint,paint*vec3(.55,.89,.39),smoothstep(.59,.78,seam));
+    }else if(finish==${TILE_ROOF}.){
+      float flap=fract(vLocal.y*5.);
+      float ridge=cos(32.*dot(vLocal.xz,vec2(vFace.z,-vFace.x)));
+      paint*=(.81+.28*patina)*(.87+detail*(.18*ridge+.24*flap));
     }else if(finish==${SCREEN}.){
       vec2 grille=fract(vec2(atan(vLocal.x,vLocal.z)*34.38,vLocal.y*2.9))-.5;
       paint*=.77-.68*(1.-smoothstep(.29,.46,abs(grille.x)+abs(grille.y)));
@@ -922,7 +931,16 @@ function gilbert({ box, ring, put, orbit, fine }) {
   });
 }
 
-const builders = { pagoda, planetarium, basilica, tower, hajiAli, gilbert };
+const builders = {
+  bandraStation,
+  kanheri,
+  pagoda,
+  planetarium,
+  basilica,
+  tower,
+  hajiAli,
+  gilbert,
+};
 export function createMonuments(material) {
   const geometries = new Map();
   return (tile, fine) =>

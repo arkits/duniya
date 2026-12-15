@@ -4,6 +4,7 @@ import * as T from "three";
 import { cartCanopy } from "../cart-canopy.js";
 import { windDepth } from "../../render/breeze.js";
 import { STYLE, TILE } from "./geo.js";
+import { marketStall } from "./market.ts";
 import { hash } from "./scatter.js";
 
 const STRIPES = 1,
@@ -15,7 +16,9 @@ const STRIPES = 1,
   SIGN = 7,
   PRINT = SIGN + 16,
   DISTRICT = PRINT + 4,
-  POSTER = DISTRICT + 512;
+  POSTER = DISTRICT + 512,
+  TERRACOTTA = POSTER + 4,
+  SPINE = TERRACOTTA + 1;
 const STEEL = 0x464849,
   STONE = 0xb7aa94,
   CREAM = 0xe1d8bd;
@@ -58,6 +61,15 @@ export const detailShader = {
       float folds=sin(22.*vPanel.x+1.6*sin(vPanel.y*3.));
       paint*=.8+.2*folds;
       if(abs(vPanel.y-.12)<.04)paint=mix(paint,vec3(.79,.58,.3),.58);
+    }else if(finish==${TERRACOTTA}.){
+      float y=vPanel.y;
+      float border=step(abs(y-.61),.012)+step(abs(y-.734),.012);
+      float wave=step(abs(y-.67-.031*sin(75.4*vPanel.x)),.013);
+      paint=mix(paint,vec3(.88,.58,.28),max(border,wave)*.92);
+    }else if(finish==${SPINE}.){
+      float line=step(abs(.86-vPanel.y),.021)+step(abs(.13-vPanel.y),.028);
+      float title=step(.22,vPanel.y)*step(vPanel.y,.74)*step(abs(vPanel.x-.5),.17)*step(.3,fract(vPanel.y*18.));
+      paint=mix(paint,vec3(.91,.76,.45),max(line,title)*.91);
     }else if(finish>=${POSTER}.&&abs(vFace.z)>.5){
       vec2 scale=vec2(512.,320.)/vec2(textureSize(districtMap,0));
       vec2 pos=vec2(finish-${POSTER}.,0.)+.008+.984*vPanel;
@@ -247,6 +259,8 @@ function districtPlate(p, box, drum) {
 function streetProp(p, box, drum, fruit, wheel) {
   const { kind, w, variant: t } = p;
   const colour = pick(CANVAS, t);
+  if (kind === "pottery" || kind === "fish" || kind === "books")
+    return marketStall(p, box, drum, fruit, STRIPES, TERRACOTTA, SPINE);
   if (kind === "shelter" || kind === "bench") {
     const shelter = kind === "shelter";
     for (const side of [-1, 1]) {

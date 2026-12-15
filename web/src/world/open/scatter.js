@@ -25,6 +25,9 @@ const DENSITY = {
 // Width along the street, depth into the footpath, height. The shelter's
 // footprint covers the seat and backboard, leaving room beneath the canopy.
 const FURNITURE = {
+  pottery: [2.19, 1.04, 2.43],
+  books: [2.08, 1, 2.43],
+  fish: [2.11, 1.04, 2.43],
   shelter: [3.6, 0.76, 2.65],
   kiosk: [2.15, 1.04, 2.42],
   cart: [2.04, 1, 2.65],
@@ -51,11 +54,37 @@ function furnitureAt(tile, streets, street, n, p, side, blocked) {
   const urban = cover === COVER.urban;
   const promenade = cover === COVER.beach || cover === COVER.park;
   const chance = hash(street.id, n, 20);
-  if (chance > (urban ? 0.87 : 0.49)) return null;
+  const market = localStreet(street) && (urban || promenade) && chance > 0.81;
+  const regular = chance <= (urban ? 0.87 : 0.49);
+  if (!regular && !market) return null;
   const roll = hash(street.id, n, 21);
   let kind;
-  if (street.class !== 2 && roll < 0.115) kind = "shelter";
-  else if (street.class !== 2 && (urban || promenade) && roll < 0.253)
+  if (regular && street.class !== 2 && roll < 0.115) kind = "shelter";
+  else if (market) {
+    // More fish stalls on the coast, book tables in town, pottery at either.
+    const coastal =
+      cover === COVER.beach ||
+      [
+        [-8, 0],
+        [8, 0],
+        [0, -8],
+        [0, 8],
+      ].some(([di, dj]) => {
+        const a = i + di,
+          b = j + dj;
+        if (a < 0 || a > CELLS || b < 0 || b > CELLS) return false;
+        const land = tile.cover[coverAt(a, b)];
+        return (
+          land === COVER.sea || land === COVER.beach || land === COVER.mangrove
+        );
+      });
+    kind =
+      roll < (coastal ? 0.72 : 0.22)
+        ? "fish"
+        : roll < (coastal ? 0.91 : 0.58)
+          ? "pottery"
+          : "books";
+  } else if (street.class !== 2 && (urban || promenade) && roll < 0.253)
     kind = "cart";
   else if (street.class !== 2 && urban && roll < 0.4) kind = "kiosk";
   else if (street.class !== 2 && urban && roll < 0.493) kind = "papers";

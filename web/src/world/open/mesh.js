@@ -192,7 +192,14 @@ function materials({
   const world = `vAt=(modelMatrix*vec4(transformed,1.)).xyz;`;
   // Interpolate courtyard distances on the ground itself so paving follows
   // the same slopes and tile seams as the player, including the overview.
-  const paving = { planetarium: 1, basilica: 2, tower: 3, pagoda: 4 };
+  const paving = {
+    planetarium: 1,
+    basilica: 2,
+    tower: 3,
+    pagoda: 4,
+    kanheri: 5,
+    bandraStation: 6,
+  };
   const courts = LANDMARKS.filter((s) => paving[s.id])
     .map((s) => {
       return `{
@@ -268,13 +275,26 @@ function materials({
             // Large concrete panels and a painted apron edge.
             q=vCourt.xy*.27;
             tile=mix(vec3(.19,.195,.2),vec3(.68,.42,.065),path*step(abs(walk-3.8),.085));
+          }else if(vPaving>5.5){
+            // Fan out into a brick forecourt in front of the station.
+            q=vCourt.xy*vec2(2.,3.5);
+            q.x+=.5*mod(floor(q.y),2.);
+            tile=mix(vec3(.35,.21,.145),vec3(.18,.126,.09),step(.84,fract(q.y/14.)));
+          }else if(vPaving>4.5){
+            // A trail of packed earth and worn flagstones, with ragged edges.
+            float edge=walk+.7*litter+patches;
+            path=ends*(1.-smoothstep(2.45,3.45,edge));
+            dist=max(edge/8.5,abs(vCourt.y)/17.);
+            q=vCourt.xy*vec2(1.33,1.67)+.08*litter;
+            q.x+=.5*mod(floor(q.y),2.);
+            tile=mix(dust,vec3(.29,.23,.164),smoothstep(.28,.78,patches));
           }else{
             q.x+=.5*mod(floor(q.y),2.);
             tile=mix(vec3(.36,.14,.072),vec3(.54,.41,.23),band);
           }
           float seam=smoothstep(.45,.495,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5)));
           tile*=(.74+.37*oHash(floor(q))+.6*grain)*(1.-.48*seam*(1.-smoothstep(.05,.4,fp)));
-          base=mix(base,weeds*(.58+.84*litter),ends*(1.-smoothstep(8.,10.,walk)));
+          if(vPaving<4.5)base=mix(base,weeds*(.58+.84*litter),ends*(1.-smoothstep(8.,10.,walk)));
           base=mix(base,tile,max(path,1.-smoothstep(1.08,1.16,dist)));
         }
         diffuseColor.rgb=base;`,

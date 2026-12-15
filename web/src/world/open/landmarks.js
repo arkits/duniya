@@ -2,6 +2,7 @@
 // sight pins snap to a street. The grounds here need their own viewpoints,
 // especially at Gorai, across the water from the nearest mapped street.
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.js";
+import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.js";
 
 function site(
@@ -131,6 +132,16 @@ export const LANDMARKS = [
   }),
   island,
   hill,
+  site("bandraStation", "Bandra Railway Station", 19.054444, 72.840556, {
+    yard: 26,
+    view: [-41, 15],
+    yaw: -Math.PI / 2,
+  }),
+  site("kanheri", "Kanheri Caves", 19.20833, 72.90639, {
+    yard: 26,
+    view: [0, -44],
+    yaw: Math.PI,
+  }),
 ];
 
 // Reserve the forecourt and the strip between the entrance and the camera.
@@ -155,12 +166,13 @@ export function foundations(s) {
   const boxes = [];
   const cos = Math.cos(s.yaw),
     sin = Math.sin(s.yaw);
-  function box(u, v, w, d, h, yaw = s.yaw) {
+  function box(u, v, w, d, h, yaw = s.yaw, bottom = -4) {
     boxes.push({
       x: s.x + u * cos + v * sin,
       z: s.z - u * sin + v * cos,
-      y: s.y - 4,
-      h: h + 4,
+      y: s.y + bottom,
+      h: h - bottom,
+      overhead: bottom > 0,
       w,
       d,
       yaw,
@@ -169,6 +181,10 @@ export function foundations(s) {
       landmark: true,
     });
   }
+  // A ray from below can hit a ceiling without blocking the walk below it.
+  function ceiling(u, v, w, d, bottom) {
+    box(u, v, w, d, bottom + 0.4, s.yaw, bottom);
+  }
   function round(x, z, r, h) {
     for (let i = 0; i < 4; i++) {
       const a = (Math.PI * i) / 4;
@@ -176,6 +192,12 @@ export function foundations(s) {
     }
   }
   switch (s.id) {
+    case "bandraStation":
+      stationWalls(box, ceiling);
+      break;
+    case "kanheri":
+      caveWalls(box, ceiling);
+      break;
     case "hajiAli":
       box(0, -1, 18, 15, 16);
       round(13, -3, 1.9, 26);
@@ -239,6 +261,7 @@ export function prepareLandmarks(tile) {
     ...s,
     y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
   }));
+  for (const s of tile.landmarks) gradeCourt(tile, s);
   return tile;
 }
 
@@ -247,7 +270,8 @@ export function prepareLandmarks(tile) {
 export function gardenTrees(tile) {
   const trees = [];
   for (const s of LANDMARKS) {
-    if (s.wetland || s === island) continue;
+    if (s.wetland || s === island || s.id === "bandraStation") continue;
+    const woodland = s === hill || s.id === "kanheri";
     if (
       Math.abs(s.x - tile.ox - TILE / 2) > TILE / 2 + 125 ||
       Math.abs(s.z - tile.oz - TILE / 2) > TILE / 2 + 125
@@ -264,7 +288,7 @@ export function gardenTrees(tile) {
           side *
           (s.id === "planetarium"
             ? 6
-            : s === hill
+            : woodland
               ? 11 + Math.sin(along) * 2
               : 8);
         const a = s.x + Math.sin(yaw) * along + Math.cos(yaw) * off;
@@ -279,11 +303,11 @@ export function gardenTrees(tile) {
           x: a,
           z: b,
           y: groundAt(tile, a, b),
-          palm: s !== hill,
-          bedYaw: s.id === "tower" ? null : yaw,
+          palm: !woodland,
+          bedYaw: s.id === "tower" || s.id === "kanheri" ? null : yaw,
           size: 3.8 + tone,
           tone,
-          wild: s === hill,
+          wild: woodland,
         });
       }
     }

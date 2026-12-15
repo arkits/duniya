@@ -58,6 +58,9 @@ test("street furniture faces traffic and leaves a continuous walking lane", () =
   assert.deepEqual(
     kinds,
     new Set([
+      "books",
+      "fish",
+      "pottery",
       "shelter",
       "kiosk",
       "cart",
@@ -231,6 +234,13 @@ test("furniture blocks movement while all ten street destinations stay clear", a
     assert.ok(open.clear(p, 0.4), sight.name);
     const tile = open.streamer.tileAt(p.x, p.z);
     for (const item of tile.furniture) {
+      // The road segment owns the stall, but the kerb may lie just over a
+      // seam. Exercise the collision with the tile under the kerb ready.
+      if (!open.streamer.tileAt(item.x, item.z)?.ready) {
+        await open.prime(item.x, item.z);
+        for (let k = 0; k < 4; k++) open.update(item.x, item.z);
+        assert.ok(open.streamer.tileAt(item.x, item.z).ready);
+      }
       assert.equal(open.clear(item, 0.3), false, item.kind);
       assert.equal(
         open.clear({ ...item, y: item.y + item.h + 0.1 }, 0.3),
@@ -245,7 +255,7 @@ test("furniture blocks movement while all ten street destinations stay clear", a
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.length, 7);
+  assert.equal(open.landmarks.length, 9);
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);
@@ -364,6 +374,68 @@ test("ground plants stream in a forest block with no buildings and retire with i
   assert.ok(first.every((m) => !m.visible));
   kit.retire(group);
   assert.equal(retired, first.length);
+});
+
+test("walk from the Kanheri trail through the doorway and around the stupa", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "kanheri");
+  await open.prime(site.x, site.z);
+  for (let i = 0; i < 5; i++) open.update(site.x, site.z);
+  const point = (x, z) => ({ x: site.x - x, z: site.z - z });
+  let height = open.height(site.sight.x, site.sight.z);
+  function walk(x, z) {
+    const p = point(x, z),
+      y = open.height(p.x, p.z);
+    assert.ok(open.clear({ ...p, y: height }, 0.36), JSON.stringify({ x, z }));
+    assert.ok(Math.abs(height - y) < 0.105, "step at " + z);
+    height = y;
+  }
+  const door = point(0, 9.5);
+  const headroom = open.ray(
+    { ...door, y: open.height(door.x, door.z) + 1.7 },
+    { x: 0, y: 1, z: 0 },
+    10,
+  );
+  assert.ok(headroom > 2.9 && headroom < 3.1);
+  for (let z = site.approach; z > 3.5; z -= 0.1) walk(0, z);
+  for (let i = 0; i <= 360; i++) {
+    const a = (i * Math.PI) / 180;
+    walk(3.5 * Math.sin(a), 3.5 * Math.cos(a));
+  }
+  for (let z = 3.5; z < site.approach; z += 0.1) walk(0, z);
+  for (const [x, z] of [
+    [2.8, 12.5],
+    [4.8, -4],
+    [0, 0],
+    [7, 1],
+    [0, -9],
+  ])
+    assert.ok(!open.clear(point(x, z), 0.32));
+});
+
+test("the Bandra porch and galleries remain walkable between the baggage and station wall", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "bandraStation");
+  await open.prime(site.x, site.z);
+  for (let i = 0; i < 6; i++) open.update(site.x, site.z);
+  const point = (x, z) => ({ x: site.x - z, z: site.z + x });
+  const gallery = point(9, 5.42);
+  const headroom = open.ray(
+    { ...gallery, y: open.height(gallery.x, gallery.z) + 1.7 },
+    { x: 0, y: 1, z: 0 },
+    10,
+  );
+  assert.ok(headroom > 2.2 && headroom < 2.4);
+  for (let z = 18; z > 5; z -= 0.25) assert.ok(open.clear(point(0, z), 0.36));
+  for (let x = -21.5; x <= 21.5; x += 0.2)
+    assert.ok(open.clear(point(x, 5.42), 0.36));
+  for (const [x, z] of [
+    [0, 3],
+    [4.3, 9.3],
+    [-7.8, 8.3],
+    [13, 8.35],
+  ])
+    assert.ok(!open.clear(point(x, z), 0.32));
 });
 
 test("the entire Haji Ali walk reaches the mainland footpath without a step into the sea", async (t) => {
