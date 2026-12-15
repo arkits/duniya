@@ -22,6 +22,7 @@ import {
   tileKey,
 } from "./geo.js";
 import { coverAt, decodeTile, groundAt } from "./tile.js";
+import { pier, onPier } from "./pier-layout.ts";
 import { createStreets } from "./streets.js";
 import { createStreamer } from "./streamer.js";
 import { createKit } from "./mesh.js";
@@ -227,6 +228,7 @@ export async function createOpenWorld(
     const on = streets.surfaceAt(x, z),
       tile = streamer.tileAt(x, z);
     if (on) return Math.max(on.y, ground(x, z, tile));
+    if (onPier(x, z)) return pier.y;
     return islandHeight(x, z) ?? hillHeight(tile, x, z) ?? ground(x, z, tile);
   }
   function clear({ x, z, y }, r = 0.3, drive = false) {
@@ -246,6 +248,8 @@ export async function createOpenWorld(
     if (on) {
       // Parapets line the decks.
       if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3) return false;
+    } else if (onPier(x, z)) {
+      if (drive || !onPier(x, z, r + 0.1)) return false;
     } else if (islandHeight(x, z) !== null) {
       if (drive || islandHeight(x, z, r) === null) return false;
     } else {
@@ -322,6 +326,8 @@ export async function createOpenWorld(
   // --- Names ---------------------------------------------------------------
   let label = { x: Infinity, z: 0, text: "" };
   function place(x, z) {
+    if (onPier(x, z) || Math.hypot(x - pier.x, z - pier.z) < 8)
+      return pier.name;
     for (const site of LANDMARKS)
       if (Math.hypot(x - site.x, z - site.z) < site.approach + 8)
         return site.name;
@@ -382,9 +388,21 @@ export async function createOpenWorld(
           c.stroke(trail(tileKey(tx, tz))[level]);
     }
     c.save();
+    c.fillStyle = "#cdbfa4";
+    c.fillRect(
+      pier.x - pier.half,
+      pier.z - pier.walk,
+      2 * pier.half,
+      pier.walk,
+    );
+    c.fillRect(
+      pier.x - pier.wing,
+      pier.z - pier.tip,
+      2 * pier.wing,
+      pier.tip - pier.walk,
+    );
     c.translate(island.x, island.z);
     c.rotate(-island.yaw);
-    c.fillStyle = "#cdbfa4";
     c.fillRect(-20, -18, 40, 36);
     c.fillRect(-CAUSEWAY.width / 2, 18, CAUSEWAY.width, CAUSEWAY.end - 18);
     c.restore();
@@ -435,6 +453,11 @@ export async function createOpenWorld(
       return jobs;
     },
     prime: (x, z) => streamer.prime(x, z),
+    arrival({ name, x, z }) {
+      if (name === pier.name)
+        return { x: pier.x, z: pier.z + 1, yaw: 0, pitch: 0.06 };
+      return this.kerbside(x, z);
+    },
     /** A spot on the footpath nearest to a point, facing along the street. */
     kerbside(x, z) {
       const at = streets.nearest(x, z, 900);

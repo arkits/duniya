@@ -4,7 +4,14 @@ import test from "node:test";
 import * as T from "three";
 import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.js";
 import { createOpenWorld } from "../../src/world/open/index.js";
-import { STAIRS } from "../../src/world/open/landmarks.js";
+import { onPier, pier } from "../../src/world/open/pier-layout.ts";
+import { waterlife } from "../../src/world/open/waterlife.ts";
+import { SEA_LEVEL } from "../../src/render/atmosphere.js";
+import {
+  STAIRS,
+  islandHeight,
+  prepareLandmarks,
+} from "../../src/world/open/landmarks.js";
 import { createFareMap } from "../../src/gameplay/fare-map.js";
 import {
   parkingBays,
@@ -227,7 +234,7 @@ test("furniture blocks movement while all ten street destinations stay clear", a
   const open = await loadMap(t);
   let checked = 0;
   for (const sight of SIGHTS) {
-    const p = open.kerbside(sight.x, sight.z);
+    const p = open.arrival(sight);
     await open.prime(p.x, p.z);
     // Build the tiles touching the destination before checking collisions.
     for (let k = 0; k < 4; k++) open.update(p.x, p.z);
@@ -555,7 +562,7 @@ test("drivable parked vehicles follow the player across districts within a fixed
     true,
   );
   for (const sight of SIGHTS) {
-    const p = open.kerbside(sight.x, sight.z);
+    const p = open.arrival(sight);
     await open.prime(p.x, p.z);
     for (let k = 0; k < 6; k++) open.update(p.x, p.z);
     if (active) active.position.set(p.x, open.height(p.x, p.z), p.z);
@@ -581,4 +588,116 @@ test("drivable parked vehicles follow the player across districts within a fixed
   }
   parking.update({ x: 76, z: 31 }, null, []);
   assert.equal(cars.length, 0);
+});
+
+test("Powai Lake opens on the bank with a continuous walk to the pavilion", async (t) => {
+  const open = await loadMap(t);
+  const start = open.arrival(SIGHTS.find((s) => s.name === pier.name));
+  assert.equal(start.yaw, 0);
+  assert.equal(start.x, pier.x);
+  await open.prime(start.x, start.z);
+  for (let i = 0; i < 6; i++) open.update(start.x, start.z);
+  let y = open.height(start.x, start.z + 3);
+  for (let z = start.z + 3; z > pier.z - pier.tip + 0.5; z -= 0.1) {
+    const h = open.height(start.x, z);
+    assert.ok(open.clear({ x: start.x, z, y }, 0.36), "blocked at " + z);
+    assert.ok(Math.abs(h - y) < 0.25, "step at " + z);
+    if (z < pier.z) assert.equal(h, pier.y);
+    y = h;
+  }
+  const deck = { x: pier.x, z: pier.z - 27, y };
+  assert.equal(open.place(deck.x, deck.z), pier.name);
+  assert.equal(open.clear(deck, 0.36, true), false);
+  for (const x of [3.52, -3.52, 6.85, -6.85])
+    assert.ok(!open.clear({ ...deck, x: deck.x + x }, 0.36));
+  assert.ok(open.clear({ ...deck, x: deck.x + 5 }, 0.36));
+  assert.ok(!open.clear({ ...deck, z: pier.z - pier.tip - 1 }, 0.36));
+  const roof = open.ray({ ...deck, y: y + 1.7 }, { x: 0, y: 1, z: 0 }, 10);
+  assert.ok(roof > 1.5 && roof < 1.7);
+});
+
+test("floating scenery stays over open water and low detail retains a subset at all ten lakes", () => {
+  const counts = { launch: 0, skiff: 0, lilies: 0, ducks: 0 },
+    levels = new Set();
+  for (const key of map.tiles) {
+    const tile = prepareLandmarks(readTile(key));
+    const all = waterlife(tile, streets);
+    const low = waterlife(tile, streets, true);
+    for (const item of low) {
+      assert.deepEqual(
+        item,
+        all.find((p) => p.x === item.x && p.z === item.z),
+      );
+      counts[item.kind]++;
+      if (item.y !== SEA_LEVEL) levels.add(item.y);
+    }
+    for (const { kind, x, y, z } of all) {
+      const sea = kind === "launch" || kind === "skiff";
+      assert.ok(isOpen(x, z));
+      assert.ok(!streets.paved(x, z, null, sea ? 15 : 6));
+      if (sea) {
+        assert.equal(y, SEA_LEVEL);
+        assert.equal(islandHeight(x, z, -7), null);
+      } else {
+        assert.ok(!onPier(x, z, -3.4));
+        assert.ok(
+          tile.lakes.some(
+            (l) =>
+              l.y === y &&
+              x - 3.4 > l.x0 &&
+              x + 3.4 < l.x1 &&
+              z - 3.4 > l.z0 &&
+              z + 3.4 < l.z1,
+          ),
+          key,
+        );
+      }
+      const r = sea ? 7 : 3.4;
+      for (const dx of [-r, 0, r])
+        for (const dz of [-r, 0, r])
+          assert.ok(groundAt(tile, x + dx, z + dz) < y, key);
+    }
+  }
+  assert.equal(levels.size, 10);
+  assert.ok(Object.values(counts).every((n) => n > 40));
+});
+
+test("water models reuse geometry across tile loads and release instance buffers", () => {
+  const kit = createKit({
+    textures: { sprays: new T.Texture() },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const seen = new Set();
+  for (const key of ["5_-14", "0_-12"]) {
+    const tile = prepareLandmarks(readTile(key));
+    Object.assign(tile, { buildings: [], posts: [], trees: [], furniture: [] });
+    const water = (g) =>
+      g.children.filter((m) =>
+        ["skiff", "launch", "lilies", "ducks"].includes(m.name),
+      );
+    const far = kit.build(tile, 1, key);
+    assert.equal(water(far).length, 0);
+    kit.retire(far);
+    const models = new Map();
+    for (let i = 0; i < 2; i++) {
+      const group = kit.build(tile, 2, key);
+      const meshes = water(group);
+      let retired = 0;
+      for (const mesh of meshes) {
+        seen.add(mesh.name);
+        assert.ok(mesh.isInstancedMesh && mesh.count > 0);
+        assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+        assert.ok(
+          mesh.geometry.attributes.position.array.every(Number.isFinite),
+        );
+        if (i) assert.equal(mesh.geometry, models.get(mesh.name));
+        models.set(mesh.name, mesh.geometry);
+        mesh.addEventListener("dispose", () => retired++);
+      }
+      kit.retire(group);
+      assert.equal(retired, meshes.length);
+    }
+  }
+  assert.deepEqual(seen, new Set(["skiff", "launch", "lilies", "ducks"]));
 });

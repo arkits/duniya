@@ -7,6 +7,7 @@ import { windMaterial } from "../../render/breeze.js";
 import { SEA_LEVEL } from "../../render/atmosphere.js";
 import { CELL, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
+import { onPier } from "./pier-layout.ts";
 import { inGrounds } from "./landmarks.js";
 import { hash } from "./scatter.js";
 import { patchShader } from "../../render/patch-shader.ts";
@@ -71,6 +72,7 @@ export function groundPatches(tile, streets, x0, z0, span, low) {
           u >= x + CELL ||
           v >= z + CELL ||
           !isOpen(u, v) ||
+          onPier(u, v, -0.9) ||
           streets.paved(u, v, null, FOOTPATH + 1)
         )
           continue;

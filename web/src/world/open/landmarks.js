@@ -2,6 +2,7 @@
 // sight pins snap to a street. The grounds here need their own viewpoints,
 // especially at Gorai, across the water from the nearest mapped street.
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.js";
+import { pier, pierWalls } from "./pier-layout.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.js";
 
@@ -192,6 +193,9 @@ export function foundations(s) {
     }
   }
   switch (s.id) {
+    case "powai":
+      pierWalls(box, ceiling);
+      break;
     case "bandraStation":
       stationWalls(box, ceiling);
       break;
@@ -262,6 +266,11 @@ export function prepareLandmarks(tile) {
     y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
   }));
   for (const s of tile.landmarks) gradeCourt(tile, s);
+  if (
+    tile.tx === Math.floor(pier.x / TILE) &&
+    tile.tz === Math.floor(pier.z / TILE)
+  )
+    tile.landmarks.push(pier);
   return tile;
 }
 

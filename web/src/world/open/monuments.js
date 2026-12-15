@@ -10,6 +10,7 @@ import {
   PAVING,
   TILE_ROOF,
 } from "./heritage.ts";
+import { powai } from "./pier.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -932,6 +933,7 @@ function gilbert({ box, ring, put, orbit, fine }) {
 }
 
 const builders = {
+  powai,
   bandraStation,
   kanheri,
   pagoda,

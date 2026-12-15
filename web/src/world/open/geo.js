@@ -97,7 +97,7 @@ export const distanceOut = (x, z) =>
   );
 
 // Places to travel to on the map, picked for their view or their streets.
-// The game puts the player on the footpath nearest to each.
+// Arrivals use the nearest footpath except at the Powai Lake pier.
 export const SIGHTS = Object.freeze(
   [
     ["Malabar Hill", 18.9592, 72.804],

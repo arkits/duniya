@@ -10,6 +10,7 @@ import { hideBehind } from "../../render/occlusion.js";
 import { createDetails, detailShader } from "./details.js";
 import { createMonuments, monumentShader } from "./monuments.js";
 import { createFlock } from "./flamingos.js";
+import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.js";
 import { KERB } from "./streets.js";
 import { patchShader } from "../../render/patch-shader.ts";
@@ -698,6 +699,7 @@ const tall = (t) => t.size * 2.1;
 export function createKit({ textures, streets, seaMaterial, low = false }) {
   const mats = materials(textures);
   const flock = createFlock();
+  const moorings = createWaterLife(streets, low);
   const monuments = createMonuments(mats.monument);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
   const details = createDetails(
@@ -1327,6 +1329,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
       ];
       if (fine) {
         details.add(group, tile);
+        parts.push(...moorings(tile));
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
         parts.push(

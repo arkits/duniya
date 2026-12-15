@@ -1849,8 +1849,8 @@ const places = {
 };
 for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
-for (const [i, { name, x, z }] of SIGHTS.entries())
-  places["Sight" + i] = { name, sight: open.kerbside(x, z) };
+for (const [i, site] of SIGHTS.entries())
+  places["Sight" + i] = { name: site.name, sight: open.arrival(site) };
 for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
 const paintCity = cityPainter({ open, roads, blocks });
 let mapHadMouse = false,

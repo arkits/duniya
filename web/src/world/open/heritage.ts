@@ -7,7 +7,7 @@ export const STONE = 1,
   CLIFF = 6,
   PAVING = 7,
   TILE_ROOF = 8;
-type Workshop = {
+export type Workshop = {
   fine: boolean;
   put: (
     g: T.BufferGeometry,
