@@ -116,7 +116,7 @@ export function closestSegments(p1x, p1z, q1x, q1z, p2x, p2z, q2x, q2z, out) {
 
 // Velocity of a body point at offset (rx, rz) from its centre.
 export const pointVelX = (b, rx, rz) => b.vx + b.w * rz;
-export const pointVelZ = (b, rx, rz) => b.vz - b.w * rx;
+export const pointVelZ = (b, rx, _rz) => b.vz - b.w * rx;
 
 // Effective inverse mass of a body along unit direction (nx, nz) at offset r.
 export function inverseMassAlong(b, rx, rz, nx, nz) {

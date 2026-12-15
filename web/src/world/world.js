@@ -99,9 +99,7 @@ export function canMove({ x, z, y = 0 }, r) {
   return (
     x > -12.7 + r &&
     ((x < 228 - r && Math.abs(z) < 264 - r) ||
-      exits.some(
-        ([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1,
-      )) &&
+      exits.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) &&
     !blocks.some(
       ([a, b, w, d]) =>
         x > a - r && x < a + w + r && z > b - r && z < b + d + r,
@@ -628,7 +626,16 @@ export async function world(
             const face = faceAt(a, b, r);
             if (valid && !(i === 0 && r === -pi / 2))
               frontage.push({
-                ...{ a, b, yaw: r, height, levels, style, i, j, k, l },
+                a,
+                b,
+                yaw: r,
+                height,
+                levels,
+                style,
+                i,
+                j,
+                k,
+                l,
                 imported,
                 heritage: heritage && r === pi / 2,
               });

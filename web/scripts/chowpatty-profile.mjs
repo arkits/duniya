@@ -27,7 +27,6 @@ console.log(
       rows.push([o.type, o.name || o.geometry.type, n, Math.round(tri * n)]);
     });
     rows.sort((a, b) => b[3] - a[3]);
-    const t0 = performance.now();
     return JSON.stringify({ meshes, top: rows.slice(0, 18) });
   }),
 );

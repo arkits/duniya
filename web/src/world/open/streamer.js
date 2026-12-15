@@ -94,7 +94,7 @@ export function createStreamer({
     const reach = Math.ceil((far + slack) / TILE),
       cx = Math.floor(x / TILE),
       cz = Math.floor(z / TILE);
-    for (const entry of [...held.values()]) {
+    for (const entry of held.values()) {
       entry.distance = tileDistance(entry.tx, entry.tz, x, z);
       if (!wantedLevel(entry.distance, Math.max(1, entry.level), limits))
         release(entry);

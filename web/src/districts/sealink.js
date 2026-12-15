@@ -1278,7 +1278,6 @@ export async function createSeaLink(scene, { base = "/", open = false } = {}) {
     tow = new Batch(),
     refl = new Batch(),
     steel = new Batch(),
-    cable = new Batch(),
     paint = new Batch(),
     lens = new Batch(),
     beacon = new Batch(),
@@ -1512,10 +1511,7 @@ export async function createSeaLink(scene, { base = "/", open = false } = {}) {
   ];
   paint.sweep([medianKerb], MEDIAN.x0, MEDIAN.x1, 2, WHITE, { uS: 2, vS: 1.2 });
   // Median noses: half-round kerb ends.
-  for (const [x, s] of [
-    [MEDIAN.x1, 1],
-    [MEDIAN.x0, -1],
-  ])
+  for (const x of [MEDIAN.x1, MEDIAN.x0])
     paint.prism(
       new V(x, deckHeight(x), 0),
       new V(x, deckHeight(x) + 0.25, 0),
@@ -2312,9 +2308,7 @@ export async function createSeaLink(scene, { base = "/", open = false } = {}) {
   skyline(SHORE - 140, -1650, -950, 950, 170, 25, 75, clearOfLanding);
   // Mahim shore across the bay (-z side).
   if (!open) {
-    landPlane(-1700, -120, -1500, -640, -0.7, 24, 12, (p) => [
-      0.36, 0.37, 0.32,
-    ]);
+    landPlane(-1700, -120, -1500, -640, -0.7, 24, 12, () => [0.36, 0.37, 0.32]);
     for (let x = -140; x > -1680; x -= 6 + r() * 6)
       tree(x, -0.9, -640 - r() * 8, 3 + r() * 1.5); // mangrove fringe
     skyline(-160, -1600, -680, -980, 140, 12, 60, () => false);

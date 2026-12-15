@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Object3D, Vector3 } from "three";
+import { Object3D } from "three";
 import {
   makeRoadClear,
   segmentDistance,

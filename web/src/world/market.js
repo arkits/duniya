@@ -180,6 +180,7 @@ export function marketStreet({
         box(x + s * 0.529, 0.933, z + v, 0.008, 0.014, 0.016, 0xc5bba1);
       }
       for (const j of [-1, 1]) {
+        // oxlint-disable-next-line oxc/approx-constant -- a wheel offset in metres
         const a = x + s * 0.434,
           b = z + j * 0.622;
         put(plane, shade, 0xffffff, a, 0.115, b, 0.32, 0.56, 1, flat);

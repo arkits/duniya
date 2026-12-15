@@ -43,7 +43,6 @@ const DIRS = [
   [-1, 0], // 3 west
 ];
 const leftOf = (d) => (d + 3) % 4; // left-hand traffic: lanes sit left of travel
-const rightOf = (d) => (d + 1) % 4;
 const opposite = (d) => (d + 2) % 4;
 
 function seeded(seed) {

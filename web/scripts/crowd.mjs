@@ -45,7 +45,7 @@ const PIECE = { long: 0, short: 1, shawl: 2, cap: 3, phone: 4, dish: 5 };
 const groupOf = (name) =>
   /^(spine|shoulder|upperarm)/.test(name)
     ? 0
-    : /^lowerarm/.test(name)
+    : name.startsWith("lowerarm")
       ? 1
       : /^(hip|upperleg|lowerleg)/.test(name)
         ? 2
@@ -631,7 +631,7 @@ function buildGarments(frames, rigs, zone, n) {
   // Standing-frame surface probe: the outermost body point at height y in
   // horizontal direction dir, searched over the torso.
   const stand = frames[0];
-  function surface(y, dir, zoneMin = 0) {
+  function surface(y, dir) {
     let best = null,
       bd = -Infinity;
     const c = new T.Vector3(0, y, 0.0);
@@ -777,7 +777,6 @@ function buildGarments(frames, rigs, zone, n) {
     let top = 0,
       cx = 0,
       cz = 0,
-      cnt = 0,
       rad = 0;
     for (let i = 0; i < n; i++) {
       const w =
@@ -876,8 +875,7 @@ function buildGarments(frames, rigs, zone, n) {
       c.y / 0.078 + 0.5,
     ]);
     const perFrame = rigs.map((rig, fi) => {
-      const hl = at(rig, "hand_l"),
-        hr = at(rig, "hand_r"),
+      const hr = at(rig, "hand_r"),
         head = at(rig, "head");
       const ml = at(rig, "middle_01_l"),
         mr = at(rig, "middle_01_r");

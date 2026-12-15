@@ -178,7 +178,7 @@ test("spawn and every person stand somewhere clear and reachable", () => {
 });
 
 test("nothing is placed on the road side or in the openings", () => {
-  for (const [x0, x1, z0, z1] of layout.boxes) {
+  for (const [, x1, z0, z1] of layout.boxes) {
     assert.ok(x1 <= WALL_X + 0.05, "box crosses the seawall");
     for (const [a, b] of GAPS)
       assert.ok(
@@ -186,7 +186,7 @@ test("nothing is placed on the road side or in the openings", () => {
         `box in opening ${z0}..${z1}`,
       );
   }
-  for (const [x, z] of layout.circles)
+  for (const [x] of layout.circles)
     assert.ok(x < -13.3, "circle crosses the seawall");
 });
 

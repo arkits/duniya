@@ -1880,8 +1880,7 @@ export async function createChowpatty(scene, dusk) {
   // ------------------------------------------------------------ giant wheel
   const spin = []; // { obj, rate }
   const cabins = [];
-  let wheelBulbs,
-    wheelPhase = 0;
+  let wheelBulbs;
   {
     const { x, z, r: R } = L.wheel;
     const gy = sandY(x, z);
@@ -2606,7 +2605,7 @@ export async function createChowpatty(scene, dusk) {
       g.userData.pins = pins;
     }
     root.add(g);
-    bobbers.push({ g, ph: s.x + s.z, kind: s.kind });
+    bobbers.push({ g, ph: s.x + s.z });
   }
 
   // ------------------------------------------------------------ mats, bags, slippers, litter
@@ -2987,7 +2986,7 @@ export async function createChowpatty(scene, dusk) {
       b.mesh.setMatrixAt(b.index, b.matrix);
       b.mesh.instanceMatrix.needsUpdate = true;
     }
-    for (const { g, ph, kind } of bobbers) {
+    for (const { g, ph } of bobbers) {
       g.rotation.z = Math.sin(time * 1.3 + ph) * 0.06;
       g.rotation.x = Math.sin(time * 1.1 + ph * 0.7) * 0.05;
       const pins = g.userData.pins;
@@ -3090,10 +3089,6 @@ export async function createChowpatty(scene, dusk) {
   };
 }
 
-function shadeNum(hex, f) {
-  const ch = (s) => clamp(Math.round(((hex >> s) & 255) * f), 0, 255);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
 function shadeHex(hex, f) {
   const n = parseInt(hex.slice(1), 16);
   const ch = (s) => clamp(Math.round(((n >> s) & 255) * (1 + f)), 0, 255);

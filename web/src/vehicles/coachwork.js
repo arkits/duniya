@@ -253,6 +253,7 @@ function premierKit(reflection, atlas) {
     for (const front of [true, false]) {
       glass((u, v) => {
         const t = s === 1 ? 1 - u : u;
+        // oxlint-disable-next-line oxc/approx-constant -- a window edge in metres
         const lo = front ? -0.693 + 0.162 * v : 0.068,
           hi = front ? -0.057 : 0.831 - 0.069 * v;
         const y = 1.047 + v * 0.355,
