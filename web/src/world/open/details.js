@@ -12,7 +12,8 @@ const STRIPES = 1,
   TANK = 4,
   VENTS = 5,
   CLOTH = 6,
-  SIGN = 7;
+  SIGN = 7,
+  PRINT = SIGN + 16;
 const STEEL = 0x464849,
   STONE = 0xb7aa94,
   CREAM = 0xe1d8bd;
@@ -23,7 +24,7 @@ const pick = (colours, t) => colours[Math.floor(t * colours.length)];
 // The integer part above the RGB range selects a finish. This keeps one
 // shared geometry per shape, including for panels that use the shop atlas.
 export const detailShader = {
-  pars: "varying vec3 vPaint, vAt, vFace; varying vec2 vPanel; varying float vFinish;",
+  pars: "uniform sampler2D streetPrint; varying vec3 vPaint, vAt, vFace; varying vec2 vPanel; varying float vFinish;",
   vertex: `
     vFinish=floor(instanceColor.r*.5);
     vPaint=instanceColor-vec3(2.*vFinish,0.,0.);
@@ -55,6 +56,10 @@ export const detailShader = {
       float folds=sin(22.*vPanel.x+1.6*sin(vPanel.y*3.));
       paint*=.8+.2*folds;
       if(abs(vPanel.y-.12)<.04)paint=mix(paint,vec3(.79,.58,.3),.58);
+    }else if(finish>=${PRINT}.&&vFace.z>.5){
+      float id=finish-${PRINT}.;
+      vec2 cell=vec2(mod(id,2.),1.-floor(id*.5));
+      paint=textureGrad(streetPrint,(cell+.008+.984*vPanel)*.5,dx*.492,dy*.492).rgb;
     }else if(finish>=${SIGN}.&&vFace.z>.5){
       paint=oFront(finish-${SIGN}.,vPanel,dx,dy);
     }
@@ -199,7 +204,7 @@ function handcart({ variant: t, x, z }, box, drum, fruit, wheel, cloth) {
   }
 }
 
-function streetProp(p, box, drum, fruit) {
+function streetProp(p, box, drum, fruit, wheel) {
   const { kind, w, variant: t } = p;
   const colour = pick(CANVAS, t);
   if (kind === "shelter" || kind === "bench") {
@@ -269,6 +274,99 @@ function streetProp(p, box, drum, fruit) {
     }
     box(0, 2.34, 0.16, w + 0.22, 0.09, 1.56, colour, STRIPES, 0.1);
     box(0, 2.17, 0.94, w + 0.22, 0.21, 0.04, colour, STRIPES);
+  } else if (kind === "postbox") {
+    // Pillar box with a cast foot, rounded rain hood and enamel plate.
+    drum(0, 0.112, 0, 0.614, 0.284, 0.614, STEEL);
+    drum(0, 0.8, 0, 0.53, 1.2, 0.53, 0xb32126);
+    drum(0, 1.35, 0, 0.615, 0.13, 0.615, 0x921922);
+    fruit(0, 1.42, 0, 0.61, 0.26, 0.61, 0xbf2726);
+    box(0, 1.165, 0.251, 0.338, 0.076, 0.072, 0x271d1e);
+    box(0, 1.227, 0.269, 0.383, 0.044, 0.134, 0xa11d1d);
+    box(0, 0.858, 0.266, 0.295, 0.287, 0.033, CREAM, PRINT + 3);
+  } else if (kind === "papers") {
+    // Metal rack, hanging broadsheets and bundles on the low shelf.
+    box(0, 0.16, 0, w, 0.38, 0.77, colour);
+    for (const side of [-1, 1])
+      box(0.94 * side, 1.19, -0.28, 0.059, 2.41, 0.073, STEEL);
+    box(0, 2.37, -0.03, w + 0.1, 0.105, 1.23, colour, IRON, 0.11);
+    box(0, 2.22, 0.565, w + 0.1, 0.193, 0.05, colour, STRIPES);
+    box(0, 1.19, -0.252, 1.9, 1.72, 0.072, colour);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * 0.451;
+      for (let j = 0; j < 2; j++) {
+        const y = 0.995 + 0.65 * j;
+        box(
+          x,
+          y,
+          -0.14,
+          0.424,
+          0.594,
+          0.036,
+          CREAM,
+          PRINT + ((i + j) % 2),
+          -0.13,
+        );
+        box(x, y + 0.29, -0.19, 0.159, 0.04, 0.065, STEEL);
+      }
+      const h = 0.145 + 0.104 * hash(i, Math.round(p.z));
+      box(x, 0.35 + h * 0.5, 0.15, 0.412, h, 0.442, CREAM);
+      box(
+        x,
+        0.35 + h,
+        0.15,
+        0.412,
+        0.443,
+        0.016,
+        CREAM,
+        PRINT + (i % 2),
+        -Math.PI / 2,
+      );
+      box(x, 0.35 + h * 0.51, 0.15, 0.018, h + 0.032, 0.452, colour);
+    }
+  } else if (kind === "juice") {
+    // Cane press, coloured flywheel, steel rollers and a tied bundle.
+    box(0, 0.463, 0, 2.14, 0.971, 0.92, 0x327151);
+    box(0, 0.972, 0, 2.18, 0.09, 0.98, STONE);
+    for (const side of [-1, 1])
+      box(side * 1.02, 1.65, -0.396, 0.075, 1.39, 0.075, STEEL);
+    box(0, 2.38, 0, 2.25, 0.112, 1.26, 0xe3c145, IRON, 0.066);
+    box(0, 2.162, 0.571, 2.22, 0.373, 0.07, CREAM, PRINT + 2);
+    box(-0.464, 1.292, -0.011, 0.81, 0.613, 0.51, 0x13866d);
+    for (const y of [1.23, 1.431])
+      drum(-0.482, y, 0.264, 0.165, 0.583, 0.165, 0xc3c4b7, 0, 0, Math.PI / 2);
+    wheel(-0.113, 1.35, 0.395, 1, 1, 1, 0xd14829);
+    for (let i = 0; i < 4; i++)
+      box(
+        -0.113,
+        1.35,
+        0.395,
+        0.034,
+        0.62,
+        0.033,
+        0xc73421,
+        0,
+        0,
+        (i * Math.PI) / 4,
+      );
+    for (let i = -3; i <= 3; i++) {
+      const x = 0.671 + 0.067 * i;
+      drum(
+        x,
+        1.572,
+        -0.128,
+        0.063,
+        1.07 + hash(i, 8) * 0.32,
+        0.063,
+        i % 2 ? 0xc4c35f : 0x94a748,
+        0,
+        0,
+        -i * 0.038,
+      );
+    }
+    box(0.667, 1.33, -0.116, 0.515, 0.049, 0.103, 0x915737);
+    for (let i = 0; i < 3; i++)
+      drum(0.36 + i * 0.165, 1.131, 0.275, 0.137, 0.23, 0.137, 0xe3e2d5, TANK);
+    box(0, 0.498, 0.468, 1.75, 0.364, 0.031, CREAM, PRINT + 2);
   } else if (kind === "bins") {
     for (const side of [-1, 1]) {
       const paint = side < 0 ? 0x236d50 : 0x285a89;
@@ -488,7 +586,7 @@ export function createDetails(material, range, groundCover, plantRange) {
       cloth = batch(panel, fabric);
     for (host of hosts) {
       if (host.kind === "cart") handcart(host, box, drum, fruit, wheel, cloth);
-      else if (host.kind) streetProp(host, box, drum, fruit);
+      else if (host.kind) streetProp(host, box, drum, fruit, wheel);
       else building(host, box, drum, roof);
     }
     return batches

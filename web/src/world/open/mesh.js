@@ -173,11 +173,13 @@ function materials({
   frond,
   floor,
   frontages,
+  print,
 }) {
   const maps = {
     asphaltMap: { value: asphalt },
     floorMap: { value: floor },
     facadeMap: { value: facade },
+    streetPrint: { value: print },
     towerMap: { value: tower },
     fronts: { value: frontages },
   };
@@ -185,7 +187,7 @@ function materials({
   // Interpolate courtyard distances on the ground itself so paving follows
   // the same slopes and tile seams as the player, including the overview.
   const paving = { planetarium: 1, basilica: 2, tower: 3, pagoda: 4 };
-  const courts = LANDMARKS.filter((s) => !s.wetland)
+  const courts = LANDMARKS.filter((s) => paving[s.id])
     .map((s) => {
       return `{
       vec2 offset=vAt.xz-vec2(${s.x.toFixed(3)},${s.z.toFixed(3)});

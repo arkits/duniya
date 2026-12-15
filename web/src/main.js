@@ -51,6 +51,7 @@ import {
 import { waterfront, locationAt } from "./world/coast.js";
 import { createOpenWorld } from "./world/open/index.js";
 import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.js";
+import { createStreetParking } from "./vehicles/street-parking.js";
 import { createStreetTraffic } from "./vehicles/street-traffic.js";
 import { makeRoadClear } from "./vehicles/collisions.js";
 import { dressFort } from "./world/fort-frontages.js";
@@ -1209,19 +1210,39 @@ for (const seg of trafficLanes)
 const pursuitRoute = createPursuitRoute(open);
 const wanted = createWanted();
 let copNear = Infinity;
-const fares = createFares(scene, {
-  // Passengers on the streets of the streamed map as well as in the Fort.
-  city: createFareMap({
-    streets: open.streets,
-    covers: open.covers,
-    places: open.map.places,
-    grid: gridRoute,
-    // A tile that has not arrived yet has nothing to say against a stop.
-    free: ({ x, z }) =>
-      !open.streamer.tileAt(x, z)?.ready || open.clear({ x, z }, 1.1, true),
-    dry: open.dry,
-  }),
+const fareMap = createFareMap({
+  streets: open.streets,
+  covers: open.covers,
+  places: open.map.places,
+  grid: gridRoute,
+  // A tile that has not arrived yet has nothing to say against a stop.
+  free: ({ x, z }) =>
+    !open.streamer.tileAt(x, z)?.ready || open.clear({ x, z }, 1.1, true),
+  dry: open.dry,
 });
+const fares = createFares(scene, { city: fareMap });
+const parkedModels = [
+  regional.parked.Swift,
+  premier,
+  regional.parked.Nano,
+  regional.parked.Ambassador,
+  auto,
+  regional.parked.Bolero,
+  omni,
+  regional.parked.Maruti800,
+  bike,
+  taxi,
+];
+const parking = createStreetParking(
+  open,
+  fareMap.stops,
+  cars,
+  (i) => {
+    const model = parkedModels[i % parkedModels.length];
+    return vehicle(0, 0, 0, model === auto || model === bike, model);
+  },
+  resolveQuality() === "low",
+);
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(gateway.blocks ?? []),
   ground: coast.height,
@@ -2875,6 +2896,7 @@ function frame(now) {
       -Math.sin(course) * pace,
       -Math.cos(course) * pace,
     );
+    parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
   }
   if (arena)

@@ -4,6 +4,13 @@ import test from "node:test";
 import * as T from "three";
 import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.js";
 import { createOpenWorld } from "../../src/world/open/index.js";
+import { STAIRS } from "../../src/world/open/landmarks.js";
+import { createFareMap } from "../../src/gameplay/fare-map.js";
+import {
+  parkingBays,
+  createStreetParking,
+} from "../../src/vehicles/street-parking.js";
+import { laneOffset } from "../../src/vehicles/street-traffic.js";
 import { createKit } from "../../src/world/open/mesh.js";
 import { scatter } from "../../src/world/open/scatter.js";
 import { createStreets } from "../../src/world/open/streets.js";
@@ -50,7 +57,17 @@ test("street furniture faces traffic and leaves a continuous walking lane", () =
   );
   assert.deepEqual(
     kinds,
-    new Set(["shelter", "kiosk", "cart", "bench", "bins", "cabinet"]),
+    new Set([
+      "shelter",
+      "kiosk",
+      "cart",
+      "bench",
+      "bins",
+      "cabinet",
+      "postbox",
+      "juice",
+      "papers",
+    ]),
   );
 });
 
@@ -139,7 +156,7 @@ test("furniture blocks movement while all ten street destinations stay clear", a
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.length, 5);
+  assert.equal(open.landmarks.length, 7);
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);
@@ -148,7 +165,11 @@ test("landmark pins face clear walks, solid exteriors and a flock over water", a
     assert.ok(open.clear(p, 0.4), name);
     assert.equal(open.place(p.x, p.z), name);
     const tile = open.streamer.tileAt(site.x, site.z);
-    assert.equal(tile.landmarks.length, 1, name);
+    assert.equal(
+      tile.landmarks.filter((s) => s.id === site.id).length,
+      1,
+      name,
+    );
     const models = open.root.getObjectsByProperty("name", name);
     for (const model of models)
       assert.ok(
@@ -254,4 +275,149 @@ test("ground plants stream in a forest block with no buildings and retire with i
   assert.ok(first.every((m) => !m.visible));
   kit.retire(group);
   assert.equal(retired, first.length);
+});
+
+test("the entire Haji Ali walk reaches the mainland footpath without a step into the sea", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "hajiAli");
+  await open.prime(site.x, site.z);
+  for (let k = 0; k < 6; k++) open.update(site.x, site.z);
+  const point = (u, v) => ({
+    x: site.x + u * Math.cos(site.yaw) + v * Math.sin(site.yaw),
+    z: site.z - u * Math.sin(site.yaw) + v * Math.cos(site.yaw),
+  });
+  let y = open.height(site.x, site.z);
+  for (let v = 8; v < 140; v += 0.25) {
+    const p = point(0, v),
+      h = open.height(p.x, p.z);
+    assert.ok(open.clear(p, 0.35), "blocked at " + v);
+    assert.ok(Math.abs(h - y) < 0.27, "jump at " + v + " to " + h);
+    y = h;
+  }
+  const land = point(0, 139);
+  assert.ok(open.streets.surfaceAt(land.x, land.z)?.kerb);
+  assert.ok(!open.clear(point(0, 65), 1, true));
+  assert.ok(!open.clear(point(3, 65), 0.35));
+});
+
+test("Gilbert Hill steps connect the street level with the summit in both directions", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "gilbert");
+  await open.prime(site.x, site.z);
+  for (let k = 0; k < 6; k++) open.update(site.x, site.z);
+  const point = (r, a) => ({
+    x: site.x + Math.sin(a) * r,
+    z: site.z + Math.cos(a) * r,
+  });
+  const route = [],
+    mid = (STAIRS.inner + STAIRS.outer) / 2,
+    angle = STAIRS.end + STAIRS.landing / 2;
+  for (let a = STAIRS.start - 0.05; a < angle; a += 0.004)
+    route.push(point(mid, a));
+  for (let r = mid; r > 7; r -= 0.09) route.push(point(r, angle));
+  let y = open.height(route[0].x, route[0].z);
+  for (const p of [...route, ...route.slice().reverse()]) {
+    assert.ok(
+      open.clear({ ...p, y }, 0.32),
+      "blocked at " + JSON.stringify({ ...p, y }),
+    );
+    const next = open.height(p.x, p.z);
+    assert.ok(
+      Math.abs(next - y) < 0.06,
+      "step at " + JSON.stringify({ ...p, y, next }),
+    );
+    y = next;
+  }
+  assert.ok(!open.clear(point(mid, 0), 0.32));
+  assert.ok(!open.clear(point(mid, STAIRS.start), 1, true));
+  assert.ok(
+    !open.clear(
+      { x: site.x - 4.4, z: site.z + 4, y: open.height(site.x, site.z) },
+      0.32,
+    ),
+  );
+});
+
+test("parking keeps all four corners on asphalt, outside traffic lanes and taxi stops", () => {
+  const { stops } = createFareMap({
+    streets,
+    places: map.places,
+    covers: isOpen,
+  });
+  const bays = parkingBays(streets, stops);
+  assert.ok(bays.length > 6000);
+  for (const b of bays) {
+    const on = streets.surfaceAt(b.x, b.z);
+    const street = on.street;
+    assert.ok(street.class < 2);
+    for (const fast of [true, false])
+      assert.ok(
+        street.half + FOOTPATH - on.edge - Math.abs(laneOffset(street, fast)) >
+          2.3,
+        street.name,
+      );
+    assert.ok(
+      !stops.some((q) => (q.x - b.x) ** 2 + (q.z - b.z) ** 2 < 9 ** 2),
+      street.name,
+    );
+    const sin = Math.sin(b.yaw),
+      cos = Math.cos(b.yaw);
+    for (const u of [-0.9, 0.9])
+      for (const v of [-2.2, 2.2]) {
+        const road = streets.surfaceAt(
+          b.x + cos * u + sin * v,
+          b.z - sin * u + cos * v,
+        );
+        assert.ok(road?.street === street && !road.kerb, street.name);
+      }
+  }
+});
+
+test("drivable parked vehicles follow the player across districts within a fixed budget", async (t) => {
+  const open = await loadMap(t);
+  const { stops } = createFareMap({
+    streets: open.streets,
+    places: map.places,
+    covers: isOpen,
+  });
+  const cars = [];
+  let created = 0,
+    active;
+  const parking = createStreetParking(
+    open,
+    stops,
+    cars,
+    () => {
+      created++;
+      return new T.Group();
+    },
+    true,
+  );
+  for (const sight of SIGHTS) {
+    const p = open.kerbside(sight.x, sight.z);
+    await open.prime(p.x, p.z);
+    for (let k = 0; k < 6; k++) open.update(p.x, p.z);
+    if (active) active.position.set(p.x, open.height(p.x, p.z), p.z);
+    parking.update(p, active, []);
+    assert.ok(
+      cars.length >= 4 && cars.length <= 12,
+      sight.name + " " + cars.length,
+    );
+    assert.ok(created <= 12);
+    if (active) {
+      assert.ok(cars.includes(active));
+      assert.equal(active.position.x, p.x);
+      assert.equal(active.position.z, p.z);
+    }
+    for (const car of cars) {
+      assert.ok(car.visible);
+      if (car !== active) assert.ok(open.clear(car.position, 1, true));
+      for (const other of cars)
+        if (car !== other)
+          assert.ok(car.position.distanceTo(other.position) >= 6);
+    }
+    active ??= cars[0];
+  }
+  parking.update({ x: 76, z: 31 }, null, []);
+  assert.equal(cars.length, 0);
 });

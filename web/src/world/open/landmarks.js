@@ -32,6 +32,75 @@ function site(
   };
 }
 
+// The raised walk ends at the kerb of the coastal road. Dimensions and
+// grade are shared by the mesh, walking surface and map.
+export const CAUSEWAY = {
+  yaw: 0.8,
+  start: 18,
+  end: 137,
+  width: 5.6,
+  level: 0.48,
+  rise: 1.88,
+};
+export const island = site("hajiAli", "Haji Ali Dargah", 18.985, 72.81, {
+  yard: 26,
+  view: [56 * Math.sin(CAUSEWAY.yaw), 56 * Math.cos(CAUSEWAY.yaw)],
+  yaw: CAUSEWAY.yaw,
+});
+const sin = Math.sin(island.yaw),
+  cos = Math.cos(island.yaw);
+export function islandHeight(x, z, margin = 0) {
+  const dx = x - island.x,
+    dz = z - island.z;
+  if (dx < -30 || dx > 110 || dz < -30 || dz > 102) return null;
+  const u = Math.abs(dx * cos - dz * sin),
+    v = dx * sin + dz * cos;
+  const { start, end, width, level, rise } = CAUSEWAY;
+  if (u <= 20 - margin && Math.abs(v) <= start - margin) return level;
+  if (v < start - margin || v > end || u > width / 2 - margin) return null;
+  return level + (Math.max(0, v - start) * rise) / (end - start);
+}
+
+// Follow a smooth grade under the treads so walking down does not trigger
+// a fall on every step. The last landing leads in through the summit rail.
+export const STAIRS = {
+  start: -1.07,
+  end: 2.55,
+  foot: -1.22,
+  top: 29.87,
+  inner: 19,
+  outer: 22.2,
+  landing: 0.21,
+};
+// The gap between the planters faces the stair landing.
+export const summitPlanters = [2, 3, 4, 6, 7, 8, 9, 10].map((k) => {
+  const a = (k * Math.PI) / 6;
+  return { x: 12.4 * Math.sin(a), z: 12.4 * Math.cos(a) };
+});
+const hill = site("gilbert", "Gilbert Hill", 19.12083, 72.8400667, {
+  yard: 26,
+  view: [14, 71],
+});
+export function hillHeight(tile, x, z, margin = 0) {
+  const dx = x - hill.x,
+    dz = z - hill.z;
+  if (Math.abs(dx) > 23 || Math.abs(dz) > 23 || !tile) return null;
+  const r = Math.hypot(dx, dz),
+    a = Math.atan2(dx, dz);
+  const { start, end, foot, top, inner, outer, landing } = STAIRS;
+  const base = groundAt(tile, hill.x, hill.z);
+  if (r <= 15.55 - margin) return base + top;
+  const join = a >= end + margin / 15 && a <= end + landing - margin / 15;
+  if (
+    a < start ||
+    a > end + landing - margin / outer ||
+    r > outer - margin ||
+    (!join && r < inner + margin)
+  )
+    return null;
+  return base + foot + (top - foot) * Math.min(1, (a - start) / (end - start));
+}
+
 export const LANDMARKS = [
   site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
     yard: 19,
@@ -60,6 +129,8 @@ export const LANDMARKS = [
     view: [0, -16],
     wetland: 105,
   }),
+  island,
+  hill,
 ];
 
 // Reserve the forecourt and the strip between the entrance and the camera.
@@ -105,6 +176,16 @@ export function foundations(s) {
     }
   }
   switch (s.id) {
+    case "hajiAli":
+      box(0, -1, 18, 15, 16);
+      round(13, -3, 1.9, 26);
+      break;
+    case "gilbert":
+      round(0, 0, 18.4, STAIRS.top - 0.22);
+      box(-4.4, 4, 6.1, 5.7, 39);
+      box(4, 6, 4.42, 4.16, 37);
+      for (const { x, z } of summitPlanters) box(x, z, 2.12, 2.12, 30.42);
+      break;
     case "basilica":
       box(0, 0, 16.2, 33, 18);
       box(0, 13, 22, 8, 31);
@@ -154,7 +235,10 @@ export function prepareLandmarks(tile) {
   tile.landmarks = LANDMARKS.filter(
     (s) =>
       Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
-  ).map((s) => ({ ...s, y: groundAt(tile, s.x, s.z) + s.lift }));
+  ).map((s) => ({
+    ...s,
+    y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
+  }));
   return tile;
 }
 
@@ -163,7 +247,7 @@ export function prepareLandmarks(tile) {
 export function gardenTrees(tile) {
   const trees = [];
   for (const s of LANDMARKS) {
-    if (s.wetland) continue;
+    if (s.wetland || s === island) continue;
     if (
       Math.abs(s.x - tile.ox - TILE / 2) > TILE / 2 + 125 ||
       Math.abs(s.z - tile.oz - TILE / 2) > TILE / 2 + 125
@@ -176,7 +260,13 @@ export function gardenTrees(tile) {
       along += s.id === "tower" ? 22 : 11
     ) {
       for (const side of [-1, 1]) {
-        const off = side * (s.id === "planetarium" ? 6 : 8);
+        const off =
+          side *
+          (s.id === "planetarium"
+            ? 6
+            : s === hill
+              ? 11 + Math.sin(along) * 2
+              : 8);
         const a = s.x + Math.sin(yaw) * along + Math.cos(yaw) * off;
         const b = s.z + Math.cos(yaw) * along - Math.sin(yaw) * off;
         if (
@@ -189,11 +279,11 @@ export function gardenTrees(tile) {
           x: a,
           z: b,
           y: groundAt(tile, a, b),
-          palm: true,
+          palm: s !== hill,
           bedYaw: s.id === "tower" ? null : yaw,
           size: 3.8 + tone,
           tone,
-          wild: false,
+          wild: s === hill,
         });
       }
     }

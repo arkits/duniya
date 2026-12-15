@@ -10,6 +10,7 @@
 //
 // Vehicles keep left. Each one steers toward a point a little way ahead on
 // its lane, which rounds the corners where one street leads into the next.
+import { parkingStreet } from "./street-parking.js";
 import { extraLength } from "./fleet.js";
 import { repair } from "./damage.js";
 
@@ -21,8 +22,11 @@ const CRUISE = [9, 12, 17]; // m/s by street class
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Lane offset from the centre line, positive to the right of travel. */
-export const laneOffset = (street, fast) =>
-  -(fast && street.half > 7 ? street.half * 0.3 : street.half * 0.68);
+export function laneOffset(street, fast) {
+  if (parkingStreet(street))
+    return -(fast && street.half > 7 ? 1.85 : street.half - 3.65);
+  return -(fast && street.half > 7 ? street.half * 0.3 : street.half * 0.68);
+}
 
 /** The street to take from a junction: mostly straight on, never back. */
 export function chooseExit(streets, street, node, heading, roll) {
@@ -221,7 +225,10 @@ export function createStreetTraffic(
         Math.abs(o.position.x - root.position.x) < 50 &&
         Math.abs(o.position.z - root.position.z) < 50,
     );
-    const off = (giveWay ? -onto.half * 0.8 : laneOffset(onto, car.fast)) * way,
+    const off =
+        (giveWay && !parkingStreet(onto)
+          ? -onto.half * 0.8
+          : laneOffset(onto, !giveWay && car.fast)) * way,
       tx = p.x - p.dz * off,
       tz = p.z + p.dx * off,
       want = Math.atan2(root.position.x - tx, root.position.z - tz),

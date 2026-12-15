@@ -25,7 +25,15 @@ import { coverAt, decodeTile, groundAt } from "./tile.js";
 import { createStreets } from "./streets.js";
 import { createStreamer } from "./streamer.js";
 import { createKit } from "./mesh.js";
-import { LANDMARKS, foundations, prepareLandmarks } from "./landmarks.js";
+import {
+  LANDMARKS,
+  CAUSEWAY,
+  island,
+  hillHeight,
+  islandHeight,
+  foundations,
+  prepareLandmarks,
+} from "./landmarks.js";
 import { LAMPS, scatter } from "./scatter.js";
 
 const HASH = 24; // m, building and post buckets
@@ -66,6 +74,7 @@ export async function createOpenWorld(
     frond,
     groundcover,
     floor,
+    print,
     frontages,
     chart,
   ] = await Promise.all([
@@ -78,6 +87,7 @@ export async function createOpenWorld(
     texture("/frond.png"),
     texture("/groundcover.webp"),
     texture("/forest-floor.webp"),
+    texture("/street-print.webp"),
     texture("/shops/frontages.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
@@ -91,6 +101,7 @@ export async function createOpenWorld(
       frond,
       groundcover,
       floor,
+      print,
       frontages,
     },
     streets,
@@ -202,8 +213,7 @@ export async function createOpenWorld(
     },
   });
 
-  const ground = (x, z) => {
-    const tile = streamer.tileAt(x, z);
+  const ground = (x, z, tile = streamer.tileAt(x, z)) => {
     return tile
       ? groundAt(tile, x, z)
       : streamer.has(x, z)
@@ -212,8 +222,9 @@ export async function createOpenWorld(
   };
   function height(x, z) {
     const on = streets.surfaceAt(x, z),
-      y = ground(x, z);
-    return on ? Math.max(on.y, y) : y;
+      tile = streamer.tileAt(x, z);
+    if (on) return Math.max(on.y, ground(x, z, tile));
+    return islandHeight(x, z) ?? hillHeight(tile, x, z) ?? ground(x, z, tile);
   }
   function clear({ x, z, y }, r = 0.3, drive = false) {
     const edge = 40;
@@ -232,7 +243,17 @@ export async function createOpenWorld(
     if (on) {
       // Parapets line the decks.
       if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3) return false;
+    } else if (islandHeight(x, z) !== null) {
+      if (drive || islandHeight(x, z, r) === null) return false;
     } else {
+      const stair = hillHeight(tile, x, z);
+      if (
+        stair !== null &&
+        (drive ||
+          stair > (y ?? groundAt(tile, x, z)) + 0.45 ||
+          hillHeight(tile, x, z, r) === null)
+      )
+        return false;
       const here = groundAt(tile, x, z);
       if (here < WADE) return false;
       const i = Math.round((x - tile.ox) / 8),
@@ -352,6 +373,13 @@ export async function createOpenWorld(
         for (let tx = Math.floor(a / TILE); tx * TILE < b; tx++)
           c.stroke(trail(tileKey(tx, tz))[level]);
     }
+    c.save();
+    c.translate(island.x, island.z);
+    c.rotate(-island.yaw);
+    c.fillStyle = "#cdbfa4";
+    c.fillRect(-20, -18, 40, 36);
+    c.fillRect(-CAUSEWAY.width / 2, 18, CAUSEWAY.width, CAUSEWAY.end - 18);
+    c.restore();
     if (unit) return;
     c.fillStyle = "#59666d";
     spread(x0, x1, z0, z1, (k) => {

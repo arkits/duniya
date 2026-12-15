@@ -1,6 +1,7 @@
-// Original, compressed exteriors for the four map pins. Local +Z faces the
+// Original, compressed exteriors for the map pins. Local +Z faces the
 // entrance. Bake the parts into a single vertex-coloured draw per site, with
 // a finish number in the unused UV channel.
+import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -8,7 +9,9 @@ const STONE = 1,
   GLASS = 2,
   GOLD = 3,
   MOON = 4,
-  SCREEN = 5;
+  SCREEN = 5,
+  CLIFF = 6,
+  PAVING = 7;
 const limestone = 0xe6dcc0,
   basalt = 0x746658,
   slate = 0x343b42,
@@ -31,6 +34,11 @@ export const monumentShader = {
       vec2 edge=abs(fract(q)-.5);
       float joint=smoothstep(.43,.49,max(edge.x,edge.y));
       paint*=.85+.25*oHash(floor(q))-.23*joint*detail;
+    }else if(finish==${PAVING}.){
+      vec2 q=vLocal.xz*1.65;
+      vec2 edge=abs(fract(q)-.5);
+      float near=1.-smoothstep(.09,.4,fwidth(q.x)+fwidth(q.y));
+      paint*=.82+.28*oHash(floor(q))+.1*patina-.21*near*smoothstep(.45,.49,max(edge.x,edge.y));
     }else if(finish==${GLASS}.){
       paint*=.68+.62*patina+.23*sin(vLocal.y*2.);
     }else if(finish==${GOLD}.){
@@ -46,6 +54,12 @@ export const monumentShader = {
       float rim=.045+.22*oHash(cell);
       paint*=.38+.63*sea+.28*patina-.25*(1.-smoothstep(rim-.06,rim,d))
            +.41*(1.-smoothstep(.01,.08,abs(d-rim)));
+    }else if(finish==${CLIFF}.){
+      vec2 face=vec2(vLocal.x+vLocal.z*.78,vLocal.y);
+      float seam=oNoise(face*vec2(3.4,.26))*.54+oNoise(face*.67)*.46;
+      float bed=fract(vLocal.y*.37+.22*seam+.026*vLocal.x);
+      paint*=(.48+.94*seam+.31*patina)*(.69+.31*smoothstep(.01,.085,bed));
+      paint=mix(paint,paint*vec3(.55,.89,.39),smoothstep(.59,.78,seam));
     }else if(finish==${SCREEN}.){
       vec2 grille=fract(vec2(atan(vLocal.x,vLocal.z)*34.38,vLocal.y*2.9))-.5;
       paint*=.77-.68*(1.-smoothstep(.29,.46,abs(grille.x)+abs(grille.y)));
@@ -469,7 +483,446 @@ function basilica({ box, ring, panel, put, orbit, fine }) {
   cross(0, 22.78, 16.82);
 }
 
-const builders = { pagoda, planetarium, basilica, tower };
+// White marble complex on its own sea wall. The path rises gently to meet
+// the mainland, with its crossing clear between the two rows of posts.
+function hajiAli({ box, ring, panel, put, orbit, fine }) {
+  const marble = 0xf3f0e6,
+    shade = 0xc3c5b9,
+    teal = 0x185d51;
+  const { start, end, width, rise } = CAUSEWAY;
+  box(0, -2, 0, 40, 4, 36, 0x8d8270, STONE);
+  box(0, -0.13, 0, 40.1, 0.26, 36.1, limestone, PAVING);
+  const angle = Math.atan2(rise, end - start);
+  const slope = (x, y, w, h, d, colour, finish = 0) =>
+    put(
+      new T.BoxGeometry(w, h, d).rotateX(-angle),
+      x,
+      y + rise / 2,
+      (start + end) / 2,
+      colour,
+      finish,
+    );
+  const len = Math.hypot(end - start, rise);
+  slope(0, -2, width, 4, len + 0.14, 0x8b8175);
+  slope(0, -0.105, width, 0.21, len, limestone, PAVING);
+  for (const side of [-1, 1]) {
+    slope(side * (width / 2 - 0.16), 0.145, 0.31, 0.29, len, shade);
+    box(side * 19.81, 0.31, 0, 0.42, 0.62, 36, marble, STONE);
+    box(side * 11.45, 0.31, 17.79, 17.1, 0.62, 0.42, marble, STONE);
+    if (fine)
+      for (let i = 0; i < 28; i++) {
+        const d = 1.6 + i * 4.2,
+          y = (rise * d) / (end - start);
+        const x = side * (width / 2 - 0.16);
+        box(x, y + 0.49, d + start, 0.32, 0.99, 0.32, marble);
+        box(x, y + 1, d + start, 0.39, 0.11, 0.39, teal);
+      }
+  }
+  box(0, 0.31, -17.79, 40, 0.62, 0.42, marble, STONE);
+  if (fine)
+    for (let j = 1; j < 60; j++)
+      box(
+        0,
+        (j * rise) / 60 + 0.005,
+        start + (j * (end - start)) / 60,
+        width - 0.64,
+        0.014,
+        0.031,
+        0x948876,
+      );
+  // A curved bulb with a projecting shoulder, drum and brass finial.
+  function dome(x, y, z, r) {
+    const profile = [
+      [0.86, 0],
+      [0.86, 0.15],
+      [0.96, 0.32],
+      [1, 0.54],
+      [0.94, 0.83],
+      [0.79, 1.04],
+      [0.51, 1.21],
+      [0.21, 1.35],
+      [0.065, 1.47],
+      [0, 1.52],
+    ];
+    const lathe = new T.LatheGeometry(
+      profile.map(([u, v]) => new T.Vector2(u * r, v * r)),
+      fine ? 32 : 16,
+    );
+    put(lathe, x, y, z, marble);
+    ring(x, y, z, r * 0.94, 0.1 * r, shade);
+    ring(x, y + 1.39 * r, z, 0.113 * r, 0.15 * r, gilt, 0.113 * r, GOLD, 12);
+    ring(x, y + 1.53 * r, z, 0.065 * r, 0.34 * r, gilt, 0, GOLD, 12);
+  }
+  box(0, 3.68, -1, 18, 7.36, 15, marble, STONE);
+  for (const y of [0.31, 6.72, 7.43]) box(0, y, -1, 18.6, 0.28, 15.6, marble);
+  ring(0, 7.48, -1, 5.43, 1.28, shade);
+  dome(0, 8.68, -1, 5.5);
+  for (const side of [-1, 1])
+    for (const z of [-8, 6]) {
+      const x = 8.48 * side;
+      ring(x, 0, z, 0.91, 8.52, marble, 0.77, 0, 8);
+      ring(x, 8.52, z, 1.04, 0.28, shade);
+      dome(x, 8.8, z, 0.92);
+    }
+  // Stepped arch surrounds, a carved screen and a recessed central entrance.
+  const arch = (x, y, z, w, h, colour) => {
+    const edge = [
+      [0, 0],
+      [1, 0],
+      [1, 0.6],
+      [0.94, 0.7],
+      [0.81, 0.74],
+      [0.78, 0.81],
+      [0.6, 0.84],
+      [0.53, 0.91],
+      [0.3, 0.94],
+      [0, 1],
+    ];
+    panel(
+      x,
+      y,
+      z,
+      [
+        ...edge,
+        ...edge
+          .slice(1, -1)
+          .reverse()
+          .map(([u, v]) => [-u, v]),
+      ].map(([u, v]) => [u * w, v * h]),
+      colour,
+    );
+  };
+  for (let j = -2; j <= 2; j++) {
+    const x = j * 3.22,
+      y = j ? 1.23 : 0.04,
+      h = j ? 4.49 : 6.1;
+    arch(x, y, 6.53, 1.46, h, shade);
+    arch(x, y, 6.56, 1.27, h - 0.15, j ? teal : 0x30281f);
+    if (fine && j)
+      for (let k = -3; k <= 3; k++)
+        box(x + k * 0.31, 2.84, 6.59, 0.061, 3.13, 0.062, limestone);
+    if (fine)
+      for (const s of [-1, 1])
+        ring(x + s * 1.51, 0, 6.57, 0.127, 6.63, marble, 0.116, 0, 8);
+  }
+  if (fine)
+    for (const s of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const z = -5.98 + i * 3.28;
+        box(s * 9.02, 3.5, z, 0.11, 4.1, 1.95, teal);
+        for (let j = -2; j <= 2; j++)
+          box(s * 9.09, 3.5, z + j * 0.36, 0.1, 4.12, 0.078, marble);
+        box(s * 9.15, 5.64, z, 0.45, 0.19, 2.51, marble);
+      }
+  // The minaret has three projecting balconies and an open lantern.
+  const x = 13,
+    z = -3;
+  ring(x, 0, z, 1.96, 21, marble, 1.13, STONE, 12);
+  for (const y of [6, 12, 18, 21]) {
+    const r = 2.56 - y * 0.032;
+    ring(x, y - 0.65, z, r * 0.69, 0.65, shade, r);
+    ring(x, y, z, r, 0.23, marble);
+    ring(x, y + 0.23, z, r - 0.08, 0.53, limestone, r - 0.08, SCREEN);
+  }
+  ring(x, 21, z, 0.92, 2.85, teal);
+  orbit(8, (s, c) =>
+    ring(x + s * 1.19, 21, z + c * 1.19, 0.125, 2.98, marble, 0.125, 0, 6),
+  );
+  ring(x, 23.9, z, 1.64, 0.24, marble);
+  dome(x, 24.1, z, 1.53);
+}
+
+function gilbert({ box, ring, put, orbit, fine }) {
+  // Weathered basalt columns ring the central plug. Vary the width and
+  // height of the joints so the cliff reads differently from each side.
+  const rock = [0x5a5147, 0x63574b, 0x776556, 0x544e47, 0x635b52];
+  const noise = (k) =>
+    0.5 + 0.5 * Math.sin(312.46 * k + Math.sin(k * 21.8) * 15);
+  ring(0, -4, 0, 17.6, 33, rock[1], 14.85, CLIFF, 22);
+  orbit(fine ? 66 : 33, (s, c, a, k) => {
+    const r = 15.34 + 1.14 * noise(k),
+      w = (fine ? 1.4 : 2.38) + 0.72 * noise(k + 21);
+    const top = 26.3 + 3.12 * noise(k + 8);
+    ring(r * s, -4, r * c, w, top + 4, rock[k % 5], w * 0.71, CLIFF, 6, a);
+    if (fine) {
+      const h = 1.2 + noise(k + 61) * 7;
+      if (c < 0 || s > 0.18)
+        ring(
+          (r + 1.16) * s,
+          -3,
+          (r + 1.16) * c,
+          w * 0.85,
+          h + 3,
+          rock[(k + 3) % 5],
+          w * 0.43,
+          CLIFF,
+          5,
+          a,
+        );
+    }
+  });
+  ring(0, 28.85, 0, 15.25, 0.76, 0x675d43, 15.6, CLIFF);
+  ring(0, 29.6, 0, 15.66, 0.27, 0x994834, 15.66, PAVING);
+  ring(0, 29.85, 0, 14.25, 0.03, 0xd6b28b, 14.25, PAVING);
+  if (fine) {
+    // Inlaid red and cream stone around the open court.
+    ring(0, 29.88, -4, 3.5, 0.012, 0xa54832);
+    ring(0, 29.89, -4, 3.28, 0.012, limestone, 3.28, PAVING);
+    orbit(12, (s, c, a) =>
+      box(1.82 * s, 29.91, -4 + 1.82 * c, 0.61, 0.02, 1.64, 0xb95335, 0, a),
+    );
+    ring(0, 29.9, -4, 0.99, 0.025, 0x91432c, 0.99, 0, 12);
+    ring(0, 29.91, -4, 0.74, 0.02, limestone, 0.74, 0, 12);
+  }
+  orbit(40, (s, c, a) => {
+    if (a > STAIRS.end - 0.07 && a < STAIRS.end + STAIRS.landing + 0.07) return;
+    box(s * 14.98, 30.34, c * 14.98, 0.11, 1.11, 0.11, slate);
+    box(s * 14.99, 30.88, c * 14.99, 2.39, 0.09, 0.09, slate, 0, a);
+  });
+  // Stair treads cantilever out of the rock. Each one overlaps the next
+  // slightly on the outside of the bend. The top deck reaches the garden.
+  const { start, end, foot, top, inner, outer, landing } = STAIRS;
+  const n = fine ? 156 : 52,
+    step = (end - start) / n;
+  for (let j = 0; j < n; j++) {
+    const a = start + (j + 0.5) * step,
+      y = foot + ((top - foot) * (j + 0.5)) / n;
+    const r = (outer + 14.6) / 2;
+    box(
+      r * Math.sin(a),
+      y - 0.37,
+      r * Math.cos(a),
+      step * outer + 0.045,
+      0.74,
+      outer - 14.6,
+      j % 8 === 0 ? 0xbbae98 : 0x998f7d,
+      PAVING,
+      a,
+    );
+    if (fine && j % 4 === 0) {
+      for (const radial of [inner, outer - 0.11]) {
+        box(
+          radial * Math.sin(a),
+          y + 0.45,
+          radial * Math.cos(a),
+          0.09,
+          1.14,
+          0.09,
+          slate,
+          0,
+          a,
+        );
+      }
+    }
+  }
+  for (let k = 0; k < 39; k++) {
+    const a = start + ((k + 0.5) * (end - start)) / 39;
+    const y = foot + ((top - foot) * (k + 0.5)) / 39;
+    for (const radial of [inner, outer - 0.11]) {
+      const run = (radial * (end - start)) / 39,
+        rise = (top - foot) / 39;
+      put(
+        new T.BoxGeometry(Math.hypot(run, rise) + 0.045, 0.11, 0.11)
+          .rotateZ(Math.atan2(rise, run))
+          .rotateY(a),
+        Math.sin(a) * radial,
+        y + 1,
+        Math.cos(a) * radial,
+        0xc9baa1,
+      );
+    }
+  }
+  const mid = end + landing / 2;
+  box(
+    18 * Math.sin(mid),
+    top - 0.4,
+    18 * Math.cos(mid),
+    4.67,
+    0.8,
+    8.65,
+    limestone,
+    0,
+    mid,
+  );
+  box(
+    18 * Math.sin(end + landing),
+    top + 0.44,
+    18 * Math.cos(end + landing),
+    0.21,
+    0.89,
+    8.65,
+    slate,
+    0,
+    end + landing,
+  );
+  box(
+    22 * Math.sin(mid),
+    top + 0.44,
+    22 * Math.cos(mid),
+    4.62,
+    0.89,
+    0.18,
+    slate,
+    0,
+    mid,
+  );
+  function shrine(x, z, size, paint) {
+    const y = 29.86;
+    box(x, y + 1.74 * size, z, 6 * size, 3.52 * size, 5.61 * size, paint);
+    box(
+      x,
+      y + 1.4 * size,
+      z + 2.82 * size,
+      1.66 * size,
+      2.8 * size,
+      0.13,
+      0x463324,
+    );
+    box(x, y + 3.5 * size, z, 6.95 * size, 0.42, 6.26 * size, 0xcd5831);
+    // Plinth, plaster pilasters, recessed shutters and a garland above the doors.
+    if (fine) {
+      const trim = 0x9e3925,
+        ivory = 0xffeac2;
+      const block = (u, v, w, l, h, d, col, finish = 0) =>
+        box(
+          x + size * u,
+          y + size * v,
+          z + size * w,
+          l * size,
+          h * size,
+          d * size,
+          col,
+          finish,
+        );
+      block(0, 0.24, 0, 6.26, 0.48, 5.85, 0x956959, STONE);
+      block(0, 0.52, 0, 6.32, 0.12, 5.89, trim);
+      block(0, 3.15, 0, 6.27, 0.16, 5.85, ivory);
+      for (const side of [-1, 1]) {
+        for (const end of [-1, 1]) {
+          block(side * 2.84, 1.81, end * 2.64, 0.55, 2.56, 0.55, ivory);
+          block(side * 2.84, 2.86, end * 2.64, 0.66, 0.23, 0.66, trim);
+          block(side * 2.84, 0.78, end * 2.64, 0.62, 0.29, 0.62, trim);
+        }
+        for (const row of [-1, 1]) {
+          block(side * 3.02, 1.82, row * 1.11, 0.12, 1.48, 1.18, trim);
+          block(side * 3.09, 1.82, row * 1.11, 0.09, 1.26, 0.96, 0x352c2b);
+          for (let j = -2; j <= 2; j++)
+            block(
+              side * 3.15,
+              1.82,
+              row * 1.11 + j * 0.17,
+              0.07,
+              1.29,
+              0.054,
+              ivory,
+            );
+          block(side * 3.15, 2.61, row * 1.11, 0.48, 0.13, 1.48, ivory);
+          block(row * 1.22, 1.83, side * 2.81, 0.23, 2.64, 0.21, trim);
+        }
+        block(side * 0.63, 1.52, -2.83, 0.72, 1.61, 0.13, 0x723b27);
+        block(side * 0.63, 1.52, -2.91, 0.56, 1.44, 0.08, 0x392c27);
+        for (let j = -2; j <= 2; j++)
+          block(side * 0.63, 1.52 + j * 0.26, -2.98, 0.56, 0.06, 0.07, ivory);
+        block(side * 0.87, 1.43, 2.88, 0.22, 2.87, 0.26, ivory);
+        block(side * 0.33, 1.47, 2.92, 0.55, 2.61, 0.12, 0x773b22);
+        for (let j = 0; j < 3; j++)
+          block(
+            side * 0.33,
+            0.58 + j * 0.83,
+            2.995,
+            0.43,
+            0.63,
+            0.06,
+            0x4d2a20,
+          );
+        block(side * 0.12, 1.44, 3.07, 0.06, 0.37, 0.08, gilt);
+      }
+      block(0, 0.3, 2.89, 1.55, 0.6, 0.16, 0x4d2a20);
+      block(0, 2.87, 2.95, 2.18, 0.21, 0.51, trim);
+      for (let j = -10; j <= 10; j++) {
+        const h = 2.57 + 0.28 * (j / 10) ** 2;
+        ring(
+          x + j * 0.096 * size,
+          y + h * size,
+          z + 3.12 * size,
+          0.068 * size,
+          0.14 * size,
+          j % 3 ? 0xffb617 : 0xe44b15,
+          0.061 * size,
+          0,
+          6,
+        );
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const r = (2.54 - i * 0.33) * size;
+      ring(
+        x,
+        y + (3.68 + i * 0.78) * size,
+        z,
+        r,
+        0.82 * size,
+        paint,
+        r * 0.74,
+        0,
+        8,
+      );
+      ring(
+        x,
+        y + (3.68 + i * 0.78) * size,
+        z,
+        r * 1.02,
+        0.17,
+        0xc95c22,
+        r * 1.02,
+        0,
+        8,
+      );
+    }
+    ring(x, y + 8.3 * size, z, 0.7 * size, 1.46 * size, gilt, 0, GOLD, 10);
+    ring(x, y + 9 * size, z, 0.047, 3.1, slate);
+    put(
+      new T.ShapeGeometry(
+        new T.Shape([
+          new T.Vector2(0, 0),
+          new T.Vector2(3.31, 0.41),
+          new T.Vector2(0, 1.15),
+        ]),
+      ),
+      x,
+      y + 10.91 * size,
+      z,
+      0xff6217,
+    );
+  }
+  shrine(-4.4, 4, 1, 0xf6b957);
+  shrine(4, 6, 0.72, 0xf2d6ab);
+  summitPlanters.forEach(({ x, z }, k) => {
+    ring(x, 29.85, z, 1, 0.44, 0xaf5942, 1.12, STONE, 12);
+    ring(x, 30.28, z, 1.19, 0.12, limestone, 1.19, 0, 12);
+    ring(x, 30.39, z, 0.95, 0.03, 0x4d3521, 0.95, 0, 12);
+    if (fine)
+      orbit(5, (dx, dz, b, j) => {
+        put(
+          new T.IcosahedronGeometry(1, 1).scale(1.2, 0.98, 1.18),
+          x + 1.17 * dx,
+          32.35 + noise(k * 7 + j),
+          z + 1.17 * dz,
+          j % 2 ? 0x607939 : 0x52632d,
+        );
+      });
+    ring(x, 29.7, z, 0.22, 3.15, basalt, 0.15, 0, 6);
+    put(
+      new T.IcosahedronGeometry(1, 1).scale(2.1, 1.32, 2.14),
+      x,
+      32.54 + noise(k),
+      z,
+      k % 2 ? 0x52672b : 0x697b36,
+    );
+  });
+}
+
+const builders = { pagoda, planetarium, basilica, tower, hajiAli, gilbert };
 export function createMonuments(material) {
   const geometries = new Map();
   return (tile, fine) =>

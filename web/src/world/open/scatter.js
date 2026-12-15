@@ -28,6 +28,9 @@ const FURNITURE = {
   shelter: [3.6, 0.76, 2.65],
   kiosk: [2.15, 1.04, 2.42],
   cart: [2.04, 1, 2.65],
+  juice: [2.2, 1, 2.44],
+  papers: [1.99, 0.84, 2.47],
+  postbox: [0.62, 0.62, 1.55],
   bench: [1.95, 0.62, 0.88],
   bins: [1.14, 0.54, 1.08],
   cabinet: [1.34, 0.56, 1.48],
@@ -48,20 +51,18 @@ function furnitureAt(tile, streets, street, n, p, side, blocked) {
   const urban = cover === COVER.urban;
   const promenade = cover === COVER.beach || cover === COVER.park;
   const chance = hash(street.id, n, 20);
-  if (chance > (urban ? 0.72 : 0.42)) return null;
+  if (chance > (urban ? 0.87 : 0.49)) return null;
   const roll = hash(street.id, n, 21);
-  const kind =
-    roll < 0.13 && street.class !== 2
-      ? "shelter"
-      : roll < 0.28 && (urban || promenade) && street.class !== 2
-        ? "cart"
-        : roll < 0.46 && urban && street.class !== 2
-          ? "kiosk"
-          : roll < 0.64
-            ? "bench"
-            : roll < 0.81
-              ? "bins"
-              : "cabinet";
+  let kind;
+  if (street.class !== 2 && roll < 0.115) kind = "shelter";
+  else if (street.class !== 2 && (urban || promenade) && roll < 0.253)
+    kind = "cart";
+  else if (street.class !== 2 && urban && roll < 0.4) kind = "kiosk";
+  else if (street.class !== 2 && urban && roll < 0.493) kind = "papers";
+  else if (street.class !== 2 && (urban || promenade) && roll < 0.57)
+    kind = "juice";
+  else if (street.class !== 2 && urban && roll < 0.63) kind = "postbox";
+  else kind = roll < 0.767 ? "bench" : roll < 0.89 ? "bins" : "cabinet";
   const [w, d, h] = FURNITURE[kind],
     off = verge - 0.18 - d / 2;
   const x = p.x - sin * off,
