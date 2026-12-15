@@ -1,9 +1,14 @@
 // The baked street network: what road is under a point, how high it is, and
 // where each street leads. No three.js, so physics, traffic, the maps and the
 // tests share it.
-import { FOOTPATH, ROAD_HALF, TILE, tileKey } from "./geo.js";
+import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.js";
 
 export const KERB = 0.15; // footpath above the asphalt
+const raised =
+  /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway/i;
+export const localStreet = (s) => s.class < 2 && !raised.test(s.name);
+export const atCrossing = (street, s, margin) =>
+  street.crossings.some((c) => Math.abs(c - s) < margin);
 const CELL = 32;
 const key = (i, j) => (i + 4096) * 8192 + j + 4096;
 
@@ -26,6 +31,7 @@ export function createStreets(map) {
         z: new Float32Array(n),
         s: new Float32Array(n), // distance from the start
         segments: [],
+        crossings: [],
       };
     for (let k = 0; k < n; k++) {
       street.x[k] = r.p[k * 3];
@@ -176,8 +182,63 @@ export function createStreets(map) {
     return best;
   }
 
+  // Search back from each junction until both pavements are continuous.
+  // The road material, kerbside parking and taxi stops use the same positions.
+  function crossing(street, node, dir) {
+    if (at[node].length < 3) return;
+    for (let d = 13; d <= 27; d += 2) {
+      const s = dir > 0 ? d : street.length - d;
+      const p = along(street, s);
+      // Keep the full marking inside the playable map, including its edge buffer.
+      const edge = 40 + street.half + FOOTPATH;
+      if (
+        !isOpen(p.x, p.z) ||
+        p.x < BOUNDS.x0 + edge ||
+        p.x > BOUNDS.x1 - edge ||
+        p.z < BOUNDS.z0 + edge ||
+        p.z > BOUNDS.z1 - edge
+      )
+        continue;
+      const a = along(street, s - 3),
+        b = along(street, s + 3);
+      if (a.dx * b.dx + a.dz * b.dz < 0.985 || Math.abs(a.y - b.y) > 0.38)
+        continue;
+      if (
+        [a, p, b].some((q) =>
+          [-1, 0, 1].some((side) => {
+            const w = (street.half + 1.6) * side;
+            return paved(q.x - q.dz * w, q.z + q.dx * w, street, FOOTPATH + 1);
+          }),
+        )
+      )
+        continue;
+      street.crossings.push(s);
+      return;
+    }
+  }
+  for (const street of streets) {
+    if (!localStreet(street) || street.length < 72) continue;
+    crossing(street, street.a, 1);
+    crossing(street, street.b, -1);
+  }
+
+  function district(x, z) {
+    let id = -1,
+      best = Infinity;
+    for (let i = 0; i < map.places.length; i++) {
+      const p = map.places[i],
+        d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < best) {
+        best = d;
+        id = i;
+      }
+    }
+    return id;
+  }
+
   return {
     streets,
+    district,
     nodes: map.nodes,
     at: (node) => at[node],
     inTile: (k) => byTile.get(k) ?? [],

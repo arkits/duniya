@@ -13,7 +13,9 @@ const STRIPES = 1,
   VENTS = 5,
   CLOTH = 6,
   SIGN = 7,
-  PRINT = SIGN + 16;
+  PRINT = SIGN + 16,
+  DISTRICT = PRINT + 4,
+  POSTER = DISTRICT + 512;
 const STEEL = 0x464849,
   STONE = 0xb7aa94,
   CREAM = 0xe1d8bd;
@@ -24,7 +26,7 @@ const pick = (colours, t) => colours[Math.floor(t * colours.length)];
 // The integer part above the RGB range selects a finish. This keeps one
 // shared geometry per shape, including for panels that use the shop atlas.
 export const detailShader = {
-  pars: "uniform sampler2D streetPrint; varying vec3 vPaint, vAt, vFace; varying vec2 vPanel; varying float vFinish;",
+  pars: "uniform sampler2D streetPrint,districtMap; varying vec3 vPaint, vAt, vFace; varying vec2 vPanel; varying float vFinish;",
   vertex: `
     vFinish=floor(instanceColor.r*.5);
     vPaint=instanceColor-vec3(2.*vFinish,0.,0.);
@@ -56,6 +58,18 @@ export const detailShader = {
       float folds=sin(22.*vPanel.x+1.6*sin(vPanel.y*3.));
       paint*=.8+.2*folds;
       if(abs(vPanel.y-.12)<.04)paint=mix(paint,vec3(.79,.58,.3),.58);
+    }else if(finish>=${POSTER}.&&abs(vFace.z)>.5){
+      vec2 scale=vec2(512.,320.)/vec2(textureSize(districtMap,0));
+      vec2 pos=vec2(finish-${POSTER}.,0.)+.008+.984*vPanel;
+      paint=textureGrad(districtMap,pos*scale,dx*scale,dy*scale).rgb;
+    }else if(finish>=${DISTRICT}.&&abs(vFace.z)>.5){
+      float id=finish-${DISTRICT}.;
+      vec2 grid=vec2(textureSize(districtMap,0))/vec2(256.,80.);
+      vec2 cell=vec2(mod(id,grid.x),grid.y-1.-floor(id/grid.x));
+      vec2 edge=min(vPanel,1.-vPanel)*vec2(3.2,1.);
+      float frame=1.-smoothstep(.018,.03,abs(min(edge.x,edge.y)-.05));
+      float letters=textureGrad(districtMap,(cell+vPanel)/grid,dx/grid,dy/grid).r;
+      paint=mix(paint,vec3(.95,.96,.88),max(frame,sqrt(letters)));
     }else if(finish>=${PRINT}.&&vFace.z>.5){
       float id=finish-${PRINT}.;
       vec2 cell=vec2(mod(id,2.),1.-floor(id*.5));
@@ -204,6 +218,32 @@ function handcart({ variant: t, x, z }, box, drum, fruit, wheel, cloth) {
   }
 }
 
+// Blue enamel plates project over the pavement. Both faces are legible
+// from the road, with the support and clamps behind the painted border.
+function districtPlate(p, box, drum) {
+  const spin = Math.PI / 2;
+  for (const y of [2.99, 3.64]) {
+    drum(0, y, 0, 0.23, 0.094, 0.23, STEEL);
+    box(0, y, -1.17, 0.09, 0.085, 2.37, STEEL);
+  }
+  box(0, 3.315, -1.28, 2.44, 0.8, 0.14, STEEL, 0, 0, 0, spin);
+  box(
+    0,
+    3.315,
+    -1.28,
+    2.4,
+    0.75,
+    0.16,
+    0x154a7d,
+    DISTRICT + p.district,
+    0,
+    0,
+    spin,
+  );
+  for (let j = 0; j < 4; j++)
+    drum(0, 0.64 + j * 0.19, 0, 0.21, 0.19, 0.21, j % 2 ? 0x282827 : 0xe3a62a);
+}
+
 function streetProp(p, box, drum, fruit, wheel) {
   const { kind, w, variant: t } = p;
   const colour = pick(CANVAS, t);
@@ -220,7 +260,23 @@ function streetProp(p, box, drum, fruit, wheel) {
     if (shelter) {
       box(0, 2.56, 0.31, w + 0.15, 0.14, 1.62, 0xb4261a);
       box(0, 2.46, 1.08, w + 0.15, 0.09, 0.07, CREAM);
-      box(0, 1.45, -0.31, w - 0.2, 0.06, 0.06, STEEL);
+      box(0, 0.86, -0.31, w - 0.2, 0.06, 0.06, STEEL);
+      // A projecting nameboard and a framed travel poster beside the timetable.
+      box(0, 2.59, 1.14, 2.08, 0.68, 0.1, STEEL);
+      box(0, 2.59, 1.2, 2.04, 0.64, 0.055, 0xb2231d, DISTRICT + p.district);
+      box(
+        0.39,
+        1.58,
+        -0.32,
+        2.39,
+        1.43,
+        0.075,
+        STEEL,
+        POSTER + Math.floor(4 * t),
+      );
+      box(0.39, 2.29, -0.32, 2.42, 0.06, 0.12, STEEL);
+      for (const u of [-0.8, 1.58])
+        box(u, 1.57, -0.32, 0.064, 1.52, 0.12, STEEL);
       box(-1.24, 1.59, -0.26, 0.72, 1.14, 0.09, CREAM, SIGN + 15);
     }
   } else if (kind === "kiosk") {
@@ -585,7 +641,9 @@ export function createDetails(material, range, groundCover, plantRange) {
       wheel = batch(tyre),
       cloth = batch(panel, fabric);
     for (host of hosts) {
-      if (host.kind === "cart") handcart(host, box, drum, fruit, wheel, cloth);
+      if (host.kind === "plate") districtPlate(host, box, drum);
+      else if (host.kind === "cart")
+        handcart(host, box, drum, fruit, wheel, cloth);
       else if (host.kind) streetProp(host, box, drum, fruit, wheel);
       else building(host, box, drum, roof);
     }
@@ -630,6 +688,14 @@ export function createDetails(material, range, groundCover, plantRange) {
       };
       tile.buildings.forEach(insert);
       tile.furniture.forEach(insert);
+      for (const p of tile.posts)
+        if (p.district >= 0)
+          insert({
+            ...p,
+            kind: "plate",
+            sin: Math.sin(p.yaw),
+            cos: Math.cos(p.yaw),
+          });
       blocks.set(group, cells);
     },
     remove(group) {

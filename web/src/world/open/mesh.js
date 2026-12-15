@@ -173,14 +173,16 @@ function materials({
   sprays,
   frond,
   floor,
-  frontages,
   print,
+  districts,
+  frontages,
 }) {
   const maps = {
     asphaltMap: { value: asphalt },
     floorMap: { value: floor },
-    facadeMap: { value: facade },
     streetPrint: { value: print },
+    districtMap: { value: districts },
+    facadeMap: { value: facade },
     towerMap: { value: tower },
     fronts: { value: frontages },
   };
@@ -280,9 +282,11 @@ function materials({
     new T.MeshStandardMaterial({ roughness: 0.9 }),
     "road",
     {
-      pars: "attribute vec4 lane;varying vec4 vLane;varying vec3 vAt;",
-      vertex: "vLane=lane;" + world,
-      head: `uniform sampler2D asphaltMap;varying vec4 vLane;varying vec3 vAt;${NOISE}
+      pars: "attribute vec4 lane;attribute vec2 crossings;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;",
+      vertex:
+        "vLane=lane;vCross=vec2(lane.y-crossings.x,crossings.y-lane.y);" +
+        world,
+      head: `uniform sampler2D asphaltMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
         // A painted line centred on x = 0, w wide, filtered to the pixel.
         float oLine(float x,float w){float a=fwidth(x)+.012;
           return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}`,
@@ -301,6 +305,17 @@ function materials({
         for(float k=1.;k<3.;k++)if(k<lanes)paint=max(paint,oLine(a-k*width-.35,.12)*dash);
         float middle=half_>7.?oLine(a-.2,.13):oLine(a,.14)*smoothstep(0.,.25,abs(fract(s/6.)-.5)-.2);
         float keep=(1.-clamp(vLane.w*1.6,0.,1.))*(.45+.5*smoothstep(.2,.6,worn+fine*.6));
+        // Local metres from the nearer zebra. The sign of the lane flips
+        // between the two ends of the street (left-hand traffic).
+        bool start=abs(vCross.x)<abs(vCross.y);
+        float approach=start?vCross.x:vCross.y;
+        float incoming=(start?1.:-1.)*vLane.x;
+        float zone=1.-smoothstep(2.5,2.8,abs(approach));
+        float stripe=oLine(fract(a)-.5,.52);
+        float zebra=stripe*oLine(approach,3.)*step(a,half_-.32);
+        float stopBar=oLine(approach-2.5,.32)*step(.35,incoming)*step(a,half_-.4);
+        paint=max(paint*(1.-zone),max(zebra,stopBar));
+        middle*=1.-zone;
         base=mix(base,vec3(.68,.65,.57),paint*keep);
         base=mix(base,vec3(.74,.47,.1),middle*keep);
         base=mix(base,vec3(.2,.17,.13),.5*(1.-smoothstep(.1,1.3,half_-a))*step(a,half_));
@@ -309,6 +324,14 @@ function materials({
         float grate=oLine(a-half_+.32,.46)*(1.-smoothstep(.44,.49,drain));
         float slot=oLine(mod(s,.095)-.0475,.052);
         base=mix(base,vec3(.105,.10,.087)*(1.-.86*slot),grate*keep);
+        // Cast-iron inspection covers with a recessed rim and a hatched lid.
+        vec2 lid=vec2(a-half_+1.9,mod(s+step(0.,vLane.x)*21.,43.)-21.5);
+        float r=length(lid);
+        if(r<.52 && abs(approach)>3. && vLane.w<.1){
+          float hatch=step(.32,fract((lid.x+lid.y)*12.))*step(.32,fract((lid.x-lid.y)*12.));
+          float cap=mix(.047,.092,hatch*step(r,.32))+.07*step(.37,r);
+          base=mix(base,vec3(cap)*vec3(1.06,.94,.85),(1.-smoothstep(.4,.44,r))*(1.-smoothstep(.05,.24,fp)));
+        }
         // Painted kerb, then paving slabs.
         float stone=mix(step(.5,fract(s*.5)),.5,smoothstep(.4,1.4,fp));
         vec3 kerb=mix(vec3(.045),vec3(.63,.4,.08),stone)*(.7+.5*fine+.3*worn);
@@ -319,6 +342,11 @@ function materials({
         float brick=oHash(floor(block));
         vec3 paving=mix(vec3(.32,.285,.24),vec3(.32,.15,.095),step(7.,half_)*step(.3,brick));
         paving*=(.6+.28*worn+1.4*fine)*(.72+.44*brick)*(1.-.55*joint);
+        // Amber tactile slabs mark both landings. Filter the raised dots at distance.
+        float landing=oLine(approach,3.)*oLine(a-half_-1.,.9);
+        vec2 studs=fract(vec2(a,s)/.09)-.5;
+        float bump=(1.-smoothstep(.16,.29,length(studs)))*(1.-smoothstep(.025,.10,fp));
+        paving=mix(paving,vec3(.69,.355,.045)*(.7+fine+.37*bump-.24*joint),landing);
         base=a>half_+.3?paving:a>half_+.004?kerb:base;
         diffuseColor.rgb=base;`,
     },
@@ -811,6 +839,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
   /** Streets of a tile: the surface, then bridge sides and piers. */
   function roads(tile, key, fine) {
     const skin = soup(4),
+      crossings = [],
       stone = soup();
     const quad = (a, b, c, d, nx, ny, nz) => {
       const [p, q, r, s] = [a, b, c, d].map((v) =>
@@ -820,7 +849,22 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
       stone.tri(p, r, s);
     };
     const rows = fine ? 3 : 1;
+    let previous, start, end;
     for (const { street, k } of streets.inTile(key)) {
+      // Both crossing distances must interpolate linearly across segments.
+      // Suppress markings where the terrain drops away below a road deck.
+      if (previous !== street) {
+        previous = street;
+        start = -100;
+        end = street.length + 100;
+        for (const s of street.crossings) {
+          const p = streets.along(street, s);
+          if (p.y - groundAt(tile, p.x, p.z) > 1.5) continue;
+          if (s < street.length / 2) start = s;
+          else end = s;
+        }
+      }
+      const first = skin.size;
       const n0 = across(street, k),
         n1 = across(street, k + 1),
         { half } = street,
@@ -884,6 +928,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         before = row;
         if (r === 0 || r === rows) ends.push([x, y, z, nx, nz]);
       }
+      for (let v = first; v < skin.size; v++) crossings.push(start, end);
       const [a, b] = ends;
       const gap = (e) => e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
       if (Math.max(gap(a), gap(b)) < 1.6) continue;
@@ -1006,6 +1051,11 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
     ]) {
       const g = s.geometry();
       if (!g) continue;
+      if (s === skin) {
+        // Junction centre discs have no markings.
+        while (crossings.length < skin.size * 2) crossings.push(-100, 100);
+        g.setAttribute("crossings", new T.Float32BufferAttribute(crossings, 2));
+      }
       const mesh = new T.Mesh(g, m);
       mesh.receiveShadow = true;
       mesh.castShadow = fine && m === mats.concrete;

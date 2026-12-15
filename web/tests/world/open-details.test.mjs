@@ -71,6 +71,86 @@ test("street furniture faces traffic and leaves a continuous walking lane", () =
   );
 });
 
+test("crossings join two clear kerbs, with no parked cars or taxi pickups on the markings", () => {
+  const { stops } = createFareMap({
+    streets,
+    places: map.places,
+    covers: isOpen,
+  });
+  const parked = parkingBays(streets, stops);
+  let count = 0;
+  for (const street of streets.streets) {
+    for (const c of street.crossings) {
+      count++;
+      const at = streets.along(street, c);
+      const clear = (q) => {
+        const x = q.x - at.x,
+          z = q.z - at.z;
+        return (
+          Math.abs(x * at.dx + z * at.dz) > 5 ||
+          Math.abs(z * at.dx - x * at.dz) > street.half + 1
+        );
+      };
+      assert.ok(parked.every(clear), street.name);
+      assert.ok(stops.every(clear), street.name);
+      for (const s of [c - 1.5, c, c + 1.5]) {
+        const p = streets.along(street, s);
+        for (const off of [-street.half - 1, 0, street.half + 1]) {
+          const x = p.x - p.dz * off,
+            z = p.z + p.dx * off,
+            on = streets.surfaceAt(x, z);
+          assert.ok(
+            isOpen(x, z) && on?.street === street && on.kerb === (off !== 0),
+            street.name,
+          );
+        }
+      }
+    }
+  }
+  assert.ok(count > 650);
+});
+
+test("lamppost signs and bus stops use the nearest neighbourhood in the map", () => {
+  const areas = new Set(),
+    posters = new Set();
+  let plates = 0;
+  function check(p) {
+    assert.ok(map.places[p.district]);
+    const d = (q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
+    assert.equal(d(map.places[p.district]), Math.min(...map.places.map(d)));
+    areas.add(p.district);
+  }
+  for (const key of map.tiles) {
+    const { posts, furniture } = scatter(readTile(key), streets, key, free);
+    for (const p of posts)
+      if (p.district >= 0) {
+        check(p);
+        plates++;
+      }
+    for (const p of furniture)
+      if (p.kind === "shelter") {
+        check(p);
+        posters.add(Math.floor(p.variant * 4));
+      }
+    for (const p of [...posts, ...furniture]) {
+      const on = streets.surfaceAt(p.x, p.z);
+      if (!on) continue;
+      for (const s of on.street.crossings) {
+        const q = streets.along(on.street, s);
+        const x = p.x - q.x,
+          z = p.z - q.z;
+        if (Math.abs(x * q.dz - z * q.dx) < on.street.half + 1.6)
+          assert.ok(
+            Math.abs(x * q.dx + z * q.dz) >= 1.5 + (p.w ?? 0.2) / 2,
+            key,
+          );
+      }
+    }
+  }
+  assert.ok(areas.size > 100 && plates > 1000);
+  assert.equal(posters.size, 4);
+});
+
 test("fine blocks build once on approach, hide at distance and retire with the tile", () => {
   const key = "0_-9",
     tile = readTile(key);
@@ -82,11 +162,20 @@ test("fine blocks build once on approach, hide at distance and retire with the t
   });
   const details = (group) =>
     group.children.filter((m) => m.material === kit.materials.detail);
+  function checkRoad(group) {
+    const road = group.children.find((m) => m.material === kit.materials.road);
+    const { crossings, position } = road.geometry.attributes;
+    assert.equal(crossings.count, position.count);
+    assert.ok(crossings.array.every(Number.isFinite));
+    assert.ok(crossings.array.some((s, i) => i % 2 === 0 && s > 0));
+  }
   const coarse = kit.build(tile, 1, key);
+  checkRoad(coarse);
   kit.focus(tile.ox, tile.oz);
   assert.equal(details(coarse).length, 0);
   kit.retire(coarse);
   const group = kit.build(tile, 2, key);
+  checkRoad(group);
   assert.equal(details(group).length, 0);
   const { x, z } = tile.buildings[0];
   kit.focus(x, z);

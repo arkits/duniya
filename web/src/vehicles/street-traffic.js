@@ -10,7 +10,7 @@
 //
 // Vehicles keep left. Each one steers toward a point a little way ahead on
 // its lane, which rounds the corners where one street leads into the next.
-import { parkingStreet } from "./street-parking.js";
+import { localStreet } from "../world/open/streets.js";
 import { extraLength } from "./fleet.js";
 import { repair } from "./damage.js";
 
@@ -23,7 +23,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Lane offset from the centre line, positive to the right of travel. */
 export function laneOffset(street, fast) {
-  if (parkingStreet(street))
+  if (localStreet(street))
     return -(fast && street.half > 7 ? 1.85 : street.half - 3.65);
   return -(fast && street.half > 7 ? street.half * 0.3 : street.half * 0.68);
 }
@@ -226,7 +226,7 @@ export function createStreetTraffic(
         Math.abs(o.position.z - root.position.z) < 50,
     );
     const off =
-        (giveWay && !parkingStreet(onto)
+        (giveWay && !localStreet(onto)
           ? -onto.half * 0.8
           : laneOffset(onto, !giveWay && car.fast)) * way,
       tx = p.x - p.dz * off,

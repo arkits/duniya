@@ -3,13 +3,11 @@
 import { distanceOut, FOOTPATH, isOpen } from "../world/open/geo.js";
 import { inGrounds } from "../world/open/landmarks.js";
 import { hash } from "../world/open/scatter.js";
+import { localStreet, atCrossing } from "../world/open/streets.js";
 import { groundAt } from "../world/open/tile.js";
 import { repair } from "./damage.js";
 
-const raised =
-  /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway/i;
 const span = 128;
-export const parkingStreet = (s) => s.class < 2 && !raised.test(s.name);
 const distance = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
 // Lay out both kerbs once, leaving the intersections, hailed taxi stops
@@ -22,9 +20,10 @@ export function parkingBays(streets, stops) {
   }
   const bays = [];
   for (const street of streets.streets) {
-    if (!parkingStreet(street)) continue;
+    if (!localStreet(street)) continue;
     const keep = reserved.get(street) ?? [];
     for (let k = 0, s = 18; s < street.length - 16; k++, s += 9) {
+      if (atCrossing(street, s, 6)) continue;
       for (const side of [-1, 1]) {
         if (hash(street.id, k, side * 9137) > 0.45) continue;
         const p = streets.along(street, s);

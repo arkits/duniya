@@ -75,6 +75,7 @@ export async function createOpenWorld(
     groundcover,
     floor,
     print,
+    districts,
     frontages,
     chart,
   ] = await Promise.all([
@@ -88,6 +89,7 @@ export async function createOpenWorld(
     texture("/groundcover.webp"),
     texture("/forest-floor.webp"),
     texture("/street-print.webp"),
+    texture("/districts.webp"),
     texture("/shops/frontages.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
@@ -102,6 +104,7 @@ export async function createOpenWorld(
       groundcover,
       floor,
       print,
+      districts,
       frontages,
     },
     streets,

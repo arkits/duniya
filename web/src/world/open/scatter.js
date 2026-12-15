@@ -4,7 +4,7 @@
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
 import { gardenTrees, inGrounds } from "./landmarks.js";
-import { KERB } from "./streets.js";
+import { KERB, atCrossing, localStreet } from "./streets.js";
 
 export const LAMPS = 36; // metres between street lamps, on alternate sides
 
@@ -155,24 +155,37 @@ export function scatter(tile, streets, key, blocked) {
     const from = street.s[k],
       to = street.s[k + 1];
     for (let n = Math.ceil(from / (LAMPS / 2)); n * (LAMPS / 2) < to; n++) {
-      streets.along(street, n * (LAMPS / 2), p);
+      const s = (n * LAMPS) / 2;
+      // Leave both landings open, including the tactile strip.
+      if (atCrossing(street, s, 3.5)) continue;
+      streets.along(street, s, p);
       const side = (n >> 1) % 2 ? 1 : -1,
         lamp = n % 2 === 0,
         off = (street.half + (lamp ? 0.6 : 1.9)) * side,
         x = p.x - p.dz * off,
         z = p.z + p.dx * off;
       const prop = furnitureAt(tile, streets, street, n, p, -side, blocked);
-      if (prop && !inGrounds(prop.x, prop.z, prop.w / 2)) furniture.push(prop);
+      if (prop && !inGrounds(prop.x, prop.z, prop.w / 2)) {
+        if (prop.kind === "shelter")
+          prop.district = streets.district(prop.x, prop.z);
+        furniture.push(prop);
+      }
       if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
       const bridge = p.y - groundAt(tile, x, z) > 1.5;
-      if (lamp)
+      if (lamp) {
+        // Hang a plate on the first lamp past a junction, then every 144 m.
+        const sign =
+          !bridge &&
+          localStreet(street) &&
+          (n % 8 === 2 || atCrossing(street, s, 29));
         posts.push({
+          district: sign ? streets.district(x, z) : -1,
           x,
           y: p.y + 0.14,
           z,
           yaw: Math.atan2(p.dz * side, -p.dx * side),
         });
-      else if (!bridge && hash(street.id, n) < 0.55 && street.half < 11)
+      } else if (!bridge && hash(street.id, n) < 0.55 && street.half < 11)
         trees.push({
           x,
           y: p.y + 0.14,

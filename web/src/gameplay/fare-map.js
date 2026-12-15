@@ -6,6 +6,7 @@
 //   city.from(point)(stop)     metres by road
 //   city.route(a, b)           { pts: [[x, z]], len }
 import { createStreetGraph } from "../world/open/street-graph.js";
+import { atCrossing } from "../world/open/streets.js";
 import { GATES } from "./pursuit-route.js";
 
 const SPACING = 85; // m between stops along one side of a street
@@ -40,6 +41,7 @@ export function createFareMap({
           w = (street.half - KERB) * side,
           x = p.x - p.dz * w,
           z = p.z + p.dx * w;
+        if (atCrossing(street, s, 6)) continue;
         if (!covers(x, z) || !dry(x, z)) continue;
         // Clear of side streets for a car's length either way.
         if (
