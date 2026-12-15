@@ -53,9 +53,7 @@ new T.TextureLoader().load("/concrete.jpg", (t) => {
 
 const loader = new GLTFLoader();
 const [mira, xbot] = await Promise.all(
-  ["/mira.glb", "/Xbot.glb"].map((u) =>
-    loader.loadAsync(u + "?v=" + Date.now()),
-  ),
+  ["/mira.glb", "/Xbot.glb"].map((u) => loader.loadAsync(u)),
 );
 const body = mira.scene;
 const clips = Object.fromEntries(

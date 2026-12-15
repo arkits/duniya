@@ -366,9 +366,9 @@ const GARMENT_COLOR =
 export async function loadCrowd(id) {
   const path = "/crowd/" + id;
   const [buffer, map, policeAtlas, twill, faceAtlas] = await Promise.all([
-    fetch(
-      path + ".bin" + (typeof window === "undefined" ? "" : "?v=25-picnic"),
-    ).then((r) => r.arrayBuffer()),
+    fetch(T.DefaultLoadingManager.resolveURL(path + ".bin")).then((r) =>
+      r.arrayBuffer(),
+    ),
     new T.TextureLoader().loadAsync(path + ".jpg"),
     id === "a46bc9"
       ? new T.TextureLoader().loadAsync("/crowd/police.webp")

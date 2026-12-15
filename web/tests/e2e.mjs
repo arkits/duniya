@@ -10,6 +10,8 @@ const browser = await chromium.launch({
 try {
   const p = await browser.newPage({ viewport: { width: 1200, height: 720 } });
   const errors = [];
+  const requests = [];
+  p.on("request", (r) => requests.push(new URL(r.url())));
   p.on("pageerror", (e) => errors.push(e.message));
   p.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
@@ -23,7 +25,9 @@ try {
     /^\d+ FPS$/.test(document.querySelector("#fps").textContent),
   );
   const icon = await p.locator('link[rel="icon"]').getAttribute("href");
-  assert.equal(icon, "/favicon.svg");
+  const built = await p.locator('script[src^="/assets/"]').count();
+  if (built) assert.match(icon, /^\/favicon\.svg\?v=[a-f0-9]{16}$/);
+  else assert.equal(icon, "/favicon.svg");
   assert.ok((await p.request.get(new URL(icon, p.url()).href)).ok());
   await snap("start");
   await p.keyboard.press("Space");
@@ -107,6 +111,17 @@ try {
     );
     await travel("1", "Fort District");
     await p.waitForSelector("#enter:not(:empty)");
+  }
+  if (built) {
+    const origin = new URL(p.url()).origin;
+    const assets = requests.filter(
+      (u) =>
+        u.origin === origin &&
+        /\.(glb|bin|png|jpe?g|webp|svg)$/.test(u.pathname),
+    );
+    assert.ok(assets.some((u) => u.pathname === "/models/omni.glb"));
+    for (const url of assets)
+      assert.match(url.search, /^\?v=[a-f0-9]{16}$/, url.href);
   }
   assert.deepEqual(errors, []);
   console.log("Passed game smoke test");

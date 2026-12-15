@@ -117,6 +117,11 @@ import {
   posts,
   propHeight,
 } from "./world/world.js";
+
+// Includes dynamically selected models, textures and late-loaded arenas.
+const assets = __PUBLIC_ASSETS__;
+T.DefaultLoadingManager.setURLModifier((url) => assets[url] ?? url);
+
 const $ = (id) => document.getElementById(id),
   V = T.Vector3,
   pi = Math.PI;
@@ -184,14 +189,7 @@ const [
     "tempo",
     "models/fleet",
   ]
-    .map((n) =>
-      track(
-        loader.loadAsync(
-          `/${n}.glb` +
-            (n === "kabir" ? "?v=10" : n === "motorbike" ? "?v=2" : ""),
-        ),
-      ),
-    )
+    .map((n) => track(loader.loadAsync(`/${n}.glb`)))
     .concat(
       track(world(scene, architecture(), { staticBikes: false })),
       track(loadFaces()),
@@ -397,7 +395,7 @@ let alternate;
 async function changePlayer() {
   if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
-    const model = await loader.loadAsync("/mira.glb?v=5");
+    const model = await loader.loadAsync("/mira.glb");
     keepFullSize(model.scene);
     alternate = human(0, 0, model);
     alternate.root.visible = false;
