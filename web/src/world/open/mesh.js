@@ -6,6 +6,7 @@ import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
 import { coverAt, groundAt, heightAt } from "./tile.js";
 import { windDepth, windMaterial } from "../../render/breeze.js";
 import { createGroundCover } from "./groundcover.js";
+import { hideBehind } from "../../render/occlusion.js";
 import { createDetails, detailShader } from "./details.js";
 import { createMonuments, monumentShader } from "./monuments.js";
 import { createFlock } from "./flamingos.js";
@@ -1045,7 +1046,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         ]);
       }
     }
-    return instances(
+    const mesh = instances(
       block,
       mats.city,
       list.length,
@@ -1066,6 +1067,8 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
       },
       fine,
     );
+    if (mesh) hideBehind(mesh);
+    return mesh;
   }
 
   function leafy(mesh, k, t) {

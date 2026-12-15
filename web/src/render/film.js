@@ -60,16 +60,18 @@ export function createFilm(renderer, scene, camera, options = {}) {
   const shadows = sun
     ? createSunShadows(sun, camera, { quality: options.shadows ?? quality })
     : null;
-  const culling = createCulling(camera, shadows);
   // The wet road (monsoon.js), drawn ahead of the main pass.
   const { mirror = null } = options;
 
-  // ?off=ao,bloom,fit disables stages (for profiling).
+  // ?off=ao,bloom,fit,occlusion disables stages (for profiling).
   const off = new Set(
     (
       /[?&]off=([\w,]+)/.exec(globalThis.location?.search ?? "")?.[1] ?? ""
     ).split(","),
   );
+  const culling = createCulling(camera, shadows, {
+    occlusion: !off.has("occlusion"),
+  });
   const u = composite.uniforms;
   let aoOn = true,
     bloomOn = true;

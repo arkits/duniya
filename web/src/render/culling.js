@@ -6,17 +6,21 @@
 // what no puddle can show. While a pass is open (see createCulling) meshes are
 // also dropped when
 //   - they would cover less than about a pixel (or a shadow texel),
-//   - in the mirror, they sit below the rays any puddle in range reflects.
+//   - in the mirror, they sit below the rays any puddle in range reflects,
+//   - a building hides them (see occlusion.js). Shadow passes ignore this: the
+//     shadow of something hidden may well be in view.
 //
 // Vehicles and people register their root with cullGroup(). A group no pass
 // can see is hidden for the length of the frame and keeps its old matrices,
 // so hundreds of parked bikes cost one sphere test each.
 import * as T from "three";
+import { createOcclusion, hideBehind } from "./occlusion.js";
 import { drawReduced, reduceIndex } from "./reduced.js";
 
 const shadowViews = new WeakMap(); // a shadow camera's frustum -> its view
 const groups = new Set();
 let open = null; // the view of the colour pass being drawn
+let last = null; // the latest main view
 
 const sphere = new T.Sphere(),
   matrix = new T.Matrix4(),
@@ -101,6 +105,19 @@ function worldBox(mesh) {
 // this many pixels of radius that is about half a pixel.
 const COARSE_PIXELS = 16;
 
+/**
+ * Whether buildings hid all of `sphere` in the last frame, for owners that
+ * choose what to draw before the next one is set up. Leave room in the sphere
+ * for a frame of movement. After a cut the last frame says nothing.
+ */
+export function wasHidden(sphere, eye) {
+  return (
+    !!last?.behind &&
+    last.eye.distanceTo(eye) < 1.5 &&
+    last.behind.hidesSphere(sphere, true)
+  );
+}
+
 /** Whether `mesh` is worth drawing in `view`. */
 export function worthDrawing(mesh, view, frustum) {
   const data = mesh.userData;
@@ -152,7 +169,9 @@ export function worthDrawing(mesh, view, frustum) {
     return false;
   const pixels = near > 0 ? (detail / near) * view.scale : Infinity;
   data.tiny = pixels < COARSE_PIXELS;
-  return pixels >= view.smallest * (glows(mesh.material) ? 0.35 : 1);
+  if (pixels < view.smallest * (glows(mesh.material) ? 0.35 : 1)) return false;
+  if (!view.behind) return true;
+  return !(box ? view.behind.hidesBox(box) : view.behind.hidesSphere(sphere));
 }
 
 const plain = T.Mesh.prototype.intersectsFrustum;
@@ -225,15 +244,23 @@ const heightOf = (camera, pixels) =>
  * @param {T.PerspectiveCamera} camera
  * @param {{ maps: { light: T.Light, texel: number }[],
  *   casts: (point: T.Vector3, radius: number) => boolean } | null} shadows
+ * @param {{ occlusion?: boolean }} [options]
  */
-export function createCulling(camera, shadows) {
-  const main = { eye: new T.Vector3(), scale: 1, smallest: 1 };
+export function createCulling(camera, shadows, { occlusion = true } = {}) {
+  const behind = () => (occlusion ? createOcclusion() : null);
+  const main = {
+    eye: new T.Vector3(),
+    scale: 1,
+    smallest: 1,
+    behind: behind(),
+  };
   const mirror = {
     eye: new T.Vector3(),
     scale: 1,
     smallest: 2.5,
     mirror: 0,
     slope: 0,
+    behind: behind(),
   };
   /** Call again whenever the shadow maps have been set up anew. */
   function readShadows() {
@@ -267,7 +294,9 @@ export function createCulling(camera, shadows) {
         return false;
       sphere.center.y = 2 * flip - sphere.center.y;
     }
-    return frustum.intersectsSphere(sphere);
+    if (!frustum.intersectsSphere(sphere)) return false;
+    sphere.center.y = p.y + height;
+    return !(flip === undefined ? main : mirror).behind?.hidesSphere(sphere);
   }
 
   /** Decide which groups this frame needs. Call once the lights are placed. */
@@ -283,6 +312,8 @@ export function createCulling(camera, shadows) {
     );
     main.eye.setFromMatrixPosition(camera.matrixWorld);
     main.scale = heightOf(camera, pixels);
+    main.behind?.begin(projection, main.eye, null, camera.near);
+    last = main;
     for (const g of groups) {
       const { root } = g;
       if (!root.parent) {
@@ -305,6 +336,7 @@ export function createCulling(camera, shadows) {
     mirror.mirror = level;
     mirror.slope = mirrorSlope(main.eye.y - level, reach);
     mirror.scale = heightOf(camera, pixels);
+    mirror.behind?.begin(projection, mirror.eye, level, camera.near);
     for (const g of groups) {
       g.mirrored = g.shown && seen(g, level);
       if (g.mirrored) g.asleep = false;
@@ -347,6 +379,7 @@ export function splitBatches(roots, { triangles = 9000, spread = 45 } = {}) {
       }
       if (!unchanging(mesh)) continue;
       still(mesh);
+      hideBehind(mesh);
       if (mesh.userData.prop || mesh.userData.whole || mesh.children.length)
         continue;
       const { geometry } = mesh;

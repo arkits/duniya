@@ -3,7 +3,7 @@ import { fruitCarts } from "../world/market.js";
 import { shoeContacts } from "./contacts.js";
 import { seatBus, busQueue } from "./bus-passengers.js";
 import { WIND, windTime } from "../render/breeze.js";
-import { reduceDetail } from "../render/culling.js";
+import { reduceDetail, wasHidden } from "../render/culling.js";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { ridingHelmet } from "../player/helmet.js";
 import { shadeFabric } from "../player/fabric.js";
@@ -1961,6 +1961,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const frustum = new T.Frustum();
   const projectionView = new T.Matrix4();
   const bounds = new T.Sphere(new T.Vector3(), 4);
+  const sight = new T.Vector3();
   // Only residents actively changing build need a per-frame update. A new
   // target mid-transition starts from the current shape, even off camera.
   const changing = new Map();
@@ -2018,6 +2019,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     // behind the camera. Leave room for shadows and nearby reflections.
     if (view) {
       view.updateMatrixWorld();
+      sight.setFromMatrixPosition(view.matrixWorld);
       frustum.setFromProjectionMatrix(
         projectionView.multiplyMatrices(
           view.projectionMatrix,
@@ -2041,6 +2043,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       if (view && d > 12 ** 2) {
         bounds.center.set(x, a.y + 1, z);
         if (!frustum.intersectsSphere(bounds)) continue;
+        if (wasHidden(bounds, sight)) continue;
       }
       const lens = (camera.x - x) ** 2 + (camera.z - z) ** 2;
       a.look3.b[3] = Math.max(
