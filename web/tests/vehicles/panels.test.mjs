@@ -10,6 +10,16 @@ import {
 } from "three";
 import { damageVehicle, repair } from "../../src/vehicles/damage.js";
 import { _state, stepPanels } from "../../src/vehicles/panels.js";
+import { createPhysics } from "../../src/physics/solver.js";
+import { createSpace } from "../../src/physics/space.js";
+
+const DT = 1 / 60;
+const settle = (d, space, frames = 400) => {
+  for (let i = 0; i < frames && !d.body?.isSleeping(); i++) {
+    stepPanels(DT, space);
+    space.step(DT);
+  }
+};
 
 function sedan() {
   const scene = new Scene(),
@@ -47,8 +57,8 @@ test("a medium nose hit leaves the front bumper hanging; a big one tears it off"
   const fallen = _state.debris.at(-1);
   assert.equal(fallen.group.parent, scene, "now loose in the world");
   // Falls to the road and stops.
-  for (let i = 0; i < 400; i++) stepPanels(1 / 60);
-  assert.ok(fallen.rest, "came to rest");
+  settle(fallen, createSpace());
+  assert.ok(fallen.body.isSleeping(), "came to rest");
   const bounds = new Box3().setFromObject(fallen.group);
   assert.ok(Math.abs(bounds.min.y) < 0.05, "on the road: " + bounds.min.y);
   repair(car);
@@ -71,55 +81,49 @@ test("a side hit opens the door on that side only", () => {
 });
 
 // Tear a front bumper off and let it settle; returns the debris record.
-function fallenBumper() {
+function fallenBumper(space) {
   const { scene, car } = sedan();
   damageVehicle(car, 10, 0, 1);
   damageVehicle(car, 15, 0, 1);
   const d = _state.debris.at(-1);
-  for (let i = 0; i < 400 && !d.rest; i++) stepPanels(1 / 60);
+  settle(d, space);
   return { scene, car, d };
 }
 
-test("a fallen part bounces off a wall instead of passing through it", () => {
-  const { d } = fallenBumper();
-  const wallX = new Box3().setFromObject(d.group).max.x + 0.6;
-  const world = {
-    clear: (x, z, r) => x + r < wallX,
-    vehicles: () => [],
-  };
-  d.rest = false;
-  d.vx = 6;
-  d.vz = 0;
-  d.vy = 2;
-  d.wx = d.wy = d.wz = 0;
+test("a fallen part stops at a wall instead of passing through it", () => {
+  const wallX = 2.5;
+  const space = createSpace({ clear: (x, z, r) => x + r < wallX });
+  const { d } = fallenBumper(space);
+  d.body.setLinvel({ x: 8, y: 2, z: 0 }, true);
   const box = new Box3();
-  let back = 0;
   for (let i = 0; i < 120; i++) {
-    stepPanels(1 / 60, world);
-    back = Math.min(back, d.vx);
+    space.step(DT);
+    stepPanels(DT, space);
     box.setFromObject(d.group);
-    assert.ok(box.max.x < wallX + 0.25, "through the wall: " + box.max.x);
+    assert.ok(box.max.x < wallX + 0.1, "through the wall: " + box.max.x);
   }
-  assert.ok(back < -1, "bounced back: " + back);
+  assert.ok(box.max.x > wallX - 1.5, "reached it: " + box.max.x);
+  assert.ok(d.body.linvel().x < 0.2, "stopped");
 });
 
 test("a car driving into a fallen part shoves it along", () => {
-  const { d } = fallenBumper();
-  const start = d.group.position.clone();
   const truck = new Group();
   truck.userData.half = 1.19;
-  // Approach along +X from 4 m away at 8 m/s, nose first (yaw -π/2).
+  const entry = { root: truck, v: 8, live: true };
+  const physics = createPhysics({ movers: [entry] });
+  const { d } = fallenBumper(physics.space);
+  const start = d.group.position.clone();
+  // Approach along +X from 5 m away at 8 m/s, nose first (yaw -π/2).
   truck.rotation.y = -Math.PI / 2;
-  truck.position.set(start.x - 4, 0, start.z);
-  const world = { clear: () => true, vehicles: () => [truck] };
+  truck.position.set(start.x - 5, 0, start.z);
   for (let i = 0; i < 60; i++) {
     truck.position.x += 8 / 60;
-    stepPanels(1 / 60, world);
+    physics.step(DT, { foot: null });
+    stepPanels(DT, physics.space);
   }
-  const moved = Math.hypot(
-    d.group.position.x - start.x,
-    d.group.position.z - start.z,
+  assert.ok(
+    d.group.position.x > start.x + 1.2,
+    "shoved the way the car was going: " + (d.group.position.x - start.x),
   );
-  assert.ok(moved > 1.2, "shoved " + moved);
-  assert.ok(d.group.position.x > start.x, "the way the car was going");
+  assert.ok(entry.v > 7.5 && !entry.knocked, "the car hardly notices");
 });

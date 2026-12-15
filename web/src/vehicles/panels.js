@@ -18,25 +18,33 @@
 //                                  normal (nx, nz) into the body; save(mesh)
 //                                  is called before a mesh's geometry is
 //                                  first changed (damage.js keeps originals)
-//   stepPanels(dt, world?)         swing hanging panels, fly loose debris.
-//                                  world = { clear(x, z, r), vehicles() }
-//                                  lets fallen parts bounce off static
-//                                  geometry (clear: is a circle free?) and
-//                                  get shoved by vehicles (roots, as the
-//                                  capsules collisions.js uses)
+//   stepPanels(dt, space?)         swing hanging panels, draw and age debris.
+//                                  space (physics/space.js) is where fallen
+//                                  parts tumble, off walls and vehicles;
+//                                  physics.step() moves them
 //   clearPanels(root)              drop hanging panels and recesses (repair)
 
 import * as T from "three";
-import { closestSegments } from "../physics/rigid.js";
+import RAPIER, {
+  FRUIT,
+  GROUND,
+  PARKED,
+  PART,
+  VEHICLE,
+  WALL,
+  groups,
+} from "../physics/rapier.js";
 
 const LOOSE = 0.45, // panel wear at which it hangs
   OFF = 0.85; // and at which it tears away
 const DEBRIS_LIFE = 40; // s a fallen panel stays on the road
 const MAX_DEBRIS = 24;
-const GRAVITY = 9.81;
+const FREE = 0.4; // s before a part can touch vehicles: it starts inside one
+const STILL = PART | GROUND | WALL,
+  ALL = STILL | VEHICLE | PARKED | FRUIT;
 
 const hanging = new Set(); // panel records swinging on a car
-const debris = []; // { group, vx, vy, vz, wx, wy, wz, floor, life, rest }
+const debris = []; // { group, velocity, spin, life, age, scale, body, reach }
 
 const recessMaterial = new T.MeshStandardMaterial({
   color: 0x121212,
@@ -335,22 +343,27 @@ function tearOff(root, p, nx, nz) {
     oz = -(-s * nx + c * nz);
   const st = root.userData.physics;
   const fwd = Number.isFinite(st?.speed) ? st.speed : 0;
-  const d = {
+  debris.push({
     group: piece,
-    vx: ox * (1 + Math.random() * 2) - Math.sin(yaw) * fwd * 0.6,
-    vy: 1.2 + Math.random() * 2,
-    vz: oz * (1 + Math.random() * 2) - Math.cos(yaw) * fwd * 0.6,
-    wx: (Math.random() - 0.5) * 8,
-    wy: (Math.random() - 0.5) * 6,
-    wz: (Math.random() - 0.5) * 8,
-    floor: root.position.y,
+    velocity: {
+      x: ox * (1 + Math.random() * 2) - Math.sin(yaw) * fwd * 0.6,
+      y: 1.2 + Math.random() * 2,
+      z: oz * (1 + Math.random() * 2) - Math.cos(yaw) * fwd * 0.6,
+    },
+    spin: {
+      x: (Math.random() - 0.5) * 8,
+      y: (Math.random() - 0.5) * 6,
+      z: (Math.random() - 0.5) * 8,
+    },
     life: DEBRIS_LIFE,
-    rest: false,
-    source: root,
     age: 0,
-  };
-  debris.push(d);
-  while (debris.length > MAX_DEBRIS) debris.shift().group.removeFromParent();
+    scale: piece.scale.clone(),
+    space: null,
+    collider: null,
+    body: null, // made by stepPanels, once it knows the space
+    reach: 1,
+  });
+  while (debris.length > MAX_DEBRIS) drop(debris.shift());
   p.piece = null;
 }
 
@@ -397,185 +410,56 @@ export function clearPanels(root) {
   delete root.userData.panels;
 }
 
-const q = new T.Quaternion(),
-  oq = new T.Quaternion(),
-  e = new T.Euler(),
-  box = new T.Box3(),
-  box2 = new T.Box3();
+const box = new T.Box3(),
+  box2 = new T.Box3(),
+  size = new T.Vector3(),
+  centre = new T.Vector3(),
+  at = { x: 0, y: 0, z: 0 };
 
-// World bounding box of a piece (left in `box`); returns its lowest point.
-function lowest(g) {
-  g.updateWorldMatrix(false, true);
+// Into the world as a slab the size of the part.
+function enter(d, space) {
+  const g = d.group;
   box.makeEmpty();
   for (const m of g.children) {
     m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
-    box.union(box2.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld));
+    m.updateMatrix();
+    box.union(box2.copy(m.geometry.boundingBox).applyMatrix4(m.matrix));
   }
-  return box.min.y;
-}
-
-// A fallen part as a flat capsule along its longer horizontal side.
-const THICK = 0.12;
-function capsuleOf(out) {
-  const { min, max } = box,
-    cx = (min.x + max.x) / 2,
-    cz = (min.z + max.z) / 2;
-  const sx = max.x - min.x,
-    sz = max.z - min.z;
-  const h = Math.max(0, Math.max(sx, sz) / 2 - THICK);
-  if (sx > sz) out.splice(0, 4, cx - h, cz, cx + h, cz);
-  else out.splice(0, 4, cx, cz - h, cx, cz + h);
-  out.top = max.y;
-  return out;
-}
-
-// Vehicle velocities from their motion between steps.
-const motion = new WeakMap();
-let stepCount = 0;
-function velocityOf(root, dt) {
-  let m = motion.get(root);
-  const { x, z } = root.position;
-  if (!m) motion.set(root, (m = { x, z, vx: 0, vz: 0, step: stepCount }));
-  if (m.step !== stepCount) {
-    const fresh = m.step === stepCount - 1;
-    m.vx = fresh ? (x - m.x) / dt : 0;
-    m.vz = fresh ? (z - m.z) / dt : 0;
-    m.x = x;
-    m.z = z;
-    m.step = stepCount;
-  }
-  return m;
-}
-
-const seg = [0, 0, 0, 0],
-  ends = [0, 0, 0, 0],
-  near = [0, 0, 0, 0];
-const ANGLES = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
-
-// Shoved by any vehicle overlapping it: pushed clear and, if the vehicle
-// moves into it, knocked along at the vehicle's speed (it is far lighter).
-function hitVehicles(d, world, dt) {
-  const g = d.group;
-  capsuleOf(seg);
-  const px = (seg[0] + seg[2]) / 2,
-    pz = (seg[1] + seg[3]) / 2;
-  for (const root of world.vehicles()) {
-    if (!root || root.visible === false) continue;
-    if (root === d.source && d.age < 0.4) continue;
-    const dx = root.position.x - px,
-      dz = root.position.z - pz;
-    if (dx * dx + dz * dz > 36) continue;
-    if (
-      Math.abs(root.position.y - d.floor) > 2 ||
-      seg.top < root.position.y - 0.2
-    )
-      continue;
-    const u = root.userData,
-      half = u.half ?? 1.19,
-      radius = u.bike ? 0.413 : 0.935,
-      yaw = root.rotation.y,
-      fx = -Math.sin(yaw) * half,
-      fz = -Math.cos(yaw) * half;
-    ends[0] = root.position.x - fx;
-    ends[1] = root.position.z - fz;
-    ends[2] = root.position.x + fx;
-    ends[3] = root.position.z + fz;
-    const dist = closestSegments(...seg, ...ends, near);
-    const reach = THICK + radius;
-    if (dist >= reach) continue;
-    let nx, nz;
-    if (dist > 1e-4) {
-      nx = (near[0] - near[2]) / dist;
-      nz = (near[1] - near[3]) / dist;
-    } else {
-      nx = px - root.position.x;
-      nz = pz - root.position.z;
-      const l = Math.hypot(nx, nz) || 1;
-      nx /= l;
-      nz /= l;
-    }
-    // Out of the body...
-    const depth = reach - dist;
-    g.position.x += nx * depth;
-    g.position.z += nz * depth;
-    // ...and away at the speed it was struck.
-    const car = velocityOf(root, dt);
-    const rvx = d.vx - car.vx,
-      rvz = d.vz - car.vz,
-      vn = rvx * nx + rvz * nz;
-    if (vn < 0) {
-      d.vx -= 1.35 * vn * nx;
-      d.vz -= 1.35 * vn * nz;
-      // Driven over or punted: it lifts and tumbles.
-      const kick = Math.min(4, -vn * 0.35);
-      d.vy = Math.max(d.vy, kick);
-      d.wx += (Math.random() - 0.5) * kick * 4;
-      d.wy += (Math.random() - 0.5) * kick * 3;
-      d.wz += (Math.random() - 0.5) * kick * 4;
-      if (-vn > 0.3) d.rest = false;
-    }
-  }
-}
-
-// Bounce off static geometry: undo the step, reflect off the wall normal.
-// The whole footprint counts (corners, edge middles and centre of the
-// world box), since a part may come to lie at any angle.
-const FOOT = [-1, 0, 1];
-// Is the footprint in `box`, shifted by (x, z), clear of static geometry?
-function footClear(world, x = 0, z = 0) {
-  const { min, max } = box,
-    cx = (min.x + max.x) / 2,
-    cz = (min.z + max.z) / 2,
-    hx = Math.max(0, (max.x - min.x) / 2 - 0.05),
-    hz = Math.max(0, (max.z - min.z) / 2 - 0.05);
-  return FOOT.every((i) =>
-    FOOT.every((j) => world.clear(cx + i * hx + x, cz + j * hz + z, 0.05)),
+  box.getCenter(centre).multiply(d.scale);
+  box.getSize(size).multiply(d.scale);
+  const half = size.toArray().map((v) => Math.max(0.02, Math.abs(v) / 2));
+  d.space = space;
+  d.reach = Math.hypot(...half) + centre.length();
+  d.body = space.add(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setRotation(g.quaternion)
+      .setLinvel(d.velocity.x, d.velocity.y, d.velocity.z)
+      .setAngvel(d.spin)
+      .setAngularDamping(0.8)
+      .setCcdEnabled(true),
+    g.position.x,
+    g.position.y,
+    g.position.z,
   );
+  d.collider = space.world.createCollider(
+    RAPIER.ColliderDesc.cuboid(...half)
+      .setTranslation(centre.x, centre.y, centre.z)
+      .setMass(4 + 6 * size.length())
+      .setFriction(0.5)
+      .setRestitution(0.2)
+      .setCollisionGroups(groups(PART, STILL)),
+    d.body,
+  );
+  space.loose.add(d);
 }
-function hitWalls(d, world, ox, oz, oq) {
-  const clear = (x, z) => footClear(world, x, z);
-  if (clear(0, 0)) return;
-  const g = d.group;
-  // Outward normal: the directions nearby that are free.
-  let nx = 0,
-    nz = 0;
-  for (const a of ANGLES) {
-    const sx = Math.sin(a),
-      sz = Math.cos(a);
-    if (clear(sx * 0.3, sz * 0.3)) {
-      nx += sx;
-      nz += sz;
-    }
-  }
-  const l = Math.hypot(nx, nz);
-  g.position.x = ox;
-  g.position.z = oz;
-  // The turn could have swung an end into the wall as well.
-  g.quaternion.copy(oq);
-  d.wx *= -0.4;
-  d.wy *= -0.4;
-  d.wz *= -0.4;
-  if (l < 1e-6) {
-    d.vx = d.vz = 0;
-    return;
-  }
-  nx /= l;
-  nz /= l;
-  const vn = d.vx * nx + d.vz * nz;
-  if (vn < 0) {
-    d.vx -= 1.3 * vn * nx;
-    d.vz -= 1.3 * vn * nz;
-    // Scrape along the wall and spin off it.
-    d.vx *= 0.7;
-    d.vz *= 0.7;
-    d.wy += (Math.random() - 0.5) * Math.abs(vn) * 3;
-  }
+function drop(d) {
+  d.group.removeFromParent();
+  d.space?.remove(d);
 }
 
-export function stepPanels(dt, world = null) {
+export function stepPanels(dt, space = null) {
   if (!(dt > 0)) return;
   dt = Math.min(dt, 0.05);
-  stepCount++;
   for (const p of hanging) {
     const root = p.root;
     if (!p.piece || !root.parent) {
@@ -626,59 +510,22 @@ export function stepPanels(dt, world = null) {
       g = d.group;
     d.life -= dt;
     if (d.life <= 0 || !g.parent) {
-      g.removeFromParent();
+      drop(d);
       debris.splice(i, 1);
       continue;
     }
-    if (d.life < 2) g.scale.setScalar(Math.max(0.01, d.life / 2));
+    if (d.life < 2)
+      g.scale.copy(d.scale).multiplyScalar(Math.max(0.01, d.life / 2));
+    if (!d.body) {
+      if (space) enter(d, space);
+      continue;
+    }
+    if (d.age < FREE && d.age + dt >= FREE)
+      d.collider.setCollisionGroups(groups(PART, ALL));
     d.age += dt;
-    if (world?.vehicles) {
-      lowest(g);
-      hitVehicles(d, world, dt);
-    }
-    if (d.rest) continue;
-    d.vy -= GRAVITY * dt;
-    const ox = g.position.x,
-      oz = g.position.z;
-    oq.copy(g.quaternion);
-    g.position.x += d.vx * dt;
-    g.position.y += d.vy * dt;
-    g.position.z += d.vz * dt;
-    q.setFromEuler(e.set(d.wx * dt, d.wy * dt, d.wz * dt));
-    g.quaternion.premultiply(q);
-    // Lowest point of the piece against the road.
-    const under = d.floor + 0.01 - lowest(g);
-    if (world?.clear && box.min.y < d.floor + 2.5)
-      hitWalls(d, world, ox, oz, oq);
-    if (under > 0) {
-      g.position.y += under;
-      if (d.vy < 0) d.vy *= -0.25;
-      // Scrape along the road and stop tumbling.
-      const f = Math.exp(-6 * dt);
-      d.vx *= f;
-      d.vz *= f;
-      d.wx *= f;
-      d.wy *= f;
-      d.wz *= f;
-      if (
-        Math.hypot(d.vx, d.vy, d.vz) < 0.15 &&
-        Math.hypot(d.wx, d.wy, d.wz) < 0.3
-      ) {
-        // Lay it flat-ish where it fell, unless that tips it into a wall.
-        oq.copy(g.quaternion);
-        const oy = g.position.y;
-        e.setFromQuaternion(g.quaternion, "YXZ");
-        e.x *= 0.5;
-        e.z *= 0.5;
-        g.quaternion.setFromEuler(e);
-        g.position.y += d.floor + 0.01 - lowest(g);
-        if (world?.clear && !footClear(world)) {
-          g.quaternion.copy(oq);
-          g.position.y = oy;
-        }
-        d.rest = true;
-      }
-    }
+    if (d.body.isSleeping()) continue;
+    g.position.copy(d.space.at(d.body, at));
+    g.quaternion.copy(d.body.rotation());
   }
 }
 

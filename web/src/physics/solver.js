@@ -1,32 +1,34 @@
-// Contact solver for everything that moves in the city: the player's car,
-// parked cars, AI traffic (grid and Sea Link), pedestrians and the player on
-// foot.
+// Everything that moves in the city, put through one Rapier world: the
+// player's car, parked cars, AI traffic (grid and Sea Link), torn-off parts,
+// pedestrians and the player on foot.
 //
-//   const physics = createPhysics({ cars, movers, roadClear, settle,
-//                                   crowd, walkers, pedClear, footClear });
+//   const physics = createPhysics({ cars, movers, roadClear, settle, ground,
+//                                   clear, crowd, walkers, pedClear, footClear });
 //   speed = physics.step(dt, { active, speed, foot });   once per frame, after
 //                                    the player car and AI traffic have moved
 //
 // Who moves what
-//   * The player's car is integrated by vehicles/physics.js drive(), which
-//     sweeps it against static geometry and other cars (roadClear) and slides.
-//     When it is stopped by a car (not a wall) drive() records the velocity it
-//     arrived with (userData.physics.hitV); this solver turns that into a
-//     momentum exchange and writes the result back with setVelocity().
-//   * AI traffic is kinematic: traffic.js / bridge-traffic.js move it along
-//     lanes. Its velocity is measured from frame-to-frame displacement. A
-//     contact impulse along its heading changes entry.v; one that would throw
-//     it sideways or spin it sets entry.knocked and hands the car to this
-//     solver until it comes to rest, then sets entry.rejoin so the AI can
-//     steer back into lane (or leave a wreck to be recycled).
-//   * Parked cars (and a car the player leaves while it is still rolling)
-//     are free rigid bodies when awake: tyre friction along and across the
-//     heading, yaw damping, swept sub-steps against roadClear, wall bounces
-//     with a measured wall normal and sliding, and sleep when at rest.
+//   * The player's car is driven by vehicles/physics.js drive(), which sweeps
+//     it against static geometry and other cars (roadClear) and slides. When a
+//     car (not a wall) stops it, drive() records the velocity it arrived with
+//     (userData.physics.hitV).
+//   * AI traffic follows its lanes: traffic.js, bridge-traffic.js and
+//     street-traffic.js move it, police.js drives the patrol SUVs.
+//   * This solver then plays the same frame again in Rapier. Driven cars start
+//     from last frame's pose with the velocity they were given, upright and
+//     held to the road. If nothing touches them they end up where they were
+//     driven to. If something does, Rapier shares out the momentum: the
+//     player's car takes its new pose and velocity (setVelocity), traffic
+//     takes the part along its lane (entry.v), and a car thrown sideways or
+//     spun sets entry.knocked and becomes a loose body until it lies still.
+//     entry.rejoin then tells its AI to steer back into lane or leave a wreck.
+//   * Loose bodies move in full 3D: sprung tyres that grip and scrub
+//     (tyres.js), kerbs, walls and poles (terrain.js), and each other. They
+//     can climb a kerb, trip, roll (rollover.js) and land on the roof. A
+//     two-wheeler stays upright until a shove topples it (tipping.js).
 //
-// Contacts are capsule–capsule (the same shapes roadClear blocks), resolved
-// with sequential impulses (mass, yaw inertia, restitution falling to zero
-// for slow pushes, Coulomb friction) plus split positional correction.
+// Only vehicles close to a driven or loose one are put into the world, and
+// nothing is simulated while there are none.
 //
 // Pedestrians are circles. Moving vehicles are swept against them between
 // last frame's pose and this frame's, so even a fast car finds the first
@@ -37,60 +39,77 @@
 // The player on foot shoulders through residents and walkers: a walking
 // bump makes them turn round, a sprint sends them stumbling or down.
 
+import { Quaternion, Matrix4, Vector3, Euler } from "three";
 import {
   PED_MASS,
   PED_RADIUS,
   G,
   applyImpulse,
   capsuleEnds,
-  closestSegments,
   closestT,
   massOf,
-  solveContact,
   tyreFriction,
   wrap,
 } from "./rigid.js";
 import { createGrid } from "./grid.js";
 import { createKnockdown } from "./knockdown.js";
+import { createSpace } from "./space.js";
+import { tyres } from "./tyres.js";
+import { IDLE, THROWN, UPRIGHT, rollShape, vehicleBody } from "./hull.js";
 import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.js";
 import {
   RIDDEN_ANY,
   RIDDEN_SIDE,
   TIP_ANY,
   TIP_SIDE,
-  stepTip,
   tipOver,
 } from "./tipping.js";
-import { ROLL_DV, rollShape, rolled, startRoll, stepRoll } from "./rollover.js";
+import { rollGroup, rollKick, rolled, unroll } from "./rollover.js";
 import { setVelocity } from "../vehicles/physics.js";
 
-export const SKIN = 0.05; // m: capsules closer than reach + SKIN touch
-const HIT_SKIN = 0.14; // wider band for a car drive() just stopped short
-const SLOP = 0.01; // m of overlap left to the next frame
 const TELEPORT = 8; // m per frame: respawns, resets, recycling
 const RANGE = 140; // m from the focus within which bodies interact
-const SUBSTEP = 0.12; // m max free-body travel per sub-step
+const STILL = 1e-5; // m per frame: two things this slow can't meet
+const NEAR = 3; // m of clearance at which a vehicle joins the simulation
 const SLEEP_V = 0.06,
-  SLEEP_W = 0.04,
+  SLEEP_W = 0.05,
   SLEEP_T = 0.35;
+const LEANING = 0.45; // rad from upright at which a car counts as rolled
+const LYING = 1.2; // rad: a bike down on its bars
+const LANDED = 0.2; // rad: back on its wheels
+const DIG = 4; // 1/s: how fast a tumble on the road dies down
+const JOLT = 0.7; // m/s in one step: the road or a wall hits back
 const KNOCK_SIDE = 1.1; // m/s lateral kick that throws an AI car off its lane
 const KNOCK_SPIN = 0.45; // rad/s
 const PED_COOLDOWN = 0.45; // s between reported hits on one person
 const PED_RANGE = 90; // m around the focus where people are simulated
 
-const ANGLES = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4);
+const _q = new Quaternion(),
+  _level = new Quaternion(),
+  _m = new Matrix4(),
+  _inv = new Matrix4(),
+  _up = new Vector3(),
+  _fwd = new Vector3(),
+  _com = new Vector3(),
+  _pos = new Vector3(),
+  _one = new Vector3(1, 1, 1),
+  _euler = new Euler(0, 0, 0, "YXZ");
 
 export function createPhysics({
   cars = [],
   movers = [],
-  roadClear,
+  roadClear = () => true,
   settle = () => {},
+  ground = () => 0,
+  clear = roadClear.point ?? null,
   crowd = () => null,
   walkers = () => [],
   pedClear = () => true,
   footClear = null,
 } = {}) {
+  const space = createSpace({ ground, clear });
   const bodies = new Map(); // root -> body
+  const owners = new Map(); // collider handle -> body
   const knocks = createKnockdown();
   const grid = createGrid(4);
   const lastHit = new WeakMap(); // person -> { t, speed }
@@ -100,9 +119,7 @@ export function createPhysics({
     lastActive = null,
     footPrev = null;
 
-  const ends = [0, 0, 0, 0],
-    ends2 = [0, 0, 0, 0],
-    near = [0, 0, 0, 0];
+  const ends = [0, 0, 0, 0];
 
   function bodyFor(root, entry) {
     let b = bodies.get(root);
@@ -125,14 +142,21 @@ export function createPhysics({
         vx: 0,
         vz: 0,
         w: 0,
-        free: false, // integrated by this solver
+        free: false, // loose: moved by this solver
         kind: "parked",
         rest: 0,
         roll: 0.55 * G, // tyre decelerations while free (m/s²)
         slide: 0.85 * G,
         spinDamp: 4,
         hitV: null,
-        seen: 0,
+        seen: -2,
+        hull: null, // Rapier body and colliders, made on first use
+        mode: null, // how the hull is set up: IDLE, UPRIGHT or THROWN
+        kick: null, // { side, rate, lift } to start a tumble with
+        sent: { vx: 0, vz: 0, w: 0, x: 0, z: 0 }, // as last read back
+        good: null, // last place clear of static geometry
+        touched: false,
+        fresh: true, // no pose from last frame to go by
       };
       bodies.set(root, b);
     }
@@ -151,16 +175,15 @@ export function createPhysics({
       return { x: this.x, y: this.y, z: this.z };
     },
   };
-  function poseClear(b, x, z, yaw, solidOnly) {
+  // May the body stand here, as far as static geometry goes?
+  function poseClear(b, x, z, yaw) {
     const r = b.root;
     const y0 = r.rotation.y;
     r.rotation.y = yaw;
     next.x = x;
     next.y = r.position.y;
     next.z = z;
-    const ok = solidOnly
-      ? (roadClear.solid ?? roadClear)(r, next)
-      : roadClear(r, next);
+    const ok = (roadClear.solid ?? roadClear)(r, next);
     r.rotation.y = y0;
     return ok;
   }
@@ -171,119 +194,242 @@ export function createPhysics({
     b.root.rotation.y = b.yaw = yaw;
   }
 
-  // Outward wall normal at the body's pose, from which nearby offsets are
-  // clear of static geometry. Null when boxed in.
-  function wallNormal(b, yaw) {
-    let nx = 0,
-      nz = 0;
-    for (const a of ANGLES) {
-      const dx = Math.sin(a),
-        dz = Math.cos(a);
-      if (poseClear(b, b.x + dx * 0.3, b.z + dz * 0.3, yaw, true)) {
-        nx += dx;
-        nz += dz;
-      }
+  // Off its wheels, or loose on them. Two-wheelers only leave their tyres
+  // when they fall.
+  const thrown = (b) =>
+    rolled(b.root) ||
+    !!b.root.userData.tip ||
+    (b.free && !b.root.userData.bike);
+
+  // --------------------------------------------------------- Rapier bodies
+
+  const tra = { x: 0, y: 0, z: 0 },
+    rot = { x: 0, y: 0, z: 0, w: 1 },
+    lin = { x: 0, y: 0, z: 0 },
+    ang = { x: 0, y: 0, z: 0 };
+
+  function setMode(b, mode, dynamic) {
+    const h = b.hull,
+      loose = mode === THROWN;
+    if (b.mode !== mode) {
+      h.rb.setEnabledTranslations(true, loose, true, false);
+      h.rb.setEnabledRotations(loose, true, loose, false);
+      h.rb.setGravityScale(loose ? 1 : 0, false);
+      h.driven.setEnabled(!loose);
+      h.thrown.setEnabled(loose);
+      b.mode = mode;
     }
-    const l = Math.hypot(nx, nz);
-    return l > 1e-6 ? [nx / l, nz / l] : null;
+    if (!loose) h.driven.setCollisionGroups(dynamic ? UPRIGHT : IDLE);
   }
 
-  // Integrate one free body for dt: tyres, sweeps, walls, cars, sleep.
-  function integrate(b, dt) {
-    const speed = Math.hypot(b.vx, b.vz) + Math.abs(b.w) * (b.half + b.radius);
-    const n = Math.min(24, Math.max(1, Math.ceil((speed * dt) / SUBSTEP)));
-    const h = dt / n;
-    b.hitV = null;
-    // A bike on its side slides on bars, pegs and bodywork; a car off its
-    // wheels on doors and roof.
-    if (b.root.userData.tip || b.root.userData.roll?.angle > 0.3)
-      b.roll = b.slide = 0.5 * G;
-    const trapped = !roadClear(b.root, b.root.position);
-    for (let i = 0; i < n; i++) {
-      tyreFriction(b, b.yaw, h, b.roll, b.slide);
-      const dx = b.vx * h,
-        dz = b.vz * h,
-        dyaw = b.w * h;
-      if (!dx && !dz && !dyaw) break;
-      if (poseClear(b, b.x + dx, b.z + dz, b.yaw + dyaw, trapped)) {
-        place(b, b.x + dx, b.z + dz, b.yaw + dyaw);
-        continue;
-      }
-      if (poseClear(b, b.x + dx, b.z + dz, b.yaw, trapped)) {
-        place(b, b.x + dx, b.z + dz, b.yaw);
-        b.w *= -0.25;
-        continue;
-      }
-      if (!poseClear(b, b.x + dx, b.z + dz, b.yaw, true)) {
-        // A wall: reflect the normal share of the velocity and keep sliding.
-        const wn = wallNormal(b, b.yaw);
-        if (!wn) {
-          b.vx = b.vz = b.w = 0;
-          break;
-        }
-        const vn = b.vx * wn[0] + b.vz * wn[1];
-        if (vn < 0) {
-          damageVehicle(b.root, -vn, wn[0], wn[1]);
-          if (-vn > TIP_ANY)
-            knockOver(
-              b,
-              wn[0] * Math.cos(b.yaw) - wn[1] * Math.sin(b.yaw),
-              -vn,
-              b.vx,
-              b.vz,
-            );
-          const e = Math.abs(vn) > 2 ? 0.18 : 0;
-          b.vx -= (1 + e) * vn * wn[0];
-          b.vz -= (1 + e) * vn * wn[1];
-          // Scrape: friction on the tangential share, and a twist.
-          const tx = -wn[1],
-            tz = wn[0],
-            vt = b.vx * tx + b.vz * tz,
-            loss = Math.min(Math.abs(vt), 0.4 * Math.abs(vn));
-          b.vx -= Math.sign(vt) * loss * tx;
-          b.vz -= Math.sign(vt) * loss * tz;
-          b.w += (Math.sign(vt) * Math.abs(vn) * 0.12) / (b.half + 0.5);
-        }
-        const mx = b.vx * h,
-          mz = b.vz * h;
-        if (poseClear(b, b.x + mx, b.z + mz, b.yaw, trapped))
-          place(b, b.x + mx, b.z + mz, b.yaw);
-        continue;
-      }
-      // Another vehicle: close the gap, keep the arrival velocity for the
-      // contact solver.
-      b.hitV ??= { x: b.vx, z: b.vz, w: b.w };
-      let lo = 0,
-        hi = 1;
-      for (let k = 0; k < 5; k++) {
-        const mid = (lo + hi) / 2;
-        if (poseClear(b, b.x + dx * mid, b.z + dz * mid, b.yaw, false))
-          lo = mid;
-        else hi = mid;
-      }
-      if (lo > 0) place(b, b.x + dx * lo, b.z + dz * lo, b.yaw);
-      break;
+  // Turn a body on its wheels into a tumbling one, where it stands.
+  function launch(b) {
+    const { rb } = b.hull,
+      u = b.root.userData,
+      { tip } = u,
+      kick = b.kick;
+    setMode(b, THROWN);
+    b.kick = null;
+    b.good = null;
+    const lean = tip ? -tip.side * tip.angle : 0;
+    const pitch = b.root.rotation.x;
+    _q.setFromEuler(
+      _euler.set(Math.abs(pitch) < 0.4 ? pitch : 0, b.yaw, lean, "YXZ"),
+    );
+    _pos.copy(b.root.position);
+    const g = u.rollBody;
+    if (g && !tip) {
+      _pos.add(_com.copy(g.position).applyQuaternion(_q));
+      _q.multiply(g.quaternion);
     }
-    settle(b.root);
-    // Sleep once still for a moment.
-    const rolling = b.root.userData.roll && !b.root.userData.roll.done;
-    if (
-      !rolling &&
-      Math.hypot(b.vx, b.vz) < SLEEP_V &&
-      Math.abs(b.w) < SLEEP_W
-    ) {
-      b.rest += dt;
-      if (b.rest > SLEEP_T) {
-        b.vx = b.vz = b.w = 0;
-        b.free = false;
-        b.rest = 0;
-        if (b.entry) {
-          b.entry.knocked = false;
-          b.entry.rejoin = true;
-          b.entry.v = 0;
+    space.place(rb, _pos.x, _pos.y, _pos.z);
+    rb.setRotation(_q, true);
+    // Roll rate about the body's own length, positive toward local +X.
+    const rate = tip ? (tip.down ? 0 : tip.side * tip.rate) : 0,
+      spin = -(rate + (kick ? kick.side * kick.rate : 0));
+    _fwd.set(0, 0, 1).applyQuaternion(_q);
+    ang.x = _fwd.x * spin;
+    ang.y = _fwd.y * spin + b.w;
+    ang.z = _fwd.z * spin;
+    rb.setAngvel(ang, true);
+    lin.x = b.vx;
+    lin.y = kick?.lift ?? 0;
+    lin.z = b.vz;
+    rb.setLinvel(lin, true);
+    sent(b);
+  }
+  function sent(b) {
+    const s = b.sent;
+    s.vx = b.vx;
+    s.vz = b.vz;
+    s.w = b.w;
+    s.x = b.root.position.x;
+    s.z = b.root.position.z;
+  }
+
+  // Put a vehicle into the world as it starts this frame.
+  function enter(b) {
+    if (!b.hull) {
+      b.hull = vehicleBody(space, b.root);
+      owners.set(b.hull.driven.handle, b);
+      owners.set(b.hull.thrown.handle, b);
+    }
+    const { rb } = b.hull;
+    if (!rb.isEnabled()) rb.setEnabled(true);
+    b.touched = false;
+    if (thrown(b)) {
+      if (b.mode !== THROWN) launch(b);
+      else {
+        // Pushed or slowed by a person, or put somewhere else, since.
+        const s = b.sent,
+          { x, z } = b.root.position;
+        if (b.vx !== s.vx || b.vz !== s.vz || b.w !== s.w) {
+          rb.linvel(lin);
+          lin.x += b.vx - s.vx;
+          lin.z += b.vz - s.vz;
+          rb.setLinvel(lin, true);
+          rb.angvel(ang);
+          ang.y += b.w - s.w;
+          rb.setAngvel(ang, true);
+        }
+        if (x !== s.x || z !== s.z) {
+          space.at(rb, tra);
+          space.place(rb, tra.x + x - s.x, tra.y, tra.z + z - s.z);
         }
       }
-    } else b.rest = 0;
+      return;
+    }
+    const driven = b.kind === "player" || (b.kind === "ai" && !b.free);
+    setMode(b, UPRIGHT, b.kind === "player" || b.free);
+    // Whoever was driven this frame runs it again from where it began, or
+    // goes on from where another car stopped it or it first appeared.
+    const again = driven && !b.hitV && !b.fresh;
+    const x = again ? b.px : b.x,
+      z = again ? b.pz : b.z,
+      yaw = again ? b.pyaw : b.yaw;
+    if (again) {
+      b.vx = (b.x - b.px) / b.dt;
+      b.vz = (b.z - b.pz) / b.dt;
+      b.w = wrap(b.yaw - b.pyaw) / b.dt;
+    } else if (b.hitV) {
+      b.vx = b.hitV.x;
+      b.vz = b.hitV.z;
+      b.w = b.hitV.w ?? 0;
+    }
+    space.place(rb, x, b.root.position.y, z);
+    rot.x = rot.z = 0;
+    rot.y = Math.sin(yaw / 2);
+    rot.w = Math.cos(yaw / 2);
+    rb.setRotation(rot, true);
+    lin.x = b.vx;
+    lin.y = 0;
+    lin.z = b.vz;
+    rb.setLinvel(lin, true);
+    ang.x = ang.z = 0;
+    ang.y = b.w;
+    rb.setAngvel(ang, true);
+  }
+
+  // Draw a loose body: the root follows the ground under its weight with a
+  // heading, the Roll group carries the rest. A fallen bike turns as a whole.
+  function show(b) {
+    const { root } = b,
+      { rb, hc } = b.hull,
+      u = root.userData;
+    space.at(rb, _pos);
+    rb.rotation(rot);
+    _q.copy(rot);
+    _up.set(0, 1, 0).applyQuaternion(_q);
+    _fwd.set(0, 0, -1).applyQuaternion(_q);
+    const flat = Math.hypot(_fwd.x, _fwd.z);
+    const yaw = flat > 0.25 ? Math.atan2(-_fwd.x, -_fwd.z) : b.yaw;
+    const tilt = Math.acos(Math.max(-1, Math.min(1, _up.y)));
+    // Which way it leans, along its own right-hand side.
+    const lean = _up.x * Math.cos(yaw) - _up.z * Math.sin(yaw);
+    b.tilt = tilt;
+    if (u.tip) {
+      u.tip.angle = Math.max(0.02, tilt);
+      if (tilt > 0.1) u.tip.side = lean < 0 ? -1 : 1;
+      root.rotation.order = "YXZ";
+      root.position.copy(_pos);
+      root.quaternion.copy(_q);
+      b.x = _pos.x;
+      b.z = _pos.z;
+      b.yaw = root.rotation.y;
+      return;
+    }
+    _com.copy(_up).multiplyScalar(hc).add(_pos);
+    place(b, _com.x, _com.z, yaw);
+    settle(root);
+    if (tilt > LEANING && !u.roll) u.roll = { side: 1, angle: 0, done: false };
+    if (u.roll) {
+      u.roll.angle = tilt;
+      u.roll.side = lean < 0 ? -1 : 1;
+    }
+    const g = rollGroup(root);
+    root.updateMatrix();
+    _inv.copy(root.matrix).invert();
+    _m.compose(_pos, _q, _one).premultiply(_inv);
+    _m.decompose(g.position, g.quaternion, _com);
+    // Sitting on its springs: hold the body still.
+    if (
+      g.position.lengthSq() < 0.02 ** 2 &&
+      g.quaternion.angleTo(_level) < 0.012
+    ) {
+      g.position.set(0, 0, 0);
+      g.quaternion.identity();
+    }
+    // Shadows fade as the body leaves its wheels.
+    for (const o of root.children)
+      if (o.userData.groundShadow) o.visible = tilt < 0.5;
+  }
+
+  // Back on its wheels and nothing left to model. A car left with two wheels
+  // on a kerb keeps its slant until it drives off.
+  function upright(b) {
+    const g = b.root.userData.rollBody;
+    delete b.root.userData.roll;
+    if (!g || g.quaternion.angleTo(_level) + g.position.length() < 0.02)
+      unroll(b.root);
+    b.mode = null;
+  }
+  function level(b, dt) {
+    const g = b.root.userData.rollBody;
+    if (!g || rolled(b.root) || b.mode === THROWN) return;
+    if (Math.hypot(b.vx, b.vz) < 0.2) return;
+    const k = 1 - Math.exp(-8 * dt);
+    g.position.multiplyScalar(1 - k);
+    g.quaternion.slerp(_level, k);
+    if (g.quaternion.angleTo(_level) + g.position.length() < 0.004)
+      unroll(b.root);
+  }
+
+  function comeToRest(b, dt) {
+    const { tip, roll } = b.root.userData;
+    // Down on its side, if still sliding.
+    if (tip && b.tilt > LYING && (b.wt ?? 0) < 1) tip.down = true;
+    // Panels hold still sooner than springs do.
+    const still = b.mode === THROWN && !b.wheels ? 3 : 1;
+    const moving =
+      Math.hypot(b.vx, b.vz, b.vy ?? 0) > SLEEP_V * still ||
+      Math.hypot(b.w, b.wt ?? 0) > SLEEP_W * still;
+    b.rest = moving ? 0 : b.rest + dt;
+    if (b.rest <= SLEEP_T) return;
+    b.vx = b.vz = b.w = b.vy = b.wt = 0;
+    b.free = false;
+    b.rest = 0;
+    if (b.mode === THROWN) {
+      b.hull.rb.sleep();
+      sent(b);
+      if (tip) tip.down = true;
+      else if (roll && b.tilt > LEANING) roll.done = true;
+      else upright(b);
+    }
+    if (b.entry) {
+      b.entry.knocked = false;
+      b.entry.rejoin = true;
+      b.entry.v = 0;
+    }
   }
 
   // Two-wheelers (not the one being ridden) go over when shoved. (vx, vz) is
@@ -294,14 +440,7 @@ export function createPhysics({
     b.root.userData.tip.vz = vz;
     // A bike on its side can't be ridden on along its lane: the solver
     // keeps it until it lies still, then traffic writes it off as a wreck.
-    b.free = true;
-    b.rest = 0;
-    b.roll = 5;
-    b.slide = 6;
-    if (b.entry) {
-      b.entry.knocked = true;
-      b.entry.rejoin = false;
-    }
+    loosen(b);
   }
   function topple(root, side, shove) {
     if (!root.userData.bike) return false;
@@ -322,75 +461,279 @@ export function createPhysics({
     return true;
   }
 
-  // A rolling car's corner hitting the road: crush that side or the roof.
-  // Corners 0, 1 are on the side it rolls toward, 1, 2 at the roof.
-  function landed(b, corner, speed, side) {
-    const root = b.root,
-      shape = rollShape(root),
-      x =
-        (corner < 2 ? side : -side) * (corner === 1 || corner === 2 ? 0.7 : 1),
-      roof = corner === 1 || corner === 2;
-    const rx = Math.cos(b.yaw),
-      rz = -Math.sin(b.yaw);
-    damageVehicle(
-      root,
-      2.6 + 1.6 * speed,
-      -Math.sign(x) * rx,
-      -Math.sign(x) * rz,
-      b.x + rx * x * shape.w,
-      b.z + rz * x * shape.w,
-      { y: roof ? shape.H : 0.5, roof, ground: true },
-    );
-  }
-
-  // Try to move a body by (dx, dz) without entering static geometry.
-  function shift(b, dx, dz) {
-    if (!dx && !dz) return true;
-    if (!poseClear(b, b.x + dx, b.z + dz, b.yaw, true)) return false;
-    place(b, b.x + dx, b.z + dz, b.yaw);
-    return true;
+  // Hand a body over to the simulation until it lies still.
+  function loosen(b, roll = 0.55 * G, slide = 0.85 * G) {
+    b.free = true;
+    b.rest = 0;
+    b.roll = roll;
+    b.slide = slide;
+    if (b.entry) {
+      b.entry.knocked = true;
+      b.entry.rejoin = false;
+    }
   }
 
   // -------------------------------------------------------------- contacts
 
-  const contacts = [];
-  function touch(a, b, skin) {
-    capsuleEnds(a.x, a.z, a.yaw, a.half, ends);
-    capsuleEnds(b.x, b.z, b.yaw, b.half, ends2);
-    const d = closestSegments(
-      ends[0],
-      ends[1],
-      ends[2],
-      ends[3],
-      ends2[0],
-      ends2[1],
-      ends2[2],
-      ends2[3],
-      near,
-    );
-    const reach = a.radius + b.radius;
-    if (d >= reach + skin) return null;
-    let nx, nz;
-    if (d > 1e-4) {
-      nx = (near[0] - near[2]) / d;
-      nz = (near[1] - near[3]) / d;
-    } else {
-      // Segments cross: separate along the centre line.
-      nx = a.x - b.x;
-      nz = a.z - b.z;
-      const l = Math.hypot(nx, nz);
-      if (l > 1e-6) {
-        nx /= l;
-        nz /= l;
-      } else {
-        nx = Math.cos(a.yaw);
-        nz = -Math.sin(a.yaw);
+  const strikes = new Map(); // pair key -> impulse and where it landed
+  const near = { x: 0, y: 0, z: 0 },
+    dir = { x: 0, y: 0, z: 0 };
+  // Add up what each vehicle took from the others, and note hard knocks
+  // against the road and walls.
+  function readContacts(on) {
+    for (const b of on) {
+      const col = b.mode === THROWN ? b.hull.thrown : b.hull.driven;
+      space.world.contactPairsWith(col, (other) => {
+        const o = owners.get(other.handle);
+        if (o && o.hull.rb.handle < b.hull.rb.handle) return; // seen from o
+        space.world.contactPair(col, other, (manifold, flipped) => {
+          let push = 0,
+            deep = false;
+          for (let i = 0; i < manifold.numContacts(); i++)
+            push += manifold.contactImpulse(i);
+          const n = manifold.numSolverContacts();
+          for (let i = 0; i < n; i++)
+            if (manifold.solverContactDist(i) < -0.005) deep = true;
+          if (!(push > 0) && !deep) return;
+          b.touched = true;
+          if (o) o.touched = true;
+          if (!(push > 0) || !n) return;
+          // The road carrying its weight is not a blow.
+          if (!o && push * b.invMass < JOLT) return;
+          manifold.normal(dir);
+          const s = flipped ? 1 : -1; // into b
+          const key =
+            b.hull.rb.handle + ":" + (o ? o.hull.rb.handle : "static");
+          let hit = strikes.get(key);
+          if (!hit)
+            strikes.set(
+              key,
+              (hit = {
+                a: b,
+                b: o,
+                push: 0,
+                nx: 0,
+                ny: 0,
+                nz: 0,
+                x: 0,
+                y: 0,
+                z: 0,
+              }),
+            );
+          hit.push += push;
+          hit.nx += s * dir.x * push;
+          hit.ny += s * dir.y * push;
+          hit.nz += s * dir.z * push;
+          for (let i = 0; i < n; i++) {
+            manifold.solverContactPoint(i, near);
+            hit.x += (near.x * push) / n;
+            hit.y += (near.y * push) / n;
+            hit.z += (near.z * push) / n;
+          }
+        });
+      });
+    }
+  }
+
+  function chargeDamage() {
+    for (const { a, b, push, nx, ny, nz, x, y, z } of strikes.values()) {
+      const px = x / push + space.origin.x,
+        py = y / push,
+        pz = z / push + space.origin.z,
+        flat = Math.hypot(nx, nz),
+        l = flat || 1;
+      const loss = push * a.invMass;
+      if (b) {
+        damageVehicle(a.root, loss, nx / l, nz / l, px, pz);
+        damageVehicle(b.root, push * b.invMass, -nx / l, -nz / l, px, pz);
+        continue;
+      }
+      if (a.root.userData.bike) continue;
+      if (flat > Math.abs(ny)) {
+        damageVehicle(a.root, loss, nx / l, nz / l, px, pz);
+        continue;
+      }
+      // Came down on the road: crush that side, or the roof.
+      a.hull.rb.rotation(rot);
+      _q.copy(rot).invert();
+      space.at(a.hull.rb, _pos);
+      _com.set(px, py, pz).sub(_pos).applyQuaternion(_q);
+      const { H, w } = rollShape(a.root),
+        roof = _com.y > 0.7 * H,
+        side = _com.x < 0 ? 1 : -1,
+        across = Math.min(1, Math.abs(_com.x) / w) * w * -side;
+      damageVehicle(
+        a.root,
+        1.8 + 1.5 * loss,
+        side * Math.cos(a.yaw),
+        -side * Math.sin(a.yaw),
+        a.x + Math.cos(a.yaw) * across + Math.sin(a.yaw) * _com.z,
+        a.z - Math.sin(a.yaw) * across + Math.cos(a.yaw) * _com.z,
+        { y: roof ? H : 0.5, roof, ground: true },
+      );
+    }
+  }
+
+  // Run this frame for whatever is near a driven or loose vehicle, and read
+  // the outcome back into b.vx, b.vz and b.w.
+  const on = [];
+  function simulate(dt) {
+    on.length = 0;
+    const actors = list.filter((b) => b.kind === "player" || b.free);
+    const close = (b) => {
+      const reach = b.half + b.radius + NEAR;
+      for (const a of actors) {
+        const lim = reach + a.half + a.radius + a.travel;
+        if (
+          a !== b &&
+          a.travel + b.travel > STILL &&
+          Math.abs(a.root.position.y - b.root.position.y) < 6 &&
+          (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < lim * lim
+        )
+          return true;
+      }
+      for (const { body } of space.loose) {
+        if (b.travel < STILL && body.isSleeping()) continue;
+        space.at(body, tra);
+        const lim = reach + b.travel;
+        if ((tra.x - b.x) ** 2 + (tra.z - b.z) ** 2 < lim * lim) return true;
+      }
+      return false;
+    };
+    for (const b of list) {
+      b.dt = dt;
+      b.travel =
+        Math.hypot(b.x - b.px, b.z - b.pz) + Math.hypot(b.vx, b.vz) * dt;
+      if (b.hitV) b.travel += Math.hypot(b.hitV.x, b.hitV.z) * dt;
+      b.was = null;
+    }
+    let driver = null;
+    for (const b of list)
+      if (b.free || close(b)) on.push(b);
+      else if (b.kind === "player") driver = b;
+      else if (b.hull?.rb.isEnabled()) b.hull.rb.setEnabled(false);
+    if (driver && on.length) on.push(driver);
+    else if (driver?.hull) driver.hull.rb.setEnabled(false);
+    for (const [root, b] of bodies)
+      if (b.seen !== frame && b.hull?.rb.isEnabled()) {
+        b.hull.rb.setEnabled(false);
+        if (!root.parent && b.seen < frame - 600) forget(b);
+      }
+    if (!on.length && !space.restless) return;
+
+    for (const b of on) {
+      enter(b);
+      b.was = { vx: b.vx, vz: b.vz, w: b.w };
+      // Walls for whatever may be pushed into one.
+      if (b.mode === THROWN || b.free || b.kind === "player") {
+        const reach = b.half + b.radius + 0.4 + b.travel;
+        if (b.kind !== "player" || b.shoved > clock - 0.5)
+          space.terrain.cover(b.x, b.z, reach);
       }
     }
-    // Contact point midway between the two surfaces.
-    const cx = (near[0] - nx * a.radius + near[2] + nx * b.radius) / 2,
-      cz = (near[1] - nz * a.radius + near[3] + nz * b.radius) / 2;
-    return { a, b, nx, nz, cx, cz, depth: reach - d };
+    strikes.clear();
+    space.step(dt, {
+      before(h) {
+        for (const b of on) {
+          if (b.mode === THROWN) {
+            if (!b.free) continue;
+            b.wheels = tyres(
+              b.hull,
+              b.mass,
+              h,
+              b.roll,
+              b.slide,
+              ground,
+              space.origin,
+            );
+            // Panels crumple and dig in: a tumble soon dies down.
+            b.hull.rb.setAngularDamping(
+              b.wheels ? 0.2 : b.root.userData.tip?.down ? 2 * DIG : DIG,
+            );
+            continue;
+          }
+          if (!b.free) continue;
+          // An upright two-wheeler rolling on by itself.
+          const { rb } = b.hull;
+          rb.linvel(lin);
+          rb.angvel(ang);
+          rb.rotation(rot);
+          b.vx = lin.x;
+          b.vz = lin.z;
+          b.w = ang.y;
+          tyreFriction(b, 2 * Math.atan2(rot.y, rot.w), h, b.roll, b.slide);
+          lin.x = b.vx;
+          lin.z = b.vz;
+          ang.y = b.w;
+          rb.setLinvel(lin, true);
+          rb.setAngvel(ang, true);
+        }
+      },
+      after: () => readContacts(on),
+    });
+    for (const b of on) {
+      if (!b.touched && !b.free && b.mode !== THROWN) continue;
+      const { rb } = b.hull;
+      rb.linvel(lin);
+      rb.angvel(ang);
+      b.vx = lin.x;
+      b.vz = lin.z;
+      b.vy = lin.y;
+      b.w = ang.y;
+      b.wt = Math.hypot(ang.x, ang.z);
+      if (
+        !b.free &&
+        b.mode === THROWN &&
+        Math.hypot(b.vx, b.vz, b.vy) + b.wt + Math.abs(b.w) > 0.12
+      )
+        loosen(b); // a wreck that was hit again
+    }
+    chargeDamage();
+  }
+
+  // The vehicle is gone for good: give its bodies back.
+  function forget(b) {
+    owners.delete(b.hull.driven.handle);
+    owners.delete(b.hull.thrown.handle);
+    space.world.removeRigidBody(b.hull.rb);
+    bodies.delete(b.root);
+  }
+
+  // Where Rapier left an upright body that was pushed.
+  function follow(b) {
+    const { rb } = b.hull;
+    space.at(rb, tra);
+    rb.rotation(rot);
+    const yaw = 2 * Math.atan2(rot.y, rot.w);
+    for (const k of [1, 0.5, 0]) {
+      const x = b.x + (tra.x - b.x) * k,
+        z = b.z + (tra.z - b.z) * k,
+        y = b.yaw + wrap(yaw - b.yaw) * k;
+      if (k && !poseClear(b, x, z, y)) continue;
+      if (k || poseClear(b, x, z, y)) place(b, x, z, y);
+      settle(b.root);
+      return;
+    }
+  }
+
+  // Back out of a wall it was driven through, should one ever give way.
+  function contain(b) {
+    if (!clear || b.mode !== THROWN) return;
+    const { rb } = b.hull,
+      { x, y, z } = rb.worldCom(tra),
+      wx = x + space.origin.x,
+      wz = z + space.origin.z;
+    if (clear(wx, wz, 0, y)) {
+      b.good = { x: wx, z: wz };
+      return;
+    }
+    if (!b.good) return;
+    space.at(rb, tra);
+    space.place(rb, tra.x + b.good.x - wx, tra.y, tra.z + b.good.z - wz);
+    rb.linvel(lin);
+    b.vx = lin.x *= -0.2;
+    b.vz = lin.z *= -0.2;
+    rb.setLinvel(lin, true);
   }
 
   // ----------------------------------------------------------- pedestrians
@@ -613,7 +956,7 @@ export function createPhysics({
         setVelocity(b.root, 0, 0);
         b.root.userData.physics.spin = 0;
       }
-      settle(b.root);
+      if (!b.root.userData.tip) settle(b.root);
     }
   }
 
@@ -685,8 +1028,7 @@ export function createPhysics({
 
   // ------------------------------------------------------------------ step
 
-  const list = [],
-    dynamic = [];
+  const list = [];
   function step(dt, { active = null, speed = 0, foot = null } = {}) {
     if (!(dt > 0)) return speed;
     dt = Math.min(dt, 0.1);
@@ -695,10 +1037,10 @@ export function createPhysics({
     const crowdApi = crowd?.() ?? null;
     const focus = active?.position ?? foot?.root?.position ?? { x: 0, z: 0 };
     foot = footVelocity(foot, dt);
+    space.follow(focus.x, focus.z);
 
     // 1. Bodies and their velocities going into this frame.
     list.length = 0;
-    dynamic.length = 0;
     const visit = (root, entry) => {
       if (!root || (root.visible === false && !entry?.knocked)) return;
       const p = root.position;
@@ -728,6 +1070,7 @@ export function createPhysics({
         b.free = false;
         b.vx = b.vz = b.w = 0;
         if (entry) entry.knocked = false;
+        b.mode = null;
       }
       b.x = p.x;
       b.z = p.z;
@@ -737,7 +1080,8 @@ export function createPhysics({
       const stale = b.seen !== frame - 1;
       b.seen = frame;
       const jump = Math.hypot(b.x - b.px, b.z - b.pz);
-      if (stale || jump > TELEPORT) {
+      b.fresh = stale || jump > TELEPORT;
+      if (b.fresh) {
         b.px = b.x;
         b.pz = b.z;
         b.pyaw = b.yaw;
@@ -746,6 +1090,11 @@ export function createPhysics({
         b.rest = 0;
         if (entry) entry.knocked = false;
       }
+      // Stood back up by a repair or by its rider.
+      if (b.mode === THROWN && !thrown(b)) b.mode = null;
+      // Toppled by something other than a collision.
+      const { tip } = root.userData;
+      if (tip && !tip.down && !b.free && root !== active) loosen(b, 5, 6);
       b.hitV = null;
       // The player's car is driven, unless it is rolling over or lies on
       // its side or roof: then it is a free body like any other.
@@ -757,14 +1106,19 @@ export function createPhysics({
         b.vx = -Math.sin(b.yaw) * speed + Math.cos(b.yaw) * lat;
         b.vz = -Math.cos(b.yaw) * speed - Math.sin(b.yaw) * lat;
         b.w = wrap(b.yaw - b.pyaw) / dt;
-        if (st.hitV) b.hitV = st.hitV;
-        dynamic.push(b);
+        b.hitV = st.hitV ?? null;
       } else if (entry && !entry.knocked) {
         b.kind = "ai";
         b.free = false;
         b.vx = (b.x - b.px) / dt;
         b.vz = (b.z - b.pz) / dt;
         b.w = wrap(b.yaw - b.pyaw) / dt;
+        // Patrol SUVs are driven like the player's car.
+        const st = root.userData.physics;
+        if (st?.hitV) {
+          b.hitV = st.hitV;
+          st.hitV = null;
+        }
       } else {
         if (b.kind === "player" && root === lastActive) {
           // Left while rolling: coast on, no handbrake.
@@ -781,8 +1135,7 @@ export function createPhysics({
           }
         }
         b.kind = entry ? "ai" : "parked";
-        if (b.free) dynamic.push(b);
-        else if (!entry) b.vx = b.vz = b.w = 0;
+        if (!b.free && !entry) b.vx = b.vz = b.w = 0;
       }
       list.push(b);
     };
@@ -790,145 +1143,132 @@ export function createPhysics({
     for (const t of movers) if (t && t.live !== false) visit(t.root, t);
     lastActive = active;
 
-    // 2. Velocity solve at the poses everything reached this frame: anything
-    // driven or free against everything nearby.
-    findContacts(true);
-    // A body drive() stopped against a car arrives with the velocity it had
-    // before the stop.
-    const before = new Map();
-    for (const c of contacts)
-      for (const b of [c.a, c.b])
-        if (!before.has(b)) {
-          if (b.hitV) {
-            b.vx = b.hitV.x;
-            b.vz = b.hitV.z;
-            b.w = b.hitV.w ?? b.w;
-          }
-          before.set(b, { vx: b.vx, vz: b.vz, w: b.w });
-        }
-    for (const b of dynamic)
-      if (!before.has(b)) before.set(b, { vx: b.vx, vz: b.vz, w: b.w });
-    for (let it = 0; it < 6; it++)
-      for (const c of contacts)
-        c.impulse =
-          (c.impulse ?? 0) +
-          solveContact(c.a, c.b, c.nx, c.nz, c.cx, c.cz, 0.35, 0.2);
-    for (const { a, b, impulse, nx, nz, cx, cz } of contacts) {
-      damageVehicle(a.root, impulse * a.invMass, nx, nz, cx, cz);
-      damageVehicle(b.root, impulse * b.invMass, -nx, -nz, cx, cz);
-    }
+    // 2. Play the frame through Rapier.
+    simulate(dt);
 
     // 3. Struck traffic either takes the kick along its lane or is thrown
-    // out of it; struck parked cars wake up.
-    for (const b of list) {
-      const was = before.get(b);
-      if (!was) continue;
+    // out of it; struck parked cars come loose.
+    let out = speed;
+    for (const b of on) {
+      const { was } = b;
+      if (b.mode === THROWN) continue;
+      if (!b.touched) {
+        if (b.kind === "player" && b.hitV) {
+          // Stopped just short of a car: arrive next frame.
+          out = setVelocity(b.root, b.hitV.x, b.hitV.z);
+          b.root.userData.physics.impact = 0;
+        } else if (b.kind === "player") {
+          const st = b.root.userData.physics ?? {},
+            lat = st.lat ?? 0;
+          b.vx = -Math.sin(b.yaw) * speed + Math.cos(b.yaw) * lat;
+          b.vz = -Math.cos(b.yaw) * speed - Math.sin(b.yaw) * lat;
+        } else if (b.free) follow(b);
+        continue;
+      }
       const dvx = b.vx - was.vx,
         dvz = b.vz - was.vz,
-        dw = b.w - was.w;
-      // A hard sideways blow trips a car over its far wheels.
+        dw = b.w - was.w,
+        dv = Math.hypot(dvx, dvz);
       const sideways = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw);
-      if (
-        !b.root.userData.bike &&
-        Math.abs(sideways) > ROLL_DV &&
-        startRoll(b.root, sideways, Math.abs(sideways) - ROLL_DV * 0.4)
-      ) {
-        b.free = true;
-        b.rest = 0;
-        if (b.kind === "player") b.kind = "parked";
-        if (b.entry) {
-          b.entry.knocked = true;
-          b.entry.rejoin = false;
+      // A hard sideways blow trips a car over its far wheels.
+      const kick = rollKick(b.root, sideways);
+      if (kick) {
+        follow(b);
+        b.kick = kick;
+        loosen(b, 0.6 * G, 0.6 * G); // tyres scrubbing on their shoulders
+        // Out of the driver's hands from here.
+        b.root.userData.roll = { side: kick.side, angle: 0, done: false };
+        if (b.kind === "player") {
+          b.kind = "parked";
+          out = 0;
         }
+        continue;
       }
-      if (b.kind === "player") continue;
+      if (b.kind === "player") {
+        follow(b);
+        b.shoved = clock;
+        if (dv > 1e-4 || Math.abs(dw) > 1e-4) {
+          out = setVelocity(b.root, b.vx, b.vz, dw);
+          const st = b.root.userData.physics;
+          st.impact = Math.max(st.impact ?? 0, dv);
+          // The world velocity change, so a rider can tell a sideways
+          // blow (traffic ploughing into them) from a head-on stop.
+          st.shove = { x: dvx, z: dvz };
+        }
+        continue;
+      }
       if (b.root.userData.bike) {
-        const side = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw),
-          ridden = b.kind === "ai";
+        const ridden = b.kind === "ai" && !b.free;
         if (
-          Math.abs(side) > (ridden ? RIDDEN_SIDE : TIP_SIDE) ||
-          Math.hypot(dvx, dvz) > (ridden ? RIDDEN_ANY : TIP_ANY)
-        )
+          Math.abs(sideways) > (ridden ? RIDDEN_SIDE : TIP_SIDE) ||
+          dv > (ridden ? RIDDEN_ANY : TIP_ANY)
+        ) {
+          follow(b);
           // The rider keeps going as the bike is stopped or shoved from
           // under them, and takes part of the blow.
-          knockOver(
-            b,
-            side,
-            Math.hypot(dvx, dvz),
-            was.vx + 0.6 * dvx,
-            was.vz + 0.6 * dvz,
-          );
+          knockOver(b, sideways, dv, was.vx + 0.6 * dvx, was.vz + 0.6 * dvz);
+          continue;
+        }
       }
-      if (b.free) continue;
-      if (Math.abs(dvx) + Math.abs(dvz) + Math.abs(dw) < 1e-4) continue;
+      if (b.free) {
+        follow(b);
+        continue;
+      }
       if (b.kind === "ai") {
-        const fx = -Math.sin(b.yaw),
-          fz = -Math.cos(b.yaw);
-        const along = dvx * fx + dvz * fz,
-          side = -dvx * fz + dvz * fx;
+        const along = -dvx * Math.sin(b.yaw) - dvz * Math.cos(b.yaw);
         const v = (b.entry.v ?? 0) + along;
         if (
-          Math.abs(side) > KNOCK_SIDE ||
+          Math.abs(sideways) > KNOCK_SIDE ||
           Math.abs(dw) > KNOCK_SPIN ||
           v < -1
         ) {
-          // Thrown out of lane: a free body from here, carrying its lane
-          // speed plus the kick.
-          b.entry.knocked = true;
-          b.entry.rejoin = false;
-          b.free = true;
-          b.rest = 0;
-          b.roll = 0.75 * G; // the driver stands on the brakes
-          b.slide = 0.85 * G;
-        } else b.entry.v = Math.max(0, v);
-      } else if (Math.hypot(b.vx, b.vz) > 0.02 || Math.abs(b.w) > 0.02) {
-        b.free = true;
-        b.rest = 0;
-        b.roll = b.root.userData?.bike ? 5 : 0.55 * G; // handbrake on
-        b.slide = b.root.userData?.bike ? 6 : 0.85 * G;
+          // Thrown out of lane: a loose body from here, carrying its lane
+          // speed plus the kick. The driver stands on the brakes.
+          follow(b);
+          loosen(b, 0.75 * G, 0.85 * G);
+        } else if (Math.abs(along) > 1e-4) b.entry.v = Math.max(0, v);
+      } else {
+        follow(b);
+        // Handbrake on.
+        if (Math.hypot(b.vx, b.vz) > 0.02 || Math.abs(b.w) > 0.02)
+          loosen(
+            b,
+            b.root.userData.bike ? 5 : 0.55 * G,
+            b.root.userData.bike ? 6 : 0.85 * G,
+          );
+        else b.vx = b.vz = b.w = 0;
       }
     }
 
-    // 4. Integrate free bodies (swept against the world and other cars), and
-    // let toppled bikes finish falling.
-    for (const b of list)
-      if (b.root.userData.tip && b.kind !== "player") stepTip(b.root, dt);
-    for (const b of list) {
-      const roll = b.root.userData.roll;
-      if (!roll || roll.done) continue;
-      const travel = stepRoll(b.root, dt, (corner, speed) =>
-        landed(b, corner, speed, roll.side),
-      );
-      // Rolling over a corner carries the body sideways.
-      shift(b, Math.cos(b.yaw) * travel, -Math.sin(b.yaw) * travel);
-      b.free = true;
-      b.rest = 0;
-    }
-    for (const b of list)
+    // 4. Loose bodies: draw them where they got to, and let them rest.
+    for (const b of on) {
+      if (b.mode === THROWN && b.free) {
+        contain(b);
+        show(b);
+        // Landed on its wheels with someone at the wheel: drive on.
+        if (
+          b.root === active &&
+          b.wheels > 2 &&
+          b.tilt < LANDED &&
+          Math.abs(b.vy) < 0.6 &&
+          b.wt < 0.5
+        ) {
+          upright(b);
+          b.free = false;
+          b.kind = "player";
+          out = setVelocity(b.root, b.vx, b.vz, b.w);
+          continue;
+        }
+      }
       if (b.free) {
-        integrate(b, dt);
-        if (!dynamic.includes(b)) dynamic.push(b);
+        comeToRest(b, dt);
+        sent(b);
       }
-
-    // 5. Positional correction of what still overlaps, split by inverse mass
-    // among bodies that may be moved (AI on rails only moves through speed).
-    findContacts(false);
-    for (const c of contacts) {
-      const depth = c.depth - SLOP;
-      if (depth <= 0) continue;
-      const wa = c.a.kind === "ai" && !c.a.free ? 0 : c.a.invMass,
-        wb = c.b.kind === "ai" && !c.b.free ? 0 : c.b.invMass,
-        sum = wa + wb;
-      if (!sum) continue;
-      const k = (0.8 * depth) / sum;
-      const okA = shift(c.a, c.nx * k * wa, c.nz * k * wa);
-      const okB = shift(c.b, -c.nx * k * wb, -c.nz * k * wb);
-      // One side against a wall: the other takes the whole correction.
-      if (!okA && wb) shift(c.b, -c.nx * k * wa, -c.nz * k * wa);
-      if (!okB && wa) shift(c.a, c.nx * k * wb, c.nz * k * wb);
     }
 
-    // 6. People.
+    // 5. People. The player's car pays for whoever it strikes.
+    const me = list.find((b) => b.kind === "player"),
+      had = me && { vx: me.vx, vz: me.vz, w: me.w };
     gatherPeople(focus.x, focus.z, foot, crowdApi);
     if (grid.size)
       for (const b of list) {
@@ -947,23 +1287,17 @@ export function createPhysics({
         : pedClear(q.x, q.z, root),
     );
 
-    // 7. The player's car takes its new velocity.
-    let out = speed;
-    for (const b of dynamic) {
-      if (b.kind !== "player") continue;
-      const was = before.get(b);
-      const dv = Math.hypot(b.vx - was.vx, b.vz - was.vz);
-      if (dv > 1e-4 || Math.abs(b.w - was.w) > 1e-4) {
-        out = setVelocity(b.root, b.vx, b.vz, b.w - was.w);
-        const st = b.root.userData.physics;
-        st.impact = Math.max(st.impact ?? 0, dv);
-        // The world velocity change, so a rider can tell a sideways
-        // blow (traffic ploughing into them) from a head-on stop.
-        st.shove = { x: b.vx - was.vx, z: b.vz - was.vz };
-      }
+    if (me && (me.vx !== had.vx || me.vz !== had.vz)) {
+      const st = me.root.userData.physics ?? {},
+        stopped = !me.vx && !me.vz;
+      out = setVelocity(me.root, me.vx, me.vz, stopped ? 0 : me.w - had.w);
+      st.shove = { x: me.vx - had.vx, z: me.vz - had.vz };
+      st.impact = Math.max(st.impact ?? 0, Math.hypot(st.shove.x, st.shove.z));
     }
 
-    // 8. Remember poses for next frame's velocities and sweeps.
+    for (const b of list) if (b.kind !== "parked" && !b.free) level(b, dt);
+
+    // 6. Remember poses for next frame's velocities and sweeps.
     for (const b of list) {
       b.x = b.root.position.x;
       b.z = b.root.position.z;
@@ -976,28 +1310,9 @@ export function createPhysics({
     return out;
   }
 
-  // Contacts between driven/free bodies and everything else near them.
-  // `wide`: use the wider skin for bodies stopped short this frame.
-  function findContacts(wide) {
-    contacts.length = 0;
-    for (let i = 0; i < dynamic.length; i++) {
-      const a = dynamic[i];
-      for (const b of list) {
-        if (b === a) continue;
-        const j = dynamic.indexOf(b);
-        if (j >= 0 && j < i) continue; // pair already seen from b's side
-        if (Math.abs(b.root.position.y - a.root.position.y) > 3) continue;
-        const lim = a.half + b.half + a.radius + b.radius + HIT_SKIN;
-        if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > lim * lim) continue;
-        const skin = wide && (a.hitV || b.hitV) ? HIT_SKIN : SKIN;
-        const c = touch(a, b, skin);
-        if (c) contacts.push(c);
-      }
-    }
-  }
-
   return {
     step,
+    space,
     knocks,
     // Knock a two-wheeler over (also one the player just came off).
     topple,

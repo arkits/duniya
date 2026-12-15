@@ -1,4 +1,5 @@
-import { Vector3, MathUtils, Quaternion, Matrix4 } from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
+import RAPIER, { GROUND, VEHICLE, groups } from "./rapier.js";
 
 // Metres relative to the sliding contact body. Its XZ sweep and wall tests
 // stay in the contact solver. Gravity, rotation and limb contacts are local.
@@ -44,6 +45,39 @@ export function shotPlan(rest, hit, start = null) {
   return { ...hit, leg, side, sigma: rest.hips.y * 0.21 };
 }
 
+// A doll is a rigid trunk with a head, two arms and two legs: capsules on
+// Rapier joints, in a little world of its own with a flat floor. Elbows and
+// knees are hinges that stop before they bend backwards. Necks, shoulders and
+// hips turn inside a cone, kept by a rope from the limb's end to a point out
+// along the cone's axis.
+const FALL_TIME = 2.5; // s until the pose is final
+const MAX_DOLLS = 32; // worlds kept at once; the oldest fall freezes
+const falling = new Set();
+const FLOOR = groups(GROUND, VEHICLE),
+  BODY = groups(VEHICLE, VEHICLE | GROUND);
+const TORSO = ["hips", "neck", "LShoulder", "RShoulder", "LHip", "RHip"];
+const DOWN = new V(0, -1, 0);
+
+// part, its parent, the joints at its two ends, radius, share of body mass
+const LIMBS = [["head", "torso", "neck", "head", 0.11, 0.08]];
+for (const s of ["L", "R"])
+  LIMBS.push(
+    [s + "Arm", "torso", s + "Shoulder", s + "Elbow", 0.05, 0.03],
+    [s + "Fore", s + "Arm", s + "Elbow", s + "Wrist", 0.055, 0.025],
+    [s + "Thigh", "torso", s + "Hip", s + "Knee", 0.075, 0.11],
+    [s + "Shin", s + "Thigh", s + "Knee", s + "Ankle", 0.06, 0.06],
+  );
+const MASS = 70;
+const TONE = 2; // how slowly a knee folds
+
+// How far a limb may swing on the trunk: the cone's axis in the doll's frame
+// (x toward its own left, +z ahead) and half angle (rad).
+const CONES = {
+  head: { axis: [0, 1, 0.25], half: 0.75 },
+  Arm: { axis: [0.75, -0.6, 0.55], half: 1.7 },
+  Thigh: { axis: [0.1, -1, 0.75], half: 1.1 },
+};
+
 // start (optional): the pose the body falls from, joint positions as in rest
 // (a rider still bent over the bars, someone already lying down); lift is an
 // upward speed for the whole body, m/s.
@@ -56,8 +90,7 @@ export function ragdoll(
   { start = null, lift = 0 } = {},
 ) {
   const points = {},
-    nodes = [],
-    links = [];
+    speeds = {};
   const plan = hit && shotPlan(rest, hit, start);
   // A leg shot topples the trunk back towards the shooter.
   if (plan?.leg) {
@@ -92,6 +125,10 @@ export function ragdoll(
         v.x += plan.dx * plan.power * k;
         v.z += plan.dz * plan.power * k;
         if (!struck && name.endsWith("Knee")) v.z += 0.9;
+      } else if (plan.leg) {
+        // The rest of the body stays behind as the leg goes.
+        v.x -= plan.dx * plan.power * 0.2;
+        v.z -= plan.dz * plan.power * 0.2;
       } else if (/Knee/.test(name)) {
         // Shot dead or dropped: the knees give way and the body folds
         // instead of falling stiff like a plank.
@@ -100,76 +137,218 @@ export function ragdoll(
       }
       if (/head|neck/.test(name) && !plan.leg) v.y += 0.2 * w * plan.power;
     }
-    const radius = /hips|neck|head/.test(name) ? 0.125 : tip ? 0.07 : 0.086;
     points[name] = p.clone();
-    nodes.push({ p: points[name], v, old: p.clone(), radius });
+    speeds[name] = v;
   }
-  function link(a, b, minimum = 1, maximum = 1) {
-    const d = rest[a].distanceTo(rest[b]);
-    links.push({
-      a: points[a],
-      b: points[b],
-      min: d * minimum,
-      max: d * maximum,
-    });
-  }
-  // Triangulate the torso so shoulders and hips cannot fold through one
-  // another. Limit elbow, neck and knee flexion with end-to-end tethers.
-  const torso = ["hips", "neck", "LShoulder", "RShoulder", "LHip", "RHip"];
-  torso.forEach((a, i) => torso.slice(i + 1).forEach((b) => link(a, b)));
-  link("neck", "head");
-  link("hips", "head", 0.94, 1.01);
-  for (const side of ["L", "R"]) {
-    const chain = (a, b, c, limit) => {
-      link(side + a, side + b);
-      link(side + b, side + c);
-      link(side + a, side + c, limit, 1.01);
+
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  const parts = {};
+  const doll = { rest, points, step, world };
+  falling.add(doll);
+  if (falling.size > MAX_DOLLS) finish(falling.values().next().value);
+  build();
+
+  // Every body keeps the doll's own axes: a point of it lies at its rest
+  // position relative to the part's origin there.
+  function build() {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(50, 1, 50)
+        .setTranslation(0, -1, 0)
+        .setFriction(1)
+        .setCollisionGroups(FLOOR),
+    );
+    const add = (name, origin, at, q, vel, spin, shape, mass) => {
+      const body = world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic()
+          .setTranslation(at.x, at.y, at.z)
+          .setRotation(q)
+          .setLinvel(vel.x, vel.y, vel.z)
+          .setAngvel(spin)
+          .setLinearDamping(0.4)
+          .setAngularDamping(1.6)
+          .setAdditionalSolverIterations(4),
+      );
+      world.createCollider(
+        shape
+          .setMass(mass)
+          .setFriction(0.4)
+          .setRestitution(0)
+          .setCollisionGroups(BODY),
+        body,
+      );
+      parts[name] = { body, origin, q, at };
     };
-    chain("Hip", "Knee", "Ankle", 0.59);
-    chain("Shoulder", "Elbow", "Wrist", 0.36);
-    link(side + "Shoulder", "head", 0.84, 1.2);
-    link(side + "Knee", "neck", 0.75, 1.05);
-    link(side + "Elbow", "hips", 0.68, 1.7);
-    link(side + "Wrist", "hips", 0.69, 3.6);
-  }
-  link("LKnee", "RKnee", 0.64, 2.2);
-  link("LAnkle", "RAnkle", 0.58, 3);
-  const d = new V();
-  let elapsed = 0;
-  function step(dt) {
-    const n = Math.ceil(Math.min(0.1, dt) * 120),
-      h = Math.min(0.1, dt) / n;
-    if (!(h > 0) || elapsed > 2.5) return;
-    elapsed += dt;
-    for (let i = 0; i < n; i++) {
-      for (const { p, v, old } of nodes) {
-        old.copy(p);
-        v.y -= 9.81 * h;
-        p.addScaledVector(v, h);
-      }
-      for (let pass = 0; pass < 8; pass++) {
-        for (const { a, b, min, max } of links) {
-          d.subVectors(b, a);
-          const len = d.length() || 1e-6;
-          d.multiplyScalar(
-            (0.5 * (len - MathUtils.clamp(len, min, max))) / len,
-          );
-          a.add(d);
-          b.sub(d);
-        }
-        for (const { p, radius } of nodes) p.y = Math.max(p.y, radius);
-      }
-      for (const { p, v, old, radius } of nodes) {
-        v.subVectors(p, old).multiplyScalar(Math.exp(-1.3 * h) / h);
-        if (p.y <= radius) {
-          v.x *= 0.78;
-          v.z *= 0.78;
-          v.y = Math.max(0, v.y);
-        }
-      }
+    // The trunk, turned the way its spine and shoulders point.
+    const up = rest.neck.clone().sub(rest.hips),
+      spine = up.length();
+    const turn = frame(from).multiply(frame(rest).invert());
+    const middle = rest.hips.clone().addScaledVector(up, 0.5),
+      at = from.hips.clone().lerp(from.neck, 0.5);
+    const across = rest.LShoulder.distanceTo(rest.RShoulder);
+    const [vel, spin] = motion("hips", "neck");
+    add(
+      "torso",
+      middle,
+      at,
+      turn,
+      vel,
+      spin,
+      RAPIER.ColliderDesc.roundCuboid(
+        Math.max(0.02, across / 2 - 0.05),
+        spine / 2 - 0.02,
+        0.04,
+        0.06,
+      ),
+      0.47 * MASS,
+    );
+    for (const [name, parent, a, b, radius, share] of LIMBS) {
+      const bone = rest[b].clone().sub(rest[a]),
+        length = bone.length();
+      const q = facing(a, b, name);
+      // Hang it on its parent, wherever that has put the joint.
+      const pin = place(parent, rest[a], new V());
+      const [v, w] = motion(a, b);
+      const along = new Quaternion().setFromUnitVectors(
+        DOWN,
+        bone.clone().normalize(),
+      );
+      const half = Math.max(0.01, length / 2);
+      add(
+        name,
+        rest[a],
+        pin,
+        q,
+        v,
+        w,
+        RAPIER.ColliderDesc.capsule(half, radius)
+          .setTranslation(bone.x / 2, bone.y / 2, bone.z / 2)
+          .setRotation(along),
+        share * MASS,
+      );
+      joint(name, parent, a, b, bone, length);
     }
   }
-  return { rest, points, step };
+  // Axes of a trunk: up the spine, across the shoulders, ahead.
+  function frame(p) {
+    const y = p.neck.clone().sub(p.hips).normalize(),
+      x = p.LShoulder.clone().sub(p.RShoulder);
+    const z = x.cross(y).normalize();
+    return new Quaternion().setFromRotationMatrix(
+      new Matrix4().makeBasis(y.clone().cross(z), y, z),
+    );
+  }
+  // How a limb is turned. Two points say nothing about its twist, but a bent
+  // knee or elbow does: the hinge lies square to both bones.
+  function facing(a, b, name) {
+    const dir = (p, m, n) => p[n].clone().sub(p[m]).normalize();
+    const now = dir(from, a, b),
+      q = new Quaternion().setFromUnitVectors(dir(rest, a, b), now);
+    if (name === "head") return q;
+    const side = name[0],
+      [top, mid, tip] = /Arm|Fore/.test(name)
+        ? ["Shoulder", "Elbow", "Wrist"]
+        : ["Hip", "Knee", "Ankle"];
+    const bend = dir(from, side + top, side + mid).cross(
+      dir(from, side + mid, side + tip),
+    );
+    const known = MathUtils.smoothstep(bend.length(), 0.15, 0.4);
+    if (!known) return q;
+    bend.normalize().multiplyScalar(top === "Hip" ? 1 : -1);
+    const basis = (y, x) => {
+      const z = x.clone().cross(y).normalize();
+      return new Quaternion().setFromRotationMatrix(
+        new Matrix4().makeBasis(y.clone().cross(z), y, z),
+      );
+    };
+    const bent = basis(now, bend).multiply(
+      basis(dir(rest, a, b), new V(1, 0, 0)).invert(),
+    );
+    return q.slerp(bent, known);
+  }
+  // Rigid motion of a bone from the speeds of its ends.
+  function motion(a, b) {
+    const r = from[b].clone().sub(from[a]);
+    const w = r
+      .clone()
+      .cross(speeds[b].clone().sub(speeds[a]))
+      .divideScalar(r.lengthSq() || 1);
+    return [speeds[a].clone().lerp(speeds[b], 0.5), w];
+  }
+  function place(name, point, out) {
+    const { body, origin } = parts[name];
+    out.copy(point).sub(origin).applyQuaternion(body.rotation());
+    return out.add(body.translation());
+  }
+  function joint(name, parent, a, b, bone, length) {
+    const p = parts[parent],
+      c = parts[name];
+    const pin = rest[a].clone().sub(p.origin),
+      zero = { x: 0, y: 0, z: 0 };
+    if (/Fore|Shin/.test(name)) {
+      // Bending forwards for an elbow, backwards for a knee, about the
+      // body's left-to-right axis.
+      const j = RAPIER.JointData.revolute(pin, zero, { x: 1, y: 0, z: 0 });
+      j.limitsEnabled = true;
+      j.limits = name.endsWith("Fore") ? [-2.4, 0.05] : [-0.05, 2.3];
+      const hinge = world.createImpulseJoint(j, p.body, c.body, true);
+      hinge.setContactsEnabled(false);
+      // Muscles give way slowly.
+      hinge.configureMotorVelocity(0, name.endsWith("Fore") ? 1 : TONE);
+      return;
+    }
+    world
+      .createImpulseJoint(
+        RAPIER.JointData.spherical(pin, zero),
+        p.body,
+        c.body,
+        true,
+      )
+      .setContactsEnabled(false);
+    const cone = CONES[name] ?? CONES[name.slice(1)],
+      side = name[0] === "R" ? -1 : 1,
+      reach = 0.6 * length;
+    const axis = new V(...cone.axis).normalize();
+    if (name !== "head") axis.x *= side;
+    const limit = Math.sqrt(
+      length ** 2 + reach ** 2 - 2 * length * reach * Math.cos(cone.half),
+    );
+    // Someone found in a tighter pose than this is not yanked out of it.
+    const peg = rest[a].clone().addScaledVector(axis, reach);
+    const now = place(parent, peg, new V()).distanceTo(
+      place(name, rest[b], new V()),
+    );
+    world
+      .createImpulseJoint(
+        RAPIER.JointData.rope(Math.max(limit, now), peg.sub(p.origin), bone),
+        p.body,
+        c.body,
+        true,
+      )
+      .setContactsEnabled(false);
+  }
+  function read() {
+    for (const name of TORSO) place("torso", rest[name], points[name]);
+    for (const [name, , , b] of LIMBS) place(name, rest[b], points[b]);
+  }
+
+  let elapsed = 0;
+  function step(dt) {
+    if (!(dt > 0) || !falling.has(doll)) return;
+    const span = Math.min(0.1, dt),
+      n = Math.ceil(span * 120 - 1e-6);
+    elapsed += dt;
+    world.timestep = span / n;
+    for (let i = 0; i < n; i++) world.step();
+    read();
+    if (elapsed > FALL_TIME) finish(doll);
+  }
+  return doll;
+}
+// The points stay as they are; the simulation is given back.
+function finish(doll) {
+  falling.delete(doll);
+  doll.world.free();
+  doll.world = null;
 }
 
 // Transform one rigid segment from the rest skeleton to the simulated one.

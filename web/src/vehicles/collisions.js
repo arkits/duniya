@@ -12,6 +12,8 @@
 //                                     it can squeeze out from between traffic
 //                                     and a wall but never into a building.
 //   roadClear.penetration(car, next)  solid + vehicles, for simpler callers.
+//   roadClear.point(x, z, r, y)       boolean: is a disc clear of static
+//                                     geometry at height y?
 //   roadClear.solid(car, next)        boolean: static geometry only (no
 //                                     vehicles). physics.js and the contact
 //                                     solver use it to tell a wall from a car.
@@ -24,6 +26,9 @@
 //   cars     array of Object3D (parked/player cars; may include `car`)
 //   traffic  array of { root, live?, half? } (traffic.js entries)
 //   canMove  ({x,z}, r) => boolean
+//   canStand ({x,z,y}, r) => boolean, optional: the same for someone on
+//            foot. A car knocked onto a footpath, where it can't normally
+//            go, then finds its way back to the road and not into a wall.
 //   radius   static clearance radius (default 0.96, as main.js used)
 //   carRadius  per-car capsule radius (default 0.935: two cars 1.87 apart,
 //              as main.js used)
@@ -86,6 +91,7 @@ export function makeRoadClear({
   cars = [],
   traffic = [],
   canMove,
+  canStand = null,
   radius = 0.96,
   carRadius = 0.935,
 } = {}) {
@@ -154,11 +160,13 @@ export function makeRoadClear({
     );
   }
 
+  // Static geometry at a single point (physics/terrain.js traces it).
+  roadClear.point = (x, z, r, y = 0) => (canStand ?? canMove)({ x, z, y }, r);
   roadClear.solid = (car, next) =>
     samples(car, next, (q) => canMove(q, width(car, true)));
 
   // Largest r in [MIN_R, radius] with canMove(q, r), by bisection.
-  function clearance(q, radius) {
+  function clearance(q, radius, canMove) {
     if (canMove(q, radius)) return radius;
     if (!canMove(q, MIN_R)) return MIN_R - 0.5; // centre inside: saturate
     let lo = MIN_R,
@@ -176,7 +184,8 @@ export function makeRoadClear({
     let solid = 0,
       cars = 0;
     samples(car, next, (q) => {
-      solid += size - clearance(q, size);
+      solid += size - clearance(q, size, canMove);
+      if (canStand) solid += size - clearance(q, size, canStand);
     });
     vehicles(car, next, (d) => {
       cars += d;

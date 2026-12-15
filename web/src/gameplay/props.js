@@ -1,127 +1,40 @@
 // Small loose things you can shoot: the fruit stacked on the market carts.
 // Each piece sits in the city's static instanced batch until something
-// disturbs it; then it leaves the batch and becomes a rigid sphere that
-// falls, bounces off the cart bed and the road, rolls and comes to rest.
-// Pieces resting on one that leaves the pile lose their support and follow.
+// disturbs it; then it leaves the batch and becomes a ball in the physics
+// world that falls, bounces off the cart and the road, rolls and gets shoved
+// by cars. Pieces resting on one that leaves the pile lose their support and
+// follow.
 //
-//   const props = createProps(scene, { ground });
+//   const props = createProps(scene, { space });   space: physics/space.js
 //   props.cast(ray, far)      nearest piece on a ray within far metres:
 //                             { point, normal, ref, kind: "fruit" } or null
 //   props.shoot(ref, point, velocity)
 //                             burst the piece hit, knock its neighbours loose
-//   props.update(dt)
-//
-// The pure stepping (stepBodies) is exported for tests.
+//   props.update(dt)          draw them where physics.step() moved them
 
 import * as T from "three";
+import RAPIER, {
+  CART,
+  FRUIT,
+  GROUND,
+  PARKED,
+  PART,
+  VEHICLE,
+  WALL,
+  groups,
+} from "../physics/rapier.js";
 
-const G = 9.81;
 const CELL = 2;
 const MAX_LOOSE = 160;
 const key = (x, z) => Math.floor(x / CELL) * 8192 + Math.floor(z / CELL);
 
-// Advance loose spheres one step against a ground height, cart beds, the
-// pieces still stacked (immovable) and each other.
-export function stepBodies(
-  bodies,
-  dt,
-  { ground, beds = [], fixed = () => [] },
-) {
-  const n = Math.max(1, Math.ceil(dt / 0.008)),
-    h = dt / n;
-  for (let step = 0; step < n; step++) {
-    for (const b of bodies) {
-      if (b.sleep) continue;
-      b.vy -= G * h;
-      b.x += b.vx * h;
-      b.y += b.vy * h;
-      b.z += b.vz * h;
-      // Floor: the road, or a cart bed it is above.
-      let floor = ground(b.x, b.z);
-      for (const bed of beds)
-        if (
-          Math.abs(b.x - bed.x) < bed.hx &&
-          Math.abs(b.z - bed.z) < bed.hz &&
-          b.y - b.r > bed.top - 0.05
-        )
-          floor = Math.max(floor, bed.top);
-      if (b.y - b.r < floor) {
-        b.y = floor + b.r;
-        if (b.vy < -0.5) {
-          b.vy *= -0.32;
-          b.bounced = (b.bounced ?? 0) + 1;
-        } else b.vy = 0;
-        // Rolling resistance and scuffing.
-        const sp = Math.hypot(b.vx, b.vz),
-          loss = 1.4 * h;
-        const k = sp > loss ? (sp - loss) / sp : 0;
-        b.vx *= k;
-        b.vz *= k;
-        // Roll without slipping (for the spin you see).
-        b.ax += (b.vz / b.r) * h;
-        b.az -= (b.vx / b.r) * h;
-      } else {
-        b.ax += b.wx * h;
-        b.az += b.wz * h;
-      }
-      // Pieces still stacked are immovable.
-      for (const s of fixed(b)) collide(b, s, true);
-    }
-    for (let i = 0; i < bodies.length; i++)
-      for (let j = i + 1; j < bodies.length; j++)
-        collide(bodies[i], bodies[j], false);
-    for (const b of bodies) {
-      if (b.sleep) continue;
-      if (Math.hypot(b.vx, b.vy, b.vz) < 0.04) {
-        if ((b.still = (b.still ?? 0) + h) > 0.4) b.sleep = true;
-      } else b.still = 0;
-    }
-  }
-}
-function collide(a, b, fixed) {
-  const dx = a.x - b.x,
-    dy = a.y - b.y,
-    dz = a.z - b.z;
-  const reach = a.r + b.r,
-    d2 = dx * dx + dy * dy + dz * dz;
-  if (d2 >= reach * reach || d2 < 1e-10) return;
-  if (!fixed && a.sleep && b.sleep) return;
-  const d = Math.sqrt(d2),
-    nx = dx / d,
-    ny = dy / d,
-    nz = dz / d,
-    depth = reach - d;
-  const wa = fixed ? 1 : 0.5,
-    wb = fixed ? 0 : 0.5;
-  a.x += nx * depth * wa;
-  a.y += ny * depth * wa;
-  a.z += nz * depth * wa;
-  if (!fixed) {
-    b.x -= nx * depth * wb;
-    b.y -= ny * depth * wb;
-    b.z -= nz * depth * wb;
-  }
-  const rvx = a.vx - (fixed ? 0 : b.vx),
-    rvy = a.vy - (fixed ? 0 : b.vy),
-    rvz = a.vz - (fixed ? 0 : b.vz);
-  const vn = rvx * nx + rvy * ny + rvz * nz;
-  if (vn >= 0) return;
-  const j = (-(1 + 0.25) * vn) / (fixed ? 1 : 2);
-  a.vx += j * nx;
-  a.vy += j * ny;
-  a.vz += j * nz;
-  // Tangential friction.
-  a.vx *= 0.97;
-  a.vz *= 0.97;
-  if (!fixed) {
-    b.vx -= j * nx;
-    b.vy -= j * ny;
-    b.vz -= j * nz;
-    if (Math.abs(vn) > 0.15) a.sleep = b.sleep = false;
-  }
-}
+// The carts stand inside the walls that keep people and cars off them, so a
+// piece meets walls only once it is out in the open.
+const ON_CART = FRUIT | CART | GROUND | VEHICLE | PARKED | PART,
+  OUT = ON_CART | WALL;
+const BED = 0.05; // m: half the thickness of a cart bed
 
-export function createProps(scene, { ground = () => 0, onBurst = null } = {}) {
+export function createProps(scene, { space, onBurst = null }) {
   const cells = new Map(),
     beds = [];
   let loose = null,
@@ -130,10 +43,12 @@ export function createProps(scene, { ground = () => 0, onBurst = null } = {}) {
     p = new T.Vector3(),
     q = new T.Quaternion(),
     s = new T.Vector3(),
-    e = new T.Euler(),
+    at = { x: 0, y: 0, z: 0 },
     sphere = new T.Sphere(),
     hidden = new T.Matrix4().makeScale(0, 0, 0);
-  const bodies = [];
+  const bodies = []; // { body, reach, r, color, out }
+  const carts = new Map(); // bed -> colliders of the cart and its pile
+  const piled = new Map(); // stacked piece -> its collider
   scene.traverse((o) => {
     if (!o.isInstancedMesh || o.userData.prop !== "fruit") return;
     if (!looseMesh) {
@@ -180,26 +95,85 @@ export function createProps(scene, { ground = () => 0, onBurst = null } = {}) {
       )
         for (const it of cells.get(i * 8192 + j) ?? []) if (it.alive) fn(it);
   }
+  // Once a pile is disturbed its cart and every piece on it turn solid.
+  function solidify(it) {
+    const bed = beds.find(
+      (b) =>
+        Math.abs(it.x - b.x) < b.hx + 0.1 && Math.abs(it.z - b.z) < b.hz + 0.1,
+    );
+    if (!bed || carts.has(bed)) return;
+    const body = space.add(RAPIER.RigidBodyDesc.fixed(), bed.x, 0, bed.z);
+    carts.set(bed, body);
+    const fix = (desc) =>
+      space.world.createCollider(
+        desc
+          .setFriction(0.6)
+          .setCollisionGroups(groups(CART, FRUIT | PART | VEHICLE)),
+        body,
+      );
+    fix(
+      RAPIER.ColliderDesc.cuboid(bed.hx, BED, bed.hz).setTranslation(
+        0,
+        bed.top - BED,
+        0,
+      ),
+    );
+    around(bed.x, bed.z, Math.max(bed.hx, bed.hz) + 0.1, (o) => {
+      if (Math.abs(o.x - bed.x) > bed.hx + 0.1) return;
+      piled.set(
+        o,
+        fix(
+          RAPIER.ColliderDesc.ball(o.r).setTranslation(
+            o.x - bed.x,
+            o.y,
+            o.z - bed.z,
+          ),
+        ),
+      );
+    });
+  }
+  function toss(it, r, velocity, spin) {
+    if (bodies.length >= MAX_LOOSE) space.remove(bodies.shift());
+    const body = space.add(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setLinvel(...velocity)
+        .setAngvel(spin)
+        .setLinearDamping(0.1)
+        // Not quite round, so it rolls to a stop.
+        .setAngularDamping(3)
+        .setCcdEnabled(true),
+      it.x,
+      it.y,
+      it.z,
+    );
+    space.world.createCollider(
+      RAPIER.ColliderDesc.ball(r)
+        .setDensity(950)
+        .setFriction(0.6)
+        .setRestitution(0.3)
+        .setCollisionGroups(groups(FRUIT, ON_CART)),
+      body,
+    );
+    const b = { body, reach: r, r, color: it.color, out: false };
+    bodies.push(b);
+    space.loose.add(b);
+  }
   // Leave the static pile and become a loose body.
   function release(it, vx, vy, vz, scale = 1) {
     if (!it.alive) return;
+    solidify(it);
     it.alive = false;
     it.mesh.setMatrixAt(it.index, hidden);
     it.mesh.instanceMatrix.needsUpdate = true;
-    if (bodies.length >= MAX_LOOSE) bodies.shift();
-    bodies.push({
-      x: it.x,
-      y: it.y,
-      z: it.z,
-      vx,
-      vy,
-      vz,
-      r: it.r * scale,
-      color: it.color,
-      ax: Math.random() * 6,
-      az: Math.random() * 6,
-      wx: (Math.random() - 0.5) * 20,
-      wz: (Math.random() - 0.5) * 20,
+    const fixed = piled.get(it);
+    if (fixed) {
+      space.world.removeCollider(fixed, true);
+      piled.delete(it);
+    }
+    toss(it, it.r * scale, [vx, vy, vz], {
+      x: (Math.random() - 0.5) * 20,
+      y: 0,
+      z: (Math.random() - 0.5) * 20,
     });
   }
   // Pieces resting on a removed one topple off towards the gap, and so on
@@ -265,15 +239,16 @@ export function createProps(scene, { ground = () => 0, onBurst = null } = {}) {
       const dir = velocity.clone().normalize();
       // The piece hit bursts: two halves thrown on with the bullet.
       release(it, dir.x * 3.2, 1.2 + dir.y * 2, dir.z * 3.2, 0.62);
-      const half = bodies[bodies.length - 1];
-      bodies.push({
-        ...half,
-        vx: dir.x * 2 + (Math.random() - 0.5) * 2,
-        vy: 1.6,
-        vz: dir.z * 2 + (Math.random() - 0.5) * 2,
-        wx: -half.wx,
-        wz: -half.wz,
-      });
+      toss(
+        it,
+        it.r * 0.62,
+        [
+          dir.x * 2 + (Math.random() - 0.5) * 2,
+          1.6,
+          dir.z * 2 + (Math.random() - 0.5) * 2,
+        ],
+        { x: Math.random() * 10, y: 0, z: -Math.random() * 10 },
+      );
       onBurst?.(point, dir, it.color);
       // The shock shoves the pieces packed around it.
       around(it.x, it.z, 0.3, (n) => {
@@ -292,18 +267,13 @@ export function createProps(scene, { ground = () => 0, onBurst = null } = {}) {
     },
     update(dt) {
       if (!bodies.length || !(dt > 0)) return;
-      stepBodies(bodies, Math.min(dt, 0.05), {
-        ground,
-        beds,
-        fixed: (b) => {
-          const out = [];
-          around(b.x, b.z, b.r + 0.1, (it) => out.push(it));
-          return out;
-        },
-      });
       for (const [i, b] of bodies.entries()) {
-        p.set(b.x, b.y, b.z);
-        q.setFromEuler(e.set(b.ax, 0, b.az));
+        p.copy(space.at(b.body, at));
+        if (!b.out && (space.clear?.(p.x, p.z, b.r, p.y) ?? true)) {
+          b.out = true;
+          b.body.collider(0).setCollisionGroups(groups(FRUIT, OUT));
+        }
+        q.copy(b.body.rotation());
         s.setScalar(b.r * 2);
         loose.setMatrixAt(i, m.compose(p, q, s));
         loose.setColorAt(i, b.color);

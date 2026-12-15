@@ -32,7 +32,7 @@ export function createSidearms({
   const surface = (x, z) => ground(x, z, 0);
   const matter = createShotMatter(scene, { ground: surface });
   const props = createProps(scene, {
-    ground: surface,
+    space: physics.space,
     onBurst(point, dir, color) {
       matter.spray(point, dir, "juice", { count: 22, speed: 3, color });
       matter.spray(point, dir.clone().negate(), "juice", {

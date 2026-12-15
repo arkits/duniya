@@ -446,7 +446,12 @@ export function createTraffic(vehicle, options = {}) {
     // Easing back into lane after a knock: offset to the left of the path.
     const off = car.offset ?? 0;
     car.root.position.set(p.x + p.dz * off, 0.015, p.z - p.dx * off);
-    car.root.rotation.y = Math.atan2(-p.dx, -p.dz) + (car.yawOff ?? 0);
+    car.root.rotation.set(
+      0,
+      Math.atan2(-p.dx, -p.dz) + (car.yawOff ?? 0),
+      0,
+      car.root.rotation.order,
+    );
   }
 
   // ---- Knocks (physics/solver.js) ----

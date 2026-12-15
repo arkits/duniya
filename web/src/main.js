@@ -122,6 +122,7 @@ import { createInstruments } from "./vehicles/instruments.js";
 import { righten } from "./physics/tipping.js";
 import { drive, specFor } from "./vehicles/physics.js";
 import { createPhysics } from "./physics/solver.js";
+import { ready as rapierReady } from "./physics/rapier.js";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
 import { stage, track, finishLoading } from "./loading.js";
 import * as T from "three";
@@ -245,6 +246,7 @@ const [
       track(loadFaces()),
       track(new T.TextureLoader().loadAsync("/period-finishes.png")),
       import("./gameplay/sidearms.js"),
+      track(rapierReady),
     ),
 );
 openExits(EXITS);
@@ -1245,6 +1247,7 @@ const roadClear = makeRoadClear({
   cars,
   traffic: movers,
   canMove: (q, r) => coast.clear(q, r, true),
+  canStand: (q, r) => coast.clear(q, r),
 });
 const pursuit = createPursuit(cops, {
   drive,
@@ -1832,15 +1835,11 @@ function alertBanner(text, kind) {
   el.className = "on " + kind;
   alertTimer = 3.2;
 }
-// Follow ramps and the bridge deck: height from the waterfront, pitch from the slope.
+// Follow ramps, the bridge deck and kerbs a car was knocked over: height from
+// the waterfront, pitch from the slope.
 function settle(car) {
   const { x, z } = car.position;
   car.rotation.order = "YXZ";
-  if (x > -7.5 && !open.covers(x, z)) {
-    car.position.y = 0.015;
-    car.rotation.x = 0;
-    return;
-  }
   const wheelbase = car.userData.wheelbase ?? 2.6;
   const dx = (-Math.sin(car.rotation.y) * wheelbase) / 2,
     dz = (-Math.cos(car.rotation.y) * wheelbase) / 2,
@@ -1856,20 +1855,15 @@ const physics = createPhysics({
   movers,
   roadClear,
   settle,
+  ground: (x, z) => coast.height(x, z, 0),
   crowd: () => updateCrowd, // .agents / .impact from crowd.js populate()
   walkers: () => people,
   pedClear: (x, z) => coast.clear({ x, z }, 0.25),
   footClear: clearOnFoot,
 });
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
-const crashFx = createImpactFx(scene, {
-  // Fallen bumpers and doors bounce off what cars collide with.
-  clear: (x, z, r) => coast.clear({ x, z }, r, true),
-  *vehicles() {
-    yield* cars;
-    for (const t of movers) if (t?.live !== false) yield t.root;
-  },
-});
+// Fallen bumpers and doors tumble in the same world as the cars.
+const crashFx = createImpactFx(scene, physics.space);
 const drawDamage = createDamageHud($("damage"));
 const drawInstruments = createInstruments($("speed"));
 stage("Waking the commuters");

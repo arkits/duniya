@@ -4,7 +4,8 @@ import * as T from "three";
 import { ragdoll, standingJoints } from "../../src/physics/ragdoll.js";
 import { createKnockdown } from "../../src/physics/knockdown.js";
 import { createSim } from "../../src/crowd/crowd-ai.js";
-import { stepBodies } from "../../src/gameplay/props.js";
+import { createProps } from "../../src/gameplay/props.js";
+import { createSpace } from "../../src/physics/space.js";
 import { createCityCast } from "../../src/gameplay/shot-world.js";
 import { advance, launch } from "../../src/gameplay/shooting.js";
 import { holeAt, shatter } from "../../src/vehicles/glass.js";
@@ -79,42 +80,47 @@ test("walkers that are shot never get back up", () => {
   assert.equal(knocks.dead(root), false);
 });
 
-test("loose fruit falls onto the cart bed, rolls off the edge and settles on the road", () => {
-  const bed = { x: 0, z: 0, hx: 0.47, hz: 0.93, top: 0.883 };
-  const bodies = [
-    {
-      x: 0,
-      y: 1.1,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      r: 0.06,
-      ax: 0,
-      az: 0,
-      wx: 0,
-      wz: 0,
-    },
-    {
-      x: 0.3,
-      y: 1.1,
-      z: 0,
-      vx: 2.5,
-      vy: 0.5,
-      vz: 0,
-      r: 0.06,
-      ax: 0,
-      az: 0,
-      wx: 0,
-      wz: 0,
-    },
-  ];
-  for (let i = 0; i < 60 * 8; i++)
-    stepBodies(bodies, 1 / 60, { ground: () => 0, beds: [bed] });
-  assert.ok(Math.abs(bodies[0].y - (bed.top + 0.06)) < 0.01, "on the bed");
-  assert.ok(Math.abs(bodies[1].y - 0.06) < 0.01, "on the road");
-  assert.ok(bodies[1].x > bed.hx);
-  assert.ok(bodies.every((b) => b.sleep));
+test("shot fruit knocks the pile loose; it rolls off the cart and settles on the road", () => {
+  const bed = { x: 0, z: 0, hx: 0.47, hz: 0.93, top: 0.883 },
+    r = 0.06;
+  const geometry = new T.SphereGeometry(0.5, 8, 6);
+  geometry.userData.beds = [bed];
+  const pile = new T.InstancedMesh(geometry, new T.MeshBasicMaterial(), 16);
+  pile.userData.prop = "fruit";
+  // Two layers of eight, along the edge of the cart.
+  for (let i = 0; i < 16; i++) {
+    const x = 0.42 - 0.12 * (i % 2),
+      z = 0.12 * (Math.floor(i / 2) % 4),
+      y = bed.top + r + (i < 8 ? 0 : 0.115);
+    pile.setMatrixAt(
+      i,
+      new T.Matrix4().makeScale(2 * r, 2 * r, 2 * r).setPosition(x, y, z),
+    );
+    pile.setColorAt(i, new T.Color());
+  }
+  const scene = new T.Scene().add(pile);
+  const space = createSpace(),
+    props = createProps(scene, { space });
+  const ray = new T.Ray(
+    new T.Vector3(-3, bed.top + r, 0.12),
+    new T.Vector3(1, 0, 0),
+  );
+  const hit = props.cast(ray, 10);
+  assert.ok(hit);
+  props.shoot(hit.ref, hit.point, new T.Vector3(200, 0, 0));
+  assert.ok(props.count > 3, "neighbours came loose: " + props.count);
+  for (let i = 0; i < 60 * 20; i++) {
+    space.step(1 / 60);
+    props.update(1 / 60);
+  }
+  const heights = [...space.loose].map((b) => b.body.translation().y);
+  const road = [...space.loose].filter((b) => b.body.translation().y < 0.1);
+  assert.ok(road.length > 0, "some on the road: " + heights);
+  for (const b of space.loose) {
+    const { y } = b.body.translation();
+    assert.ok(b.body.isSleeping(), "still rolling");
+    assert.ok(y < 0.1 || y > bed.top + b.r - 0.01, "fell through: " + y);
+  }
 });
 
 test("bullets crack vehicle glass, pass through it and open a hole with repeated hits", () => {
