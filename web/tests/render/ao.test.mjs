@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AO_PRESETS } from "../../src/render/post/ao.js";
-import { aoTint } from "../../src/render/post/composite.js";
+import { AO_PRESETS } from "../../src/render/post/ao.ts";
+import { aoTint } from "../../src/render/post/composite.ts";
 
 const mid = [0.3, 0.25, 0.2];
 

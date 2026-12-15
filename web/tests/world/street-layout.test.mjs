@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { marketStreet } from "../../src/world/market.js";
+import { marketStreet } from "../../src/world/market.ts";
 import {
   BLADES,
   BOARDS,
@@ -8,9 +8,9 @@ import {
   layoutFrontage,
   parkedBikes,
   toWorld,
-} from "../../src/world/street-layout.js";
+} from "../../src/world/street-layout.ts";
 
-// The street-facing walls of the market avenue, as world.js reports them.
+// The street-facing walls of the market avenue, as world.ts reports them.
 function marketFrontage() {
   const frontage = [];
   for (const [i, k, yaw] of [

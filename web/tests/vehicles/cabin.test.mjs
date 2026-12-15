@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { createCanvas } from "@napi-rs/canvas";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createFirstPerson } from "../../src/player/firstperson.js";
-import { createCabin } from "../../src/vehicles/cabin.js";
+import { createFirstPerson } from "../../src/player/firstperson.ts";
+import { createCabin } from "../../src/vehicles/cabin.ts";
 
 function vehicle(taxiCabin = true) {
   const car = new T.Group();

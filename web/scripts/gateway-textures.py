@@ -1,4 +1,4 @@
-"""Procedural textures for the Gateway of India / Taj waterfront (gateway.js).
+"""Procedural textures for the Gateway of India / Taj waterfront (gateway.ts).
 
 Run:  python3 -m venv /tmp/v && /tmp/v/bin/pip install pillow numpy
       /tmp/v/bin/python scripts/gateway-textures.py

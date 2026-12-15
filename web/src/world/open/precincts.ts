@@ -1,7 +1,7 @@
 // Layout shared by the visible colonnades and the walking/camera collision
 // boxes. Local +Z points out of each entrance.
-import { CELL, CELLS } from "./geo.js";
-import { heightAt, type decodeTile } from "./tile.js";
+import { CELL, CELLS } from "./geo.ts";
+import { heightAt, type decodeTile } from "./tile.ts";
 
 export const stationPosts = [-21, -17, -13, -9, -5, 5, 9, 13, 17, 21];
 export const hallRows = [-6.4, -4, -1.6, 0.8, 3.2, 5.6, 8];

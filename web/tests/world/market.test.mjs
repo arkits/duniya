@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { marketStreet, plantMarketTrees } from "../../src/world/market.js";
+import { marketStreet, plantMarketTrees } from "../../src/world/market.ts";
 import { readFileSync } from "node:fs";
 
 test("market props leave both pavement walking lanes and outer driving lanes open", () => {

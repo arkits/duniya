@@ -9,7 +9,7 @@
 //     r × n = rz * nx - rx * nz, so an impulse J at r changes w by (r × J) / I.
 //
 // Vehicles are capsules: a centre segment of ±half along the heading with a
-// radius, exactly as collisions.js tests them, so contacts found here agree
+// radius, exactly as collisions.ts tests them, so contacts found here agree
 // with what roadClear blocks.
 
 import type { Vehicle } from "../types/vehicles.ts";

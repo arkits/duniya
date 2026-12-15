@@ -3,7 +3,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pier } from "./pier-layout.ts";
-import { windTime } from "../../render/breeze.js";
+import { windTime } from "../../render/breeze.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import {
   waterlife,

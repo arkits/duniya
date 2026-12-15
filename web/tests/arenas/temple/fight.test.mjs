@@ -7,7 +7,7 @@ import {
   promptFor,
   dodgeWarning,
   objectiveFor,
-} from "../../../src/arenas/temple/fight.js";
+} from "../../../src/arenas/temple/fight.ts";
 
 const run = (s, seconds, input = {}, dt = 1 / 60) => {
   const events = [];

@@ -27,13 +27,13 @@
   <body>
     <div id="info">Loading…</div>
     <script type="module">
-      // Standalone harness for chowpatty.js: dusk lighting stand-in, a rough copy of the
+      // Standalone harness for chowpatty.ts: dusk lighting stand-in, a rough copy of the
       // road-side promenade and seawall (with the two openings), proxy walkers and a
       // walk/fly camera. URL params: cam=x,y,z,yaw,pitch  night=0..1  people=0|1
       //   W/A/S/D walk (uses height/clear), Shift run, drag to look, F toggles fly.
       import * as T from "three";
-      import { setupAtmosphere } from "/src/render/atmosphere.js";
-      import { createChowpatty, GAPS } from "/src/districts/chowpatty.js";
+      import { setupAtmosphere } from "/src/render/atmosphere.ts";
+      import { createChowpatty, GAPS } from "/src/districts/chowpatty.ts";
 
       const q = new URLSearchParams(location.search);
       const renderer = new T.WebGLRenderer({

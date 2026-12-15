@@ -1,7 +1,7 @@
-// Node unit test for fares.js: `node fares.test.mjs`
+// Node unit test for fares.ts: `node fares.test.mjs`
 import assert from "node:assert/strict";
 
-// world.js builds a canvas texture at import time; give it an inert canvas.
+// world.ts builds a canvas texture at import time; give it an inert canvas.
 const inert = new Proxy(function () {}, {
   get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : inert),
   apply: () => inert,
@@ -11,13 +11,13 @@ globalThis.document = {
 };
 
 const T = await import("three");
-const { blocks, canMove } = await import("../../src/world/world.js");
+const { blocks, canMove } = await import("../../src/world/world.ts");
 const { createFares, STOPS, route, stopFree, chooseStop } =
-  await import("../../src/gameplay/fares.js");
+  await import("../../src/gameplay/fares.ts");
 
-delete globalThis.document; // fares.js then skips its HUD and textures
+delete globalThis.document; // fares.ts then skips its HUD and textures
 
-// Mirror world.js block footprints so canMove sees the buildings.
+// Mirror world.ts block footprints so canMove sees the buildings.
 for (let i = 0; i < 3; i++)
   for (let j = -3; j < 3; j++)
     blocks.push([i * 72 + 36 - 24, j * 84 + 42 - 30, 48, 60]);

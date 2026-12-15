@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createPigeons } from "../../src/districts/pigeons.js";
+import { createPigeons } from "../../src/districts/pigeons.ts";
 import {
   createGateway,
   clear,
   height,
   PLAZA,
   SPAWN,
-} from "../../src/districts/gateway.js";
+} from "../../src/districts/gateway.ts";
 
 const safe = (x, z) => height(x, z) === PLAZA && clear(x, z, 0.2);
 function flock() {

@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Bone, Group, Vector3 } from "three";
-import { planVault, contact, VAULT } from "../../src/player/vault.js";
-import { createJump } from "../../src/player/jump.js";
-import { ledgeTop } from "../../src/world/grounding.js";
+import { planVault, contact, VAULT } from "../../src/player/vault.ts";
+import { createJump } from "../../src/player/jump.ts";
+import { ledgeTop } from "../../src/world/grounding.ts";
 
 // A seawall-like wall across the run: z 3 .. 3 + depth, top above the floor.
 function world({

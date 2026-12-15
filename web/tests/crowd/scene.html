@@ -17,11 +17,11 @@
       //   ?cam=x,y,z,yaw,pitch  &player=x,z  &sim=seconds (fixed 1/60 steps)
       //   &night=0..1  &walk=dx,dz (player velocity, m/s)
       import * as T from "three";
-      import { setupAtmosphere } from "/src/render/atmosphere.js";
-      import { createChowpatty } from "/src/districts/chowpatty.js";
-      import { createGateway } from "/src/districts/gateway.js";
-      import { populate } from "/src/crowd/crowd.js";
-      import { shadow } from "/src/world/world.js";
+      import { setupAtmosphere } from "/src/render/atmosphere.ts";
+      import { createChowpatty } from "/src/districts/chowpatty.ts";
+      import { createGateway } from "/src/districts/gateway.ts";
+      import { populate } from "/src/crowd/crowd.ts";
+      import { shadow } from "/src/world/world.ts";
       const q = new URLSearchParams(location.search);
       const renderer = new T.WebGLRenderer({ antialias: true });
       renderer.setSize(innerWidth, innerHeight);

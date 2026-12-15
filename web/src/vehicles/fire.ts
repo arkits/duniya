@@ -1,0 +1,144 @@
+// Engine fires.
+//
+// A destroyed engine that keeps taking hits (parts.overkill, wear beyond a
+// fully wrecked engine, reaching IGNITE; see damage.ts) smokes hard
+// for a few seconds, then catches. The fire grows, burns for a while and
+// dies back to a smoulder, and the body chars black as it goes. A burning
+// vehicle's engine is dead (condition() in damage.ts gives no power). Once
+// the flames have had time to reach the tank it blows up, once.
+//
+// root.userData.fire = { t, heat, char, fuse, blown }
+//   t      seconds since the engine was wrecked
+//   heat   0..1 flame size now (0 while it is only smoking)
+//   char   0..1 how blackened the bodywork is
+//   fuse   t at which the tank goes; Infinity with nothing in it to burn
+//   blown  it has gone
+//
+//   checkIgnition(root)    after damage: start the countdown if wrecked
+//   ignite(root)           set it alight whatever state the engine is in
+//   stepFire(root, dt)     advance one vehicle's fire; returns its state
+//   clearFire(root)        put it out and restore the paint (repair)
+//   engineAt(root, out)    body-space engine position (Vector3-like)
+//   onExplosion(fn)        fn(root) when a tank goes up
+
+import * as T from "three";
+import type { Vehicle } from "../types/vehicles.ts";
+
+// A dead engine has to keep being hit to catch: this much wear past
+// fully wrecked, from one huge smash or more hits on a dead engine.
+export const IGNITE = 1.5;
+const SMOULDER_IN = 3; // s of thick smoke before flames
+const GROW = 4, // s to full blaze
+  BLAZE = 28, // s at full blaze
+  DIE = 14; // s burning down to a smoulder
+const FUSE = [10, 17]; // s from a wrecked engine to the tank going up
+const CHARRED = new T.Color(0x16130f);
+
+const listeners = new Set<(root: Vehicle) => void>();
+export function onExplosion(fn: (root: Vehicle) => void) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function engineAt(root: T.Object3D, out: T.Vector3) {
+  const data = root.userData,
+    half = data.half ?? 1.19;
+  const rear = data.auto || (!data.bike && half < 0.9);
+  out.x = 0;
+  out.y = data.bike ? 0.55 : 0.9;
+  out.z = data.bike ? 0 : rear ? half + 0.25 : -(half + 0.4);
+  return out;
+}
+
+export function checkIgnition(root: Vehicle) {
+  if ((root.userData.parts?.overkill ?? 0) < IGNITE) return false;
+  return ignite(root);
+}
+
+export function ignite(root: Vehicle) {
+  const data = root.userData;
+  if (data.fire || data.parkedBus) return false;
+  data.fire = {
+    t: 0,
+    heat: 0,
+    char: 0,
+    fuse: data.bicycle
+      ? Infinity
+      : FUSE[0] + Math.random() * (FUSE[1] - FUSE[0]),
+    blown: false,
+  };
+  return true;
+}
+
+// Flame size over the fire's life.
+function heatAt(t: number) {
+  const s = t - SMOULDER_IN;
+  if (s <= 0) return 0;
+  if (s < GROW) return s / GROW;
+  if (s < GROW + BLAZE) return 1;
+  return Math.max(0.12, 1 - (s - GROW - BLAZE) / DIE);
+}
+
+const paints = new WeakMap<
+  Vehicle,
+  Map<T.Object3D, T.Material | T.Material[]>
+>(); // root -> Map(mesh -> original material)
+
+function scorch(root: Vehicle, char: number) {
+  let saved = paints.get(root);
+  if (!saved) paints.set(root, (saved = new Map()));
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.groundShadow || o.name === "Rider") return;
+    const m = o.material;
+    if (!m?.isMeshStandardMaterial || Array.isArray(m)) return;
+    if (!saved.has(o)) {
+      saved.set(o, m);
+      o.material = m.clone();
+      o.material.userData.base = {
+        color: m.color.clone(),
+        roughness: m.roughness,
+        metalness: m.metalness,
+        emissive: m.emissiveIntensity ?? 1,
+      };
+    }
+    const base = o.material.userData.base;
+    if (!base) return;
+    o.material.color.copy(base.color).lerp(CHARRED, char);
+    o.material.roughness = base.roughness + (1 - base.roughness) * char;
+    o.material.metalness = base.metalness * (1 - char);
+    // Glass and lamps stop shining.
+    if (o.material.emissive)
+      o.material.emissiveIntensity = base.emissive * (1 - 0.5 * char);
+  });
+}
+
+export function stepFire(root: Vehicle, dt: number) {
+  const f = root.userData.fire;
+  if (!f) return null;
+  f.t += dt;
+  f.heat = heatAt(f.t);
+  if (!f.blown && f.t >= f.fuse) {
+    f.blown = true;
+    for (const fn of listeners) fn(root);
+  }
+  // The paint blisters and chars while it burns hot, at once in a blast.
+  const char = f.blown
+    ? 1
+    : Math.min(1, Math.max(0, (f.t - SMOULDER_IN - 2) / 20));
+  if (char - f.char > 0.02 || (char === 1 && f.char < 1)) {
+    f.char = char;
+    if ((root as Partial<Vehicle>).traverse) scorch(root, char);
+  }
+  return f;
+}
+
+export function clearFire(root: Vehicle) {
+  const saved = paints.get(root);
+  if (saved)
+    for (const [mesh, material] of saved) {
+      mesh.material.dispose();
+      mesh.material = material;
+    }
+  paints.delete(root);
+  if (root.userData) delete root.userData.fire;
+}

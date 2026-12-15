@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Box3, Group, Matrix4, Vector3 } from "three";
-import { createCarouselHorses } from "../../src/districts/chowpatty-horses.js";
+import { createCarouselHorses } from "../../src/districts/chowpatty-horses.ts";
 import {
   kerbScatter,
   kerbShopping,
   stallCrates,
-} from "../../src/districts/chowpatty-detail.js";
-import { createVendorModels } from "../../src/districts/chowpatty-vendors.js";
+} from "../../src/districts/chowpatty-detail.ts";
+import { createVendorModels } from "../../src/districts/chowpatty-vendors.ts";
 import {
   BOUNDS,
   GAPS,
@@ -22,7 +22,7 @@ import {
   layout,
   sandY,
   shoreX,
-} from "../../src/districts/chowpatty.js";
+} from "../../src/districts/chowpatty.ts";
 
 test("each menu has its own display and repeated carts share buffers", () => {
   const model = createVendorModels();

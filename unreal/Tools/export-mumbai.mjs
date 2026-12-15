@@ -32,15 +32,15 @@ GLTFLoader.prototype.loadAsync = async function (url) {
   );
 };
 const { world, shadow, blocks, posts, canMove } =
-  await import("../../web/src/world/world.js");
-const { architecture } = await import("../../web/src/world/architecture.js");
-const { createGateway } = await import("../../web/src/districts/gateway.js");
-const { createChowpatty, layout } = await import("../../web/src/districts/chowpatty.js");
-const { createSeaLink } = await import("../../web/src/districts/sealink.js");
-const { createBridgeTraffic } = await import("../../web/src/vehicles/bridge-traffic.js");
-const { fitCoachwork } = await import("../../web/src/vehicles/coachwork.js");
-const { waterfront } = await import("../../web/src/world/coast.js");
-const { groundHeight, solidAt } = await import("../../web/src/world/grounding.js");
+  await import("../../web/src/world/world.ts");
+const { architecture } = await import("../../web/src/world/architecture.ts");
+const { createGateway } = await import("../../web/src/districts/gateway.ts");
+const { createChowpatty, layout } = await import("../../web/src/districts/chowpatty.ts");
+const { createSeaLink } = await import("../../web/src/districts/sealink.ts");
+const { createBridgeTraffic } = await import("../../web/src/vehicles/bridge-traffic.ts");
+const { fitCoachwork } = await import("../../web/src/vehicles/coachwork.ts");
+const { waterfront } = await import("../../web/src/world/coast.ts");
+const { groundHeight, solidAt } = await import("../../web/src/world/grounding.ts");
 
 const scene = new T.Scene();
 // Fort uses native Nanite trees. Capture the planting sites before batching.
@@ -67,7 +67,7 @@ sites.gateway.update(0, 0);
 
 // Collect the original crowd batches in overlapping visibility cells.
 // Match the five poses of each model in crowd.js and deduplicate cell edges.
-const { populate } = await import("../../web/src/crowd/crowd.js");
+const { populate } = await import("../../web/src/crowd/crowd.ts");
 const crowd = new T.Scene();
 const fetchAsset = globalThis.fetch;
 globalThis.fetch = (url) =>

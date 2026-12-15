@@ -4,11 +4,11 @@ import { Object3D, Vector3 } from "three";
 import {
   makeRoadClear,
   segmentDistance,
-} from "../../src/vehicles/collisions.js";
+} from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 
 const DT = 1 / 60;
-// Same shape as world.js canMove: map bounds, rectangular blocks, posts.
+// Same shape as world.ts canMove: map bounds, rectangular blocks, posts.
 export function miniWorld(blocks = [], posts = []) {
   return ({ x, z }, r) =>
     x > -40 + r &&
@@ -46,7 +46,7 @@ test("segment distance: crossing, parallel and end-to-end", () => {
 test("roadClear: buildings, posts, bounds, cars, live traffic only", () => {
   const me = car();
   const parked = car(0, -10);
-  const hidden = car(0, 0); // traffic.js parks dead cars at y = -1000
+  const hidden = car(0, 0); // traffic.ts parks dead cars at y = -1000
   hidden.position.y = -1000;
   const npc = car(10, 0, Math.PI / 2);
   const traffic = [

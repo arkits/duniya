@@ -8,7 +8,7 @@
 //   roadClear  (car, nextPosition) => boolean, evaluated with car's current
 //              quaternion, so heading changes are collision-checked as well.
 //              Optional roadClear.depths(car, pos) => { solid, vehicles } (or
-//              roadClear.penetration(car, pos) => number; see collisions.js)
+//              roadClear.penetration(car, pos) => number; see collisions.ts)
 //              lets an overlapping car move only where it digs no deeper into
 //              solid geometry, squeezing slowly past other cars if it must;
 //              without either a trapped car gets a short escape distance.
@@ -19,7 +19,7 @@
 // into an obstacle this frame: the full speed for a head-on stop, the normal
 // share for a glancing scrape, 0 when nothing was hit.
 //
-// Contact solver hooks (physics/solver.js):
+// Contact solver hooks (physics/solver.ts):
 //   * When the first blocked move of a frame is blocked only by other
 //     vehicles (roadClear.solid(car, next) says static geometry is clear),
 //     userData.physics.hitV = { x, z, w } holds the world velocity (m/s) and
@@ -36,7 +36,7 @@
 // contact point on a head-on hit and depenetrates when already overlapping. Per-car state lives in
 // car.userData.physics.
 
-import { condition, damageVehicle } from "./damage.js";
+import { condition, damageVehicle } from "./damage.ts";
 import type { Vector3 } from "three";
 import type {
   DriveState,

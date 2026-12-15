@@ -7,7 +7,7 @@ import {
   stature,
   idlePose,
   PIECES,
-} from "../../src/crowd/crowd-outfits.js";
+} from "../../src/crowd/crowd-outfits.ts";
 
 const lcg = (seed) => () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;

@@ -8,7 +8,7 @@ import {
   prompt,
   SPAWN,
   RULES,
-} from "../../../src/arenas/docks/fight.js";
+} from "../../../src/arenas/docks/fight.ts";
 
 function run(f, frames, dist = 2, action = {}) {
   const events = [];

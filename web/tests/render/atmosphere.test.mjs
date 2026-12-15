@@ -5,7 +5,7 @@ import {
   SUN_OFFSET,
   skyRadiance,
   skyEnvironmentData,
-} from "../../src/render/atmosphere.js";
+} from "../../src/render/atmosphere.ts";
 
 test("sun is a unit daylight direction over the sea (west)", () => {
   assert.ok(Math.abs(Math.hypot(...SUN_DIR) - 1) < 1e-9);

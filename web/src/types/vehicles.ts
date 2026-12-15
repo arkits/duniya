@@ -1,6 +1,7 @@
 // What the physics, traffic, police and damage code know about a vehicle.
 // Vehicles are three.js objects; everything else hangs off userData.
 import type { Object3D } from "three";
+import type { Panel } from "../vehicles/panels.ts";
 
 export interface XZ {
   x: number;
@@ -28,7 +29,7 @@ export interface DriveState {
   pedalling?: boolean;
 }
 
-/** A two-wheeler falling over or lying down (physics/tipping.js). */
+/** A two-wheeler falling over or lying down (physics/tipping.ts). */
 export interface TipState {
   side: number; // 1 falls to its right, -1 to its left
   angle: number;
@@ -38,13 +39,39 @@ export interface TipState {
   vz?: number;
 }
 
-/** A car off its wheels (physics/rollover.js). */
+/** A car off its wheels (physics/rollover.ts). */
 export interface RollState {
   side: number;
   angle: number; // 0 upright, π/2 on its side, π on its roof
-  rate: number;
   done: boolean;
-  pivot: number;
+}
+
+/** A wheel in body space (vehicles/damage.ts). */
+export interface Wheel extends XZ {
+  key: string; // F/R + L/R, or just F/R on a two-wheeler
+  damage: number; // 0..1
+  wear?: number; // the same without the limit
+  lost?: boolean; // off its hub
+}
+/** Wear of each part, 0..1. */
+export interface Parts {
+  front: number;
+  rear: number;
+  left: number;
+  right: number;
+  roof: number;
+  engine: number;
+  overkill?: number; // past a dead engine
+  wheels: Wheel[];
+}
+/** A noticeable hit, as onImpact() reports it. */
+export interface Impact extends Point {
+  root: Vehicle;
+  kind: "hit" | "tip";
+  nx: number; // into the vehicle
+  nz: number;
+  loss: number; // m/s
+  amount: number; // of wear
 }
 
 export interface VehicleData {
@@ -64,6 +91,9 @@ export interface VehicleData {
   physics?: DriveState;
   tip?: TipState;
   roll?: RollState;
+  damage?: number; // 0..1
+  parts?: Parts;
+  panels?: Record<string, Panel>;
   rollBody?: Object3D;
   groundShadow?: boolean;
   [detail: string]: any;
@@ -88,7 +118,7 @@ export interface Overlap {
   solid: number;
   vehicles: number;
 }
-/** May `car`, turned as it is now, stand at `next`? (vehicles/collisions.js) */
+/** May `car`, turned as it is now, stand at `next`? (vehicles/collisions.ts) */
 export interface RoadClear {
   (car: Vehicle, next: Point): boolean;
   /** Is a disc clear of static geometry at height y? */

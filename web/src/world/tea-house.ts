@@ -1,8 +1,8 @@
 import * as T from "three";
-import { createVendorModels } from "../districts/chowpatty-vendors.js";
-import { cookingSteam, steamSource } from "../districts/chowpatty-steam.js";
-import { windTime, windMaterial, windDepth } from "../render/breeze.js";
-import { TEA_HOUSE } from "./shop-layout.js";
+import { createVendorModels } from "../districts/chowpatty-vendors.ts";
+import { cookingSteam, steamSource } from "../districts/chowpatty-steam.ts";
+import { windTime, windMaterial, windDepth } from "../render/breeze.ts";
+import { TEA_HOUSE } from "./shop-layout.ts";
 
 /** world()'s box: centre, size and colour. */
 type Box = (

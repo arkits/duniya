@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createFortDetails } from "../../src/world/fort-detail.js";
+import { createFortDetails } from "../../src/world/fort-detail.ts";
 
 test("Fort street batches detailed, finite meshes at pedestrian scale", async (t) => {
   const ctx = new Proxy(

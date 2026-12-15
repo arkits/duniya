@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { shopAt } from "../../src/world/shop-layout.js";
+import { shopAt } from "../../src/world/shop-layout.ts";
 
 test("neighbouring shops never repeat their interior", () => {
   for (const r of [-Math.PI / 2, Math.PI / 2, Math.PI, 0]) {
@@ -33,7 +33,7 @@ test("the Premier and Omni have four wheel pivots, textured bodies and brake lig
 });
 test("shop awnings vary but always clear a walking head", async () => {
   const { awningAt, AWNING_STRIPS, AWNING_WALL } =
-    await import("../../src/world/shop-layout.js");
+    await import("../../src/world/shop-layout.ts");
   const colours = new Set(),
     pitches = new Set(),
     depths = new Set();

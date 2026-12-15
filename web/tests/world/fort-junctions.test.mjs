@@ -5,8 +5,8 @@ import {
   fitJunctions,
   greenLight,
   signalAspect,
-} from "../../src/world/fort-junctions.js";
-import { createTraffic } from "../../src/vehicles/traffic.js";
+} from "../../src/world/fort-junctions.ts";
+import { createTraffic } from "../../src/vehicles/traffic.ts";
 
 test("all forty approaches have paired heads in step with traffic permissions", () => {
   const scene = new T.Scene(),

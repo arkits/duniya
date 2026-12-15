@@ -1,17 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { windDepth, windTime } from "../../src/render/breeze.js";
-import { hangingCloth, shopAwnings } from "../../src/world/shop-fabric.js";
-import { awningAt, AWNING_WALL } from "../../src/world/shop-layout.js";
-import { cartCanopy } from "../../src/world/cart-canopy.js";
-import { dressFort } from "../../src/world/fort-frontages.js";
-import { setupAtmosphere } from "../../src/render/atmosphere.js";
+import { windDepth, windTime } from "../../src/render/breeze.ts";
+import { hangingCloth, shopAwnings } from "../../src/world/shop-fabric.ts";
+import { awningAt, AWNING_WALL } from "../../src/world/shop-layout.ts";
+import { cartCanopy } from "../../src/world/cart-canopy.ts";
+import { dressFort } from "../../src/world/fort-frontages.ts";
+import { setupAtmosphere } from "../../src/render/atmosphere.ts";
 import {
   palmFrond,
   treeGeometry,
   treeMaterials,
-} from "../../src/world/trees.js";
+} from "../../src/world/trees.ts";
 
 test("the breeze pins spray roots, palm stems and woody branches", () => {
   const { foliage, bark } = treeGeometry("rain", 421);

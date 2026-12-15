@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createBoss } from "../../../src/arenas/tempest/boss.js";
-import { createWeapon, WEAPON } from "../../../src/arenas/tempest/weapon.js";
-import { CONFIG } from "../../../src/arenas/tempest/fight.js";
+import { createBoss } from "../../../src/arenas/tempest/boss.ts";
+import { createWeapon, WEAPON } from "../../../src/arenas/tempest/weapon.ts";
+import { CONFIG } from "../../../src/arenas/tempest/fight.ts";
 import {
   BOSS,
   SEA_LEVEL,
   SPAWN,
   ORIGIN,
-} from "../../../src/arenas/tempest/layout.js";
+} from "../../../src/arenas/tempest/layout.ts";
 
 globalThis.self = globalThis;
 globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });

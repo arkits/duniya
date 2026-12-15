@@ -2,7 +2,7 @@
 //   node scripts/mumbai/fetch.mjs && node scripts/mumbai/bake.mjs
 // Writes public/mumbai: map.json (streets and place names), overview.bin (the
 // whole city at 64 m), one tiles/<x>_<z>.bin per 512 m tile, and chart.webp
-// (the city map). src/world/open/tile.js documents the tile layout.
+// (the city map). src/world/open/tile.ts documents the tile layout.
 import fs from "node:fs";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
@@ -23,8 +23,8 @@ import {
   tileKey,
   toGeo,
   toWorld,
-} from "../../src/world/open/geo.js";
-import { encodeTile, heightAt } from "../../src/world/open/tile.js";
+} from "../../src/world/open/geo.ts";
+import { encodeTile, heightAt } from "../../src/world/open/tile.ts";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
 
 const source = process.argv[2] ?? "scripts/source/mumbai";

@@ -4,7 +4,7 @@ import * as T from "three";
 import {
   cookingSteam,
   steamSource,
-} from "../../src/districts/chowpatty-steam.js";
+} from "../../src/districts/chowpatty-steam.ts";
 
 test("steam follows the mirrored griddle and skips cold counters", () => {
   const cart = new T.Group();

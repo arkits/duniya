@@ -16,12 +16,12 @@ import {
   JUMP_HEIGHT,
   JUMP_SPEED,
   GRAVITY,
-} from "../../src/player/jump.js";
+} from "../../src/player/jump.ts";
 
 const DT = 1 / 60;
 
 // Rebuild the real commuter skeleton from the glb's node table, wired the way
-// main.js human() does: root -> [body(scene) -> Armature -> Hips..., shadow].
+// main.ts human() does: root -> [body(scene) -> Armature -> Hips..., shadow].
 const gltf = (() => {
   const b = readFileSync(new URL("../../public/commuter.glb", import.meta.url));
   return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());

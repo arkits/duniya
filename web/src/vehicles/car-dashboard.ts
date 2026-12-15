@@ -7,8 +7,8 @@ import {
   seam,
   ivory,
   sides,
-} from "./cabin-parts.js";
-import { panel, text } from "./cabin-dials.js";
+} from "./cabin-parts.ts";
+import { panel, text } from "./cabin-dials.ts";
 import type { carLayouts } from "./car-layouts.ts";
 
 type Parts = ReturnType<typeof batch>;

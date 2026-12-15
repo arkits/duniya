@@ -7,7 +7,7 @@
       // Open /tests/render/ao.html on the dev server. A flat wall viewed at
       // an angle must stay unoccluded except next to the projecting column.
       import * as T from "three";
-      import { createFilm } from "../../src/render/film.js";
+      import { createFilm } from "../../src/render/film.ts";
 
       history.replaceState(null, "", "?debug=ao");
       const renderer = new T.WebGLRenderer({ preserveDrawingBuffer: true });

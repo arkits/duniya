@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { instruments } from "../../src/vehicles/instruments.js";
+import { instruments } from "../../src/vehicles/instruments.ts";
 import { specFor } from "../../src/vehicles/physics.ts";
 
 test("estimated gears shift with speed and hold through the overlap", () => {

@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
-import { loadCrowd, populate, POSE } from "../../src/crowd/crowd.js";
-import { bakedJoints, createFall } from "../../src/crowd/fall.js";
-import { createPhysics } from "../../src/physics/solver.js";
-import { righten } from "../../src/physics/tipping.js";
+import { loadCrowd, populate, POSE } from "../../src/crowd/crowd.ts";
+import { bakedJoints, createFall } from "../../src/crowd/fall.ts";
+import { createPhysics } from "../../src/physics/solver.ts";
+import { righten } from "../../src/physics/tipping.ts";
 
 // Load the crowd bakes from public/ without a browser.
 const root = new URL("../../public", import.meta.url);

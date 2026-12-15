@@ -5,7 +5,7 @@ import {
   createChaseCamera,
   carDims,
   _internal,
-} from "../../src/player/camera.js";
+} from "../../src/player/camera.ts";
 
 const { POST_R } = _internal;
 const DT = 1 / 60;

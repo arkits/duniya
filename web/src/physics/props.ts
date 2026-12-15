@@ -2,8 +2,8 @@
 // and the instances that draw it.
 //
 // A Prop is plain data: where it stands, how big it is and what kind it is.
-// The streamed map's furniture (world/open/scatter.js) already has that shape.
-// The Fort's props are declared while its scene is built (world/world.js).
+// The streamed map's furniture (world/open/scatter.ts) already has that shape.
+// The Fort's props are declared while its scene is built (world/world.ts).
 // `broken` is all that collision queries need to look at.
 
 import type { Color, Material, Matrix4, BufferGeometry } from "three";

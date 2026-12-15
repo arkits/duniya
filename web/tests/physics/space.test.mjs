@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import RAPIER, { VEHICLE, groups } from "../../src/physics/rapier.js";
-import { createSpace } from "../../src/physics/space.js";
-import { traceWalls } from "../../src/physics/terrain.js";
+import RAPIER, { VEHICLE, groups } from "../../src/physics/rapier.ts";
+import { createSpace } from "../../src/physics/space.ts";
+import { traceWalls } from "../../src/physics/terrain.ts";
 
 const DT = 1 / 60;
 // A 60 cm crate with no friction, so anything that slows it is a snag.

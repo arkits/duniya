@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scaleBar, toWorld } from "../../src/gameplay/city-map.js";
+import { scaleBar, toWorld } from "../../src/gameplay/city-map.ts";
 
 test("scale bar picks a round length that draws at a readable size", () => {
   for (const zoom of [0.32, 0.7, 1.25, 3, 7]) {

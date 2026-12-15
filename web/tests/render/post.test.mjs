@@ -7,9 +7,9 @@ import {
   blendGrades,
   whiteBalance,
   hexToLinear,
-} from "../../src/render/post/grades.js";
-import { snapToTexel } from "../../src/render/post/shadows.js";
-import { resolveQuality } from "../../src/render/post/pass.js";
+} from "../../src/render/post/grades.ts";
+import { snapToTexel } from "../../src/render/post/shadows.ts";
+import { resolveQuality } from "../../src/render/post/pass.ts";
 
 test("zone weights always sum to one and pick the right location", () => {
   for (const z of [

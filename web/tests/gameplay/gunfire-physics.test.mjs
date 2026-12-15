@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { ragdoll, standingJoints } from "../../src/physics/ragdoll.js";
+import { ragdoll, standingJoints } from "../../src/physics/ragdoll.ts";
 import { createKnockdown } from "../../src/physics/knockdown.ts";
-import { createSim } from "../../src/crowd/crowd-ai.js";
-import { createProps } from "../../src/gameplay/props.js";
-import { createSpace } from "../../src/physics/space.js";
-import { createCityCast } from "../../src/gameplay/shot-world.js";
-import { advance, launch } from "../../src/gameplay/shooting.js";
-import { holeAt, shatter } from "../../src/vehicles/glass.js";
+import { createSim } from "../../src/crowd/crowd-ai.ts";
+import { createProps } from "../../src/gameplay/props.ts";
+import { createSpace } from "../../src/physics/space.ts";
+import { createCityCast } from "../../src/gameplay/shot-world.ts";
+import { advance, launch } from "../../src/gameplay/shooting.ts";
+import { holeAt, shatter } from "../../src/vehicles/glass.ts";
 
 const settle = (doll) => {
   for (let i = 0; i < 150; i++) doll.step(1 / 60);

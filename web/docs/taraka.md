@@ -4,11 +4,11 @@ Press **5** to enter the flooded temple. Move into reach and use **J** or click 
 
 [Reference art](mocks/Gemini_Generated_Image_fdtyzofdtyzofdty%20%281%29.jpeg) · [In-game capture](taraka.jpg)
 
-The game uses the body, skeleton and five actions from [taraka.glb](../public/arenas/temple/taraka.glb). [The runtime model](../src/arenas/temple/boss.js) replaces the original accessory meshes and adds the third pair of arms. View the assembled model in the game. The GLB alone shows the original four-arm rig.
+The game uses the body, skeleton and five actions from [taraka.glb](../public/arenas/temple/taraka.glb). [The runtime model](../src/arenas/temple/boss.ts) replaces the original accessory meshes and adds the third pair of arms. View the assembled model in the game. The GLB alone shows the original four-arm rig.
 
 ## Texture sources
 
-Generated with the built-in imagegen tool using the reference above. The six WebP files are local game assets. The regalia atlas uses black as a matte. Its projection coordinates in [regalia.js](../src/arenas/temple/regalia.js) are expressed on a 1254-unit square, independent of the stored resolution.
+Generated with the built-in imagegen tool using the reference above. The six WebP files are local game assets. The regalia atlas uses black as a matte. Its projection coordinates in [regalia.ts](../src/arenas/temple/regalia.ts) are expressed on a 1254-unit square, independent of the stored resolution.
 
 ### [face.webp](../public/arenas/temple/face.webp)
 

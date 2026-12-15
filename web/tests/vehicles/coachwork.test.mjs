@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { fitCoachwork } from "../../src/vehicles/coachwork.js";
-import { dressBridgeVehicle } from "../../src/vehicles/bridge-livery.js";
-import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
+import { fitCoachwork } from "../../src/vehicles/coachwork.ts";
+import { dressBridgeVehicle } from "../../src/vehicles/bridge-livery.ts";
+import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 
 test("fitted coachwork and spun wheels keep valid geometry and share materials", async () => {
   // Only geometry is tested. Stub the browser's atlas drawing and GLB decoding.

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LANES, deckHeight } from "../../src/districts/sealink.js";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.js";
+import { LANES, deckHeight } from "../../src/districts/sealink.ts";
+import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
 
 const link = {
   lanes: LANES,
-  height: (x, z) => (x <= -8 && x >= -850 && Math.abs(z) <= 11 ? deckHeight(x) : -Infinity),
+  height: (x, z) =>
+    x <= -8 && x >= -850 && Math.abs(z) <= 11 ? deckHeight(x) : -Infinity,
 };
 const make = (x, z, yaw, small) => ({
   position: { x, y: 0, z },
@@ -25,21 +26,31 @@ test("cars stay on the bridge, keep their gap and follow the deck", () => {
     assert.ok(Math.abs(p.y - deckHeight(p.x) - 0.015) < 0.3);
     for (const other of traffic)
       if (other !== car && other.lane === car.lane)
-        assert.ok(Math.abs(other.root.position.x - p.x) > 3, "cars overlap in lane");
+        assert.ok(
+          Math.abs(other.root.position.x - p.x) > 3,
+          "cars overlap in lane",
+        );
   }
-  assert.ok(traffic.some((c) => c.v > 10), "traffic moves");
+  assert.ok(
+    traffic.some((c) => c.v > 10),
+    "traffic moves",
+  );
 });
 
 test("near the bridge mouth eastbound cars queue instead of vanishing", () => {
   const { traffic, update } = createBridgeTraffic(link, make);
   const player = { x: -6, y: 0, z: 14 };
-  const westbound = () => traffic.filter((c) => c.lane.dir < 0).map((c) => c.root.position.x);
+  const westbound = () =>
+    traffic.filter((c) => c.lane.dir < 0).map((c) => c.root.position.x);
   for (let i = 0; i < 3000; i++) {
     update(1 / 30, player);
     // Nothing appears at the westbound entry while the player is watching.
     assert.ok(westbound().every((x) => x < -10 - 1e-9 || x > -9));
   }
-  assert.ok(traffic.some((c) => c.lane.dir > 0 && c.root.position.x > -30), "a queue formed");
+  assert.ok(
+    traffic.some((c) => c.lane.dir > 0 && c.root.position.x > -30),
+    "a queue formed",
+  );
   for (const c of traffic) assert.ok(c.root.position.x <= -14 + 1e-9);
 });
 

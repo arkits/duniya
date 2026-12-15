@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cablePoint, cableGeometry } from "../../src/districts/sealink-cables.js";
-import { isPatrol, POLICE_EVERY } from "../../src/vehicles/bridge-livery.js";
-import { TOWERS, CABLES, deckHeight } from "../../src/districts/sealink.js";
+import {
+  cablePoint,
+  cableGeometry,
+} from "../../src/districts/sealink-cables.ts";
+import { isPatrol, POLICE_EVERY } from "../../src/vehicles/bridge-livery.ts";
+import { TOWERS, CABLES, deckHeight } from "../../src/districts/sealink.ts";
 
 test("stay cables hit both anchors and sag at mid-span", () => {
   const c = { a: [0, 0, 0], b: [100, 50, 2], r: 0.07, sag: 0.3 };

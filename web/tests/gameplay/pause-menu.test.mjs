@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaults, loadSettings } from "../../src/gameplay/pause-menu.js";
+import { defaults, loadSettings } from "../../src/gameplay/pause-menu.ts";
 
 const store = (value) => ({ getItem: () => value });
 

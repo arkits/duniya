@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
 import { walks } from "../../src/world/open/walks.ts";
-import { SIGHTS, isOpen } from "../../src/world/open/geo.js";
-import { createStreets } from "../../src/world/open/streets.js";
-import { createFootpaths } from "../../src/world/open/footpaths.js";
-import { createStreetCrowd } from "../../src/crowd/street-crowd.js";
-import { createSim } from "../../src/crowd/crowd-ai.js";
-import { GATES, createPursuitRoute } from "../../src/gameplay/pursuit-route.js";
-import { createPursuit, onGrid } from "../../src/gameplay/police.js";
-import { makeRoadClear } from "../../src/vehicles/collisions.js";
+import { SIGHTS, isOpen } from "../../src/world/open/geo.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { createFootpaths } from "../../src/world/open/footpaths.ts";
+import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
+import { createSim } from "../../src/crowd/crowd-ai.ts";
+import { GATES, createPursuitRoute } from "../../src/gameplay/pursuit-route.ts";
+import { createPursuit, onGrid } from "../../src/gameplay/police.ts";
+import { makeRoadClear } from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 
 const map = JSON.parse(

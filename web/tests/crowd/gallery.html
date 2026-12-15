@@ -19,19 +19,19 @@
       //   /tests/crowd/gallery.html?builds&yaw=0.7 or ?build=heavy&frames=4,8,13,14
       //   Add &variety to compare across different wardrobes and faces.
       import * as T from "three";
-      import { BODY_TYPES, bodyBuild } from "/src/crowd/body-types.js";
-      import { windTime } from "/src/render/breeze.js";
+      import { BODY_TYPES, bodyBuild } from "/src/crowd/body-types.ts";
+      import { windTime } from "/src/render/breeze.ts";
       import {
         crowdPosture,
         loadCrowd,
         policeModel,
-      } from "/src/crowd/crowd.js";
-      import { chooseFace, FACE_COUNT, hairGrey } from "/src/crowd/faces.js";
+      } from "/src/crowd/crowd.ts";
+      import { chooseFace, FACE_COUNT, hairGrey } from "/src/crowd/faces.ts";
       import {
         dress,
         styleResident,
         PIECES,
-      } from "/src/crowd/crowd-outfits.js";
+      } from "/src/crowd/crowd-outfits.ts";
       const q = new URLSearchParams(location.search);
       // Freeze the breeze and weight shift at the requested second.
       windTime.value = Number(q.get("time") ?? 0);

@@ -1,7 +1,8 @@
 // Measured on the compressed map. Each site has its own local frame, with
 // -Z down the view. A clearing removes only the plots around the new work.
-import { CELL, CELLS, COVER, TILE } from "./geo.js";
-import { coverAt, groundAt, heightAt, type decodeTile } from "./tile.js";
+import { CELL, CELLS, COVER, TILE } from "./geo.ts";
+import { coverAt, groundAt, heightAt, type decodeTile } from "./tile.ts";
+import type { Tile, Tree } from "../../types/open-world.ts";
 
 type Rect = [x: number, z: number, halfWidth: number, halfDepth: number];
 type View = [x: number, z: number, turn?: number, pitch?: number];
@@ -269,7 +270,7 @@ export function districtWalls(id: string, box: Box, ceiling: Box) {
 
 // Use the city's shared fronds, leaf sprays and shrub batches. Trunks on
 // the seawall stand at paving level even where the bank falls away below.
-export function districtTrees(tile: ReturnType<typeof decodeTile>) {
+export function districtTrees(tile: Tile): Tree[] {
   const trees: {
     x: number;
     z: number;

@@ -8,7 +8,7 @@ import {
   facingTo,
   strikeIn,
   outsideBoss,
-} from "../../../src/arenas/mill/fight.js";
+} from "../../../src/arenas/mill/fight.ts";
 
 // past the boss's opening stare, so he fights straight away
 function fresh(opts) {

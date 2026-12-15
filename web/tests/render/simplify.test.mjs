@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
-import { simplify, weld } from "../../src/render/simplify.js";
-import { drawablesAround } from "../../src/render/precompile.js";
+import { simplify, weld } from "../../src/render/simplify.ts";
+import { drawablesAround } from "../../src/render/precompile.ts";
 
 const arrays = ({ index, attributes }) => ({
   indices: new Uint32Array(index.array),

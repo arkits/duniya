@@ -8,10 +8,10 @@ import {
   MeshStandardMaterial,
   Scene,
 } from "three";
-import { damageVehicle, repair } from "../../src/vehicles/damage.js";
-import { _state, stepPanels } from "../../src/vehicles/panels.js";
-import { createPhysics } from "../../src/physics/solver.js";
-import { createSpace } from "../../src/physics/space.js";
+import { damageVehicle, repair } from "../../src/vehicles/damage.ts";
+import { _state, stepPanels } from "../../src/vehicles/panels.ts";
+import { createPhysics } from "../../src/physics/solver.ts";
+import { createSpace } from "../../src/physics/space.ts";
 
 const DT = 1 / 60;
 const settle = (d, space, frames = 400) => {

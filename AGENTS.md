@@ -14,12 +14,13 @@
 
 ## TypeScript
 
-- Write new modules in `.ts`, and convert a `.js` file when you change much of
-  it. Import with the real extension (`./grid.ts`). Types are stripped, never
-  compiled, so no enums, namespaces or parameter properties.
-- `npm run typecheck` runs twice: loosely over all of `web/src`, reading JSDoc
-  in `.js` files, and strictly over the `.ts` files. Both must be clean.
-- Shared types for vehicles and traffic are in `web/src/types/vehicles.ts`.
+- All of `web/src` is TypeScript. Import with the real extension
+  (`./grid.ts`). Types are stripped, never compiled, so no enums, namespaces or
+  parameter properties.
+- `npm run typecheck` checks `web/src` in strict mode and must be clean. Tests,
+  labs and scripts are plain JavaScript and are not checked.
+- Types shared between modules are in `web/src/types/`, with vehicles and
+  traffic in `vehicles.ts`.
 
 ## Rendering
 

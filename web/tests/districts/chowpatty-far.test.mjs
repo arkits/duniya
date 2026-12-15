@@ -6,8 +6,8 @@ import {
   onLanding,
   shoreAt,
   shoreLength,
-} from "../../src/districts/chowpatty-far.js";
-import { BOUNDS } from "../../src/districts/chowpatty.js";
+} from "../../src/districts/chowpatty-far.ts";
+import { BOUNDS } from "../../src/districts/chowpatty.ts";
 
 test("far shore layout is deterministic", () => {
   assert.deepEqual(farShore(), farShore());

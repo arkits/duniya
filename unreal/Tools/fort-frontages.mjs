@@ -1,1 +1,1 @@
-export { dressFort } from "../../web/src/world/fort-frontages.js";
+export { dressFort } from "../../web/src/world/fort-frontages.ts";

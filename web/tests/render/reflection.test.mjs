@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { clipHorizontalReflection } from "../../src/render/reflection.js";
+import { clipHorizontalReflection } from "../../src/render/reflection.ts";
 
 test("reversed depth clips geometry below the water even with an off-centre chase camera", () => {
   const main = new T.PerspectiveCamera(52, 16 / 9, 0.08, 2500);

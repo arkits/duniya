@@ -7,7 +7,7 @@ import {
   commuterFace,
   hairGrey,
   FACE_COUNT,
-} from "../../src/crowd/faces.js";
+} from "../../src/crowd/faces.ts";
 
 test("neighbours exhaust different faces before reusing the most distant one", () => {
   for (const [female, child, count] of [

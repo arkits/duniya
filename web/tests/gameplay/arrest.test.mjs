@@ -16,7 +16,7 @@ import {
   CORDON,
   surround,
   separate,
-} from "../../src/gameplay/arrest.js";
+} from "../../src/gameplay/arrest.ts";
 
 const run = (o, seconds, opts, dt = 1 / 60) => {
   for (let t = 0; t < seconds; t += dt) stepOfficer(o, dt, opts);

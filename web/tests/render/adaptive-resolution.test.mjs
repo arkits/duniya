@@ -4,7 +4,7 @@ import {
   createAdaptiveResolution,
   fixedScale,
   stepsFor,
-} from "../../src/render/adaptive-resolution.js";
+} from "../../src/render/adaptive-resolution.ts";
 
 /** Run the game for `seconds`; `pace(scale)` gives ms per frame. */
 function play(scaler, state, seconds, pace) {

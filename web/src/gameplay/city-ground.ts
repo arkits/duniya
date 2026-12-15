@@ -1,5 +1,5 @@
-import { shoreX } from "../districts/chowpatty.js";
-import { EXITS, FORT } from "../world/open/geo.js";
+import { shoreX } from "../districts/chowpatty.ts";
+import { EXITS, FORT } from "../world/open/geo.ts";
 
 /** The part of the world to paint. */
 export interface MapView {

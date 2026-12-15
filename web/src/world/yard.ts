@@ -58,7 +58,7 @@ export function createYard(posts: Post[]): SceneYard {
       root.traverse((o) => {
         const mesh = o as T.InstancedMesh;
         const owners = mesh.isInstancedMesh && ownersOf(mesh);
-        // Its chunks draw instead (render/culling.js).
+        // Its chunks draw instead (render/culling.ts).
         if (!owners || mesh.userData.split) return;
         owners.forEach((prop, index) => {
           if (!prop) return;

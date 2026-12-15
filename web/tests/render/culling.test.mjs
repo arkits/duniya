@@ -7,7 +7,7 @@ import {
   divide,
   reflects,
   splitBatches,
-} from "../../src/render/culling.js";
+} from "../../src/render/culling.ts";
 
 function frustumFrom(camera) {
   camera.updateMatrixWorld();

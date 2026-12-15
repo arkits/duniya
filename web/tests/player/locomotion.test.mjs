@@ -4,7 +4,7 @@ import { Group, Vector3 } from "three";
 import {
   createLocomotion,
   overlapsVehicle,
-} from "../../src/player/locomotion.js";
+} from "../../src/player/locomotion.ts";
 
 const forward = new Vector3(0, 0, 1);
 const stopped = new Vector3();

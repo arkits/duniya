@@ -2,7 +2,7 @@
 // URL params: ?view=line|near|far|back &rows=<n>
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { populate } from "../src/crowd/crowd.js";
+import { populate } from "../src/crowd/crowd.ts";
 
 const P = new URLSearchParams(location.search);
 const renderer = new T.WebGLRenderer({

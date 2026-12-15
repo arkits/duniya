@@ -4,26 +4,26 @@ import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { retargetClip } from "../../src/player/retarget.js";
-import { createGait } from "../../src/player/gait.js";
+import { retargetClip } from "../../src/player/retarget.ts";
+import { createGait } from "../../src/player/gait.ts";
 import {
   createExpression,
   createHeadMotion,
-} from "../../src/player/expression.js";
-import { createJump } from "../../src/player/jump.js";
-import { createBlink } from "../../src/player/kabir.js";
-import { fallRig } from "../../src/physics/ragdoll.js";
-import { bicycleModel } from "../../src/world/bicycle.js";
-import { scooterModel } from "../../src/world/scooter.js";
-import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
+} from "../../src/player/expression.ts";
+import { createJump } from "../../src/player/jump.ts";
+import { createBlink } from "../../src/player/kabir.ts";
+import { fallRig } from "../../src/physics/ragdoll.ts";
+import { bicycleModel } from "../../src/world/bicycle.ts";
+import { scooterModel } from "../../src/world/scooter.ts";
+import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 import { specFor, SPECS } from "../../src/vehicles/physics.ts";
-import { mountRider } from "../../src/player/rider.js";
-import { KUKRI } from "../../src/gameplay/melee.js";
-import { createArmRig } from "../../src/player/arm-rig.js";
-import { kukriModel } from "../../src/player/kukri.js";
-import { kukriPose } from "../../src/player/kukri-pose.js";
-import { aimPose } from "../../src/player/aim-pose.js";
-import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.js";
+import { mountRider } from "../../src/player/rider.ts";
+import { KUKRI } from "../../src/gameplay/melee.ts";
+import { createArmRig } from "../../src/player/arm-rig.ts";
+import { kukriModel } from "../../src/player/kukri.ts";
+import { kukriPose } from "../../src/player/kukri-pose.ts";
+import { aimPose } from "../../src/player/aim-pose.ts";
+import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.ts";
 
 globalThis.self = globalThis;
 globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });

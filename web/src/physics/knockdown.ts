@@ -1,5 +1,5 @@
 // Hit reactions for people drawn as their own Object3D (the player on foot and
-// the market walkers in main.js). Crowd residents react inside crowd.js
+// the market walkers in main.ts). Crowd residents react inside crowd.ts
 // through people.impact(). Walkers with a supported skeleton use articulated
 // falls. The player and other rigs use the whole-body fallback.
 //
@@ -25,7 +25,7 @@
 // applied about the horizontal axis across the push so the body falls away
 // from whatever hit it.
 
-import { fallRig } from "./ragdoll.js";
+import { fallRig } from "./ragdoll.ts";
 import { Quaternion, Vector3 } from "three";
 import type { Object3D } from "three";
 import type { XZ } from "../types/vehicles.ts";

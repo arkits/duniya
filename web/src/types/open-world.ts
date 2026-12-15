@@ -1,0 +1,115 @@
+// What the tiles of the streamed map carry (world/open/).
+import type { Group } from "three";
+import type { createOpenWorld } from "../world/open/index.ts";
+import type { createStreets } from "../world/open/streets.ts";
+import type { decodeTile } from "../world/open/tile.ts";
+import type { Street } from "./streets.ts";
+import type { Point, XZ } from "./vehicles.ts";
+
+export type OpenWorld = Awaited<ReturnType<typeof createOpenWorld>>;
+export type Streets = ReturnType<typeof createStreets>;
+
+/** A rotated footprint: a building, a landmark's wall or street furniture. */
+export interface Box extends Point {
+  w: number;
+  d: number;
+  h: number;
+  yaw: number;
+  cos: number;
+  sin: number;
+  style?: number; // of a building
+  tint?: number;
+  landmark?: boolean;
+  overhead?: boolean; // can be walked under
+  kind?: string; // of furniture
+  broken?: boolean; // furniture that no longer stands
+  tile?: Tile;
+  r?: undefined;
+}
+/** A lamp post or a tree trunk. */
+export interface Pole extends Point {
+  r: number;
+  h: number;
+  tile: Tile;
+  style?: undefined;
+  landmark?: undefined;
+  overhead?: undefined;
+  kind?: string; // of a lamp
+  broken?: boolean;
+}
+export type Solid = Box | Pole;
+
+export interface Tree extends Point {
+  size: number;
+  tone: number;
+  wild?: boolean;
+  bed?: boolean; // a low planting bed
+  palm?: boolean;
+  mangrove?: boolean;
+  bedYaw?: number | null;
+}
+export interface LampPost extends Point {
+  yaw: number; // facing the carriageway
+  district: number; // on its sign, -1 for none
+}
+export interface Furniture extends Box {
+  kind: string;
+  variant: number;
+  district?: number;
+}
+
+/** Where travel puts the player, and which way they look. */
+export interface Viewpoint extends XZ {
+  yaw: number;
+  pitch?: number;
+}
+/** A landmark or a district scene, ready to build. */
+export interface Site extends Point {
+  id: string;
+  name: string;
+  yaw: number;
+  yard?: number;
+  approach?: number;
+  wetland?: number;
+  lift?: number;
+  sight?: Viewpoint;
+  [detail: string]: any;
+}
+
+export interface Tile extends ReturnType<typeof decodeTile> {
+  /** Added by prepareLandmarks(). */
+  landmarks: Site[];
+  // Added by scatter() while the tile is built.
+  trees: Tree[];
+  posts: LampPost[];
+  furniture: Furniture[];
+  /** The hash buckets holding its solids. */
+  buckets: Set<number>;
+  ready?: boolean;
+}
+
+/** A tile the streamer holds. */
+export interface Held {
+  key: string;
+  tx: number;
+  tz: number;
+  tile: Tile | null;
+  handle?: Group;
+  level: number;
+  want?: number;
+  distance?: number;
+  abort?: AbortController | null;
+  pending?: Promise<unknown> | null;
+  failed?: number;
+  retryAt?: number;
+}
+
+/** A walker's place on the footpaths (footpaths.ts). */
+export interface PathRoute {
+  street: Street;
+  dir: number;
+  side: number;
+  s: number;
+  off: number; // m from the kerb
+  via: XZ[];
+}

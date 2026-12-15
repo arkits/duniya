@@ -1,4 +1,4 @@
-/* On-screen controls (touch.js) and the HUD layout that makes room for them.
+/* On-screen controls (touch.ts) and the HUD layout that makes room for them.
    body.touch is set on phones and tablets only. */
 body.touch {
   --left: max(14px, env(safe-area-inset-left));

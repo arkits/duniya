@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { condition, damageVehicle, repair } from "../../src/vehicles/damage.js";
-import { checkIgnition, clearFire, stepFire } from "../../src/vehicles/fire.js";
+import { condition, damageVehicle, repair } from "../../src/vehicles/damage.ts";
+import { checkIgnition, clearFire, stepFire } from "../../src/vehicles/fire.ts";
 
 function car() {
   const root = new T.Group();

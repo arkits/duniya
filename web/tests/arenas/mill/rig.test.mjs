@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { loadBoss } from "../../../src/arenas/mill/boss.js";
+import { loadBoss } from "../../../src/arenas/mill/boss.ts";
 
 test("Mahishasura's arms, fingers, jaw and mane follow the attack and settle on recovery", async () => {
   const boss = await loadBoss("/arenas/mill/mahishasura.glb", {

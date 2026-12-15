@@ -3,15 +3,15 @@ import test from "node:test";
 import * as T from "three";
 import { ownInstances, ownersOf } from "../../src/physics/props.ts";
 import { hideBroken, lift, lower } from "../../src/render/owned.ts";
-import { splitBatches } from "../../src/render/culling.js";
-import { marketStreet } from "../../src/world/market.js";
+import { splitBatches } from "../../src/render/culling.ts";
+import { marketStreet } from "../../src/world/market.ts";
 import { createYard } from "../../src/world/yard.ts";
 import {
   furnitureHeight,
   ledgeTop,
   solidAt,
   tieSolids,
-} from "../../src/world/grounding.js";
+} from "../../src/world/grounding.ts";
 
 test("a cart takes its posts and drawing with it, but not the fruit", () => {
   const posts = [],
@@ -94,7 +94,7 @@ test("a batch built later leaves out what is broken", () => {
 });
 
 test("a broken bench is neither in the way nor anything to stand on", () => {
-  // The bench of grounding.js at the first bay of the promenade.
+  // The bench of grounding.ts at the first bay of the promenade.
   const x = -11.789,
     z = 17,
     bench = { kind: "bench", x, z };

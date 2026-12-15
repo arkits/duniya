@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSim, POSE } from "../../src/crowd/crowd-ai.js";
+import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
 
 const lcg = (seed) => () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;

@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createPatrolLights } from "../../src/vehicles/patrol-lights.js";
+import { createPatrolLights } from "../../src/vehicles/patrol-lights.ts";
 import {
   PROGRAMMES,
   beaconLevels,
   dressBeacons,
   patrolTemplate,
-} from "../../src/vehicles/patrol-suv.js";
+} from "../../src/vehicles/patrol-suv.ts";
 
 test("the bar runs every programme and lights all three lamps", () => {
   for (const [length] of PROGRAMMES.flat()) assert.ok(length >= 0.05);

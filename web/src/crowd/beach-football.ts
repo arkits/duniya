@@ -1,5 +1,5 @@
 import * as T from "three";
-import { sharedPanels } from "./detail.js";
+import { sharedPanels } from "./detail.ts";
 import type { MorphWeights, Resident, Site } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 

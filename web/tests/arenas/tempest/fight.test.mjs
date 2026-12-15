@@ -10,7 +10,7 @@ import {
   telegraph,
   enraged,
   bossFraction,
-} from "../../../src/arenas/tempest/fight.js";
+} from "../../../src/arenas/tempest/fight.ts";
 
 const near = { x: WALL_X - 4, z: -10 }; // on the promenade, 4 m from the wall
 const run = (s, seconds, input = near, dt = 1 / 60) => {

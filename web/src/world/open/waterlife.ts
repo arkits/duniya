@@ -1,12 +1,12 @@
 // A fixed grid keeps hulls clear of one another across tile seams. The water
 // surface is a separate mesh from the bed, especially in the inland lakes.
-import { CELL, CELLS, COVER, TILE, distanceOut, isOpen } from "./geo.js";
-import { coverAt, groundAt, type decodeTile } from "./tile.js";
-import { islandHeight, LANDMARKS } from "./landmarks.js";
+import { CELL, CELLS, COVER, TILE, distanceOut, isOpen } from "./geo.ts";
+import { coverAt, groundAt, type decodeTile } from "./tile.ts";
+import { islandHeight, LANDMARKS } from "./landmarks.ts";
 import { pier, onPier } from "./pier-layout.ts";
-import { hash } from "./scatter.js";
-import type { createStreets } from "./streets.js";
-import { SEA_LEVEL } from "../../render/atmosphere.js";
+import { hash } from "./scatter.ts";
+import type { createStreets } from "./streets.ts";
+import { SEA_LEVEL } from "../../render/atmosphere.ts";
 
 export type WaterTile = ReturnType<typeof decodeTile>;
 export type Streets = ReturnType<typeof createStreets>;

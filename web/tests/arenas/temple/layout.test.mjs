@@ -12,7 +12,7 @@ import {
   walkable,
   waterDepth,
   roots,
-} from "../../../src/arenas/temple/layout.js";
+} from "../../../src/arenas/temple/layout.ts";
 
 test("spawn is walkable, flooded and faces the boss", () => {
   assert.ok(walkable(SPAWN.x, SPAWN.z, 0.32));

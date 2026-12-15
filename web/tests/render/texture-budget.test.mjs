@@ -5,8 +5,8 @@ import {
   fitSize,
   fitTextures,
   keepFullSize,
-} from "../../src/render/texture-budget.js";
-import { isHandheld } from "../../src/render/device.js";
+} from "../../src/render/texture-budget.ts";
+import { isHandheld } from "../../src/render/device.ts";
 
 test("images shrink to the limit and keep their shape", () => {
   assert.deepEqual(fitSize(2048, 1024, 512), { width: 512, height: 256 });

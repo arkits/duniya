@@ -1,5 +1,5 @@
 import * as T from "three";
-import { sharedPanels } from "./detail.js";
+import { sharedPanels } from "./detail.ts";
 import { reach } from "./feeding.ts";
 import type { Resident } from "../types/crowd.ts";
 

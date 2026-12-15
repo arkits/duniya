@@ -39,7 +39,7 @@ const RIDE = 8,
 const FRAMES = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 for (let f = LOUNGE; f <= FLINCH; f++) FRAMES.push(f);
 // Right hand on a seller's pole, metres in the scan's own frame (x left, z ahead).
-// crowd.js places balloon sellers with the same offset.
+// crowd.ts places balloon sellers with the same offset.
 const POLE_HAND = [-0.22, 0.24];
 const PIECE = { long: 0, short: 1, shawl: 2, cap: 3, phone: 4, dish: 5 };
 const groupOf = (name) =>

@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Box3, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.js";
-import { regionalFleet } from "../../src/vehicles/fleet.js";
+import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
+import { regionalFleet } from "../../src/vehicles/fleet.ts";
 import { drive, specFor, SPECS } from "../../src/vehicles/physics.ts";
-import { makeRoadClear } from "../../src/vehicles/collisions.js";
-import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
+import { makeRoadClear } from "../../src/vehicles/collisions.ts";
+import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 import { massOf } from "../../src/physics/rigid.ts";
-import { doorSpot } from "../../src/gameplay/carjack.js";
-import { panelsOf } from "../../src/vehicles/panels.js";
+import { doorSpot } from "../../src/gameplay/carjack.ts";
+import { panelsOf } from "../../src/vehicles/panels.ts";
 
 async function load() {
   const file = await readFile(

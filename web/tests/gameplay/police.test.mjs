@@ -13,7 +13,7 @@ import {
   LOSE_TIME,
   HEAT,
   MAX_STARS,
-} from "../../src/gameplay/police.js";
+} from "../../src/gameplay/police.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 
 test("stars build up and are capped", () => {

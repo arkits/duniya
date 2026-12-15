@@ -2,29 +2,29 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
-import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.js";
-import { createOpenWorld } from "../../src/world/open/index.js";
+import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.ts";
+import { createOpenWorld } from "../../src/world/open/index.ts";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
 import { districts } from "../../src/world/open/district-layout.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
-import { SEA_LEVEL } from "../../src/render/atmosphere.js";
+import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import {
   STAIRS,
   islandHeight,
   prepareLandmarks,
-} from "../../src/world/open/landmarks.js";
-import { createFareMap } from "../../src/gameplay/fare-map.js";
+} from "../../src/world/open/landmarks.ts";
+import { createFareMap } from "../../src/gameplay/fare-map.ts";
 import {
   parkingBays,
   createStreetParking,
-} from "../../src/vehicles/street-parking.js";
-import { laneOffset } from "../../src/vehicles/street-traffic.js";
-import { createKit } from "../../src/world/open/mesh.js";
-import { scatter } from "../../src/world/open/scatter.js";
-import { createStreets } from "../../src/world/open/streets.js";
-import { groundPatches } from "../../src/world/open/groundcover.js";
-import { decodeTile, groundAt } from "../../src/world/open/tile.js";
+} from "../../src/vehicles/street-parking.ts";
+import { laneOffset } from "../../src/vehicles/street-traffic.ts";
+import { createKit } from "../../src/world/open/mesh.ts";
+import { scatter } from "../../src/world/open/scatter.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { groundPatches } from "../../src/world/open/groundcover.ts";
+import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
 const map = JSON.parse(readFileSync(new URL("map.json", dir)));

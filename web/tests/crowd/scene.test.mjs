@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
-import { populate, POSE } from "../../src/crowd/crowd.js";
-import { marketGrip } from "../../src/crowd/shopping.js";
-import * as beach from "../../src/districts/chowpatty.js";
-import { fruitCarts } from "../../src/world/market.js";
-import * as plaza from "../../src/districts/gateway.js";
+import { populate, POSE } from "../../src/crowd/crowd.ts";
+import { marketGrip } from "../../src/crowd/shopping.ts";
+import * as beach from "../../src/districts/chowpatty.ts";
+import { fruitCarts } from "../../src/world/market.ts";
+import * as plaza from "../../src/districts/gateway.ts";
 
 test("the shipped poses drive visible vendors, mat groups, photos and walking groups in the actual districts", async (t) => {
   t.mock.method(globalThis, "fetch", async (path) => {

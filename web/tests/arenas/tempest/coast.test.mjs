@@ -7,8 +7,8 @@ import {
   WALL_BREAKS,
   toPolar,
   skyline,
-} from "../../../src/arenas/tempest/layout.js";
-import { sprayTexture } from "../../../src/arenas/tempest/textures.js";
+} from "../../../src/arenas/tempest/layout.ts";
+import { sprayTexture } from "../../../src/arenas/tempest/textures.ts";
 
 test("the spawn looks through a break in the seawall towards Vritra", () => {
   let lo = 0,

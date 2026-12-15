@@ -5,7 +5,7 @@ import {
   clipHorizontalReflection,
   reflectionCache,
   reflectionParallax,
-} from "../../src/render/reflection.js";
+} from "../../src/render/reflection.ts";
 
 const camera = () => {
   const cam = new T.PerspectiveCamera(50, 16 / 9, 0.08, 2500);

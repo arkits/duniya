@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createBoss } from "../../../src/arenas/docks/boss.js";
-import { createFight, RULES } from "../../../src/arenas/docks/fight.js";
+import { createBoss } from "../../../src/arenas/docks/boss.ts";
+import { createFight, RULES } from "../../../src/arenas/docks/fight.ts";
 
 test("Simhika holds four crescents, casts from both palms and clears the deck", () => {
   const boss = createBoss(

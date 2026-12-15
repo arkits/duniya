@@ -177,7 +177,7 @@ if __name__ == "__main__":
         0.25,
     )
     # Magazine out, magazine in, slide. The lengths match `reload` in
-    # src/gameplay/shooting.js, plus the ring of the last part.
+    # src/gameplay/shooting.ts, plus the ring of the last part.
     reload(
         "pistol-reload",
         reloads / "reload.wav",

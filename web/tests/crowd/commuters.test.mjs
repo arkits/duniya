@@ -4,14 +4,14 @@ import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import * as T from "three";
-import { shoppingBag } from "../../src/crowd/shopping.js";
-import { dressCommuter } from "../../src/crowd/commuter-wardrobe.js";
-import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.js";
+import { shoppingBag } from "../../src/crowd/shopping.ts";
+import { dressCommuter } from "../../src/crowd/commuter-wardrobe.ts";
+import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.ts";
 import {
   placeCommuters,
   startCommute,
   stepCommute,
-} from "../../src/crowd/commuters.js";
+} from "../../src/crowd/commuters.ts";
 
 function actor(z, dir) {
   const h = { dir, root: { position: { x: 10, z }, rotation: { y: 0 } } };

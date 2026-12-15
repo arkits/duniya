@@ -1,0 +1,403 @@
+// Coastal daylight: sky dome, sea, haze, image-based ambient and the sun.
+// One sky model drives all four so the horizon, water reflections, fog and
+// building ambient agree. Colours below are linear unless marked sRGB.
+import * as T from "three";
+import { TWILIGHT, CITY_REFLECTIONS } from "./coastal-water.ts";
+import { windTime } from "./breeze.ts";
+import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.ts";
+import { armourWashGLSL } from "../districts/tetrapod.ts";
+import { aerial, aerialWeights } from "./aerial.ts";
+
+// Direction *towards* the sun: west of the avenue, ~35° up (mid
+// afternoon). Sun light position = player position + SUN_OFFSET.
+export const SUN_OFFSET = Object.freeze({ x: -10, y: 43, z: -61 });
+const len = Math.hypot(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z);
+export const SUN_DIR = Object.freeze([
+  SUN_OFFSET.x / len,
+  SUN_OFFSET.y / len,
+  SUN_OFFSET.z / len,
+]);
+
+// Displayed (sRGB) colour shared by fog, the dome below the horizon and the
+// haze band, so they meet without a seam after tone mapping.
+export const HAZE_SRGB = 0xded6c9;
+export const FOG_DENSITY = 0.00325;
+// Clearer air over the streamed map, where the hills give the view depth.
+export const OPEN_FOG = 0.00115;
+export const SEA_LEVEL = -1.55;
+export const SHORE_X = -13;
+
+const ZENITH = [0.07, 0.2, 0.52];
+const HORIZON = [0.6, 0.7, 0.8];
+const SUN_TINT = [1.0, 0.93, 0.82];
+const GROUND = [0.3, 0.3, 0.29];
+
+// Clear-sky radiance for a unit direction (JS twin of GLSL skyBase).
+export function skyRadiance([x, y, z]: [number, number, number]) {
+  if (y < 0) {
+    const g = Math.min(1, -y * 6);
+    return HORIZON.map((h, i) => h + (GROUND[i] - h) * g);
+  }
+  const t = (1 - y) ** 6;
+  const mu = Math.max(0, x * SUN_DIR[0] + y * SUN_DIR[1] + z * SUN_DIR[2]);
+  const halo = 0.09 * mu ** 8 + 0.3 * mu ** 64;
+  return ZENITH.map((zc, i) => zc + (HORIZON[i] - zc) * t + SUN_TINT[i] * halo);
+}
+
+// Low-res equirect radiance map (three.js equirectUv convention); the
+// renderer PMREM-filters it for diffuse + specular ambient.
+export function skyEnvironmentData(w = 128, h = 64) {
+  const data = new Float32Array(w * h * 4);
+  for (let j = 0; j < h; j++) {
+    const th = ((j + 0.5) / h - 0.5) * Math.PI;
+    for (let i = 0; i < w; i++) {
+      const ph = ((i + 0.5) / w - 0.5) * 2 * Math.PI;
+      const c = skyRadiance([
+        Math.cos(ph) * Math.cos(th),
+        Math.sin(th),
+        Math.sin(ph) * Math.cos(th),
+      ]);
+      // average cloud cover lifts and greys the upper sky a little
+      const cloud = th > 0.12 ? 0.12 : 0;
+      const k = (j * w + i) * 4;
+      // keep ambient fairly neutral so shade isn't saturated blue
+      const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      for (let n = 0; n < 3; n++) {
+        const v = c[n] + (lum - c[n]) * 0.4;
+        data[k + n] = v + (0.78 - v) * cloud;
+      }
+      data[k + 3] = 1;
+    }
+  }
+  return data;
+}
+
+const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join(",")})`;
+const SKY_GLSL = `
+uniform float evening;
+uniform vec3 SUN;
+${TWILIGHT}
+vec3 skyBase(vec3 d){
+  float y=max(d.y,0.);
+  float mu=max(dot(d,SUN),0.);
+  vec3 c=mix(${v3(ZENITH)},${v3(HORIZON)},pow(1.-y,6.));
+  return c+${v3(SUN_TINT)}*(.09*pow(mu,8.)+.3*pow(mu,64.));
+}`;
+
+function skyMaterial() {
+  return new T.ShaderMaterial({
+    side: T.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: true,
+    uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, {}]),
+    vertexShader: `varying vec3 vDir;
+void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec3 vDir;uniform float windTime;
+#include <fog_pars_fragment>
+${SKY_GLSL}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}
+void main(){
+  vec3 d=normalize(vDir);
+  vec3 col=mix(skyBase(d),vec3(.79,.75,.64),.21);
+  float mu=dot(d,SUN);
+  float up=smoothstep(.015,.3,d.y);
+  // Fair-weather cumulus on a flat cloud deck, lit from the sun side.
+  vec2 q=d.xz/max(d.y+.08,.04)*1.9+vec2(11.,3.)-windTime*vec2(.021,.01);
+  vec2 w=vec2(fbm(q*.5),fbm(q*.5+5.2));
+  float n=fbm(q+w*1.4);
+  float cover=smoothstep(.56,.74,n);
+  float lit=fbm(q+w*1.4+SUN.xz*.35);
+  float shade=clamp(.5+(n-lit)*5.,0.,1.);
+  vec3 cloud=mix(vec3(.52,.58,.68),vec3(1.18,1.15,1.08),shade);
+  cloud+=${v3(SUN_TINT)}*.35*pow(max(mu,0.),12.);
+  col=mix(col,cloud,cover*up*.33);
+  // Sunlit haze below the cloud deck warms the view down the avenue.
+  float sunHaze=(1.-smoothstep(.04,.44,d.y))*(.25+.58*pow(max(mu,0.),4.));
+  col=mix(col,vec3(.91,.79,.615),sunHaze);
+  // sun disc + glare, hidden behind thick cloud
+  float disc=smoothstep(.99985,.99995,mu)*40.+pow(max(mu,0.),900.)*3.;
+  col+=${v3(SUN_TINT)}*disc*(1.-cover*up*.33)*step(0.,d.y);
+  gl_FragColor=vec4(mix(col,twilight(d),evening),1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  // haze band in display space: identical to scene fog at the horizon
+  #ifdef USE_FOG
+  float haze=1.-smoothstep(-.005,.106,d.y);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,max(haze,.12*(1.-up)));
+  #endif
+}`,
+  });
+}
+
+function seaMaterial() {
+  return new T.ShaderMaterial({
+    fog: true,
+    uniforms: T.UniformsUtils.merge([
+      T.UniformsLib.fog,
+      { time: { value: 0 }, shoreX: { value: SHORE_X } },
+    ]),
+    vertexShader: `varying vec3 wPos;
+#include <fog_pars_vertex>
+void main(){
+  vec4 w=modelMatrix*vec4(position,1.);wPos=w.xyz;
+  vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;
+  #include <fog_vertex>
+}`,
+    fragmentShader: `uniform float time,shoreX;varying vec3 wPos;
+#include <fog_pars_fragment>
+${SKY_GLSL}
+${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
+${CITY_REFLECTIONS}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 s=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),s.x),mix(hash(i+vec2(0,1)),hash(i+1.),s.x),s.y);}
+// each octave fades out once it is smaller than ~3 pixels (fp = metres/pixel)
+float oct(float f,float fp){return 1.-smoothstep(.12,.45,f*fp);}
+float height(vec2 p,float fp){
+  float h=0.;
+  h+=.30*oct(.11,fp)*noise(p*.11+vec2(time*.05,time*.02));
+  h+=.22*oct(.22,fp)*sin(dot(p,vec2(.21,.07))+time*1.0+2.*noise(p*.05));
+  h+=.16*oct(.26,fp)*sin(dot(p,vec2(.12,-.23))+time*.8+2.*noise(p*.04+3.));
+  h+=.40*oct(.55,fp)*noise(p*.55+vec2(time*.3,time*.1));
+  h+=.22*oct(1.6,fp)*noise(p*1.6-vec2(time*.2,time*.4));
+  return h;
+}
+void main(){
+  vec3 toEye=cameraPosition-wPos;float dist=length(toEye);vec3 eye=toEye/dist;
+  vec2 p=wPos.xz;
+  // footprint along the stretched (depth) axis of a grazing view
+  float fp=max(length(dFdx(p)),length(dFdy(p)));
+  float amp=.32;
+  float e=.25+fp*.5;
+  float h0=height(p,fp);
+  vec2 g=vec2(height(p+vec2(e,0),fp)-h0,height(p+vec2(0,e),fp)-h0)/e;
+  vec3 n=normalize(vec3(-g.x*amp,1.,-g.y*amp));
+  vec3 r=reflect(-eye,n);r.y=max(r.y,.015);
+  float cosT=max(dot(n,eye),0.);
+  float F=.02+.98*pow(1.-cosT,5.);
+  vec3 sky=mix(skyBase(normalize(r)),twilight(normalize(r)),evening);
+  vec3 deep=vec3(.010,.042,.052),shallow=vec3(.035,.10,.095);
+  vec3 body=mix(deep,shallow,.35+.4*clamp(n.x*3.,0.,1.))*(.55+.6*max(SUN.y,0.));
+  // Unresolved small waves diffuse the reflection near the horizon.
+  vec3 reflection=sky*vec3(.36,.51,.57);
+  vec3 col=mix(body*(1.-evening*.76),reflection,F);
+  col*=.894+.18*noise(vec2(p.x*.065,p.y*.12)+time*.043);
+  // Broken highlights on the coastal water from distant windows and lamps.
+  float s=max(dot(r,SUN),0.);
+  float ripple=noise(p*vec2(2.8,1.1)-vec2(.64,.21)*time);
+  float sparkle=smoothstep(.7,.94,ripple);
+  col+=evening*cityReflections(eye,g.x,ripple);
+  // At grazing angles a pixel covers many wavelets. Blend their glints
+  // into a sun path rather than letting subpixel highlights flicker away.
+  float azimuth=dot(normalize(r.xz+vec2(1.e-6)),normalize(SUN.xz));
+  float glitter=mix(sparkle,.12+.08*noise(p*.082+time*.09),smoothstep(.14,2.,fp));
+  float sunPath=smoothstep(.76,.995,azimuth)*smoothstep(.006,.05,eye.y);
+  col+=vec3(1.,.82,.57)*sunPath*(.12+glitter*2.25)*(1.-evening);
+  col+=(1.-evening)*${v3(SUN_TINT)}*(pow(s,900.)*14.+pow(s,90.)*.5);
+  // Deck shadow and pier shadows beneath the sea link (deck along z=0, x -36..-805).
+  float along=-p.x;
+  float strip=abs(p.y+g.x*2.)-9.5;
+  float pier=abs(mod(along,30.)-15.+g.y*1.7);
+  float span=smoothstep(30.,40.,along)*(1.-smoothstep(795.,810.,along));
+  col*=1.-span*(.35*(1.-smoothstep(-1.,2.,strip))+.43*(1.-smoothstep(.8,1.9,pier))*(1.-smoothstep(-6.,1.,strip)));
+  // light wash against the seawall
+  float wall=(1.-smoothstep(0.,2.2,shoreX-wPos.x))*step(wPos.x,shoreX+.5)*step(abs(wPos.z),275.);
+  float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
+  col=mix(col,vec3(.75,.78,.78),wall*froth*.55);
+  // whitewater worked up among the causeway tetrapods, and the paler,
+  // aerated water just beyond it
+  float aw=armourWash(p+g*.5,time);
+  float near=(1.-smoothstep(${WALL_FACE + 2}.,${WALL_FACE + 11}.,abs(p.y)))*step(-${(-CAUSEWAYS[0][0]).toFixed(0)}.,p.x)*step(p.x,${CAUSEWAYS[0][1]});
+  col=mix(col,col*vec3(1.25,1.5,1.45)+vec3(.01,.025,.025),near*.6*(1.-F));
+  col=mix(col,vec3(.78,.81,.8)*(.6+.5*max(SUN.y,0.))*(1.-evening*.6),aw);
+  gl_FragColor=vec4(col,1.);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}`,
+  });
+}
+
+/**
+ * Builds sky, sea, haze, environment lighting and the sun.
+ * @returns sun (castShadow, already in scene with its
+ *   target). Place it each frame at playerPos + SUN_OFFSET, target playerPos.
+ *   sun.userData has { offset, sky, sea } for callers that need them.
+ */
+export function setupAtmosphere(
+  scene: T.Scene,
+  {
+    panorama,
+    tar,
+    dusk = new T.Texture(),
+    ocean = null,
+  }: {
+    panorama?: T.Texture | null;
+    tar?: T.Texture;
+    dusk?: T.Texture;
+    ocean?: any;
+  } = {},
+): T.DirectionalLight {
+  // The sky and water share the same daylight direction and evening texture.
+  void panorama;
+  void tar;
+  scene.fog = new T.FogExp2(HAZE_SRGB, FOG_DENSITY);
+  scene.background = null;
+
+  const env = new T.DataTexture(
+    skyEnvironmentData(),
+    128,
+    64,
+    T.RGBAFormat,
+    T.FloatType,
+  );
+  env.mapping = T.EquirectangularReflectionMapping;
+  env.colorSpace = T.LinearSRGBColorSpace;
+  env.magFilter = env.minFilter = T.LinearFilter;
+  env.needsUpdate = true;
+  scene.environment = env;
+  scene.environmentIntensity = 1;
+
+  const skyMat = skyMaterial();
+  skyMat.uniforms.windTime = windTime;
+  const sky = new T.Mesh(new T.SphereGeometry(10, 48, 24), skyMat);
+  sky.frustumCulled = false;
+  sky.renderOrder = -1000;
+  sky.onBeforeRender = (_r, _s, c) => {
+    sky.position.copy(c.position);
+    sky.updateMatrixWorld();
+  };
+  scene.add(sky);
+
+  const seaMat = seaMaterial();
+  // `ocean` [x0, x1, z0, z1] surrounds the streamed map; otherwise the water
+  // only fills the bay west of the Fort seawall.
+  const [x0, x1, z0, z1] = ocean ?? [SHORE_X - 2400, SHORE_X, -2000, 2000];
+  // Kilometre-wide triangles clip imprecisely at grazing angles, exposing
+  // wedges of deep water through the shallows. Keep the ocean in one draw.
+  const width = x1 - x0,
+    depth = z1 - z0;
+  const sea = new T.Mesh(
+    new T.PlaneGeometry(
+      width,
+      depth,
+      Math.ceil(width / 192),
+      Math.ceil(depth / 192),
+    ),
+    seaMat,
+  );
+  // The plane spans every camera position. Skip static scenery splitting.
+  sea.frustumCulled = false;
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set((x0 + x1) / 2, SEA_LEVEL, (z0 + z1) / 2);
+  sea.onBeforeRender = () => {
+    seaMat.uniforms.time.value = performance.now() * 0.001;
+  };
+  scene.add(sea);
+
+  // Faint fill for anything not using the environment map.
+  const fill = new T.HemisphereLight(0xfff1db, 0xe1c8ae, 0.74);
+  scene.add(fill);
+
+  // Diffuse bounce from the street on the shaded sandstone and passing vehicles.
+  const bounce = new T.DirectionalLight(0xffe1b9, 0.65);
+  bounce.position.set(5, 1, 3);
+  scene.add(bounce);
+  const sun = new T.DirectionalLight(0xffe0b7, 4.1);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {
+    left: -41,
+    right: 41,
+    top: 41,
+    bottom: -41,
+    near: 1,
+    far: 170,
+  });
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.00025;
+  sun.position.set(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z);
+
+  dusk.colorSpace = T.SRGBColorSpace;
+  dusk.wrapS = T.ClampToEdgeWrapping;
+  const direction = new T.Vector3(...SUN_DIR);
+  const evening = { value: 0 };
+  for (const m of [skyMat, seaMat])
+    Object.assign(m.uniforms, {
+      evening,
+      afterglow: { value: dusk },
+      SUN: { value: direction },
+    });
+  const dayFog = new T.Color(0xe3d4c1),
+    duskFog = new T.Color(0x645c66);
+  const daySun = new T.Color(0xffe0b6),
+    lampLight = new T.Color(0xffb97c);
+  const dayBounce = bounce.color.clone(),
+    duskBounce = new T.Color(0x9cb6f4);
+  const dayFill = bounce.position.clone(),
+    seaFill = new T.Vector3(-5, 3, 2),
+    promenade = new T.Vector3(45, 42, -16);
+  const shoreSun = new T.Vector3(60, 32, 19),
+    linkSun = new T.Vector3(-45, 30, 54),
+    fortSun = new T.Vector3(-6, 35, -61);
+  // Location blend weights, read by the film for per-location grading.
+  const zones = { night: 0, bridge: 0, harbour: 0 };
+  // open: 0 in the hand-built city .. 1 out on the streamed map, which has
+  // Fort's afternoon light whatever its coordinates.
+  const inland = { x: 0, z: 0 };
+  function lightAt(
+    pos: { x: number; z: number },
+    beach?: { setNight(k: number): void } | null,
+    open = 0,
+  ) {
+    if (open > 0) pos = inland;
+    windTime.value = performance.now() * 0.001;
+    const smooth = T.MathUtils.smoothstep;
+    const night = smooth(-pos.x, 6, 22) * smooth(pos.z, 8, 42);
+    const bridge =
+      smooth(-pos.x, 16, 125) * (1 - smooth(Math.abs(pos.z), 11, 32));
+    const harbour = smooth(-pos.x, 9, 40) * smooth(-pos.z, 12, 64);
+    evening.value = night;
+    Object.assign(zones, { night, bridge, harbour });
+    Object.assign(aerial, aerialWeights(zones));
+    beach?.setNight(0.07 + 0.93 * night);
+    scene.fog!.color.copy(dayFog).lerp(duskFog, night);
+    (scene.fog as T.FogExp2).density =
+      T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open) -
+      0.0018 * bridge -
+      0.00083 * harbour -
+      0.00097 * night;
+    // Daylight keeps the sun well above the sky fill so shade reads as shade
+    // (roughly 3:1 key to fill, like a clear afternoon).
+    scene.environmentIntensity = 0.6 - 0.32 * night;
+    fill.intensity = 0.44 - 0.24 * night;
+    bounce.color.copy(dayBounce).lerp(duskBounce, night);
+    bounce.position.copy(dayFill).lerp(seaFill, night);
+    bounce.intensity = 0.62 - 0.18 * night;
+    // At dusk the lamp row becomes the shadow caster. Keep the sunset
+    // over the water as the key swings round to the promenade.
+    sun.color.copy(daySun).lerp(lampLight, night);
+    sun.intensity = 4.75 - 3.16 * night;
+    sun.userData.offset
+      .copy(fortSun)
+      .lerp(shoreSun, harbour)
+      .lerp(linkSun, bridge + night);
+    direction.copy(sun.userData.offset).normalize();
+    sun.userData.offset.lerp(promenade, night);
+  }
+  sun.userData = {
+    lightAt,
+    evening,
+    zones,
+    dusk,
+    offset: new T.Vector3(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z),
+    sky,
+    sea,
+  };
+  scene.add(sun, sun.target);
+  return sun;
+}

@@ -6,10 +6,10 @@ import {
   TEA_HOUSE,
   teaAwning,
   AWNING_WALL,
-} from "../../src/world/shop-layout.js";
-import { windDepth, windTime } from "../../src/render/breeze.js";
-import { steamSource } from "../../src/districts/chowpatty-steam.js";
-import { groundHeight } from "../../src/world/grounding.js";
+} from "../../src/world/shop-layout.ts";
+import { windDepth, windTime } from "../../src/render/breeze.ts";
+import { steamSource } from "../../src/districts/chowpatty-steam.ts";
+import { groundHeight } from "../../src/world/grounding.ts";
 
 test("Fort tea counter fits inside the opening and keeps the walking lane clear", () => {
   const { x, z, depth } = TEA_HOUSE;

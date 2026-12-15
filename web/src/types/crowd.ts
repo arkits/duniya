@@ -1,6 +1,15 @@
 // What the crowd's activities (football, feeding pigeons, sitting on the kerb)
 // know about the people doing them. The people themselves come from createSim()
-// in crowd/crowd-ai.js and carry much more than this.
+// in crowd/crowd-ai.ts and carry much more than this.
+import type {
+  BufferGeometry,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Vector3,
+} from "three";
 import type { Point, XZ } from "./vehicles.ts";
 
 /** The place someone stands in. Only some places have water or pigeons. */
@@ -27,4 +36,214 @@ export interface Resident extends Point {
 /** Morph weights, as InstancedMesh.setMorphAt() reads them. */
 export interface MorphWeights {
   morphTargetInfluences: number[];
+}
+
+/** The district someone lives in, as the simulation sees it. */
+export interface CrowdSite extends Partial<Site> {
+  /** The bus parked there, if any. */
+  coach?: Object3D;
+  /** The streamed map: too wide and changeable for the memo of clear(). */
+  live?: boolean;
+  spawn?: XZ;
+  clear(x: number, z: number, r: number): boolean;
+  [detail: string]: any;
+}
+
+/** The places populate() fills, by name. */
+export type CrowdSites = Partial<
+  Record<
+    "fort" | "chowpatty" | "gateway" | "sealink" | "road" | "street",
+    CrowdSite | null
+  >
+>;
+
+/** Where walkers roam: a disc, or a rectangle. */
+export interface Home {
+  x?: number;
+  z?: number;
+  r?: number;
+  x0?: number;
+  x1?: number;
+  z0?: number;
+  z1?: number;
+}
+
+export interface Look extends XZ {
+  t: number;
+  who?: XZ;
+  player?: boolean;
+}
+export interface Goal extends XZ {
+  t: number;
+  d?: number;
+  yaw?: number;
+  pose?: number;
+  then?: string;
+  speed?: number;
+}
+
+/** How a thrown rider starts out (physics/ragdoll.ts). */
+export interface ThrownPose {
+  start?: Record<string, Vector3> | null;
+  lift?: number;
+  [pose: string]: any;
+}
+/** A bullet's hit in the frame of whoever it struck. */
+export interface ShotHit {
+  point: Vector3;
+  dx: number;
+  dz: number;
+  power: number;
+}
+
+export interface WalkGroup {
+  kind: "walk";
+  members: Agent[];
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  home?: Home | null;
+  site: CrowdSite | null;
+  target: XZ | null;
+  plan: number;
+  detour: number;
+  side: number;
+  pause: number;
+  walked: number;
+  nextPause: number;
+  offsets: number[][];
+  stuck: number;
+}
+export interface PhotoGroup {
+  kind: "photo";
+  members: Agent[];
+  photographer: Agent;
+  posers: Agent[];
+  stage: "shoot" | "review" | "gather" | "look" | "back";
+  timer: number;
+}
+export interface TalkGroup {
+  kind: "talk";
+  members: Agent[];
+  turn?: number;
+  speaker?: Agent;
+}
+export type Group = WalkGroup | PhotoGroup | TalkGroup;
+
+/** What createSim().add() is told about a new resident. */
+export interface AgentOptions extends XZ {
+  y?: number;
+  yaw?: number;
+  role?: string;
+  pose?: number;
+  radius?: number;
+  height?: number;
+  mode?: string;
+  site?: CrowdSite | null;
+  ground?: (x: number, z: number) => number;
+  lift?: number;
+  scale?: number;
+  girth?: number;
+  strideScale?: number;
+  speed?: number;
+  anchor?: boolean;
+  home?: Home | null;
+  stand?: number;
+  canPhone?: boolean;
+}
+
+/** One resident of the simulation in crowd/crowd-ai.ts. */
+export interface Agent extends Point {
+  yaw: number;
+  role: string;
+  pose: number;
+  radius: number;
+  height: number;
+  seated: boolean;
+  mode: string;
+  site: CrowdSite | null;
+  ground: (x: number, z: number) => number;
+  lift: number;
+  scale: number;
+  girth: number;
+  strideScale: number;
+  speed: number;
+  rest: number;
+  face: number;
+  anchor: (XZ & { yaw: number; pose: number }) | null;
+  home: Home | null;
+  stand: number;
+  phase: number;
+  gesture: number;
+  side: number;
+  group: Group | null;
+  look: Look | null;
+  goal: Goal | null;
+  target: XZ | null;
+  timer: number;
+  plan: number;
+  detour: number;
+  stuck: number;
+  crowd: number;
+  still: number;
+  kx: number;
+  kz: number;
+  vx: number;
+  vz: number;
+  dvx: number;
+  dvz: number;
+  moving: boolean;
+  awake: number;
+  canPhone: boolean;
+  fidget: number;
+  glanceAt: { who?: XZ; t: number } | null;
+  talking: number;
+  tiltX: number;
+  tiltZ: number;
+  tiltVX: number;
+  tiltVZ: number;
+  shoveX: number;
+  shoveZ: number;
+  lx: number | null;
+  lz: number | null;
+  stumble: number;
+  slot?: number; // place in a walking group
+  pick?: number; // pose for the next photo
+  dodge?: XZ;
+  light?: boolean; // only bumped
+  dead?: boolean;
+  shot?: ShotHit | null;
+  thrown?: ThrownPose | null;
+  aloft?: number;
+  fallSpeed?: number;
+  phoneT?: number;
+  away?: number;
+  guide?: ((a: Agent) => XZ | null | undefined) | null;
+  /** What the renderer (crowd/crowd.ts) and the activities keep on them. */
+  [detail: string]: any;
+}
+
+/** What vehicles and the player's fists know about the crowd. */
+export interface CrowdApi {
+  agents?: Agent[];
+  impact?(a: Agent, nx: number, nz: number, speed: number): void;
+  [detail: string]: any;
+}
+
+/** A scanned person: one body and one garment mesh per pose. */
+export interface CrowdModel {
+  frames: BufferGeometry[];
+  garments: BufferGeometry[];
+  mat: MeshStandardMaterial;
+  depth: MeshDepthMaterial;
+  gMat: MeshStandardMaterial;
+  gDepth: MeshDepthMaterial;
+  height: number; // m
+}
+/** Bodies in one pose, drawn together. */
+export interface PoseBatch {
+  mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
+  cloth: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
+  attrs: Record<string, InstancedBufferAttribute>;
 }

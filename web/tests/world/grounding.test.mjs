@@ -6,7 +6,7 @@ import {
   layoutFrontage,
   parkedScooters,
   parkedBicycles,
-} from "../../src/world/street-layout.js";
+} from "../../src/world/street-layout.ts";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   STEP,
@@ -16,9 +16,9 @@ import {
   soleOffset,
   surfaceKind,
   streetSolids,
-} from "../../src/world/grounding.js";
+} from "../../src/world/grounding.ts";
 
-// --- Build the real world.js scene headlessly so the tables can be checked
+// --- Build the real world.ts scene headlessly so the tables can be checked
 // against the geometry that is actually rendered.
 const noop = new Proxy(function () {}, {
   get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : noop),
@@ -28,9 +28,9 @@ globalThis.document ??= {
   createElement: () => ({ width: 0, height: 0, getContext: () => noop }),
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
-const { streetDress } = await import("../../src/world/street-dress.js");
+const { streetDress } = await import("../../src/world/street-dress.ts");
 const { world, canMove, blocks, posts, propHeight, frontage } =
-  await import("../../src/world/world.js");
+  await import("../../src/world/world.ts");
 const scene = new T.Scene();
 await world(scene);
 
@@ -274,7 +274,7 @@ test("walk lanes, roads and parking stay open", () => {
       if (!canMove({ x, z: zz }, 0.32)) continue;
       assert.ok(!solidAt(x, zz, 0.32), `lane blocked at ${x},${zz}`);
     }
-  // Cars parked in main.js
+  // Cars parked in main.ts
   for (const [x, z] of [
     [-6.55, 27.65],
     [6.5, -9],
@@ -331,7 +331,9 @@ test("soleOffset is zero for a planted foot and negative when it sinks", () => {
 
 test("soleOffset matches the commuter rig's bind pose", async () => {
   // Parse the GLB without its textures (no DOM image decoding in node).
-  const b = fs.readFileSync(new URL("../../public/commuter.glb", import.meta.url));
+  const b = fs.readFileSync(
+    new URL("../../public/commuter.glb", import.meta.url),
+  );
   const len = b.readUInt32LE(12);
   const json = JSON.parse(b.subarray(20, 20 + len));
   delete json.images;
@@ -367,12 +369,13 @@ test("soleOffset matches the commuter rig's bind pose", async () => {
   assert.ok(Math.abs(offset) < 0.005, "bind sole offset " + offset);
 });
 
-test("the bridge slip road cuts through the promenade at street level",()=>{
- for(let x=-13;x<-6;x+=.25) for(let z=-7;z<=7;z+=.5){
- assert.equal(groundHeight(x,z,.96),0);assert.ok(!solidAt(x,z,.96));
- }
+test("the bridge slip road cuts through the promenade at street level", () => {
+  for (let x = -13; x < -6; x += 0.25)
+    for (let z = -7; z <= 7; z += 0.5) {
+      assert.equal(groundHeight(x, z, 0.96), 0);
+      assert.ok(!solidAt(x, z, 0.96));
+    }
 });
-
 
 test("late street props block their full radius across grid cells and allow clearance above", () => {
   const q = { x: 0.38, y: 0, z: 0 };
@@ -391,8 +394,12 @@ test("late street props block their full radius across grid cells and allow clea
 });
 
 test("jumping above a produce crate allows landing on it without stepping up through its side", () => {
-  const { box: [x0, x1, z0, z1], y1 } = streetSolids.find(s => s.kind === "crate");
-  const x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+  const {
+    box: [x0, x1, z0, z1],
+    y1,
+  } = streetSolids.find((s) => s.kind === "crate");
+  const x = (x0 + x1) / 2,
+    z = (z0 + z1) / 2;
   assert.equal(furnitureHeight(x, z, 0.32, y1 - 0.01), 0);
   assert.equal(furnitureHeight(x, z, 0.32, y1), y1);
   assert.equal(solidAt(x, z, 0.32, y1), false);

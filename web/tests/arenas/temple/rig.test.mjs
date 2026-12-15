@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createBoss } from "../../../src/arenas/temple/boss.js";
-import { createAxe, createWielder } from "../../../src/arenas/temple/weapon.js";
-import { RULES } from "../../../src/arenas/temple/fight.js";
-import { BOSS, HALL, SPAWN } from "../../../src/arenas/temple/layout.js";
+import { createBoss } from "../../../src/arenas/temple/boss.ts";
+import { createAxe, createWielder } from "../../../src/arenas/temple/weapon.ts";
+import { RULES } from "../../../src/arenas/temple/fight.ts";
+import { BOSS, HALL, SPAWN } from "../../../src/arenas/temple/layout.ts";
 
 globalThis.self = globalThis;
 globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });

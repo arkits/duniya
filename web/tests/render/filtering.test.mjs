@@ -5,7 +5,7 @@ import {
   groundAnisotropy,
   isGroundSurface,
   upgradeGroundFiltering,
-} from "../../src/render/filtering.js";
+} from "../../src/render/filtering.ts";
 
 test("ground anisotropy follows quality and the device limit", () => {
   assert.equal(groundAnisotropy(16, "high"), 16);

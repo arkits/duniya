@@ -4,9 +4,9 @@ import { Object3D } from "three";
 import {
   makeRoadClear,
   segmentDistance,
-} from "../../src/vehicles/collisions.js";
+} from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
-import { createPhysics } from "../../src/physics/solver.js";
+import { createPhysics } from "../../src/physics/solver.ts";
 import { PED_RADIUS } from "../../src/physics/rigid.ts";
 
 const DT = 1 / 60;
@@ -166,7 +166,7 @@ test("a shoved car slides along a wall without entering it", () => {
   assert.ok(sim.roadClear.solid(me, me.position), "player car inside the wall");
 });
 
-// Minimal AI entry, like traffic.js: moves along -z at entry.v unless knocked.
+// Minimal AI entry, like traffic.ts: moves along -z at entry.v unless knocked.
 function aiCar(x, z, yaw, v) {
   const root = vehicle(x, z, yaw);
   const entry = {
@@ -380,7 +380,7 @@ test("a free car put back by a reset stops rolling", () => {
   const sim = setup({ cars: [me, parked] });
   play(sim, me, 12, 0.8);
   assert.ok(sim.physics.bodies.get(parked).free, "struck car rolling");
-  parked.position.set(0, 0.015, -6); // like main.js "R": back to its spot
+  parked.position.set(0, 0.015, -6); // like main.ts "R": back to its spot
   parked.rotation.y = 0;
   me.position.set(10, 0.015, 0);
   for (let i = 0; i < 30; i++) sim.physics.step(DT, { active: null });

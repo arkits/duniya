@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { slotAt, wheelSlots } from "../../src/gameplay/weapon-wheel.js";
-import { createLoadout } from "../../src/gameplay/shooting.js";
+import { slotAt, wheelSlots } from "../../src/gameplay/weapon-wheel.ts";
+import { createLoadout } from "../../src/gameplay/shooting.ts";
 
 test("wheel pointer picks the slot it points at", () => {
   assert.equal(wheelSlots[0].kind, null);

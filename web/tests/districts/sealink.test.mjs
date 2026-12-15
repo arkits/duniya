@@ -13,7 +13,7 @@ import {
   TOWERS,
   PLAZA_X,
   MEDIAN,
-} from "../../src/districts/sealink.js";
+} from "../../src/districts/sealink.ts";
 
 test("deck starts level with the city street and ends level on Bandra", () => {
   assert.equal(deckHeight(X0), 0);

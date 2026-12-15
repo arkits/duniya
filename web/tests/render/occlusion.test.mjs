@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
-import { createCulling, wasHidden } from "../../src/render/culling.js";
-import { createOcclusion, hideBehind } from "../../src/render/occlusion.js";
+import { createCulling, wasHidden } from "../../src/render/culling.ts";
+import { createOcclusion, hideBehind } from "../../src/render/occlusion.ts";
 
 const box = new T.BoxGeometry();
 

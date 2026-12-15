@@ -29,13 +29,14 @@ import RAPIER, {
   VEHICLE,
   WALL,
   groups,
-} from "./rapier.js";
+} from "./rapier.ts";
 import { applyImpulse, inverseMassAlong, massOf } from "./rigid.ts";
 import type { RigidBody } from "./rigid.ts";
+import type { Space } from "./space.ts";
 import type { Part, Prop, Spec, Yard } from "./props.ts";
 import { specOf } from "./props.ts";
 import { createWreckage } from "../render/wreckage.ts";
-import { damageVehicle } from "../vehicles/damage.js";
+import { damageVehicle } from "../vehicles/damage.ts";
 import type { Point, Vehicle, XZ } from "../types/vehicles.ts";
 
 const MAX_PIECES = 150; // bodies at once; the oldest go first
@@ -181,7 +182,7 @@ export function createBreakables({
   onSmash = () => {},
   onMend = () => {},
 }: {
-  space: any; // physics/space.js
+  space: Space;
   yards: Yard[];
   scene: T.Object3D;
   onSmash?: (smash: Smash) => void;

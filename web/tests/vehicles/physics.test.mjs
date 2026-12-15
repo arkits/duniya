@@ -10,7 +10,7 @@ const car = (small = false, z = 0) => {
   c.position.set(0, 0.015, z);
   return c;
 };
-// Mirrors main.js: three points along the car axis must be clear.
+// Mirrors main.ts: three points along the car axis must be clear.
 const clearOf =
   (blocked = () => false) =>
   (c, next) => {

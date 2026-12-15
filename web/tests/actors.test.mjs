@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { retargetClip } from "../src/player/retarget.js";
-import { createSoleProbe, dressPlayer } from "../src/player/wardrobe.js";
-import { mountRider } from "../src/player/rider.js";
-import { makeRoadClear } from "../src/vehicles/collisions.js";
+import { retargetClip } from "../src/player/retarget.ts";
+import { createSoleProbe, dressPlayer } from "../src/player/wardrobe.ts";
+import { mountRider } from "../src/player/rider.ts";
+import { makeRoadClear } from "../src/vehicles/collisions.ts";
 import { drive } from "../src/vehicles/physics.ts";
 
 // Image decoding is immaterial to mesh measurements and is absent in Node.

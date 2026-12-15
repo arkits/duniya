@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Texture } from "three";
-import { buildHall } from "../../../src/arenas/temple/environment.js";
-import { templeGrade } from "../../../src/arenas/temple/index.js";
-import { PLATFORM, SHRINES } from "../../../src/arenas/temple/layout.js";
+import { buildHall } from "../../../src/arenas/temple/environment.ts";
+import { templeGrade } from "../../../src/arenas/temple/index.ts";
+import { PLATFORM, SHRINES } from "../../../src/arenas/temple/layout.ts";
 
 test("the interior grade has finite shader inputs even with outdoor haze disabled", () => {
   assert.equal(templeGrade.opacity, 0);

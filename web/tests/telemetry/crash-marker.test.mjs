@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCrashMarker } from "../../src/telemetry/crash-marker.js";
+import { createCrashMarker } from "../../src/telemetry/crash-marker.ts";
 
 function fakeStorage() {
   const m = new Map();

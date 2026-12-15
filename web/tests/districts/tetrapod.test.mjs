@@ -7,19 +7,19 @@ import {
   armourWashGLSL,
   createSpray,
   tetrapodGeometry,
-} from "../../src/districts/tetrapod.js";
+} from "../../src/districts/tetrapod.ts";
 import {
   CAUSEWAYS,
   SEA,
   SEAWALL_X,
   WALL_FACE,
-} from "../../src/districts/sealink.js";
+} from "../../src/districts/sealink.ts";
 import {
   ARMOUR_Z,
   BOUNDS,
   KERB_X,
   beachClear,
-} from "../../src/districts/chowpatty.js";
+} from "../../src/districts/chowpatty.ts";
 
 const seeded =
   (s = 7) =>

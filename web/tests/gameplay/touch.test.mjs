@@ -5,7 +5,7 @@ import {
   buttonsFor,
   stickKeys,
   stickVector,
-} from "../../src/gameplay/touch.js";
+} from "../../src/gameplay/touch.ts";
 
 test("the stick ignores a resting thumb and tops out at full deflection", () => {
   assert.deepEqual(stickVector(3, -4), { x: 0, y: 0 });

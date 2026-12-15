@@ -9,7 +9,7 @@ import {
   installSunCascade,
   patchShadowChunks,
   texelSize,
-} from "../../src/render/post/shadows.js";
+} from "../../src/render/post/shadows.ts";
 
 // three's unrollLoops, so the patched chunk can be checked per light slot.
 function unroll(src, count) {

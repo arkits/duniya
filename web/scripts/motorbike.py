@@ -1,7 +1,7 @@
 """Build Duniya's parallel twin roadster. Run blender -b -P scripts/motorbike.py.
 
 +Y is the nose, +Z up, metres. The wheel centres, grips and pegs match
-physics.js and the IK targets in rider.js. Each rigid part is a single mesh.
+physics.ts and the IK targets in rider.ts. Each rigid part is a single mesh.
 """
 
 import os

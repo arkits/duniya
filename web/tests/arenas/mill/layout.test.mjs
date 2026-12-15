@@ -9,8 +9,8 @@ import {
   columns,
   walkable,
   wetness,
-} from "../../../src/arenas/mill/layout.js";
-import { RULES } from "../../../src/arenas/mill/fight.js";
+} from "../../../src/arenas/mill/layout.ts";
+import { RULES } from "../../../src/arenas/mill/fight.ts";
 
 test("spawn and boss start are on open floor, a fair distance apart", () => {
   assert.ok(walkable(SPAWN.x, SPAWN.z));

@@ -123,7 +123,7 @@ function render(scene, ex, ey, gap, ry = 0, rz = 0, stretch = 1) {
 }
 
 // Archive bucket, Sketchfab ID, eye midpoint, pupil distance, orientation
-// and vertical fit. Keep these tile IDs in sync with src/crowd/faces.js.
+// and vertical fit. Keep these tile IDs in sync with src/crowd/faces.ts.
 const sources = [
   ["034", "6d78a7ffafed472683388fc4cb43d848", 97, 70, 60],
   ["015", "87614eaf3cec4daa9353a14fcf228de7", 94.4, 87.3, 26, Math.PI / 2],

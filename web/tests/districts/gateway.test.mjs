@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { policeJeep } from "../../src/districts/gateway-police.js";
+import { policeJeep } from "../../src/districts/gateway-police.ts";
 import {
   createGateway,
   height,
@@ -13,7 +13,7 @@ import {
   SPAWN,
   PEOPLE,
   TREES,
-} from "../../src/districts/gateway.js";
+} from "../../src/districts/gateway.ts";
 
 const scene = new T.Scene();
 const t0 = performance.now();
@@ -43,10 +43,12 @@ test("patrol SUV keeps its tread on the plaza and maps all four panel textures",
 });
 
 test("createGateway returns the integration contract", () => {
-  for (const k of ["height", "clear", "update"]) assert.equal(typeof g[k], "function");
+  for (const k of ["height", "clear", "update"])
+    assert.equal(typeof g[k], "function");
   for (const k of ["x", "z", "yaw"]) assert.ok(Number.isFinite(g.spawn[k]));
   assert.ok(g.people.length >= 40, "people " + g.people.length);
-  for (const p of g.people) for (const k of ["x", "z", "yaw"]) assert.ok(Number.isFinite(p[k]));
+  for (const p of g.people)
+    for (const k of ["x", "z", "yaw"]) assert.ok(Number.isFinite(p[k]));
   assert.ok(buildMs < 4000, "build took " + buildMs);
 });
 
@@ -67,7 +69,12 @@ test("heights: sea, plaza, gateway plinth, landing steps and pontoon", () => {
     assert.ok(clear(-80, z, 0.35), "blocked at z=" + z);
     prev = h;
   }
-  assert.ok(Math.abs(height(-80, STEPS.z0 - STEPS.run * STEPS.n + 0.01) - (PLAZA - STEPS.rise * STEPS.n)) < 1e-9);
+  assert.ok(
+    Math.abs(
+      height(-80, STEPS.z0 - STEPS.run * STEPS.n + 0.01) -
+        (PLAZA - STEPS.rise * STEPS.n),
+    ) < 1e-9,
+  );
 });
 
 test("spawn is on open plaza looking at the Gateway", () => {
@@ -87,7 +94,8 @@ test("walls, piers and water edges block; passages and promenade openings do not
   assert.ok(!clear(-70, -155));
   assert.ok(clear(-80, -165, 0.4)); // main arch passage
   assert.ok(clear(-92, -160, 0.4)); // cross passage
-  for (let x = -97; x < -63; x += 0.25) assert.ok(clear(x, -160, 0.4), "cross passage at " + x);
+  for (let x = -97; x < -63; x += 0.25)
+    assert.ok(clear(x, -160, 0.4), "cross passage at " + x);
   // Water and balustrades.
   assert.ok(!clear(-101, -100));
   assert.ok(!clear(-99.6, -100, 0.3));
@@ -100,9 +108,11 @@ test("walls, piers and water edges block; passages and promenade openings do not
   assert.ok(!clear(-48, -200, 0.3));
   // East seawall: only the two openings allow passage onto the promenade.
   for (const z of [-168, -84]) {
-    for (let x = -16; x < -10; x += 0.1) assert.ok(clear(x, z, 0.35), `opening z=${z} x=${x}`);
+    for (let x = -16; x < -10; x += 0.1)
+      assert.ok(clear(x, z, 0.35), `opening z=${z} x=${x}`);
   }
-  for (const z of [-150, -120, -60, -30, -176, -200]) assert.ok(!clear(-13, z, 0.35), "wall at " + z);
+  for (const z of [-150, -120, -60, -30, -176, -200])
+    assert.ok(!clear(-13, z, 0.35), "wall at " + z);
   assert.ok(!clear(-12.9, -120, 0.3));
   // Outside the region entirely.
   assert.ok(!clear(-130, -100));
@@ -113,8 +123,14 @@ test("people anchors are walkable and spread over the plaza and jetty", () => {
     assert.ok(clear(p.x, p.z, 0.5), JSON.stringify(p));
     assert.ok(height(p.x, p.z) > SEA + 0.2);
   }
-  assert.ok(PEOPLE.some((p) => height(p.x, p.z) === PONTOON_Y), "someone on the jetty");
-  assert.ok(PEOPLE.some((p) => p.x < -97), "someone at the sea wall");
+  assert.ok(
+    PEOPLE.some((p) => height(p.x, p.z) === PONTOON_Y),
+    "someone on the jetty",
+  );
+  assert.ok(
+    PEOPLE.some((p) => p.x < -97),
+    "someone at the sea wall",
+  );
 });
 
 test("plaza trees stay in their planters and clear of pedestrians and the Taj", () => {
@@ -145,14 +161,23 @@ test("geometry stays inside the region and within a frame budget", () => {
     if (o.isMesh && !o.isInstancedMesh) {
       geo.computeBoundingBox();
       box.union(geo.boundingBox.clone().applyMatrix4(o.matrixWorld));
-      for (const v of geo.attributes.position.array) assert.ok(Number.isFinite(v), o.name);
+      for (const v of geo.attributes.position.array)
+        assert.ok(Number.isFinite(v), o.name);
     }
   });
-  console.log(`gateway: ${calls} draw calls, ${Math.round(tris)} triangles, built in ${buildMs.toFixed(0)} ms`);
+  console.log(
+    `gateway: ${calls} draw calls, ${Math.round(tris)} triangles, built in ${buildMs.toFixed(0)} ms`,
+  );
   assert.ok(calls < 70, "draw calls " + calls);
   assert.ok(tris < 1_200_000, "triangles " + tris);
-  assert.ok(box.min.x >= -125.5 && box.max.x <= -12.5, `x ${box.min.x}..${box.max.x}`);
-  assert.ok(box.min.z >= -245.6 && box.max.z <= -18, `z ${box.min.z}..${box.max.z}`);
+  assert.ok(
+    box.min.x >= -125.5 && box.max.x <= -12.5,
+    `x ${box.min.x}..${box.max.x}`,
+  );
+  assert.ok(
+    box.min.z >= -245.6 && box.max.z <= -18,
+    `z ${box.min.z}..${box.max.z}`,
+  );
   assert.ok(box.max.y > 50 && box.max.y < 60, "Taj dome top " + box.max.y);
 });
 
@@ -170,7 +195,11 @@ test("only disturbed pigeons spread wings and all wing transforms settle", () =>
   assert.ok(wings.visible && wings.count > 0 && wings.count <= 44);
   assert.equal(wings.count % 2, 0);
   for (const attr of [wings.instanceMatrix, wings.instanceColor])
-    assert.ok(attr.array.subarray(0, attr.itemSize * wings.count).every(Number.isFinite));
+    assert.ok(
+      attr.array
+        .subarray(0, attr.itemSize * wings.count)
+        .every(Number.isFinite),
+    );
   for (let i = 0; i < 480; i++) g.update(1 / 60, 1 + i / 60);
   assert.equal(wings.count, 0);
   assert.equal(wings.visible, false);

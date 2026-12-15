@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { loadCrowd, POSE } from "../../src/crowd/crowd.js";
-import { dressCommuter } from "../../src/crowd/commuter-wardrobe.js";
-import { createCrowdDetail, distantFrames } from "../../src/crowd/detail.js";
+import { loadCrowd, POSE } from "../../src/crowd/crowd.ts";
+import { dressCommuter } from "../../src/crowd/commuter-wardrobe.ts";
+import { createCrowdDetail, distantFrames } from "../../src/crowd/detail.ts";
 
 test("the distant scan retains matching vertex order for all stride and gesture keys", async (t) => {
   t.mock.method(

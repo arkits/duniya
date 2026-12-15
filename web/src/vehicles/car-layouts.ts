@@ -97,4 +97,4 @@ export const carLayouts = {
     wheel: "utility",
     badge: "SCORPIO",
   },
-};
+} satisfies Record<string, { eye: Vec3; [station: string]: unknown }>;

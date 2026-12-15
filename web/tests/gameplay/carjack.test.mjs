@@ -10,10 +10,10 @@ import {
   JACK_SPEED,
   RUN,
   GONE,
-} from "../../src/gameplay/carjack.js";
-import { createTraffic } from "../../src/vehicles/traffic.js";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.js";
-import { LANES, deckHeight } from "../../src/districts/sealink.js";
+} from "../../src/gameplay/carjack.ts";
+import { createTraffic } from "../../src/vehicles/traffic.ts";
+import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
+import { LANES, deckHeight } from "../../src/districts/sealink.ts";
 
 function vehicle(x, z, angle, small = false) {
   const root = new T.Group();

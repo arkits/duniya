@@ -4,7 +4,7 @@ Press **8** to enter Mumbai Port. Move with **WASD**. Use **J** or click within 
 
 [Opening stance](simhika.jpg) · [Shadow wave release](simhika-release.jpg)
 
-The [runtime model](../src/arenas/docks/boss.js) is assembled in Three.js. The elevation uses the supplied 2000 × 1125 composition with the centreline at x = 1000 and the waterline at y = 950. [Sculpt helpers](../src/arenas/docks/sculpt.js) change those coordinates to the model's local space. The arm chains carry four crescent blades and two spell sockets. The player uses the existing character rig, with a separate curved blade and trail.
+The [runtime model](../src/arenas/docks/boss.ts) is assembled in Three.js. The elevation uses the supplied 2000 × 1125 composition with the centreline at x = 1000 and the waterline at y = 950. [Sculpt helpers](../src/arenas/docks/sculpt.ts) change those coordinates to the model's local space. The arm chains carry four crescent blades and two spell sockets. The player uses the existing character rig, with a separate curved blade and trail.
 
 ## Texture sources
 

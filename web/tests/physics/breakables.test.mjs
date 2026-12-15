@@ -3,17 +3,17 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { createBreakables, cluster } from "../../src/physics/breakables.ts";
 import { ownInstances } from "../../src/physics/props.ts";
-import { createPhysics } from "../../src/physics/solver.js";
+import { createPhysics } from "../../src/physics/solver.ts";
 import { createWreckage } from "../../src/render/wreckage.ts";
-import { ignite, onExplosion, stepFire } from "../../src/vehicles/fire.js";
+import { ignite, onExplosion, stepFire } from "../../src/vehicles/fire.ts";
 import {
   condition,
   damageVehicle,
   partsOf,
   repair,
   wreck,
-} from "../../src/vehicles/damage.js";
-import { makeRoadClear } from "../../src/vehicles/collisions.js";
+} from "../../src/vehicles/damage.ts";
+import { makeRoadClear } from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 import { createYard } from "../../src/world/yard.ts";
 

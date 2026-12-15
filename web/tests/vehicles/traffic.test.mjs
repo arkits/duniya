@@ -1,8 +1,12 @@
-// Headless checks for traffic.js: `node traffic.test.mjs`
+// Headless checks for traffic.ts: `node traffic.test.mjs`
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createTraffic, compatible, DEFAULTS } from "../../src/vehicles/traffic.js";
+import {
+  createTraffic,
+  compatible,
+  DEFAULTS,
+} from "../../src/vehicles/traffic.ts";
 
 const DT = 1 / 60;
 function vehicle(x, z, angle, small = false) {
@@ -12,7 +16,7 @@ function vehicle(x, z, angle, small = false) {
   root.rotation.y = angle;
   return root;
 }
-// Same street blocks as world.js (block slabs incl. sidewalk).
+// Same street blocks as world.ts (block slabs incl. sidewalk).
 const slabs = [];
 for (let i = 0; i < 3; i++)
   for (let j = -3; j < 3; j++) slabs.push([i * 72 + 36, j * 84 + 42]);
@@ -39,7 +43,7 @@ function capsuleGap(a, b) {
       );
   return best;
 }
-// main.js roadClear's touch test for `car` against `other`.
+// main.ts roadClear's touch test for `car` against `other`.
 function touches(car, other) {
   const [x, z, ux, uz] = axis(car);
   return [-1, 0, 1].some((t) => {

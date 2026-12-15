@@ -6,13 +6,13 @@ Press **6** to enter Marine Drive. Click or press **J** to cast lightning. Every
 
 ## Model and effects
 
-The [runtime model](../src/arenas/tempest/titan.js) uses the skeleton and five animation clips from [vritra.glb](../public/arenas/tempest/vritra.glb). The GLB on its own contains the original proxy mesh. Play the scene to see the sculpted head, horn pairs, wind-driven locks, torso, kilt, and five visible arms. The extra arm reaches the second grip on the moving trident. The upper hands and both weapon tips supply the lightning anchors.
+The [runtime model](../src/arenas/tempest/titan.ts) uses the skeleton and five animation clips from [vritra.glb](../public/arenas/tempest/vritra.glb). The GLB on its own contains the original proxy mesh. Play the scene to see the sculpted head, horn pairs, wind-driven locks, torso, kilt, and five visible arms. The extra arm reaches the second grip on the moving trident. The upper hands and both weapon tips supply the lightning anchors.
 
-The [seafront](../src/arenas/tempest/environment.js) uses a displaced ocean with drifting whitecaps, wet pavement, instanced apartment blocks, and animated spray. The storm grade only applies while the arena is active. The [player blade](../src/arenas/tempest/weapon.js) uses the same hand posing and swing trail as the temple axe.
+The [seafront](../src/arenas/tempest/environment.ts) uses a displaced ocean with drifting whitecaps, wet pavement, instanced apartment blocks, and animated spray. The storm grade only applies while the arena is active. The [player blade](../src/arenas/tempest/weapon.ts) uses the same hand posing and swing trail as the temple axe.
 
 ## Texture sources
 
-The built-in imagegen tool generated eight individual images from the reference above. The WebP files load locally. The cuirass atlas contains Vritra's torso, skin, torn kilt and chased bronze. [The texture loader](../src/arenas/tempest/materials.js) splits them before generating mipmaps.
+The built-in imagegen tool generated eight individual images from the reference above. The WebP files load locally. The cuirass atlas contains Vritra's torso, skin, torn kilt and chased bronze. [The texture loader](../src/arenas/tempest/materials.ts) splits them before generating mipmaps.
 
 ### [visage.webp](../public/arenas/tempest/visage.webp)
 

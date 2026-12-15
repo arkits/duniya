@@ -10,9 +10,9 @@ import {
   JITTER_PHASES,
   CUT_DISTANCE,
   STALL_SECONDS,
-} from "../../src/render/post/taa-state.js";
-import { resolveAAMode } from "../../src/render/post/aa.js";
-import { TAA_GLSL } from "../../src/render/post/taa.js";
+} from "../../src/render/post/taa-state.ts";
+import { resolveAAMode } from "../../src/render/post/aa.ts";
+import { TAA_GLSL } from "../../src/render/post/taa.ts";
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 

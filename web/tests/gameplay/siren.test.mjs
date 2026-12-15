@@ -6,7 +6,7 @@ import {
   createSirens,
   doppler,
   nextPattern,
-} from "../../src/gameplay/siren.js";
+} from "../../src/gameplay/siren.ts";
 
 test("a siren never plays the same pattern twice running", () => {
   for (const distance of [CLOSE - 10, CLOSE + 60]) {

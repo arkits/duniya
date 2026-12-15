@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { beachTracks } from "../../src/districts/chowpatty-tracks.js";
-import { KERB_X, SEA_Y, shoreX, sandY } from "../../src/districts/chowpatty.js";
-import { crowdPosture, POSE } from "../../src/crowd/crowd.js";
+import { beachTracks } from "../../src/districts/chowpatty-tracks.ts";
+import { KERB_X, SEA_Y, shoreX, sandY } from "../../src/districts/chowpatty.ts";
+import { crowdPosture, POSE } from "../../src/crowd/crowd.ts";
 
 function beach() {
   const time = { value: 0 };

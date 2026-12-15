@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
-import { SIGHTS, isOpen } from "../../src/world/open/geo.js";
-import { createStreets } from "../../src/world/open/streets.js";
-import { createFareMap } from "../../src/gameplay/fare-map.js";
+import { SIGHTS, isOpen } from "../../src/world/open/geo.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { createFareMap } from "../../src/gameplay/fare-map.ts";
 
-// world.js builds a canvas texture at import time; give it an inert canvas.
+// world.ts builds a canvas texture at import time; give it an inert canvas.
 const inert = new Proxy(function () {}, {
   get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : inert),
   apply: () => inert,
@@ -15,8 +15,8 @@ globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => inert }),
 };
 const { createFares, chooseCityStop, route, stopFree, STOPS } =
-  await import("../../src/gameplay/fares.js");
-delete globalThis.document; // fares.js then skips its HUD and textures
+  await import("../../src/gameplay/fares.ts");
+delete globalThis.document; // fares.ts then skips its HUD and textures
 
 const map = JSON.parse(
   fs.readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),

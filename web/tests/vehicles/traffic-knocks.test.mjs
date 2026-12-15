@@ -1,11 +1,11 @@
-// How traffic.js and bridge-traffic.js take cars back from the contact solver
-// (physics/solver.js), and yield to people standing in the road.
+// How traffic.ts and bridge-traffic.ts take cars back from the contact solver
+// (physics/solver.ts), and yield to people standing in the road.
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { createTraffic } from "../../src/vehicles/traffic.js";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.js";
-import { LANES, deckHeight } from "../../src/districts/sealink.js";
+import { createTraffic } from "../../src/vehicles/traffic.ts";
+import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
+import { LANES, deckHeight } from "../../src/districts/sealink.ts";
 
 const DT = 1 / 60;
 function vehicle(x, z, angle, small = false) {

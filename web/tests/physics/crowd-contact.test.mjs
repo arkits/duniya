@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D } from "three";
-import { createSim, POSE } from "../../src/crowd/crowd-ai.js";
-import { createPhysics } from "../../src/physics/solver.js";
+import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
+import { createPhysics } from "../../src/physics/solver.ts";
 
 for (const role of ["vendor", "seller", "picnic", "blocked walker"]) {
   test("walking into a " + role + " cannot push them through scenery", () => {

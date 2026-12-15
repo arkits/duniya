@@ -13,7 +13,13 @@ type Part = (
   roll?: number,
   spin?: number,
 ) => void;
-type Stock = { kind: string; variant: number; w: number };
+export type Stock = {
+  kind: string;
+  variant: number;
+  w: number;
+  z: number;
+  district?: number;
+};
 const wood = 0x935b39,
   iron = 0x343b3c,
   cream = 0xffeab8;

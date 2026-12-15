@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { retargetClip } from "../../web/src/player/retarget.js";
+import { retargetClip } from "../../web/src/player/retarget.ts";
 
 const input = (name) =>
   name === "kabir"

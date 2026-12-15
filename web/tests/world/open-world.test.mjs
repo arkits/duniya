@@ -14,21 +14,21 @@ import {
   tileKey,
   toGeo,
   toWorld,
-} from "../../src/world/open/geo.js";
+} from "../../src/world/open/geo.ts";
 import {
   coverAt,
   decodeTile,
   encodeTile,
   groundAt,
   heightAt,
-} from "../../src/world/open/tile.js";
-import { createStreets } from "../../src/world/open/streets.js";
-import { createStreamer, tileDistance } from "../../src/world/open/streamer.js";
-import { scatter } from "../../src/world/open/scatter.js";
+} from "../../src/world/open/tile.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { createStreamer, tileDistance } from "../../src/world/open/streamer.ts";
+import { scatter } from "../../src/world/open/scatter.ts";
 import {
   createStreetTraffic,
   laneOffset,
-} from "../../src/vehicles/street-traffic.js";
+} from "../../src/vehicles/street-traffic.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
 const map = JSON.parse(fs.readFileSync(new URL("map.json", dir)));

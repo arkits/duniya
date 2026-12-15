@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D } from "three";
-import { makeRoadClear } from "../../src/vehicles/collisions.js";
+import { makeRoadClear } from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
-import { createPhysics } from "../../src/physics/solver.js";
+import { createPhysics } from "../../src/physics/solver.ts";
 import { MAX_STEP, stepsFor } from "../../src/physics/timestep.ts";
 
 test("long frames are cut up, frames of 60 Hz and faster stay whole", () => {

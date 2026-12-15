@@ -15,7 +15,7 @@ import {
   GUARD_REST,
   SWING,
   SWING_GAP,
-} from "../../src/gameplay/melee.js";
+} from "../../src/gameplay/melee.ts";
 
 const dt = 1 / 120;
 function throwOne(combo) {

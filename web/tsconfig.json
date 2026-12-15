@@ -1,15 +1,11 @@
 {
-  // Checks all of src: .ts files and, through JSDoc and inference, the .js
-  // files not converted yet. tsconfig.strict.json holds the .ts files to more.
   "compilerOptions": {
     "target": "esnext",
     "module": "esnext",
     "moduleResolution": "bundler",
     "lib": ["esnext", "dom", "dom.iterable"],
     "types": ["node", "vite/client"],
-    "allowJs": true,
-    "checkJs": true,
-    "strict": false,
+    "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     // Vite, node --test and the scripts all just strip the types.

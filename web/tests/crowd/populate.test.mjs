@@ -2,20 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
-import { shoeContacts } from "../../src/crowd/contacts.js";
-import { createFall } from "../../src/crowd/fall.js";
-import { PIECES } from "../../src/crowd/crowd-outfits.js";
+import { shoeContacts } from "../../src/crowd/contacts.ts";
+import { createFall } from "../../src/crowd/fall.ts";
+import { PIECES } from "../../src/crowd/crowd-outfits.ts";
 import {
   BODY_TYPES,
   bodyBuild,
   bodyRadius,
-} from "../../src/crowd/body-types.js";
+} from "../../src/crowd/body-types.ts";
 import {
   loadCrowd,
   policeModel,
   populate,
   POSE,
-} from "../../src/crowd/crowd.js";
+} from "../../src/crowd/crowd.ts";
 
 // Load the crowd bakes from public/ without a browser.
 const root = new URL("../../public", import.meta.url);

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { sharedPanels } from "./detail.js";
+import { sharedPanels } from "./detail.ts";
 import type { MorphWeights, Resident } from "../types/crowd.ts";
 
 export interface Feeder extends Resident {

@@ -6,9 +6,9 @@ import {
   createLoadout,
   launch,
   loadout,
-} from "../../src/gameplay/shooting.js";
-import { createCityCast } from "../../src/gameplay/shot-world.js";
-import { sidearmModel } from "../../src/player/sidearms.js";
+} from "../../src/gameplay/shooting.ts";
+import { createCityCast } from "../../src/gameplay/shot-world.ts";
+import { sidearmModel } from "../../src/player/sidearms.ts";
 
 test("short clicks survive a frame, holding the pistol fires once, and reloads belong to one slot", () => {
   const kit = createLoadout();

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ragdoll, standingJoints, segment } from "../../src/physics/ragdoll.js";
-import { createSim } from "../../src/crowd/crowd-ai.js";
+import { ragdoll, standingJoints, segment } from "../../src/physics/ragdoll.ts";
+import { createSim } from "../../src/crowd/crowd-ai.ts";
 
 test("falls conserve limb lengths, settle on the ground and blend to rest", () => {
   for (const dt of [1 / 30, 1 / 60, 0.05]) {

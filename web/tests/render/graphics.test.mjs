@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
-import { createGraphics, loadGraphics } from "../../src/render/graphics.js";
-import { createSunShadows } from "../../src/render/post/shadows.js";
+import { createGraphics, loadGraphics } from "../../src/render/graphics.ts";
+import { createSunShadows } from "../../src/render/post/shadows.ts";
 
 function memory(saved) {
   const kept = { value: saved ? JSON.stringify(saved) : null };

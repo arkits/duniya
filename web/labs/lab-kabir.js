@@ -3,11 +3,11 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createBlink } from "../src/player/kabir.js";
-import { createHeadMotion } from "../src/player/expression.js";
-import { dressPlayer } from "../src/player/wardrobe.js";
-import { retargetClip } from "../src/player/retarget.js";
-import { createSlingMotion } from "../src/player/gait.js";
+import { createBlink } from "../src/player/kabir.ts";
+import { createHeadMotion } from "../src/player/expression.ts";
+import { dressPlayer } from "../src/player/wardrobe.ts";
+import { retargetClip } from "../src/player/retarget.ts";
+import { createSlingMotion } from "../src/player/gait.ts";
 
 const P = new URLSearchParams(location.search);
 const renderer = new T.WebGLRenderer({

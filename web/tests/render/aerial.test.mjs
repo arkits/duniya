@@ -6,8 +6,8 @@ import {
   aerial,
   aerialWeights,
   setAerialCity,
-} from "../../src/render/aerial.js";
-import { sunScreen } from "../../src/render/post/composite.js";
+} from "../../src/render/aerial.ts";
+import { sunScreen } from "../../src/render/post/composite.ts";
 
 test("district aerial amounts blend like the film zones", () => {
   assert.deepEqual(aerialWeights({}), AERIAL.fort);

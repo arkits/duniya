@@ -1,9 +1,9 @@
-// Fighting and arrest poses, drawn on the arm rigs (arm-rig.js) on top of
+// Fighting and arrest poses, drawn on the arm rigs (arm-rig.ts) on top of
 // whatever the gait is doing. `t` runs 0..1 through a blow; blows come from
-// gameplay/melee.js.
+// gameplay/melee.ts.
 import { MathUtils, Vector3 } from "three";
 import type { Object3D } from "three";
-import type { createArmRig } from "./arm-rig.js";
+import type { createArmRig } from "./arm-rig.ts";
 
 const { smoothstep, lerp } = MathUtils;
 const SIDES = ["Right", "Left"] as const;
