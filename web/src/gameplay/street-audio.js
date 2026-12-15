@@ -6,6 +6,7 @@
 //   audio.unlock()                 from a click or key press
 //   audio.punch(strength)          0..1, a jab is light, a hook heavy
 //   audio.whiff()                  a punch that met nothing
+//   audio.block()                  a blow taken on the forearms
 //   audio.siren(distance)          every frame: metres to the nearest
 //                                  patrol SUV, Infinity for none
 
@@ -102,6 +103,15 @@ export function streetAudio() {
         length: 0.12,
         type: "bandpass",
         q: 0.6,
+      });
+    },
+    block() {
+      if (!ctx) return;
+      burst(ctx.currentTime, {
+        gain: 0.4,
+        from: 900,
+        to: 140,
+        length: 0.09,
       });
     },
     siren(distance) {

@@ -360,6 +360,22 @@
           grid-template-columns: repeat(5, max-content);
           column-gap: 2.2vw;
         }
+        /* Three rows of hints: lift the district name clear of them. */
+        #hud:has(#keys > :nth-child(11)) #place {
+          bottom: 112px;
+        }
+      }
+      /* The longer on-foot list takes two rows up to a wider window. */
+      @media (1120px < width <= 1500px) {
+        #hud:has(#keys > :nth-child(11)) #place {
+          bottom: 86px;
+        }
+        #keys:has(> :nth-child(11)) {
+          left: calc(clamp(135px, 13vw, 191px) + 52px);
+          flex-wrap: wrap;
+          gap: 6px 12px;
+          white-space: nowrap;
+        }
       }
       #credits {
         top: auto;

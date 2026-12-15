@@ -3,8 +3,17 @@ import assert from "node:assert/strict";
 import {
   createCombo,
   pickTarget,
+  createGuard,
+  createBrawler,
   PUNCHES,
+  KICKS,
   COMBO_WINDOW,
+  GUARD_BLOWS,
+  GUARD_BROKEN,
+  GUARD_RECOVER,
+  GUARD_REST,
+  SWING,
+  SWING_GAP,
 } from "../../src/gameplay/melee.js";
 
 const dt = 1 / 120;
@@ -82,4 +91,62 @@ test("targets: nearest in front, within reach", () => {
   assert.equal(pickTarget(from, [further, ahead, behind, far], 1.5, 1), ahead);
   assert.equal(pickTarget(from, [behind, far], 1.5, 1), null);
   assert.equal(pickTarget({ ...from, yaw: Math.PI }, [behind], 1.5, 1), behind);
+});
+
+test("F opens with a front kick and follows a blow with a roundhouse", () => {
+  const combo = createCombo();
+  const names = [];
+  for (const kind of ["kick", "kick", "kick", "punch", "kick", "punch"]) {
+    combo.press(kind);
+    names.push(combo.current.name);
+    assert.deepEqual(throwOne(combo), [names.at(-1)]);
+  }
+  assert.deepEqual(names, [
+    "front",
+    "roundhouse",
+    "front",
+    "jab",
+    "roundhouse",
+    "jab",
+  ]);
+});
+
+test("a kick can be queued during a punch", () => {
+  const combo = createCombo();
+  combo.press();
+  while (combo.progress < 0.6) combo.step(dt);
+  combo.press("kick");
+  while (combo.current === PUNCHES[0]) combo.step(dt);
+  assert.equal(combo.current, KICKS[1]);
+});
+
+test("the guard soaks up blows from the front until it breaks", () => {
+  const me = { x: 0, z: 0, yaw: 0 },
+    front = { x: 0.2, z: 1 },
+    behind = { x: 0, z: -1 };
+  const guard = createGuard();
+  assert.equal(guard.take(me, front), "hit", "lowered");
+  guard.step(dt, true);
+  assert.equal(guard.take(me, behind), "hit");
+  assert.equal(guard.strength, 1);
+  for (let i = 1; i < GUARD_BLOWS; i++)
+    assert.equal(guard.take(me, front), "blocked");
+  assert.equal(guard.take(me, front), "broken");
+  guard.step(dt, true);
+  assert.equal(guard.up, false, "stays down for a moment");
+  for (let t = 0; t < GUARD_BROKEN + 0.05; t += dt) guard.step(dt, true);
+  assert.equal(guard.up, true);
+  for (let t = 0; t < GUARD_REST + GUARD_RECOVER; t += dt) guard.step(dt, true);
+  assert.equal(guard.strength, 1);
+});
+
+test("a constable swings only while willing, with a gap between blows", () => {
+  const b = createBrawler();
+  for (let i = 0; i < 240; i++) assert.equal(b.step(dt, false), false);
+  const hits = [];
+  for (let t = 0; t < 3; t += dt) if (b.step(dt, true)) hits.push(t);
+  assert.equal(hits.length, 3);
+  assert.ok(Math.abs(hits[1] - hits[0] - SWING.time - SWING_GAP) < 0.05);
+  b.cancel();
+  assert.equal(b.current, null);
 });

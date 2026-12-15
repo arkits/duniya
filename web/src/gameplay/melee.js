@@ -1,14 +1,22 @@
-// Unarmed combat on foot: LMB throws a jab, a cross and a hook in turn.
-// Presses buffered during a punch chain into the next one; a pause longer
-// than the combo window starts again with the jab. The hook floors people.
+// Unarmed combat on foot. LMB throws a jab, a cross and a hook in turn; F
+// throws a front kick, or a roundhouse straight after another blow. Presses
+// during a blow queue the next one; a pause longer than the combo window
+// starts again with the jab. The hook and the roundhouse floor people.
+// Holding RMB raises a guard that soaks up blows from the front until it
+// breaks, and constables hit back with a brawler each.
 //
 // No three.js import. People are { x, z } on the ground; yaw 0 faces +z.
 //
 //   const combo = createCombo()
-//   combo.press()
-//   combo.step(dt) -> punch spec at the moment of contact, else null
+//   combo.press("punch" | "kick")
+//   combo.step(dt) -> blow spec at the moment of contact, else null
 //   combo.current, combo.progress (0..1), combo.busy
 //   pickTarget({ x, z, yaw }, people, reach, cone) -> nearest in front or null
+//   const guard = createGuard()
+//   guard.step(dt, held); guard.up, guard.strength (0..1)
+//   guard.take({ x, z, yaw }, from) -> "blocked" | "broken" | "hit"
+//   const brawler = createBrawler(lag)
+//   brawler.step(dt, willing) -> true at the moment of contact
 
 export const PUNCHES = [
   // hand, total time (s), contact time (s), knock speed (m/s), reach (m)
@@ -37,62 +45,84 @@ export const PUNCHES = [
     reach: 1.2,
   },
 ];
+export const KICKS = [
+  {
+    name: "front",
+    foot: "Right",
+    time: 0.6,
+    strike: 0.24,
+    force: 3.9,
+    reach: 1.45,
+  },
+  {
+    name: "roundhouse",
+    foot: "Right",
+    time: 0.78,
+    strike: 0.34,
+    force: 6.4,
+    reach: 1.5,
+  },
+];
 export const COMBO_WINDOW = 0.5; // s after a punch to carry on the combo
 export const BUFFER = 0.45; // fraction of a punch after which a press queues
 export const LOCK = 2.6; // m: turn to face the nearest person this close
 export const CONE = 1.0; // rad either side of facing a punch can land
 
 export function createCombo() {
-  let index = -1, // punch in progress, -1 idle
-    next = 0, // the punch the next press throws
+  let blow = null, // in progress
+    last = null, // the one before
     t = 0,
-    since = Infinity, // s since the last punch ended
-    queued = false,
+    since = Infinity, // s since the last blow ended
+    queued = null, // "punch" or "kick"
     struck = false;
-  function start() {
-    index = since < COMBO_WINDOW ? next : 0;
-    next = (index + 1) % PUNCHES.length;
+  function start(kind) {
+    const chain = since < COMBO_WINDOW ? last : null;
+    if (kind === "kick")
+      blow = KICKS[chain && chain.name !== "roundhouse" ? 1 : 0];
+    // After a kick indexOf gives -1, so the punches start from the jab.
+    else blow = PUNCHES[(PUNCHES.indexOf(chain) + 1) % PUNCHES.length];
+    last = blow;
     t = 0;
     struck = false;
-    queued = false;
+    queued = null;
   }
   return {
-    press() {
-      if (index < 0) start();
-      else if (t / PUNCHES[index].time > BUFFER) queued = true;
+    press(kind = "punch") {
+      if (!blow) start(kind);
+      else if (t / blow.time > BUFFER) queued = kind;
     },
     step(dt) {
-      if (index < 0) {
+      if (!blow) {
         since += dt;
         return null;
       }
       t += dt;
-      const p = PUNCHES[index];
+      const p = blow;
       let hit = null;
       if (!struck && t >= p.strike) {
         struck = true;
         hit = p;
       }
       if (t >= p.time) {
-        index = -1;
+        blow = null;
         since = 0;
-        if (queued) start();
+        if (queued) start(queued);
       }
       return hit;
     },
     cancel() {
-      index = -1;
-      queued = false;
+      blow = null;
+      queued = null;
       since = Infinity;
     },
     get busy() {
-      return index >= 0;
+      return !!blow;
     },
     get current() {
-      return index >= 0 ? PUNCHES[index] : null;
+      return blow;
     },
     get progress() {
-      return index >= 0 ? Math.min(1, t / PUNCHES[index].time) : 0;
+      return blow ? Math.min(1, t / blow.time) : 0;
     },
   };
 }
@@ -113,4 +143,96 @@ export function pickTarget(from, people, reach = LOCK, cone = Math.PI) {
     bestD = d;
   }
   return best;
+}
+
+export const GUARD_BLOWS = 3; // blows soaked up before the guard breaks
+export const GUARD_CONE = 1.2; // rad either side of facing the guard covers
+export const GUARD_REST = 1.2; // s without a blow before it recovers
+export const GUARD_RECOVER = 2.5; // s from spent to fresh
+export const GUARD_BROKEN = 1.6; // s before a broken guard can come up again
+
+export function createGuard() {
+  let strength = 1,
+    rest = 0,
+    broken = 0,
+    up = false;
+  return {
+    /** held: the button is down and the player is free to block. */
+    step(dt, held) {
+      broken = Math.max(0, broken - dt);
+      rest = Math.max(0, rest - dt);
+      if (!rest && !broken)
+        strength = Math.min(1, strength + dt / GUARD_RECOVER);
+      up = held && !broken;
+    },
+    take(me, from) {
+      const bearing = Math.atan2(from.x - me.x, from.z - me.z);
+      if (!up || Math.abs(wrap(bearing - me.yaw)) > GUARD_CONE) return "hit";
+      rest = GUARD_REST;
+      strength -= 1 / GUARD_BLOWS;
+      if (strength > 1e-6) return "blocked";
+      strength = 0;
+      broken = GUARD_BROKEN;
+      up = false;
+      return "broken";
+    },
+    reset() {
+      strength = 1;
+      rest = broken = 0;
+      up = false;
+    },
+    get up() {
+      return up;
+    },
+    get strength() {
+      return strength;
+    },
+  };
+}
+
+// A constable's blow is slower than the player's, to leave time to block.
+export const SWING = {
+  name: "swing",
+  hand: "Right",
+  time: 0.7,
+  strike: 0.34,
+  force: 1.9,
+  reach: 1.5,
+};
+export const SWING_GAP = 0.55; // s between blows
+
+/**
+ * A constable hitting back: one blow after another while willing. lag (s)
+ * lengthens the gaps, so that several round the player fall out of step.
+ */
+export function createBrawler(lag = 0) {
+  let t = -1, // s into the blow, -1 between blows
+    gap = lag;
+  return {
+    step(dt, willing) {
+      if (t < 0) {
+        gap = Math.max(0, gap - dt);
+        if (!willing || gap) return false;
+        t = 0;
+      }
+      const before = t;
+      t += dt;
+      const hit = before < SWING.strike && t >= SWING.strike;
+      if (t >= SWING.time) {
+        t = -1;
+        gap = SWING_GAP + lag;
+      }
+      return hit;
+    },
+    cancel() {
+      t = -1;
+      gap = SWING_GAP + lag;
+    },
+    get current() {
+      return t < 0 ? null : SWING;
+    },
+    get progress() {
+      return t < 0 ? 0 : t / SWING.time;
+    },
+  };
 }

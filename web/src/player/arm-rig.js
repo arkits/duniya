@@ -1,16 +1,20 @@
-// Procedural arms on top of the animation mixer, for punches, the cuffed
-// pose and officers taking hold of the player. Works on the hero rigs and
+// Procedural limbs on top of the animation mixer, for punches, kicks, the
+// cuffed pose and officers taking hold of the player. Works on the hero rigs and
 // the commuter rig, which share bone names.
 //
 //   const rig = createArmRig(root)
 //   rig.begin()                         after the mixer: remember its pose
 //   rig.twist(angle)                    turn the chest about the vertical
+//   rig.lean(angle)                     tip the trunk back, or forward if < 0
+//   rig.kick("Right", target, bend, { turn, toes })
+//                                       one foot to target, the other planted
 //   rig.reach("Right", target, bend, { fist, palm })
 //   rig.end(weight)                     blend from the mixer pose by weight
 //   rig.restore()                       before the next mixer update
 //   rig.local(x, y, z)                  right, up, forward in world space
 //   rig.shoulder("Left")                world position of the shoulder joint
 //   rig.length("Right")                 upper arm plus forearm, metres
+//   rig.hip("Right"), rig.foot("Right"), rig.legLength("Right")
 //
 // Rest-pose fingers are left alone unless a fist is asked for.
 import * as T from "three";
@@ -39,7 +43,21 @@ export function createArmRig(root) {
       length: 0,
     };
   }
-  const bones = [chest];
+  const hips = bone("Hips"),
+    waist = bone("Spine");
+  const legs = {};
+  for (const side of ["Right", "Left"])
+    legs[side] = {
+      thigh: bone(side + "UpLeg"),
+      shin: bone(side + "Leg"),
+      foot: bone(side + "Foot"),
+      toe: bone(side + "ToeBase"),
+    };
+  const legged = [hips, ...Object.values(legs).flatMap(Object.values)].every(
+    Boolean,
+  );
+  const bones = [...new Set([chest, waist, hips])];
+  for (const l of Object.values(legs)) bones.push(l.thigh, l.shin, l.foot);
   for (const a of Object.values(arms))
     bones.push(a.arm, a.fore, a.hand, ...a.fingers.flat());
   const live = bones.filter(Boolean);
@@ -123,6 +141,34 @@ export function createArmRig(root) {
     twist(angle) {
       if (open && chest && angle)
         rotate(chest, new Q().setFromAxisAngle(up, angle));
+    },
+    lean(angle) {
+      if (open && waist && angle)
+        rotate(waist, new Q().setFromAxisAngle(local(1, 0, 0), angle));
+    },
+    hip: (side) => at(legs[side].thigh),
+    foot: (side) => at(legs[side].foot),
+    legLength(side) {
+      const l = legs[side];
+      return (
+        at(l.shin).distanceTo(at(l.thigh)) + at(l.foot).distanceTo(at(l.shin))
+      );
+    },
+    // target is a function, read once the pelvis has turned.
+    kick(side, target, bend, { turn = 0, toes = null } = {}) {
+      if (!open || !legged) return;
+      const stand = legs[side === "Right" ? "Left" : "Right"],
+        l = legs[side];
+      const planted = at(stand.foot),
+        sole = stand.foot.getWorldQuaternion(new Q());
+      if (turn) rotate(hips, new Q().setFromAxisAngle(up, turn));
+      limb(stand.thigh, stand.shin, stand.foot, planted, local(0, 0, 1));
+      rotate(
+        stand.foot,
+        sole.multiply(stand.foot.getWorldQuaternion(new Q()).invert()),
+      );
+      limb(l.thigh, l.shin, l.foot, target(), bend.clone());
+      if (toes) aim(l.foot, l.toe, at(l.foot).add(toes));
     },
     reach(side, target, bend, { fist: clench = false, palm = null } = {}) {
       const a = arms[side];

@@ -66,7 +66,15 @@ import {
   shouldRecall,
   stepOfficer,
 } from "./gameplay/arrest.js";
-import { createCombo, pickTarget, LOCK, CONE } from "./gameplay/melee.js";
+import {
+  createBrawler,
+  createCombo,
+  createGuard,
+  pickTarget,
+  LOCK,
+  CONE,
+  SWING,
+} from "./gameplay/melee.js";
 import { streetAudio } from "./gameplay/street-audio.js";
 import { createArmRig } from "./player/arm-rig.js";
 import { dressOfficer } from "./crowd/officer.js";
@@ -790,7 +798,16 @@ const officers = cops.flatMap((cop, i) =>
     dressOfficer(h.root, 2 * i + k + 1, faceAtlas);
     h.root.visible = false;
     h.officer = true;
-    const m = { h, cop, side, o: null };
+    // anger: seconds left of hitting back after being struck.
+    const m = {
+      h,
+      cop,
+      side,
+      o: null,
+      anger: 0,
+      brawl: createBrawler(0.2 + 0.23 * ((2 * i + k) % 4)),
+    };
+    h.constable = m;
     cop.crew.push(m);
     return m;
   }),
@@ -803,8 +820,14 @@ function rigFor(root) {
   if (!rigs.has(root)) rigs.set(root, createArmRig(root));
   return rigs.get(root);
 }
-// Fists on LMB (gameplay/melee.js).
+// Fists on LMB, kicks on F, guard on RMB (gameplay/melee.js).
 const combo = createCombo();
+const shield = createGuard();
+const ANGER = 6; // s constables fight after one is struck, before the cuffs
+const SETTLE = 2; // s off that for each clean hit on the player
+let blockHeld = false, // RMB is down
+  cover = 0, // 0..1 from the fighting guard to forearms up
+  jolt = 0; // a blow pushing the forearms back
 const audio = streetAudio();
 let guard = 0,
   sinceFight = Infinity,
@@ -820,7 +843,13 @@ function fightTargets() {
     if (!h.root.visible || Math.abs(q.x - p.x) > 4 || Math.abs(q.z - p.z) > 4)
       continue;
     if (Math.abs(q.y - p.y) > 1 || physics.knocks.state(h.root)?.down) continue;
-    out.push({ x: q.x, z: q.z, root: h.root, officer: !!h.officer });
+    out.push({
+      x: q.x,
+      z: q.z,
+      root: h.root,
+      officer: !!h.officer,
+      constable: h.constable,
+    });
   }
   for (const a of updateCrowd.agents ?? []) {
     if (Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue;
@@ -867,43 +896,62 @@ function fists(dt) {
       if (target.agent)
         updateCrowd.impact?.(target.agent, dx / l, dz / l, hit.force);
       else physics.knocks.hit(target.root, dx / l, dz / l, hit.force, true);
-      audio.punch(hit.force / 5.6);
+      audio.punch(Math.min(1, hit.force / 5.6));
+      if (target.constable) {
+        target.constable.brawl.cancel();
+        // Colleagues close by join the fight rather than going for the cuffs.
+        for (const m of officers)
+          if (m.o && Math.hypot(m.o.x - p.x, m.o.z - p.z) < 8) m.anger = ANGER;
+      }
       assault(target);
     }
   }
-  sinceFight = combo.busy ? 0 : sinceFight + dt;
+  shield.step(dt, blockHeld && !combo.busy && canPunch());
+  sinceFight = combo.busy || shield.up ? 0 : sinceFight + dt;
+  cover = T.MathUtils.damp(cover, shield.up ? 1 : 0, 20, dt);
+  jolt = T.MathUtils.damp(jolt, 0, 9, dt);
   guard = T.MathUtils.damp(
     guard,
     sinceFight < 0.8 && !sidearms.equipped ? 1 : 0,
-    combo.busy ? 22 : 7,
+    combo.busy || shield.up ? 22 : 7,
     dt,
   );
   if (guard < 0.01) return;
   const rig = rigFor(player.root);
   rig.begin();
-  const punch = combo.current,
-    t = combo.progress,
-    k = punch ? punch.strike / punch.time : 0;
+  fightPose(rig, combo.current, combo.progress, cover, jolt);
+  rig.end(guard);
+}
+// Guard, block, punch or kick, on a rig between begin() and end().
+function fightPose(rig, blow, t, block = 0, recoil = 0) {
+  const { smoothstep, lerp } = T.MathUtils;
+  const k = blow ? blow.strike / blow.time : 0;
   // Out to full reach at contact, then back to the guard.
-  const e = punch
-    ? T.MathUtils.smoothstep(t, 0, k) *
-      (1 - T.MathUtils.smoothstep(t, k + 0.08, 1))
-    : 0;
-  if (punch)
+  const e = blow ? smoothstep(t, 0, k) * (1 - smoothstep(t, k + 0.08, 1)) : 0;
+  if (blow?.hand)
     rig.twist(
-      (punch.hand === "Right" ? 1 : -1) *
-        (punch.name === "hook" ? 0.5 : 0.3) *
-        e,
+      (blow.hand === "Right" ? 1 : -1) * (blow.name === "hook" ? 0.5 : 0.3) * e,
     );
+  if (blow?.foot) kickPose(rig, blow, t, k);
+  // Hunch behind the forearms; a blow rocks the trunk back.
+  rig.lean(-0.14 * block + 0.2 * recoil);
   for (const side of ["Right", "Left"]) {
     const s = side === "Right" ? 1 : -1,
       shoulder = rig.shoulder(side),
-      guardAt = shoulder.clone().add(rig.local(-s * 0.12, 0.05, 0.22));
+      guardAt = shoulder
+        .clone()
+        .add(
+          rig.local(
+            -s * lerp(0.12, 0.09, block),
+            lerp(0.05, 0.17, block),
+            lerp(0.22, 0.27, block) - 0.1 * recoil,
+          ),
+        );
     let target = guardAt,
-      bend = rig.local(s * 0.55, -1, -0.15),
-      palm = rig.local(-s, -0.4, 0);
-    if (punch?.hand === side) {
-      const hook = punch.name === "hook",
+      bend = rig.local(s * lerp(0.55, 0.25, block), -1, -0.15 + 0.5 * block),
+      palm = rig.local(-s * (1 - block), -0.4 * (1 - block), -block);
+    if (blow?.hand === side) {
+      const hook = blow.name === "hook",
         reach = rig.length(side);
       target = guardAt.lerp(
         shoulder.add(
@@ -918,7 +966,94 @@ function fists(dt) {
     }
     rig.reach(side, target, bend, { fist: true, palm });
   }
-  rig.end(guard);
+}
+// The knee comes up first, then the shin snaps out at the moment of contact,
+// and the foot returns to where the gait left it.
+function kickPose(rig, blow, t, k) {
+  const { smoothstep, lerp } = T.MathUtils;
+  const side = blow.foot,
+    s = side === "Right" ? 1 : -1,
+    L = rig.legLength(side),
+    raise = smoothstep(t, 0, 0.6 * k) * (1 - smoothstep(t, k + 0.22, 1)),
+    snap = smoothstep(t, 0.45 * k, k) * (1 - smoothstep(t, k + 0.07, k + 0.35)),
+    rest = rig.foot(side);
+  if (blow.name === "front") {
+    rig.lean(0.26 * snap + 0.08 * raise);
+    rig.kick(
+      side,
+      () =>
+        rest.lerp(
+          rig
+            .hip(side)
+            .add(
+              rig.local(
+                -s * 0.05,
+                lerp(-0.42, 0.02, snap) * L,
+                lerp(0.3, 0.97, snap) * L,
+              ),
+            ),
+          raise,
+        ),
+      rig.local(0, 0.6, 1),
+      { turn: 0.12 * s * snap },
+    );
+    return;
+  }
+  // Roundhouse: the pelvis swings the leg from the side across the front.
+  const swing = lerp(1.5, -0.2, smoothstep(t, 0.25 * k, 1.1 * k)),
+    out = lerp(0.6, 0.97, snap) * L;
+  rig.lean(0.22 * raise);
+  rig.kick(
+    side,
+    () =>
+      rest.lerp(
+        rig
+          .hip(side)
+          .add(
+            rig.local(
+              s * Math.sin(swing) * out,
+              lerp(-0.25, 0.18, snap) * L,
+              Math.cos(swing) * out,
+            ),
+          ),
+        raise,
+      ),
+    rig.local(s, 0.35, 0.6),
+    {
+      turn: 0.75 * s * raise * smoothstep(t, 0.2 * k, k),
+      toes:
+        raise > 0.3
+          ? rig.local(s * Math.sin(swing) - s * 0.5, -0.1, Math.cos(swing))
+          : null,
+    },
+  );
+}
+// A constable's blow reaches the player: soaked up by the guard, or felt.
+function struck(m) {
+  const dx = p.x - m.o.x,
+    dz = p.z - m.o.z,
+    l = Math.hypot(dx, dz) || 1;
+  if (active || arrest || l > SWING.reach) return audio.whiff();
+  const result = shield.take(
+    { x: p.x, z: p.z, yaw: player.root.rotation.y },
+    m.o,
+  );
+  jolt = 1;
+  if (result === "blocked") {
+    audio.block();
+    physics.knocks.hit(player.root, dx / l, dz / l, 0.5);
+    return;
+  }
+  // Each clean hit brings them closer to going back to the cuffs.
+  for (const c of officers) c.anger = Math.max(0, c.anger - SETTLE);
+  audio.punch(0.6);
+  combo.cancel();
+  physics.knocks.hit(
+    player.root,
+    dx / l,
+    dz / l,
+    SWING.force * (result === "broken" ? 1.35 : 1),
+  );
 }
 // Road points the vans can appear at, every 8 m along the city's lanes.
 const copSpawns = [];
@@ -1130,6 +1265,8 @@ function hideCop(c) {
 // Back in the SUV, out of sight.
 function stowOfficer(m) {
   m.o = null;
+  m.anger = 0;
+  m.brawl.cancel();
   m.h.root.visible = false;
   m.h.root.position.set(0, -1000, 0);
 }
@@ -1215,7 +1352,7 @@ function crewStep(c, dt, pos) {
   const goal = active ? pullSpot(active) : pos;
   let aboard = 0;
   // While one constable cuffs the player, the others stand round them.
-  const cover = (m) => {
+  const standBy = (m) => {
     const a =
       player.root.rotation.y + GUARD[officers.indexOf(m) % GUARD.length];
     return { x: pos.x + Math.sin(a) * 1.9, z: pos.z + Math.cos(a) * 1.9 };
@@ -1233,12 +1370,13 @@ function crewStep(c, dt, pos) {
     // Floored by a punch or a bumper: lie there until the knockdown is done.
     if (physics.busy(root)) {
       o.speed = 0;
+      m.brawl.cancel();
       if (!physics.knocks.state(root)?.rig) m.h.update(dt, 0);
       continue;
     }
     const guarding = arrest && arrest.m !== m;
     stepOfficer(o, dt, {
-      goal: guarding ? cover(m) : goal,
+      goal: guarding ? standBy(m) : goal,
       door: local(
         c.root,
         m.side * (c.root.userData.halfWidth + 0.42),
@@ -1260,11 +1398,25 @@ function crewStep(c, dt, pos) {
     root.position.set(o.x, groundAt(o.x, o.z), o.z);
     root.rotation.y = o.yaw;
     m.h.update(dt, o.gait, Math.max(1, o.speed) / root.scale.y);
-    const reach = active ? goal : pos;
-    if (
+    const reach = active ? goal : pos,
+      distance = Math.hypot(o.x - reach.x, o.z - reach.z);
+    // Struck, or faced with a raised guard: trade blows before the cuffs.
+    m.anger = Math.max(0, m.anger - dt);
+    const resisting = !active && !arrest && (shield.up || m.anger > 0);
+    const willing =
+      resisting && o.state === "chase" && distance < SWING.reach - 0.2;
+    if (m.brawl.step(dt, willing)) struck(m);
+    if (m.brawl.current) {
+      const arms = rigFor(root);
+      arms.begin();
+      fightPose(arms, m.brawl.current, m.brawl.progress);
+      arms.end(T.MathUtils.smoothstep(m.brawl.progress, 0, 0.2));
+    }
+    if (resisting || m.brawl.current) o.hold = 0;
+    else if (
       !arrest &&
       grabbed(o, dt, {
-        distance: Math.hypot(o.x - reach.x, o.z - reach.z),
+        distance,
         onFoot: !active,
         speed: running,
       })
@@ -1349,6 +1501,7 @@ function startArrest(m) {
   resetMotion();
   sidearms.holster();
   combo.cancel();
+  for (const c of officers) c.brawl.cancel();
   m.o.state = "hold";
   m.o.speed = 0;
   player.root.rotation.y = Math.atan2(p.x - m.o.x, p.z - m.o.z);
@@ -1554,6 +1707,7 @@ function openPause() {
   if (paused() || !loaded()) return;
   wheel.hide(false);
   sidearms.cancel();
+  blockHeld = false;
   keys.clear();
   drag = false;
   pause.show();
@@ -1654,6 +1808,8 @@ onkeydown = (e) => {
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
   )
     return;
+  // In a taxi F is the fare meter; on foot it kicks.
+  if (e.code === "KeyF" && canPunch()) combo.press("kick");
   if (e.code === "KeyC" && !switching) {
     switching = true;
     changePlayer().finally(() => (switching = false));
@@ -1691,7 +1847,8 @@ function restart(full) {
   sidearms.reset();
   arrest = null;
   combo.cancel();
-  guard = 0;
+  shield.reset();
+  guard = cover = jolt = 0;
   clearWanted();
   lookTime = 0;
   fares.reset();
@@ -1724,6 +1881,7 @@ onkeyup = (e) => {
 onblur = () => {
   wheel.hide(false);
   sidearms.cancel();
+  blockHeld = false;
   keys.clear();
   drag = false;
 };
@@ -1761,7 +1919,10 @@ canvas.addEventListener("mousedown", (e) => {
     return;
   }
   audio.unlock();
-  if (e.button === 2) sidearms.focus(true);
+  if (e.button === 2) {
+    blockHeld = true; // with a gun drawn it raises the sights instead
+    sidearms.focus(true);
+  }
   if (e.button === 0) {
     if (canPunch()) combo.press();
     else sidearms.press();
@@ -1777,11 +1938,15 @@ const canPunch = () =>
   !jump.vaulting &&
   !physics.busy(player.root);
 addEventListener("mouseup", (e) => {
-  if (e.button === 2) sidearms.focus(false);
+  if (e.button === 2) {
+    blockHeld = false;
+    sidearms.focus(false);
+  }
   if (e.button === 0) sidearms.release();
 });
 document.addEventListener("pointerlockchange", () => {
   if (mouseLocked()) return;
+  blockHeld = false;
   sidearms.focus(false);
   sidearms.release();
   // Esc while the mouse is captured only reaches us as a lost lock.
@@ -1889,6 +2054,8 @@ function hud(pos) {
                   ...(!currentArena
                     ? [
                         ["LMB", "Punch"],
+                        ["F", "Kick"],
+                        ["RMB", "Block"],
                         ["Tab", "Weapons"],
                       ]
                     : [["J", "Attack"]]),
@@ -2134,13 +2301,17 @@ function frame(now) {
       (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) *
       1.9 *
       dt;
-    // Throwing a punch slows you to a shuffle; the cuffs stop you dead.
-    const punching = combo.busy;
-    const run = !punching && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+    // A blow or a raised guard slows you to a shuffle; the cuffs stop you dead.
+    const punching = combo.busy,
+      blocking = shield.up;
+    const run =
+      !punching &&
+      !blocking &&
+      (keys.has("ShiftLeft") || keys.has("ShiftRight"));
     const v = new V(-a, 0, -f)
       .normalize()
       .applyAxisAngle(new V(0, 1, 0), yaw)
-      .multiplyScalar(punching ? 0.35 : 1);
+      .multiplyScalar(punching ? 0.35 : blocking ? 0.5 : 1);
     let distance = 0;
     const vault = jump.vaulting ? jump.lastVault : null;
     if (physics.busy(player.root) || arrest) locomotion.reset();
@@ -2156,9 +2327,17 @@ function frame(now) {
         clearOnFoot,
         !!currentArena,
       );
-    if (punching && !arrest && !physics.busy(player.root)) {
-      // Square up to whoever the punch is aimed at, else where you look.
-      if (combo.current !== lastPunch) {
+    if ((punching || blocking) && !arrest && !physics.busy(player.root)) {
+      // Square up to whoever the blow is aimed at, or to the nearest
+      // constable when blocking, else where you look.
+      if (!punching) {
+        lastPunch = null;
+        punchAim = pickTarget(
+          { x: p.x, z: p.z, yaw: 0 },
+          fightTargets().filter((q) => q.constable),
+          LOCK,
+        );
+      } else if (combo.current !== lastPunch) {
         lastPunch = combo.current;
         punchAim = pickTarget(
           { x: p.x, z: p.z, yaw: yaw + pi },
