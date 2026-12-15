@@ -55,6 +55,7 @@ export function dressFort(scene, sources) {
       const rnd = () =>
         (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
       const choose = (a) => a[Math.floor(rnd() * a.length)];
+      /** @param {number | T.Quaternion} rot about the vertical, or in full */
       function add(geo, mat, color, p, scale, rot = yaw) {
         const key = geo.uuid + mat.uuid;
         if (!batches.has(key)) batches.set(key, { geo, mat, items: [] });

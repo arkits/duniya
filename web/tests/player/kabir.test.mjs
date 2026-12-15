@@ -1,6 +1,7 @@
 // Contract checks for public/kabir.glb (see scripts/kabir.py).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { loadImage } from "@napi-rs/canvas";
 import { readFileSync, statSync } from "node:fs";
 
 const FILE = new URL("../../public/kabir.glb", import.meta.url);
@@ -112,7 +113,7 @@ test("one skin with plain Mixamo bone names", () => {
   for (const n of names) assert.ok(!/[_:]\d+$|mixamorig/.test(n), n);
 });
 
-test("budget: <= 6 materials, <= 70k triangles, textures <= 2048", () => {
+test("budget: <= 6 materials, <= 70k triangles, textures <= 2048", async () => {
   assert.ok(json.materials.length <= 6);
   let tris = 0;
   for (const m of json.meshes)
@@ -120,28 +121,13 @@ test("budget: <= 6 materials, <= 70k triangles, textures <= 2048", () => {
   assert.ok(tris <= 70000, `tris ${tris}`);
   for (const img of json.images) {
     const v = json.bufferViews[img.bufferView];
-    const b = bin.subarray(
-      v.byteOffset || 0,
-      (v.byteOffset || 0) + v.byteLength,
+    const { width, height } = await loadImage(
+      bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength),
     );
-    let w, h;
-    if (img.mimeType === "image/png") {
-      w = b.readUInt32BE(16);
-      h = b.readUInt32BE(20);
-    } else {
-      let i = 2;
-      while (i < b.length) {
-        const marker = b[i + 1],
-          size = b.readUInt16BE(i + 2);
-        if (marker >= 0xc0 && marker <= 0xc2) {
-          h = b.readUInt16BE(i + 5);
-          w = b.readUInt16BE(i + 7);
-          break;
-        }
-        i += 2 + size;
-      }
-    }
-    assert.ok(w <= 2048 && h <= 2048, `${img.name} ${w}x${h}`);
+    assert.ok(
+      width <= 2048 && height <= 2048,
+      `${img.name} ${width}x${height}`,
+    );
   }
 });
 
@@ -191,7 +177,11 @@ test("Kabir exports opaque facial hair, open eyes and embedded texture data", ()
   assert.equal(json.images.length, 1);
   assert.ok(json.images[0].bufferView != null);
   for (const m of json.materials) {
-    const { index } = m.pbrMetallicRoughness.baseColorTexture;
-    assert.equal(json.textures[index].source, 0);
+    const { index } = m.pbrMetallicRoughness.baseColorTexture,
+      texture = json.textures[index];
+    assert.equal(
+      texture.source ?? texture.extensions.EXT_texture_webp.source,
+      0,
+    );
   }
 });

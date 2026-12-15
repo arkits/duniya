@@ -4,6 +4,9 @@ import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.js";
 import { createCityMap } from "./gameplay/city-map.js";
+import { cityPainter } from "./gameplay/city-ground.ts";
+import { pinPrompt } from "./gameplay/prompt-chip.ts";
+import { cuffPose, fightPose, kickPose } from "./player/fight-pose.ts";
 import { createPauseMenu } from "./gameplay/pause-menu.js";
 import { createTouchControls } from "./gameplay/touch.js";
 import { createFilm } from "./render/film.js";
@@ -19,7 +22,7 @@ import { fitTextures, keepFullSize } from "./render/texture-budget.js";
 import { cullGroup, splitBatches } from "./render/culling.js";
 import { setAerialCity } from "./render/aerial.js";
 import { upgradeGroundFiltering } from "./render/filtering.js";
-import { shoreX, createChowpatty } from "./districts/chowpatty.js";
+import { createChowpatty } from "./districts/chowpatty.js";
 import { createSeaLink } from "./districts/sealink.js";
 import { createGateway } from "./districts/gateway.js";
 import { loadArenas, arenaAt } from "./arenas/registry.js";
@@ -121,9 +124,10 @@ import { createImpactFx } from "./vehicles/impact-fx.js";
 import { createDamageHud } from "./vehicles/damage-hud.js";
 import { createInstruments } from "./vehicles/instruments.js";
 import { righten } from "./physics/tipping.js";
-import { drive, specFor } from "./vehicles/physics.js";
+import { drive, specFor } from "./vehicles/physics.ts";
 import { createPhysics } from "./physics/solver.js";
 import { ready as rapierReady } from "./physics/rapier.js";
+import { stepsFor } from "./physics/timestep.ts";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
 import { stage, track, finishLoading } from "./loading.js";
 import * as T from "three";
@@ -245,7 +249,7 @@ const [
         }),
       ),
       track(loadFaces()),
-      track(new T.TextureLoader().loadAsync("/period-finishes.png")),
+      track(new T.TextureLoader().loadAsync("/period-finishes.webp")),
       import("./gameplay/sidearms.js"),
       track(rapierReady),
     ),
@@ -253,12 +257,14 @@ const [
 openExits(EXITS);
 keepFullSize(hero.scene);
 sun.position.copy(sun.userData.offset);
-const updateLights = fitJunctions(
-  scene,
-  posts,
-  (width, height) =>
-    Object.assign(document.createElement("canvas"), { width, height }),
-  true,
+const updateLights = /** @type {(seconds: number) => void} */ (
+  fitJunctions(
+    scene,
+    posts,
+    (width, height) =>
+      Object.assign(document.createElement("canvas"), { width, height }),
+    true,
+  )
 );
 updateLights(0);
 dressFort(scene);
@@ -294,7 +300,7 @@ const cityScenery = scene.children.slice();
 // What can be put away once the player is far out on the streamed map.
 const cityMeshes = cityScenery.filter(
   (o) =>
-    (o.isMesh || o.isGroup) &&
+    (o.isMesh || o instanceof T.Group) &&
     o !== sun.userData.sky &&
     o !== sun.userData.sea &&
     o !== puddles,
@@ -403,6 +409,16 @@ function fineDetail(mesh) {
   mesh.userData.fine = size;
   mesh.frustumCulled = true;
 }
+/**
+ * @typedef {{
+ *   root: T.Group,
+ *   model: any,
+ *   sole?: ReturnType<typeof createSoleProbe>,
+ *   update: (dt: number, pace: number, ...rest: any[]) => void,
+ *   [role: string]: any, // what walkers, police and shoppers add
+ * }} Human
+ * @returns {Human}
+ */
 function human(x, z, model = person) {
   const root = new T.Group(),
     body = clone(model.scene);
@@ -906,6 +922,7 @@ const movers = traffic.concat(bridge.traffic, streetTraffic.traffic);
 // the crowd treat them like any other moving vehicle. Each carries a crew
 // of two constables who get out to make the arrest (gameplay/arrest.js).
 const patrol = await track(patrolTemplate());
+/** @type {any[]} patrol SUVs: traffic entries with a crew */
 const cops = Array.from({ length: COPS_FOR[MAX_STARS] }, () => {
   const root = vehicle(0, 0, 0, false, patrol);
   return {
@@ -1066,112 +1083,6 @@ function melee(dt) {
   rig.begin();
   fightPose(rig, combo.current, combo.progress, cover, jolt);
   rig.end(guard);
-}
-// Guard, block, punch or kick, on a rig between begin() and end().
-function fightPose(rig, blow, t, block = 0, recoil = 0) {
-  const { smoothstep, lerp } = T.MathUtils;
-  const k = blow ? blow.strike / blow.time : 0;
-  // Out to full reach at contact, then back to the guard.
-  const e = blow ? smoothstep(t, 0, k) * (1 - smoothstep(t, k + 0.08, 1)) : 0;
-  if (blow?.hand)
-    rig.twist(
-      (blow.hand === "Right" ? 1 : -1) * (blow.name === "hook" ? 0.5 : 0.3) * e,
-    );
-  if (blow?.foot) kickPose(rig, blow, t, k);
-  // Hunch behind the forearms; a blow rocks the trunk back.
-  rig.lean(-0.14 * block + 0.2 * recoil);
-  for (const side of ["Right", "Left"]) {
-    const s = side === "Right" ? 1 : -1,
-      shoulder = rig.shoulder(side),
-      guardAt = shoulder
-        .clone()
-        .add(
-          rig.local(
-            -s * lerp(0.12, 0.09, block),
-            lerp(0.05, 0.17, block),
-            lerp(0.22, 0.27, block) - 0.1 * recoil,
-          ),
-        );
-    let target = guardAt,
-      bend = rig.local(s * lerp(0.55, 0.25, block), -1, -0.15 + 0.5 * block),
-      palm = rig.local(-s * (1 - block), -0.4 * (1 - block), -block);
-    if (blow?.hand === side) {
-      const hook = blow.name === "hook",
-        reach = rig.length(side);
-      target = guardAt.lerp(
-        shoulder.add(
-          hook
-            ? rig.local(-s * 0.3, 0.06, 0.62 * reach)
-            : rig.local(-s * 0.06, 0.05, 0.98 * reach),
-        ),
-        e,
-      );
-      if (hook) bend.lerp(rig.local(s, -0.2, -0.25), e);
-      palm.lerp(rig.local(0, -1, 0), e);
-    }
-    rig.reach(side, target, bend, { fist: true, palm });
-  }
-}
-// The knee comes up first, then the shin snaps out at the moment of contact,
-// and the foot returns to where the gait left it.
-function kickPose(rig, blow, t, k) {
-  const { smoothstep, lerp } = T.MathUtils;
-  const side = blow.foot,
-    s = side === "Right" ? 1 : -1,
-    L = rig.legLength(side),
-    raise = smoothstep(t, 0, 0.6 * k) * (1 - smoothstep(t, k + 0.22, 1)),
-    snap = smoothstep(t, 0.45 * k, k) * (1 - smoothstep(t, k + 0.07, k + 0.35)),
-    rest = rig.foot(side);
-  if (blow.name === "front") {
-    rig.lean(0.26 * snap + 0.08 * raise);
-    rig.kick(
-      side,
-      () =>
-        rest.lerp(
-          rig
-            .hip(side)
-            .add(
-              rig.local(
-                -s * 0.05,
-                lerp(-0.42, 0.02, snap) * L,
-                lerp(0.3, 0.97, snap) * L,
-              ),
-            ),
-          raise,
-        ),
-      rig.local(0, 0.6, 1),
-      { turn: 0.12 * s * snap },
-    );
-    return;
-  }
-  // Roundhouse: the pelvis swings the leg from the side across the front.
-  const swing = lerp(1.5, -0.2, smoothstep(t, 0.25 * k, 1.1 * k)),
-    out = lerp(0.6, 0.97, snap) * L;
-  rig.lean(0.22 * raise);
-  rig.kick(
-    side,
-    () =>
-      rest.lerp(
-        rig
-          .hip(side)
-          .add(
-            rig.local(
-              s * Math.sin(swing) * out,
-              lerp(-0.25, 0.18, snap) * L,
-              Math.cos(swing) * out,
-            ),
-          ),
-        raise,
-      ),
-    rig.local(s, 0.35, 0.6),
-    {
-      turn: 0.75 * s * raise * smoothstep(t, 0.2 * k, k),
-      toes:
-        raise > 0.3
-          ? rig.local(s * Math.sin(swing) - s * 0.5, -0.1, Math.cos(swing))
-          : null,
-    },
-  );
 }
 // A constable's blow reaches the player: soaked up by the guard, or felt.
 function struck(m) {
@@ -1780,38 +1691,7 @@ function arrestStep(dt) {
   root.position.set(o.x, groundAt(o.x, o.z), o.z);
   root.rotation.set(0, facing, 0);
   m.h.update(dt, Math.hypot(bx - o.x, bz - o.z) > 0.08 ? 1 : 0, 1.2);
-  // Player: hands up, then behind the back.
-  const rig = rigFor(player.root);
-  rig.begin();
-  const back = T.MathUtils.smoothstep(t, 0.9, 1.5);
-  for (const side of ["Right", "Left"]) {
-    const s = side === "Right" ? 1 : -1,
-      shoulder = rig.shoulder(side);
-    const up = shoulder.clone().add(rig.local(s * 0.24, 0.4, 0.06)),
-      behind = shoulder.clone().add(rig.local(-s * 0.09, -0.46, -0.2));
-    rig.reach(
-      side,
-      up.lerp(behind, back),
-      rig.local(s, -0.5, -0.2).lerp(rig.local(s * 0.6, -0.2, -1), back),
-    );
-  }
-  rig.end(T.MathUtils.smoothstep(t, 0, 0.35));
-  // Officer: a hand on the shoulder, then both on the wrists.
-  const cop = rigFor(root);
-  cop.begin();
-  const wrists = T.MathUtils.smoothstep(t, 1.1, 1.6);
-  for (const side of ["Right", "Left"]) {
-    const s = side === "Right" ? 1 : -1,
-      wrist = player.root
-        .getObjectByName(side + "Hand")
-        .getWorldPosition(new V());
-    const start =
-      side === "Right"
-        ? rig.shoulder("Right")
-        : cop.shoulder(side).add(cop.local(-s * 0.05, -0.2, 0.42));
-    cop.reach(side, start.lerp(wrist, wrists), cop.local(s * 0.5, -1, -0.3));
-  }
-  cop.end(T.MathUtils.smoothstep(t, 0.2, 0.7));
+  cuffPose(rigFor(player.root), rigFor(root), player.root, t);
   if (t < ARREST) return null;
   arrest = null;
   return "busted";
@@ -1828,7 +1708,7 @@ function showBusted(now) {
   alertTimer = 0;
   $("alert").className = "";
   document.body.classList.add("busted");
-  $("busted").style.setProperty("--blackout", 0);
+  $("busted").style.setProperty("--blackout", "0");
   render.busted(0);
 }
 
@@ -1838,7 +1718,7 @@ function holdBusted(now) {
     render.busted(bust.still ? 0 : seconds);
     $("busted").style.setProperty(
       "--blackout",
-      T.MathUtils.smoothstep(seconds, 2.55, 3.1),
+      String(T.MathUtils.smoothstep(seconds, 2.55, 3.1)),
     );
     return true;
   }
@@ -1972,11 +1852,12 @@ for (const arena of arenas)
 for (const [i, { name, x, z }] of SIGHTS.entries())
   places["Sight" + i] = { name, sight: open.kerbside(x, z) };
 for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
+const paintCity = cityPainter({ open, roads, blocks });
 let mapHadMouse = false,
   mapFromPause = false;
 const cityMap = createCityMap({
   hud: $("hud"),
-  paintCity: (c, view) => paintCity(c, view),
+  paintCity,
   // The Fort and the bay have landmarks of their own to name them.
   places: open.map.places.filter((q) => distanceOut(q.x, q.z) > 200),
   paintBlips: (c, unit) => paintBlips(c, unit),
@@ -2354,58 +2235,8 @@ const touchState = () => ({
 });
 const axis = (a, b) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
-const map = $("map").getContext("2d");
+const map = /** @type {HTMLCanvasElement} */ ($("map")).getContext("2d");
 let lastHint = "";
-// Pin the interaction chip just above the vehicle's roof (or handlebars) in
-// screen space, so it reads as attached to that vehicle in the world.
-const promptBox = new T.Box3(),
-  promptMesh = new T.Box3(),
-  promptAt = new T.Vector3();
-function pinPrompt(el, car) {
-  if (car.userData.promptHeight === undefined) {
-    // Visible solid meshes only: skips hidden roof racks and shadow decals.
-    promptBox.makeEmpty();
-    car.updateMatrixWorld(true);
-    car.traverseVisible((o) => {
-      if (!o.isMesh || o.material.transparent) return;
-      o.geometry.computeBoundingBox();
-      promptBox.union(
-        promptMesh.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld),
-      );
-    });
-    car.userData.promptHeight = promptBox.max.y - car.position.y;
-  }
-  camera.updateMatrixWorld();
-  promptAt
-    .copy(car.position)
-    .setY(car.position.y + car.userData.promptHeight + 0.15)
-    .project(camera);
-  // Roof above the top of the frame (vehicle right beside the camera): fall
-  // back to its body centre so the chip stays over the visible part.
-  // NDC z leaves [0, 1] (reversed depth) or [-1, 1] behind the camera.
-  const behindCamera = (p) => (camera.reversedDepth ? p.z < 0 : p.z > 1);
-  if (promptAt.y > 0.92 && !behindCamera(promptAt))
-    promptAt
-      .copy(car.position)
-      .setY(car.position.y + car.userData.promptHeight * 0.5)
-      .project(camera);
-  const behind = behindCamera(promptAt);
-  el.classList.toggle("off", behind);
-  if (behind) return;
-  const w = el.offsetWidth,
-    h = el.offsetHeight,
-    x = T.MathUtils.clamp(
-      ((promptAt.x + 1) / 2) * innerWidth,
-      w / 2 + 12,
-      innerWidth - w / 2 - 12,
-    ),
-    y = T.MathUtils.clamp(
-      ((1 - promptAt.y) / 2) * innerHeight,
-      h + 18,
-      innerHeight - 60,
-    );
-  el.style.transform = `translate(${Math.round(x - w / 2)}px, ${Math.round(y - h - 8)}px)`;
-}
 function hud(pos) {
   const nextView = firstPerson.nextView(active);
   const hint =
@@ -2524,7 +2355,7 @@ function hud(pos) {
               : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
-  if (prompt) pinPrompt($("enter"), nearest);
+  if (prompt) pinPrompt($("enter"), nearest, camera);
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
   if ($("cash").textContent !== cash) $("cash").textContent = cash;
   const c = map;
@@ -2574,56 +2405,6 @@ function hud(pos) {
   c.font = '700 30px "Rajdhani", sans-serif';
   c.textAlign = "center";
   c.fillText("N", x, y + 10);
-}
-// City geography in world units (x east, z south), shared by the minimap and
-// the full-screen map.
-function paintCity(c, { x0, x1, z0, z1, unit }) {
-  open.paint(c, x0, x1, z0, z1, unit);
-  c.fillStyle = "#276279";
-  c.fillRect(-1300, -590, 1287, 1200);
-  c.fillStyle = "#7d817d";
-  c.fillRect(-100, -178, 87, 154);
-  c.fillRect(-60, -245, 47, 67);
-  c.fillRect(-83, -215, 6, 37);
-  c.fillStyle = "#343838";
-  c.fillRect(-96, -169, 32, 18);
-  c.fillRect(-48, -242, 32, 58);
-  c.fillRect(-37.6, -184, 21.1, 34.5);
-  c.fillStyle = "#908672";
-  c.beginPath();
-  c.moveTo(-13, 12);
-  for (let z = 12; z <= 239; z += 3) c.lineTo(shoreX(z), z);
-  c.lineTo(-13, 239);
-  c.fill();
-  c.fillStyle = "#353b40";
-  c.fillRect(-21, 12, 8, 227);
-  c.fillRect(-849, -11, 842, 22);
-  c.fillStyle = "#848b91";
-  c.fillRect(-848, -9, 841, 8);
-  c.fillRect(-848, 1, 841, 8);
-  c.fillRect(-847, -9, 32, 18);
-  // The sea link's far shore, left off the whole-city view.
-  if (unit < 4) {
-    c.fillStyle = "#323a39";
-    c.fillRect(-1130, -410, 279, 820);
-  }
-  c.fillStyle = "#22282b";
-  c.fillRect(FORT.x0, FORT.z0, FORT.x1 - FORT.x0, FORT.z1 - FORT.z0);
-  c.fillStyle = "#818a8f";
-  for (const [a, b, e, f] of EXITS)
-    if (b === FORT.x1) c.fillRect(216, (e + f) / 2 - 7, b - 216, 14);
-    else
-      c.fillRect((a + b) / 2 - 7, Math.min(e, 252), 14, f - Math.min(e, 252));
-  for (const x of roads) c.fillRect(x - 7, -259, 14, 518);
-  for (let z = -252; z <= 252; z += 84) c.fillRect(-7, z - 7, 230, 14);
-  c.fillStyle = "#293134";
-  for (const [x, z, w, d] of blocks) {
-    c.fillStyle = "#353e43";
-    c.fillRect(x, z, w, d);
-    c.fillStyle = "#495358";
-    for (let i = 1; i < w; i += 12)
-      for (let j = 1; j < d; j += 15) c.fillRect(x + i, z + j, 10, 13);
-  }
 }
 // Traffic, police and the fare route. The full map passes `unit` (world units
 // per screen pixel) so blips stay a fixed screen size at any zoom.
@@ -2682,179 +2463,233 @@ graphics.onChange((values, keys) => {
   if (keys.includes("shadows")) relit = true;
   if (keys.includes("scale")) pinScale();
 });
-function frame(now) {
-  if (preparing) {
-    adapt(null);
-    last = now;
-    requestAnimationFrame(frame);
-    return;
+// The stick gives any direction on foot; pedals and steering are keys.
+function readInput() {
+  const stick = touch?.stick.active && !active ? touch.stick : null;
+  return stick
+    ? { x: -stick.x, y: stick.y }
+    : { x: axis("A", "D"), y: axis("W", "S") };
+}
+function drivePlayer(dt) {
+  const heading = active.rotation.y;
+  // Rolling over (or lying on its side or roof) the car is out of the
+  // driver's hands; the contact solver moves it.
+  if (active.userData.roll) speed = 0;
+  else {
+    speed = drive(active, speed, dt, keys, roadClear);
+    settle(active);
   }
-  if (bust && holdBusted(now)) {
-    adapt(null);
-    last = now;
-    requestAnimationFrame(frame);
-    return;
+  if (active?.userData.bike) {
+    const lateral =
+      (speed * speed * Math.tan(active.userData.physics.steer)) /
+      specFor(active).wheelbase;
+    active.rotation.z = T.MathUtils.damp(
+      active.rotation.z,
+      Math.atan(lateral / 9.81) * 0.47,
+      6,
+      dt,
+    );
   }
-  touch?.update(touchState());
-  // The city holds still under the map and the pause menu.
-  if (paused()) {
-    if (cityMap.open) cityMap.draw(now);
-    adapt(null);
-    last = now;
-    requestAnimationFrame(frame);
-    return;
+  lookTime -= dt;
+  if (!drag && lookTime < 0) {
+    // While seated, recenter relative to the car. Add its full turn after
+    // contacts, so a steering input never makes the dashboard lag behind.
+    const target = firstPerson.inCabin(active) ? heading : active.rotation.y;
+    yaw +=
+      Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)) *
+      (1 - Math.exp(-5 * dt));
   }
-  sidearms.restore();
-  for (const rig of rigs.values()) rig.restore();
-  const real = Math.min(0.05, (now - last) / 1000);
-  const dt = real * wheel.timeScale(real);
-  last = now;
-  if (wheel.open && !wheelReady()) wheel.hide(false);
+}
+// Returns true at the moment an arrest ends in "Busted".
+function walkPlayer(dt, input) {
   let busted = false;
+  yaw +=
+    (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * 1.9 * dt;
+  // A blow or a raised guard slows you to a shuffle; the cuffs stop you dead.
+  const punching = combo.busy,
+    blocking = shield.up;
+  const run =
+    !punching && !blocking && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+  const v = new V(-input.x, 0, -input.y)
+    .normalize()
+    .applyAxisAngle(new V(0, 1, 0), yaw)
+    .multiplyScalar(punching ? 0.35 : blocking ? 0.5 : 1);
+  let distance = 0;
+  const vault = jump.vaulting ? jump.lastVault : null;
+  if (physics.busy(player.root) || arrest) locomotion.reset();
+  // The vault plan moves the body (in jump.update) until it lands.
+  else if (vault) distance = (jump.airborne ? vault.vx : vault.run) * dt;
+  else
+    distance = locomotion.step(
+      player.root,
+      v,
+      dt,
+      run,
+      jump.airborne,
+      clearOnFoot,
+      !!currentArena,
+    );
+  if ((punching || blocking) && !arrest && !physics.busy(player.root)) {
+    // Square up to whoever the blow is aimed at, or to the nearest
+    // constable when blocking, else where you look.
+    if (!punching) {
+      lastPunch = null;
+      punchAim = pickTarget(
+        { x: p.x, z: p.z, yaw: 0 },
+        fightTargets().filter((q) => q.constable),
+        LOCK,
+      );
+    } else if (combo.current !== lastPunch) {
+      lastPunch = combo.current;
+      punchAim = pickTarget(
+        { x: p.x, z: p.z, yaw: yaw + pi },
+        fightTargets(),
+        LOCK,
+        pi * 0.6,
+      );
+    }
+    const aim = punchAim
+      ? (punchAim.agent ?? punchAim.root.position)
+      : { x: p.x - Math.sin(yaw), z: p.z - Math.cos(yaw) };
+    const want = Math.atan2(aim.x - p.x, aim.z - p.z);
+    player.root.rotation.y +=
+      Math.atan2(
+        Math.sin(want - player.root.rotation.y),
+        Math.cos(want - player.root.rotation.y),
+      ) *
+      (1 - Math.exp(-18 * dt));
+  } else if (!punching) lastPunch = null;
+  if (
+    !arrest &&
+    (firstPerson.on || (sidearms.equipped && !punching && !blocking)) &&
+    !vault &&
+    !physics.busy(player.root)
+  )
+    player.root.rotation.y +=
+      Math.atan2(
+        Math.sin(yaw + pi - player.root.rotation.y),
+        Math.cos(yaw + pi - player.root.rotation.y),
+      ) *
+      (1 - Math.exp(-12 * dt));
+  player.update(
+    dt,
+    distance,
+    jump.airborne,
+    firstPerson.on || sidearms.equipped || !!currentArena,
+  );
+  if (arrest) busted = arrestStep(dt) === "busted";
+  else melee(dt);
+  // Someone knocked flat is drawn lifted off the ground, which is not a drop
+  // to fall from, and their boots are not standing on anything.
+  physics.knocks.ground(player.root);
+  const sole = physics.knocks.state(player.root)?.down ? null : player.sole;
+  jump.update(dt, footSupport(p.x, p.z), sole, distance, footSupport);
+  // Run on out of a vault with the speed it carried.
+  if (vault && !jump.vaulting)
+    locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);
+  return busted;
+}
+// The vehicle E would get into.
+function findVehicle() {
+  if (active) return;
+  nearest = null;
+  let best = 4.7 ** 2;
+  for (const car of cars) {
+    const d = car.position.distanceToSquared(p);
+    if (!car.userData.parkedBus && !car.userData.roll && d < best) {
+      nearest = car;
+      best = d;
+    }
+  }
+  // A slow or waiting car in traffic can be taken from its driver.
+  jack = currentArena ? null : pickJack(movers, p, Math.sqrt(best));
+  if (jack) nearest = jack.root;
+}
+function stepTraffic(dt, pos) {
+  // The Fort grid and the bridge rest while nobody is near enough to see.
+  const onFoot = stepFugitives(dt, pos);
+  const out = currentArena ? 0 : distanceOut(pos.x, pos.z);
+  if (out < 500)
+    updateTraffic(
+      dt,
+      pos,
+      // Traffic pulls over for the police vans rather than driving through them.
+      wanted.level
+        ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
+        : cars,
+      active,
+      onFoot,
+    );
+  if (out < 900) bridge.update(dt, pos, active);
+  streetTraffic.update(
+    dt,
+    pos,
+    cars.concat(
+      cops.filter((c) => c.live).map((c) => c.root),
+      officers.filter((m) => m.o).map((m) => m.h.root),
+    ),
+    { x: -Math.sin(yaw), z: -Math.cos(yaw) },
+    cops.filter((c) => c.live && !c.parked).map((c) => c.root),
+  );
+}
+// A hard enough hit, shove or long scrape throws the rider off.
+function stepRide(dt) {
+  if (!active?.userData.bike) return;
+  rideTime += dt;
+  const st = active.userData.physics ?? {};
+  // Grinding along a wall at speed pulls the bike down too.
+  // (Contact flickers frame to frame, so the grind time decays slowly.)
+  if (st.scrape?.speed > 7) {
+    scrapeTime += dt;
+    scrapeSpeed = st.scrape.speed;
+  } else scrapeTime = Math.max(0, scrapeTime - 0.5 * dt);
+  const impact = Math.max(st.impact ?? 0, scrapeTime > 0.25 ? scrapeSpeed : 0);
+  // Struck from the side (traffic, a police van): a two-wheeler can't
+  // take much of a sideways shove before it goes over.
+  const y = active.rotation.y,
+    sideways = st.shove
+      ? st.shove.x * Math.cos(y) - st.shove.z * Math.sin(y)
+      : 0;
+  if (rideTime > 0.5) {
+    if (Math.abs(sideways) > BIKE_SHOVE) crashBike(impact, st.shove);
+    else if (impact > BIKE_CRASH) crashBike(impact);
+  }
+}
+
+// One step of everything that can touch: the player, traffic, the police and
+// the contacts between them. A long frame runs several (physics/timestep.ts),
+// so nothing here may draw or assume it runs once per frame. Returns "busted",
+// "escaped" or null.
+function simulate(dt, now, input) {
+  // Each step poses the limbs afresh on top of the animation.
+  for (const rig of rigs.values()) rig.restore();
   if (active || currentArena || jump.vaulting || physics.busy(player.root))
     combo.cancel();
-  // The stick gives any direction on foot; pedals and steering are keys.
-  const stick = touch?.stick.active && !active ? touch.stick : null;
-  const a = stick ? -stick.x : axis("A", "D"),
-    f = stick ? stick.y : axis("W", "S"),
-    pos = active?.position ?? p;
   const heading = active?.rotation.y;
-  if (active) {
-    // Rolling over (or lying on its side or roof) the car is out of the
-    // driver's hands; the contact solver moves it.
-    if (active.userData.roll) speed = 0;
-    else {
-      speed = drive(active, speed, dt, keys, roadClear);
-      settle(active);
-    }
-    if (active?.userData.bike) {
-      const lateral =
-        (speed * speed * Math.tan(active.userData.physics.steer)) /
-        specFor(active).wheelbase;
-      active.rotation.z = T.MathUtils.damp(
-        active.rotation.z,
-        Math.atan(lateral / 9.81) * 0.47,
-        6,
-        dt,
-      );
-    }
-    lookTime -= dt;
-    if (!drag && lookTime < 0) {
-      // While seated, recenter relative to the car. Add its full turn after
-      // contacts, so a steering input never makes the dashboard lag behind.
-      const target = firstPerson.inCabin(active) ? heading : active.rotation.y;
-      yaw +=
-        Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)) *
-        (1 - Math.exp(-5 * dt));
-    }
-  } else {
-    yaw +=
-      (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) *
-      1.9 *
-      dt;
-    // A blow or a raised guard slows you to a shuffle; the cuffs stop you dead.
-    const punching = combo.busy,
-      blocking = shield.up;
-    const run =
-      !punching &&
-      !blocking &&
-      (keys.has("ShiftLeft") || keys.has("ShiftRight"));
-    const v = new V(-a, 0, -f)
-      .normalize()
-      .applyAxisAngle(new V(0, 1, 0), yaw)
-      .multiplyScalar(punching ? 0.35 : blocking ? 0.5 : 1);
-    let distance = 0;
-    const vault = jump.vaulting ? jump.lastVault : null;
-    if (physics.busy(player.root) || arrest) locomotion.reset();
-    // The vault plan moves the body (in jump.update) until it lands.
-    else if (vault) distance = (jump.airborne ? vault.vx : vault.run) * dt;
-    else
-      distance = locomotion.step(
-        player.root,
-        v,
-        dt,
-        run,
-        jump.airborne,
-        clearOnFoot,
-        !!currentArena,
-      );
-    if ((punching || blocking) && !arrest && !physics.busy(player.root)) {
-      // Square up to whoever the blow is aimed at, or to the nearest
-      // constable when blocking, else where you look.
-      if (!punching) {
-        lastPunch = null;
-        punchAim = pickTarget(
-          { x: p.x, z: p.z, yaw: 0 },
-          fightTargets().filter((q) => q.constable),
-          LOCK,
-        );
-      } else if (combo.current !== lastPunch) {
-        lastPunch = combo.current;
-        punchAim = pickTarget(
-          { x: p.x, z: p.z, yaw: yaw + pi },
-          fightTargets(),
-          LOCK,
-          pi * 0.6,
-        );
-      }
-      const aim = punchAim
-        ? (punchAim.agent ?? punchAim.root.position)
-        : { x: p.x - Math.sin(yaw), z: p.z - Math.cos(yaw) };
-      const want = Math.atan2(aim.x - p.x, aim.z - p.z);
-      player.root.rotation.y +=
-        Math.atan2(
-          Math.sin(want - player.root.rotation.y),
-          Math.cos(want - player.root.rotation.y),
-        ) *
-        (1 - Math.exp(-18 * dt));
-    } else if (!punching) lastPunch = null;
-    if (
-      !arrest &&
-      (firstPerson.on || (sidearms.equipped && !punching && !blocking)) &&
-      !vault &&
-      !physics.busy(player.root)
-    )
-      player.root.rotation.y +=
-        Math.atan2(
-          Math.sin(yaw + pi - player.root.rotation.y),
-          Math.cos(yaw + pi - player.root.rotation.y),
-        ) *
-        (1 - Math.exp(-12 * dt));
-    player.update(
-      dt,
-      distance,
-      jump.airborne,
-      firstPerson.on || sidearms.equipped || !!currentArena,
-    );
-    if (arrest) {
-      if (arrestStep(dt) === "busted") busted = true;
-    } else melee(dt);
-    // Someone knocked flat is drawn lifted off the ground, which is not a
-    // drop to fall from, and their boots are not standing on anything.
-    physics.knocks.ground(player.root);
-    const sole = physics.knocks.state(player.root)?.down ? null : player.sole;
-    jump.update(dt, footSupport(p.x, p.z), sole, distance, footSupport);
-    // Run on out of a vault with the speed it carried.
-    if (vault && !jump.vaulting)
-      locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);
-    nearest = null;
-    let best = 4.7 ** 2;
-    for (const car of cars) {
-      const d = car.position.distanceToSquared(p);
-      if (!car.userData.parkedBus && !car.userData.roll && d < best) {
-        nearest = car;
-        best = d;
-      }
-    }
-    // A slow or waiting car in traffic can be taken from its driver.
-    jack = currentArena ? null : pickJack(movers, p, Math.sqrt(best));
-    if (jack) nearest = jack.root;
-  }
+  let busted = false;
+  if (active) drivePlayer(dt);
+  else busted = walkPlayer(dt, input);
+  const pos = active?.position ?? p;
   // Gravity along the grade: slower up Malabar Hill, quicker down it.
   if (active && Math.abs(speed) > 0.5 && open.covers(pos.x, pos.z)) {
     speed -= 9.81 * Math.sin(active.rotation.x) * 0.7 * dt;
     if (active.userData.physics) active.userData.physics.speed = speed;
   }
+  stepTraffic(dt, pos);
+  const event = busted ? "busted" : policeStep(dt, pos, now / 1000);
+  // Hold the cuffed pose as it is.
+  if (event === "busted") return event;
+  speed = physics.step(dt, {
+    active,
+    speed,
+    foot: active ? null : { root: player.root },
+  });
+  if (active && firstPerson.inCabin(active)) yaw += active.rotation.y - heading;
+  stepRide(dt);
+  return event;
+}
+// People on the Fort's footpaths, nearby ones only.
+function stepWalkers(dt, pos) {
   for (const h of walkers) {
     const q = h.root.position;
     h.root.visible = q.distanceToSquared(pos) < 109 ** 2;
@@ -2871,6 +2706,9 @@ function frame(now) {
       h.shopping?.update(dt);
     }
   }
+}
+// Switch arenas and stream the map around the player.
+function followPlayer(pos) {
   // The reflector draws the city a second time. Skip it when none of the
   // patches within the shader's 46 m fade range can be visible.
   const arena = arenaAt(arenas, pos.x, pos.z) ?? null;
@@ -2899,83 +2737,31 @@ function frame(now) {
     parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
   }
-  if (arena)
-    arena.instance.update?.(dt, now / 1000, { pos, keys, camera, player });
+}
+function present(dt, now, input) {
+  const pos = active?.position ?? p;
+  findVehicle();
+  if (currentArena)
+    currentArena.instance.update?.(dt, now / 1000, {
+      pos,
+      keys,
+      camera,
+      player,
+    });
   else
     sun.userData.lightAt(
       pos,
       sites.chowpatty,
-      T.MathUtils.smoothstep(out, 0, 280),
+      T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
     );
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
-  // The Fort grid and the bridge rest while nobody is near enough to see.
-  const onFoot = stepFugitives(dt, pos);
-  if (out < 500)
-    updateTraffic(
-      dt,
-      pos,
-      // Traffic pulls over for the police vans rather than driving through them.
-      wanted.level
-        ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
-        : cars,
-      active,
-      onFoot,
-    );
-  if (out < 900) bridge.update(dt, pos, active);
-  streetTraffic.update(
-    dt,
-    pos,
-    cars.concat(
-      cops.filter((c) => c.live).map((c) => c.root),
-      officers.filter((m) => m.o).map((m) => m.h.root),
-    ),
-    { x: -Math.sin(yaw), z: -Math.cos(yaw) },
-    cops.filter((c) => c.live && !c.parked).map((c) => c.root),
-  );
-  const pursuitEvent = busted ? "busted" : policeStep(dt, pos, now / 1000);
   audio.sirens(cops.map(heard));
-  if (pursuitEvent === "busted") {
-    showBusted(now);
-    requestAnimationFrame(frame);
-    return;
-  }
-  if (pursuitEvent === "escaped") alertBanner("Lost the police", "escaped");
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
-  speed = physics.step(dt, {
-    active,
-    speed,
-    foot: active ? null : { root: player.root },
-  });
-  if (firstPerson.inCabin(active)) yaw += active.rotation.y - heading;
   if (active?.userData.bike || active?.userData.auto)
     active
       .getObjectByName("Rider")
       ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
-  if (active?.userData.bike) {
-    rideTime += dt;
-    const st = active.userData.physics ?? {};
-    // Grinding along a wall at speed pulls the bike down too.
-    // (Contact flickers frame to frame, so the grind time decays slowly.)
-    if (st.scrape?.speed > 7) {
-      scrapeTime += dt;
-      scrapeSpeed = st.scrape.speed;
-    } else scrapeTime = Math.max(0, scrapeTime - 0.5 * dt);
-    const impact = Math.max(
-      st.impact ?? 0,
-      scrapeTime > 0.25 ? scrapeSpeed : 0,
-    );
-    // Struck from the side (traffic, a police van): a two-wheeler can't
-    // take much of a sideways shove before it goes over.
-    const y = active.rotation.y,
-      sideways = st.shove
-        ? st.shove.x * Math.cos(y) - st.shove.z * Math.sin(y)
-        : 0;
-    if (rideTime > 0.5) {
-      if (Math.abs(sideways) > BIKE_SHOVE) crashBike(impact, st.shove);
-      else if (impact > BIKE_CRASH) crashBike(impact);
-    }
-  }
   for (const npc of movers) {
     const braking = npc.v < 0.3 || npc.v < npc.lastSpeed - 0.5 * dt;
     visuals.get(npc.root)(dt, braking);
@@ -3013,7 +2799,7 @@ function frame(now) {
     pullBack: reveal * 1.85,
     armed: sidearms.equipped && !firstPerson.on,
   });
-  arena?.instance.frameCamera?.(camera, pos, boom);
+  currentArena?.instance.frameCamera?.(camera, pos, boom);
   const eyeBlend = firstPerson.update({
     dt,
     yaw,
@@ -3039,7 +2825,7 @@ function frame(now) {
       car.visible = car.position.distanceToSquared(pos) < 155 ** 2;
     visuals.get(car)?.(
       dt,
-      car === active && (keys.has("Space") || f * speed < 0),
+      car === active && (keys.has("Space") || input.y * speed < 0),
     );
   }
   crashFx.update(dt, { camera, active, speed });
@@ -3075,6 +2861,42 @@ function frame(now) {
       active.visible = true;
     }
   } else render(evening);
+}
+function frame(now) {
+  // Shaders are compiling, "Busted" is up, or the city holds still under the
+  // map and the pause menu.
+  if (preparing || (bust && holdBusted(now))) {
+    adapt(null);
+    last = now;
+    return;
+  }
+  touch?.update(touchState());
+  if (paused()) {
+    if (cityMap.open) cityMap.draw(now);
+    adapt(null);
+    last = now;
+    return;
+  }
+  const real = Math.min(0.05, (now - last) / 1000);
+  const dt = real * wheel.timeScale(real);
+  last = now;
+  if (wheel.open && !wheelReady()) wheel.hide(false);
+  sidearms.restore();
+  const input = readInput(),
+    from = active?.position ?? p;
+  stepWalkers(dt, from);
+  followPlayer(from);
+  const steps = stepsFor(dt);
+  let impact = 0;
+  for (let i = 0; i < steps; i++) {
+    const event = simulate(dt / steps, now, input);
+    if (event === "busted") return showBusted(now);
+    if (event === "escaped") alertBanner("Lost the police", "escaped");
+    impact = Math.max(impact, active?.userData.physics?.impact ?? 0);
+  }
+  // Whoever asks next (fares.js) wants the hardest hit of the whole frame.
+  if (active?.userData.physics) active.userData.physics.impact = impact;
+  present(dt, now, input);
   countFrame(now);
   const { scale } = graphics.values;
   if (scale === "auto") {
@@ -3082,6 +2904,11 @@ function frame(now) {
     render.setScale(adapt(now, width, height));
   }
   finishLoading();
-  requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+// The next frame is only asked for once this one is through, so an error stops
+// the game rather than repeating every frame.
+function tick(now) {
+  frame(now);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);

@@ -17,7 +17,7 @@ import RAPIER, {
   groups,
   identity,
 } from "./rapier.js";
-import { massOf } from "./rigid.js";
+import { massOf } from "./rigid.ts";
 
 // Collision groups. Traffic on its lanes and parked cars (IDLE) only meet
 // what is driven, pushed or loose, never each other.

@@ -122,14 +122,15 @@ export function bicycleModel(envMap = null) {
     seat = [-221, 810, 0],
     top = [366, 814, 0],
     down = [399, 695, 0];
-  for (const [a, b, r] of [
+  for (const [a, b, r] of /** @type {const} */ ([
     [bb, seat, 17],
     [seat, top, 15],
     [bb, down, 19],
     [[405, 676, 0], [357, 846, 0], 23],
-  ]) {
+  ])) {
     tube(frame, paint, a, b, r, 12);
-    const point = (t) => a.map((v, i) => v + (b[i] - v) * t);
+    const point = (t) =>
+      a.map((/** @type {number} */ v, i) => v + (b[i] - v) * t);
     for (const t of [0.1, 0.86]) {
       tube(hardware, brass, point(t), point(t + 0.021), r + 1, 12);
       tube(hardware, brass, point(t + 0.03), point(t + 0.038), r + 1, 12);
@@ -299,7 +300,12 @@ export function bicycleModel(envMap = null) {
     );
   }
 
-  function assemble(batch, material, name, parent = scene) {
+  function assemble(
+    batch,
+    material,
+    name,
+    parent = /** @type {T.Object3D} */ (scene),
+  ) {
     const geo = mergeGeometries(batch)
       .rotateY(PI / 2)
       .scale(0.001, 0.001, 0.001);

@@ -26,7 +26,10 @@
 //
 // Keep game rules (health, phases, attack timings) in plain functions that do
 // not import three, so they can be unit tested and ported to another engine.
-const modules = import.meta.glob("./*/index.js");
+const modules =
+  /** @type {Record<string, () => Promise<{ default?: any }>>} */ (
+    import.meta.glob("./*/index.js")
+  );
 
 export async function loadArenas() {
   const list = [];

@@ -115,7 +115,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
         });
       }
       lens.sharpen = aaMode === "taa" ? 0.38 : LENS.sharpen;
-      render.aa = aaMode;
+      /** @type {any} */ (render).aa = aaMode;
     }
     if (next.shadows && shadows) {
       shadows.setQuality(next.shadows);

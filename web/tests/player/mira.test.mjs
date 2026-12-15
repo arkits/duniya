@@ -95,7 +95,10 @@ test("braid and lashes are opaque, separate skinned meshes", () => {
 
 test("textures are JPEG/PNG", () => {
   for (const img of json.images)
-    assert.ok(["image/jpeg", "image/png"].includes(img.mimeType), img.mimeType);
+    assert.ok(
+      ["image/jpeg", "image/webp"].includes(img.mimeType),
+      img.mimeType,
+    );
 });
 
 test("feet at y=0, about 1.72 m tall (bind pose)", () => {

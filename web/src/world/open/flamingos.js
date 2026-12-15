@@ -6,6 +6,7 @@ import { SEA_LEVEL } from "../../render/atmosphere.js";
 import { windTime } from "../../render/breeze.js";
 import { groundAt } from "./tile.js";
 import { hash } from "./scatter.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 function bird(feeding) {
   const parts = [];
@@ -121,7 +122,7 @@ export function createFlock() {
     shader.uniforms.time = windTime;
     shader.vertexShader =
       "uniform float time;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
@@ -134,7 +135,7 @@ export function createFlock() {
         q.xy=mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*q.xy;
         transformed=q+vec3(.22,.63,0.);
       }`,
-      );
+      ]);
   };
   const poses = [];
   return (tile, site) => {

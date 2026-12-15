@@ -243,17 +243,17 @@ export function createHud(name) {
   const hidden = ["keys", "place", "enter"]
     .map((id) => document.getElementById(id))
     .filter(Boolean)
-    .map((node) => [node, node.style.visibility]);
+    .map((node) => ({ node, was: node.style.visibility }));
   return {
     mount() {
       document.head.appendChild(style);
       hud.appendChild(el);
-      for (const [node] of hidden) node.style.visibility = "hidden";
+      for (const { node } of hidden) node.style.visibility = "hidden";
     },
     unmount() {
       el.remove();
       style.remove();
-      for (const [node, v] of hidden) node.style.visibility = v;
+      for (const { node, was } of hidden) node.style.visibility = was;
     },
     update(v) {
       const pct = (x) => (Math.max(0, Math.min(1, x)) * 100).toFixed(1) + "%";

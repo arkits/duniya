@@ -14,6 +14,7 @@
 //   restoreGlass(root)                 undo all of it
 
 import { Vector3, Vector4 } from "three";
+import { patchShader } from "../render/patch-shader.ts";
 
 // Material names of the glazing in the GLB vehicles (vehicle-visuals.js
 // gives the same ones their reflections).
@@ -53,10 +54,10 @@ function crackedCopy(material) {
     shader.uniforms.glassCount = state.count;
     shader.vertexShader =
       "varying vec3 vGlass;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvGlass = transformed;",
-      );
+      ]);
     shader.fragmentShader =
       `uniform vec4 glassHoles[${HOLES}];
 uniform vec3 glassNormals[${HOLES}];
@@ -64,7 +65,7 @@ uniform int glassCount;
 varying vec3 vGlass;
 float glassHash(float n){return fract(sin(n)*43758.5453);}
 ` +
-      shader.fragmentShader.replace(
+      patchShader(shader.fragmentShader, [
         "#include <color_fragment>",
         `#include <color_fragment>
         float frost = 0.;
@@ -103,7 +104,7 @@ float glassHash(float n){return fract(sin(n)*43758.5453);}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .9, .9), frost * .85);
         diffuseColor.a = max(diffuseColor.a, frost * .92);
         `,
-      );
+      ]);
   };
   copy.customProgramCacheKey = () => key + "|glass-damage";
   return { copy, state };

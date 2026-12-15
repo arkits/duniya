@@ -1,6 +1,6 @@
 import { palmFrond } from "./trees.js";
 import { windDepth, windMaterial } from "../render/breeze.js";
-import { createGrid } from "../physics/grid.js";
+import { createGrid } from "../physics/grid.ts";
 import { walls } from "./coast.js";
 import {
   pavements,
@@ -19,6 +19,7 @@ import { streetDress } from "./street-dress.js";
 import { setupAtmosphere } from "../render/atmosphere.js";
 import { createCableMesh } from "../districts/sealink-cables.js";
 import * as T from "three";
+import { patchShader } from "../render/patch-shader.ts";
 const V = T.Vector3,
   pi = Math.PI;
 let seed = 714;
@@ -185,6 +186,7 @@ export async function world(
   // Overhead wires, drawn as pixel-clamped ribbons that fade out instead of
   // breaking up into shimmering dashes at distance (see sealink-cables.js).
   const cables = [];
+  /** @param {number | T.Quaternion} rot about the vertical, or in full */
   function put(geo, mat, c, x, y, z, w, h, d, rot = 0) {
     const key = geo.uuid + mat.uuid;
     if (!groups.has(key)) groups.set(key, { geo, mat, items: [] });
@@ -205,7 +207,7 @@ export async function world(
       shader.uniforms.detail = { value: texture };
       shader.vertexShader =
         "varying vec3 metric;varying vec3 axis;\n" +
-        shader.vertexShader.replace(
+        patchShader(shader.vertexShader, [
           "#include <project_vertex>",
           `
         vec4 wp=vec4(transformed,1.);
@@ -218,16 +220,16 @@ export async function world(
         metric=(modelMatrix*wp).xyz;
         #include <project_vertex>
       `,
-        );
+        ]);
       shader.fragmentShader =
         "uniform sampler2D detail,scars;varying vec3 metric;varying vec3 axis;\n" +
-        shader.fragmentShader.replace(
+        patchShader(shader.fragmentShader, [
           "#include <color_fragment>",
           `
         #include <color_fragment>
         vec2 coord=abs(axis.y)>.6?metric.xz:(abs(axis.x)>.6?metric.zy:metric.xy);
         ` + snippet,
-        );
+        ]);
     };
     if (mat.roughnessMap === repair) {
       const projectRoad = mat.onBeforeCompile;
@@ -237,11 +239,11 @@ export async function world(
         shader.uniforms.roadWear = { value: wear };
         shader.fragmentShader =
           "uniform sampler2D roadWear;\n" + shader.fragmentShader;
-        shader.fragmentShader = shader.fragmentShader.replace(
+        shader.fragmentShader = patchShader(shader.fragmentShader, [
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
           roughnessFactor=clamp(.59+roughnessFactor*.4+.13*grit+trench*mix(.09,-.136,fresh)-.108*seal-.28*oil,.32,.96);`,
-        );
+        ]);
       };
     }
     mat.customProgramCacheKey = () => snippet;
@@ -279,7 +281,9 @@ export async function world(
       pole,
       base,
       c,
-      ...center.toArray(),
+      center.x,
+      center.y,
+      center.z,
       w,
       delta.length(),
       w,
@@ -803,15 +807,15 @@ export async function world(
     shader.uniforms.evening = sun.userData.evening;
     shader.vertexShader =
       "varying vec3 cityPoint;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <project_vertex>",
         `
     cityPoint=(instanceMatrix*vec4(transformed,1.)).xyz;
     #include <project_vertex>`,
-      );
+      ]);
     shader.fragmentShader =
       "varying vec3 cityPoint;uniform float evening;\n" +
-      shader.fragmentShader.replace(
+      patchShader(shader.fragmentShader, [
         "#include <emissivemap_fragment>",
         `
     #include <emissivemap_fragment>
@@ -820,7 +824,7 @@ export async function world(
     float rnd=fract(sin(dot(floor(windowUV),vec2(83.51,19.13)))*7894.13);
     float pane=(1.-smoothstep(.22,.30,r.x))*(1.-smoothstep(.15,.23,r.y));
     totalEmissiveRadiance+=vec3(1.,.63,.29)*evening*pane*step(.76,rnd)*(.6+2.4*fract(rnd*57.3));`,
-      );
+      ]);
   };
   function towerBlock(x, z, n, w) {
     const tier = Math.abs(Math.floor(x * 17 + z)) % 4;

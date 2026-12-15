@@ -25,7 +25,10 @@ export function createStreetGraph(streets) {
     return far && { street: far.street, s: far.s, d: far.distance };
   }
 
-  /** Dijkstra from a place. Stops early once nothing is nearer than `goal`. */
+  /**
+   * Dijkstra from a place. Stops early once nothing is nearer than `goal`.
+   * @param {(node: number, cost: number) => number} [goal]
+   */
   function spread(a, goal = () => Infinity) {
     const cost = new Float64Array(size).fill(Infinity),
       via = Array.from({ length: size }, () => null),

@@ -1,8 +1,13 @@
-import { specFor, SPECS } from "./physics.js";
+import { specFor, SPECS } from "./physics.ts";
 
 // Display-only estimate. The arcade driveline has a continuous torque
 // curve, so derive the dial from wheel speed without changing acceleration.
 const ratios = [0.21, 0.39, 0.59, 0.79, 1];
+/**
+ * @param {any} car
+ * @param {number} speed
+ * @param {number | string} lastGear
+ */
 export function instruments(car, speed, lastGear = 0) {
   const spec = specFor(car);
   const fraction = Math.min(1, Math.abs(speed) / spec.top);
@@ -38,7 +43,7 @@ export function createInstruments(element) {
     const angle = (i / 8 - 0.5) * Math.PI * 1.5;
     label.style.left = 50 + 32 * Math.sin(angle) + "%";
     label.style.top = 50 - 32 * Math.cos(angle) + "%";
-    label.textContent = i;
+    label.textContent = String(i);
     scale.append(label);
   }
   let previous = null;

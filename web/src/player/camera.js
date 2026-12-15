@@ -97,7 +97,7 @@ export function createChaseCamera(
     traffic = [],
     posts = [],
     walking = ON_FOOT,
-    ground = () => 0,
+    ground = (_x, _z, _y) => 0,
     // (origin, direction, reach, padding) => distance to a streamed building
     walls = null,
   } = {},

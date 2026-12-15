@@ -39,12 +39,12 @@ for (let i = 0; i < 3; i++)
       for (let l = 0; l < 5; l++) {
         const a = x - 18 + k * 12,
           b = z - 24 + l * 12;
-        for (const [valid, r] of [
+        for (const [valid, r] of /** @type {const} */ ([
           [k === 0, -Math.PI / 2],
           [k === 3, Math.PI / 2],
           [l === 0, Math.PI],
           [l === 4, 0],
-        ]) {
+        ])) {
           if (!valid) continue;
           const sin = Math.round(Math.sin(r)),
             cos = Math.round(Math.cos(r));
@@ -134,10 +134,10 @@ let stamp = 0;
 const seen = new Uint32Array(Math.max(surfaces.length + 64, solids.length));
 /** Cut the outer pavement and kerb where streets leave the Fort grid. */
 export function openExits(exits) {
-  for (const [strips, top, kind] of [
+  for (const [strips, top, kind] of /** @type {const} */ ([
     [pavements, 0.109, "sidewalk"],
     [kerbs, 0.2, "curb"],
-  ])
+  ]))
     for (const strip of strips) {
       const [x, z, w, d] = strip,
         at = surfaces.findIndex(

@@ -12,6 +12,7 @@ import { createMonuments, monumentShader } from "./monuments.js";
 import { createFlock } from "./flamingos.js";
 import { LANDMARKS } from "./landmarks.js";
 import { KERB } from "./streets.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 const SUNK = 3; // buildings continue below ground on slopes
 const PLAIN = 6; // roof structures: one past the last STYLE
@@ -134,19 +135,21 @@ function shade(
     s.vertexShader =
       pars +
       "\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\n" + vertex,
-      );
+      ]);
     s.fragmentShader =
       head +
       "\n" +
-      s.fragmentShader
-        .replace("#include <color_fragment>", "{" + color + "}")
-        .replace(
+      patchShader(
+        s.fragmentShader,
+        ["#include <color_fragment>", "{" + color + "}"],
+        [
           "#include <roughnessmap_fragment>",
           "#include <roughnessmap_fragment>\n" + rough,
-        );
+        ],
+      );
   };
   material.customProgramCacheKey = () => "open-" + name;
   return material;

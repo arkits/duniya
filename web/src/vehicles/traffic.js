@@ -115,6 +115,7 @@ function segDist2(px, pz, o) {
 }
 
 export function createTraffic(vehicle, options = {}) {
+  /** @type {typeof DEFAULTS & Record<string, any>} */
   const cfg = { ...DEFAULTS, ...options };
   const rand = cfg.random ?? seeded(cfg.seed);
   const X = cfg.avenues,
@@ -519,7 +520,7 @@ export function createTraffic(vehicle, options = {}) {
     );
   }
 
-  function trySpawn(car, pos, cars, [minR, maxR]) {
+  function trySpawn(car, pos, cars, /** @type {number[]} */ [minR, maxR]) {
     if (pos.x < X[0] - maxR - J || pos.x > X[X.length - 1] + maxR + J)
       return false;
     for (let attempt = 0; attempt < (cfg.spawnAttempts ?? 40); attempt++) {

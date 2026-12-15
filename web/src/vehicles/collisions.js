@@ -87,14 +87,28 @@ export function segmentDistance(a0x, a0z, a1x, a1z, b0x, b0z, b1x, b1z) {
   );
 }
 
-export function makeRoadClear({
-  cars = [],
-  traffic = [],
-  canMove,
-  canStand = null,
-  radius = 0.96,
-  carRadius = 0.935,
-} = {}) {
+/** @import { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts" */
+/**
+ * @typedef {{
+ *   cars?: Vehicle[],
+ *   traffic?: TrafficEntry[],
+ *   canMove: (q: XZ & Partial<Point>, r: number) => boolean,
+ *   canStand?: any,
+ *   radius?: number,
+ *   carRadius?: number,
+ * }} RoadOptions
+ */
+
+export function makeRoadClear(
+  /** @type {RoadOptions} */ {
+    cars = [],
+    traffic = [],
+    canMove,
+    canStand = null,
+    radius = 0.96,
+    carRadius = 0.935,
+  },
+) {
   const ax = { x: 0, z: 0 },
     bx = { x: 0, z: 0 },
     pt = { x: 0, z: 0 };

@@ -166,6 +166,7 @@ export function createJump(root) {
     : null;
   const bodyBaseY = body ? body.position.y : 0;
 
+  /** @returns {Record<string, any>} */
   const side = (s) => ({
     thigh: find(s + "UpLeg"),
     shin: find(s + "Leg"),
@@ -336,10 +337,10 @@ export function createJump(root) {
     // Include the animated toe joints. Otherwise the run clip can still
     // curl one boot through the other while the knees are in a jump.
     for (const b of legBones) b.quaternion.slerp(rest.get(b), p.legs);
-    for (const [s, dir] of [
+    for (const [s, dir] of /** @type {const} */ ([
       [L, 1],
       [R, -1],
-    ]) {
+    ])) {
       const front = s === lead;
       const thigh = front ? p.thigh : p.trailThigh;
       const knee = front ? p.knee : p.trailKnee;
@@ -351,10 +352,10 @@ export function createJump(root) {
     }
     turn(spine, X, p.spine);
     turn(head, X, -0.6 * p.spine);
-    for (const [s, dir] of [
+    for (const [s, dir] of /** @type {const} */ ([
       [L, 1],
       [R, -1],
-    ]) {
+    ])) {
       const swing = s === lead ? -0.57 : 0.65;
       turn(s.arm, Z, dir * p.armUp);
       turn(s.arm, X, -p.armFwd - swing * p.split);

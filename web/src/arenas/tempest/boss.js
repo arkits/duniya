@@ -5,6 +5,7 @@ import * as T from "three";
 
 import { sculptTitan } from "./titan.js";
 import { SPAWN } from "./layout.js";
+import { patchShader } from "../../render/patch-shader.ts";
 const CLIPS = {
   idle: { loop: true, scale: 1 },
   sweep: { loop: false, scale: 44 / 30 / 1.25 }, // strike frame lands at the telegraph end
@@ -19,19 +20,19 @@ function chargeSkin(material, U) {
     s.uniforms.hit = U.hit;
     s.uniforms.charge = U.charge;
     s.uniforms.flash = U.flash;
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vObj;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvObj=position;",
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec3 vObj;"],
+      ["#include <begin_vertex>", "#include <begin_vertex>\nvObj=position;"],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
 diffuseColor.rgb=mix(vec3(.025,.061,.078),diffuseColor.rgb,.26);`,
-      )
-      .replace(
+      ],
+      [
         "#include <common>",
         `#include <common>
 uniform float time,hit,charge,flash;varying vec3 vObj;
@@ -39,8 +40,8 @@ float bh(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.
 float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  return mix(mix(mix(bh(i),bh(i+vec3(1,0,0)),f.x),mix(bh(i+vec3(0,1,0)),bh(i+vec3(1,1,0)),f.x),f.y),
             mix(mix(bh(i+vec3(0,0,1)),bh(i+vec3(1,0,1)),f.x),mix(bh(i+vec3(0,1,1)),bh(i+1.),f.x),f.y),f.z);}`,
-      )
-      .replace(
+      ],
+      [
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
 {
@@ -51,8 +52,8 @@ float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  vec3 g=vec3(bx-b0,by-b0,bz-b0)/e;
  normal=normalize(normal-(viewMatrix*vec4(g,0.)).xyz*.035);
 }`,
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 {
@@ -68,7 +69,8 @@ float bn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  // emissive wash used to turn every arm pale against the textured torso.
  totalEmissiveRadiance+=flash*blue*(.012+.11*rim+.095*vein);
 }`,
-      );
+      ],
+    );
   };
   material.customProgramCacheKey = () => "vritra-skin";
 }

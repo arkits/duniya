@@ -1,4 +1,5 @@
 import * as T from "three";
+import { patchShader } from "./patch-shader.ts";
 
 // One travelling gust field for all passes, including the shadow cameras.
 // Long waves cross a whole crown while individual tips flutter out of phase.
@@ -21,7 +22,7 @@ export function windMaterial(material) {
     shader.vertexShader =
       WIND +
       "attribute float flex;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         `#include <begin_vertex>
         mat4 base=modelMatrix;
@@ -36,7 +37,7 @@ export function windMaterial(material) {
         mat3 axes=mat3(base);
         transformed+=flex*(drift*axes)/vec3(dot(axes[0],axes[0]),
           dot(axes[1],axes[1]),dot(axes[2],axes[2]));`,
-      );
+      ]);
   };
   return material;
 }

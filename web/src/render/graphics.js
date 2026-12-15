@@ -5,6 +5,7 @@
 const STORE = "duniya.graphics";
 
 /** The values each option can take. */
+/** @type {Readonly<Record<string, (string | number | boolean)[]>>} */
 export const CHOICES = Object.freeze({
   detail: ["low", "high"],
   scale: ["auto", 1, 0.85, 0.7, 0.5],
@@ -50,6 +51,7 @@ export function graphicsDefaults(quality) {
  * @param {"low" | "high"} env.quality what this page was loaded with
  * @param {"low" | "high"} env.device what the device gets by default
  * @param {object} [env.forced] options pinned by the URL for this visit
+ * @param {Storage} [env.storage] localStorage unless testing
  */
 export function createGraphics({ quality, device, forced = {}, storage }) {
   const chosen = loadGraphics(storage);

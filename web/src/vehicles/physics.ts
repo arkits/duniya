@@ -35,6 +35,13 @@
 // car.userData.physics.
 
 import { condition, damageVehicle } from "./damage.js";
+import type { Vector3 } from "three";
+import type {
+  DriveState,
+  Overlap,
+  RoadClear,
+  Vehicle,
+} from "../types/vehicles.ts";
 
 const G = 9.81;
 
@@ -133,15 +140,16 @@ export const SPECS = {
 
 // Short hatchbacks and autos have similar capsule lengths. A modeled
 // wheelbase takes precedence over the old length-based classification.
-const regionalSpecs = new Map();
-export function specFor(car) {
+export type Spec = typeof SPECS.taxi;
+const regionalSpecs = new Map<string, Spec>();
+export function specFor(car: Vehicle): Spec {
   const u = car.userData;
   if (u?.bicycle) return SPECS.bicycle;
   if (u?.scooter) return SPECS.scooter;
   if (u?.bike) return SPECS.bike;
   if (u?.model) {
     if (!regionalSpecs.has(u.model)) {
-      const spec = { ...SPECS.taxi, wheelbase: u.wheelbase };
+      const spec = { ...SPECS.taxi, wheelbase: u.wheelbase! };
       if (u.truck)
         Object.assign(spec, {
           accel: 3.4,
@@ -155,16 +163,25 @@ export function specFor(car) {
         });
       regionalSpecs.set(u.model, spec);
     }
-    return regionalSpecs.get(u.model);
+    return regionalSpecs.get(u.model)!;
   }
   return (u?.half ?? 1.19) < 0.9 ? SPECS.rickshaw : SPECS.taxi;
 }
 
-const has = (keys, ...codes) => codes.some((c) => keys.has(c));
-const toward = (v, target, step) =>
+const has = (keys: Set<string>, ...codes: string[]) =>
+  codes.some((c) => keys.has(c));
+const toward = (v: number, target: number, step: number) =>
   v < target ? Math.min(target, v + step) : Math.max(target, v - step);
 
-function longitudinal(v, h, s, gas, rev, hard, cond) {
+function longitudinal(
+  v: number,
+  h: number,
+  s: Spec,
+  gas: boolean,
+  rev: boolean,
+  hard: boolean,
+  cond: ReturnType<typeof condition>,
+) {
   if (hard) return toward(v, 0, s.hardBrake * h);
   if (gas && rev) return toward(v, 0, s.brake * h);
   let a = 0;
@@ -191,16 +208,24 @@ const SCRAPE = 2.5; // m/s² of friction while sliding along a surface
 const ALIGN = 1.6; // rad/s the body swings parallel to a surface it scrapes
 const TRAPPED_TOP = 3; // m/s while overlapping something
 const SQUEEZE = 0.6; // m/s a trapped car may deepen overlap with other cars
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function drive(car, speed, dt, keys, roadClear) {
+const parked = (): DriveState => ({
+  steer: 0,
+  lat: 0,
+  speed: 0,
+  contact: false,
+});
+
+export function drive(
+  car: Vehicle,
+  speed: number,
+  dt: number,
+  keys: Set<string>,
+  roadClear: RoadClear,
+): number {
   const s = specFor(car);
-  const st = (car.userData.physics ??= {
-    steer: 0,
-    lat: 0,
-    speed: 0,
-    contact: false,
-  });
+  const st = (car.userData.physics ??= parked());
   st.impact = 0;
   st.shove = null;
   st.hitV = null;
@@ -230,9 +255,12 @@ export function drive(car, speed, dt, keys, roadClear) {
   const pivot = s.wheelbase / 2; // centre sits this far ahead of the rear axle
   const pen =
     typeof roadClear.depths === "function"
-      ? (next) => roadClear.depths(car, next)
+      ? (next: Vector3) => roadClear.depths!(car, next)
       : typeof roadClear.penetration === "function"
-        ? (next) => ({ solid: roadClear.penetration(car, next), vehicles: 0 })
+        ? (next: Vector3) => ({
+            solid: roadClear.penetration!(car, next),
+            vehicles: 0,
+          })
         : null;
 
   // Already overlapping something (traffic drove into us, spawned in a
@@ -241,14 +269,14 @@ export function drive(car, speed, dt, keys, roadClear) {
   // one the car gets a limited escape distance so it cannot tunnel through
   // a building while "trapped".
   let trapped = !roadClear(car, pos.clone());
-  const none = { solid: 0, vehicles: 0 };
+  const none: Overlap = { solid: 0, vehicles: 0 };
   let depth = trapped && pen ? pen(pos) : none;
   if (!trapped) st.trapTravel = 0;
   const budget = 2 * half + 2;
 
   // null when blocked, otherwise the overlap depth `next` would have.
   let clear = false;
-  const probe = (next) => {
+  const probe = (next: Vector3) => {
     clear = roadClear(car, next);
     if (clear) return none;
     if (!trapped) return null;
@@ -331,7 +359,7 @@ export function drive(car, speed, dt, keys, roadClear) {
       continue;
     }
 
-    const attempt = (yaw, mx, mz) => {
+    const attempt = (yaw: number, mx: number, mz: number) => {
       car.rotation.y = yaw;
       const next = pos.clone();
       next.x += mx;
@@ -381,7 +409,7 @@ export function drive(car, speed, dt, keys, roadClear) {
     // walls, posts and other cars at any orientation.
     // A hit whose deflections are free on both sides at the same angle is
     // square-on (flat wall, dead-centre post): that is a stop, not a slide.
-    const free = (mx, mz) => {
+    const free = (mx: number, mz: number) => {
       car.rotation.y = yaw0;
       const next = pos.clone();
       next.x += mx;
@@ -474,20 +502,15 @@ export function drive(car, speed, dt, keys, roadClear) {
 // Overwrite a driven car's velocity after an external impulse. (vx, vz) is
 // the new world velocity, dSpin an added yaw rate (rad/s). Returns the new
 // signed forward speed; pass it to the next drive() call.
-export function setVelocity(car, vx, vz, dSpin = 0) {
-  const st = (car.userData.physics ??= {
-    steer: 0,
-    lat: 0,
-    speed: 0,
-    contact: false,
-  });
+export function setVelocity(car: Vehicle, vx: number, vz: number, dSpin = 0) {
+  const st = (car.userData.physics ??= parked());
   const y = car.rotation.y;
   const fwd = -Math.sin(y) * vx - Math.cos(y) * vz,
     lat = Math.cos(y) * vx - Math.sin(y) * vz;
   st.speed = Number.isFinite(fwd) ? fwd : 0;
   st.lat = Number.isFinite(lat) ? lat : 0;
-  st.spin = (Number.isFinite(st.spin) ? st.spin : 0) + (dSpin || 0);
-  st.spin = Math.max(-4, Math.min(4, st.spin));
+  const spin = (Number.isFinite(st.spin) ? st.spin! : 0) + (dSpin || 0);
+  st.spin = Math.max(-4, Math.min(4, spin));
   st.pinned = false;
   st.contact = false;
   return st.speed;

@@ -5,9 +5,12 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { writeFileSync } from "node:fs";
 
 const asset = (name) => new URL("../../public/" + name, import.meta.url);
+// The full-quality originals: public/ has compressed copies.
+const original = (name) =>
+  new URL("../source/textures/" + name, import.meta.url);
 const [chai, fruit, chemist, repair, windows] = await Promise.all(
   ["shops/chai", "shops/fruit", "shops/chemist", "shops/repair", "market"].map(
-    (name) => loadImage(asset(name + ".jpg")),
+    (name) => loadImage(original(name + ".jpg")),
   ),
 );
 const size = 384;

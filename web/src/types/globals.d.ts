@@ -1,0 +1,15 @@
+// Replaced at build time (vite.config.js).
+declare const __PUBLIC_ASSETS__: Record<string, string>;
+declare const __RELEASE__: string;
+declare const __DEPLOY_ENV__: string;
+
+// Debug handles, only set in development or behind a query flag.
+interface Window {
+  __mill?: unknown;
+  __tempest?: unknown;
+}
+declare var __temple: unknown;
+declare var __gpu: Record<string, number> | undefined;
+
+type Vec2 = [x: number, y: number];
+type Vec3 = [x: number, y: number, z: number];

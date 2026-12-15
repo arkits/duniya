@@ -278,10 +278,10 @@ export default {
         const vx = pf.evadeVel.x + pf.push.x,
           vz = pf.evadeVel.z + pf.push.z;
         if (vx || vz)
-          for (const [k, v] of [
+          for (const [k, v] of /** @type {const} */ ([
             ["x", vx],
             ["z", vz],
-          ]) {
+          ])) {
             const next = { x: lp.x, z: lp.z };
             next[k] += v * dt;
             if (

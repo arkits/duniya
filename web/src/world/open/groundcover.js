@@ -9,6 +9,7 @@ import { CELL, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
 import { inGrounds } from "./landmarks.js";
 import { hash } from "./scatter.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 // Height in metres for each quadrant of the atlas.
 const heights = [0.57, 0.71, 1.16, 0.43];
@@ -29,10 +30,10 @@ export function groundPatches(tile, streets, x0, z0, span, low) {
         c = tile.cover[coverAt(i, j + 1)],
         d = tile.cover[coverAt(i + 1, j + 1)];
       const wet =
-        (a === COVER.lake) +
-        (b === COVER.lake) +
-        (c === COVER.lake) +
-        (d === COVER.lake);
+        Number(a === COVER.lake) +
+        Number(b === COVER.lake) +
+        Number(c === COVER.lake) +
+        Number(d === COVER.lake);
       if (wet === 4) continue;
       const marsh =
         a === COVER.mangrove ||
@@ -130,19 +131,19 @@ export function createGroundCover(atlas, streets, low) {
   // Store the quadrant and value in the instance colour, keeping one draw
   // per block for all four species. Both faces of a blade receive skylight.
   leaves.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
+    shader.vertexShader = patchShader(shader.vertexShader, [
       "#include <color_vertex>",
       `
       #include <color_vertex>
       vMapUv=(vMapUv+instanceColor.xy)*.5;
       vColor.rgb=vec3(instanceColor.z);`,
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
+    ]);
+    shader.fragmentShader = patchShader(shader.fragmentShader, [
       "#include <normal_fragment_begin>",
       `
       #include <normal_fragment_begin>
       normal*=faceDirection;`,
-    );
+    ]);
   };
   windMaterial(leaves);
   const stone = new T.MeshStandardMaterial({ roughness: 1 });

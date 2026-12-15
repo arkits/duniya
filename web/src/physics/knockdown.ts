@@ -27,6 +27,8 @@
 
 import { fallRig } from "./ragdoll.js";
 import { Quaternion, Vector3 } from "three";
+import type { Object3D } from "three";
+import type { XZ } from "../types/vehicles.ts";
 
 export const STAGGER = 1.4; // m/s
 export const FALL = 4.6; // m/s
@@ -39,10 +41,35 @@ const _axis = new Vector3(),
   _up = new Vector3(0, 1, 0),
   _next = { x: 0, z: 0 };
 
-export function createKnockdown() {
-  const states = new Map();
+/** One person's reaction, from the hit until they stand again. */
+export interface Knock {
+  yaw: number;
+  vx: number;
+  vz: number;
+  tilt: number; // current lean, rad
+  peak: number; // lean the reaction is heading for
+  dirX: number;
+  dirZ: number;
+  down: boolean;
+  lie: number; // seconds left lying down
+  t: number;
+  lift: number;
+  lastY: number;
+  dead?: boolean;
+  rig?: ReturnType<typeof fallRig>;
+}
 
-  function hit(root, nx, nz, speed, articulated = false, shot = null) {
+export function createKnockdown() {
+  const states = new Map<Object3D, Knock>();
+
+  function hit(
+    root: Object3D,
+    nx: number,
+    nz: number,
+    speed: number,
+    articulated = false,
+    shot: { point: Vector3; power: number } | null = null,
+  ) {
     if (!(speed > 0.05) || !root) return null;
     const l = Math.hypot(nx, nz) || 1;
     nx /= l;
@@ -54,12 +81,12 @@ export function createKnockdown() {
         yaw: root.rotation.y,
         vx: 0,
         vz: 0,
-        tilt: 0, // current lean, rad
-        peak: 0, // lean the reaction is heading for
+        tilt: 0,
+        peak: 0,
         dirX: nx,
         dirZ: nz,
         down: false,
-        lie: 0, // seconds left lying down
+        lie: 0,
         t: 0,
         lift: 0,
         lastY: NaN,
@@ -109,7 +136,7 @@ export function createKnockdown() {
     return st;
   }
 
-  function pose(root, st) {
+  function pose(root: Object3D, st: Knock) {
     _axis.set(st.dirZ, 0, -st.dirX); // falls toward (dirX, dirZ)
     _tilt.setFromAxisAngle(_axis, st.tilt);
     _yaw.setFromAxisAngle(_up, st.yaw);
@@ -125,7 +152,7 @@ export function createKnockdown() {
     root.position.y = st.lastY = base + st.lift;
   }
 
-  function update(dt, clear) {
+  function update(dt: number, clear?: (root: Object3D, next: XZ) => boolean) {
     if (!(dt > 0)) return;
     for (const [root, st] of states) {
       st.t += dt;
@@ -199,20 +226,20 @@ export function createKnockdown() {
   return {
     hit,
     update,
-    state: (root) => states.get(root),
-    ground(root) {
+    state: (root: Object3D) => states.get(root),
+    ground(root: Object3D) {
       const st = states.get(root);
       if (!st) return;
       if (root.position.y === st.lastY) root.position.y -= st.lift;
       st.lift = 0;
     },
-    busy(root) {
+    busy(root: Object3D) {
       const st = states.get(root);
       return !!st && (st.down || Math.hypot(st.vx, st.vz) > 1.1);
     },
     /** True once shot: they stay down until reset(). */
-    dead: (root) => !!states.get(root)?.dead,
-    reset(root) {
+    dead: (root: Object3D) => !!states.get(root)?.dead,
+    reset(root?: Object3D) {
       for (const [r, st] of states) {
         if (root && r !== root) continue;
         if (r.position.y === st.lastY) r.position.y -= st.lift;

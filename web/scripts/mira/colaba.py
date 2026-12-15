@@ -140,8 +140,8 @@ def outfit():
 
 def paint(sheet):
     paint_face(sheet)
-    bake_clothes(sheet, WEB / "public", np.array([0.643, 0.412, 0.316]))
-    hide = swatch(WEB / "public/leather.jpg")
+    bake_clothes(sheet, WEB / "scripts/source", np.array([0.643, 0.412, 0.316]))
+    hide = swatch(WEB / "scripts/source/leather.jpg")
     for piece, (x, y, w, h) in PATTERNS.items():
         if piece in ("arm", "snap"):
             continue

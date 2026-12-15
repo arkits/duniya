@@ -124,7 +124,12 @@ const textures = {
     }),
 };
 
-function decalLayer(scene, texture, count, { roughness, white }) {
+function decalLayer(
+  scene,
+  texture,
+  count,
+  /** @type {{ roughness?: number, white?: boolean }} */ { roughness, white },
+) {
   const geometry = new T.PlaneGeometry(1, 1);
   const material = new T.MeshStandardMaterial({
     map: texture,
@@ -168,7 +173,7 @@ function decalLayer(scene, texture, count, { roughness, white }) {
   };
 }
 
-export function createShotMatter(scene, { ground = () => 0 } = {}) {
+export function createShotMatter(scene, { ground = (_x, _z) => 0 } = {}) {
   // ── droplets (liquid) and bits (solid) ──
   const dropMesh = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 1),

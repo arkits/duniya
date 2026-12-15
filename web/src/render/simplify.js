@@ -40,6 +40,7 @@ export function weld(indices, points, grid = 0.001) {
 export async function simplify(indices, points, { ratio, error, welded }) {
   if (!MeshoptSimplifier.supported) return null;
   await MeshoptSimplifier.ready;
+  /** @type {{ indices: Uint32Array, points: Float32Array, from?: number[] }} */
   const mesh = welded ? weld(indices, points) : { indices, points };
   const [out] = MeshoptSimplifier.simplify(
     mesh.indices,

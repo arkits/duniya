@@ -21,7 +21,8 @@ export async function loadTextures() {
     ["face", "regalia", "metal", "stone", "relief", "fire"].map(
       async (name) => {
         const map = await loader.loadAsync("/arenas/temple/" + name + ".webp");
-        if (name === "regalia") map.image = cutouts(map.image);
+        if (name === "regalia")
+          /** @type {any} */ (map).image = cutouts(map.image);
         if (name === "metal" || name === "stone")
           map.wrapS = map.wrapT = T.RepeatWrapping;
         map.colorSpace = T.SRGBColorSpace;

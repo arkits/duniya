@@ -15,14 +15,23 @@ const KERB = 1.5; // m from the kerb to the middle of a stopped taxi
 const RAISED = /flyover|bridge|connector|elevated|tunnel|subway|skywalk/i;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function createFareMap({
-  streets,
-  covers, // (x, z) => is the streamed map in charge there
-  places, // [{ name, x, z }]
-  grid, // (a, b) => route on the Fort grid, { pts, len }
-  free = () => true, // (stop) => nothing solid in the way, as far as is known
-  dry = () => true, // (x, z) => land under the street rather than sea
-}) {
+export function createFareMap(
+  /** @type {{
+  streets: any,
+  covers: (x: number, z: number) => boolean,
+  places: { name: string, x: number, z: number }[],
+  grid: (a: any, b: any) => any,
+  free?: (stop: any) => boolean,
+  dry?: (x: number, z: number) => boolean,
+}} */ {
+    streets,
+    covers, // (x, z) => is the streamed map in charge there
+    places, // [{ name, x, z }]
+    grid, // (a, b) => route on the Fort grid, { pts, len }
+    free = () => true, // (stop) => nothing solid in the way, as far as is known
+    dry = () => true, // (x, z) => land under the street rather than sea
+  },
+) {
   const graph = createStreetGraph(streets);
   const area = (q) =>
     places.reduce((a, b) => (dist(b, q) < dist(a, q) ? b : a)).name;

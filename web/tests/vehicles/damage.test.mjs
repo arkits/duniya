@@ -8,7 +8,7 @@ import {
   repair,
 } from "../../src/vehicles/damage.js";
 import { createPhysics } from "../../src/physics/solver.js";
-import { drive } from "../../src/vehicles/physics.js";
+import { drive } from "../../src/vehicles/physics.ts";
 
 function sedan() {
   const car = new Group();

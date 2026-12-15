@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { ragdoll, standingJoints } from "../../src/physics/ragdoll.js";
-import { createKnockdown } from "../../src/physics/knockdown.js";
+import { createKnockdown } from "../../src/physics/knockdown.ts";
 import { createSim } from "../../src/crowd/crowd-ai.js";
 import { createProps } from "../../src/gameplay/props.js";
 import { createSpace } from "../../src/physics/space.js";

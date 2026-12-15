@@ -48,12 +48,12 @@ export function policeCap(head) {
   shared ??= capGeometry();
   const cap = new T.Group();
   cap.name = "Police cap";
-  for (const [part, mat] of [
+  for (const [part, mat] of /** @type {const} */ ([
     ["crown", navy],
     ["band", band],
     ["peak", peak],
     ["badge", brass],
-  ]) {
+  ])) {
     const m = new T.Mesh(shared[part], mat);
     m.castShadow = true;
     cap.add(m);

@@ -87,6 +87,7 @@ export const QUAY = 1.2;
 export function farShore(seed = 4417) {
   const rnd = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  /** @param {number[]} range */
   const pick = ([a, b]) => a + (b - a) * rnd();
   const buildings = [],
     lights = [],

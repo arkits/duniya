@@ -15,6 +15,7 @@ const RED = new T.Color(1, 0.04, 0.02),
   WHITE = new T.Color(0.8, 0.9, 1);
 // [x, y, z, glow radius in m, lamp, brightness, headlamp]; the front is -z. The
 // headlamps wig-wag opposite the side lenses and only show from ahead.
+/** @type {[x: number, y: number, z: number, radius: number, lamp: number, power: number, head: boolean][]} */
 const LAMPS = [
   [-0.36, 1.97, -0.21, 1.9, 0, 2.6, false],
   [0.36, 1.97, -0.21, 1.9, 1, 3.4, false],

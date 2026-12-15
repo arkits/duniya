@@ -215,7 +215,7 @@ export function createTouchControls({ hud, arenas, actions }) {
     <span>If it stays upright, switch off the rotation lock.</span>`;
   hud.append(root, mapBar, turn);
 
-  const stickEl = root.querySelector(".stick"),
+  const stickEl = /** @type {HTMLElement} */ (root.querySelector(".stick")),
     knob = stickEl.querySelector("i"),
     els = new Map(
       BUTTONS.map((b) => [b.id, root.querySelector(`[data-id="${b.id}"]`)]),
@@ -259,7 +259,7 @@ export function createTouchControls({ hud, arenas, actions }) {
     root.setPointerCapture(e.pointerId);
     const at = { x: e.clientX, y: e.clientY };
     if (state.wheel) return actions.pick(e);
-    const id = e.target.closest("button")?.dataset.id;
+    const id = /** @type {Element} */ (e.target).closest("button")?.dataset.id;
     if (id) {
       fingers.set(e.pointerId, { kind: "button", id, ...at });
       return press(id, true);
@@ -293,7 +293,7 @@ export function createTouchControls({ hud, arenas, actions }) {
       actions.look(dx, dy);
     }
   });
-  for (const type of ["pointerup", "pointercancel"])
+  for (const type of /** @type {const} */ (["pointerup", "pointercancel"]))
     root.addEventListener(type, (e) => {
       e.stopPropagation();
       lift(e.pointerId);
@@ -305,7 +305,8 @@ export function createTouchControls({ hud, arenas, actions }) {
   addEventListener("blur", liftAll);
 
   mapBar.addEventListener("click", (e) => {
-    const { tap, travel } = e.target.closest("button")?.dataset ?? {};
+    const { tap, travel } =
+      /** @type {Element} */ (e.target).closest("button")?.dataset ?? {};
     if (tap) key("keydown", tap);
     if (travel) {
       key("keydown", "KeyM"); // close the map first

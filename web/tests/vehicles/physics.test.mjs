@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D, Vector3 } from "three";
-import { drive, SPECS } from "../../src/vehicles/physics.js";
+import { drive, SPECS } from "../../src/vehicles/physics.ts";
 
 const DT = 1 / 60;
 const car = (small = false, z = 0) => {

@@ -28,7 +28,6 @@ if (dsn) {
     ],
     tracesSampleRate: 1,
     tracePropagationTargets: [], // static files only, nothing to trace into
-    enableLogs: true,
     attachStacktrace: false, // title messages by their text
   });
   watchForKills();

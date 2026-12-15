@@ -27,6 +27,7 @@ function saveSettings(settings) {
   }
 }
 
+/** @type {[title: string, rows: [key: string, action: string][]][]} */
 const CONTROLS = [
   [
     "On foot",
@@ -74,6 +75,7 @@ const CONTROLS = [
 
 // Rows of the graphics section: option key, label, and either the choices as
 // [value, label] pairs or nothing for an on / off switch.
+/** @type {[key: string, label: string, choices?: [value: any, label: string][], note?: string][]} */
 const GRAPHICS = [
   [
     "detail",
@@ -215,13 +217,23 @@ export function createPauseMenu({
     </section>`;
   hud.append(root);
 
-  const buttons = [...root.querySelectorAll("nav button")],
+  /**
+   * @template {HTMLElement} E
+   * @param {string} selector
+   * @returns {E}
+   */
+  const find = (selector) => root.querySelector(selector);
+  /** @type {HTMLButtonElement[]} */
+  const buttons = Array.from(root.querySelectorAll("nav button")),
     restartLabel = root.querySelector('[data-id="restart"] span'),
-    slider = root.querySelector('[name="sensitivity"]'),
+    slider = /** @type {HTMLInputElement} */ (find('[name="sensitivity"]')),
     sliderOut = root.querySelector("output"),
-    invert = root.querySelector('[name="invertY"]'),
-    fps = root.querySelector('[name="showFps"]'),
-    reload = root.querySelector(".reload");
+    invert = /** @type {HTMLInputElement} */ (find('[name="invertY"]')),
+    fps = /** @type {HTMLInputElement} */ (find('[name="showFps"]')),
+    reload = /** @type {HTMLElement} */ (find(".reload"));
+  /** @returns {HTMLInputElement[]} the inputs of a graphics option */
+  const inputsFor = (key) =>
+    Array.from(root.querySelectorAll(`[name="${key}"]`));
   let open = false,
     panel = null,
     armed = 0; // restart confirmation deadline (ms)
@@ -236,7 +248,7 @@ export function createPauseMenu({
     invert.checked = settings.invertY;
     fps.checked = settings.showFps;
     for (const [key, , choices] of GRAPHICS)
-      for (const input of root.querySelectorAll(`[name="${key}"]`))
+      for (const input of inputsFor(key))
         input.checked = choices
           ? input.value === String(graphics.values[key])
           : graphics.values[key];
@@ -260,7 +272,7 @@ export function createPauseMenu({
     changed();
   });
   for (const [key, , choices] of GRAPHICS)
-    for (const input of root.querySelectorAll(`[name="${key}"]`))
+    for (const input of inputsFor(key))
       input.addEventListener("change", () => {
         graphics.set(
           key,
@@ -294,7 +306,7 @@ export function createPauseMenu({
   function closePanel() {
     const from = panel;
     setPanel(null);
-    root.querySelector(`[data-id="${from}"]`)?.focus();
+    find(`[data-id="${from}"]`)?.focus();
   }
   function pick(id) {
     if (id !== "restart") disarm();
@@ -331,7 +343,8 @@ export function createPauseMenu({
     syncInputs();
     root.querySelector(".where").textContent = where() || "Mumbai";
     root.querySelector(".earned b").textContent = earned();
-    root.querySelector('[data-id="restart"]').disabled = !canRestart();
+    /** @type {HTMLButtonElement} */ (find('[data-id="restart"]')).disabled =
+      !canRestart();
     root.classList.add("open");
     root.setAttribute("aria-hidden", "false");
     buttons[0].focus({ preventScroll: true });
@@ -341,7 +354,7 @@ export function createPauseMenu({
     open = false;
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
-    document.activeElement?.blur?.();
+    /** @type {HTMLElement} */ (document.activeElement)?.blur?.();
     if (resume) onResume();
   }
 
@@ -363,7 +376,7 @@ export function createPauseMenu({
       }
       if (e.repeat) return;
       const usable = buttons.filter((b) => !b.disabled);
-      const at = usable.indexOf(document.activeElement);
+      const at = usable.findIndex((b) => b === document.activeElement);
       if (["ArrowDown", "KeyS", "ArrowUp", "KeyW"].includes(e.code)) {
         e.preventDefault();
         const step = e.code === "ArrowDown" || e.code === "KeyS" ? 1 : -1;

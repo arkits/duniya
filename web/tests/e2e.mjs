@@ -1,7 +1,12 @@
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+// CHROMIUM_ARGS picks the GPU backend, e.g. "--use-angle=vulkan
+// --enable-features=Vulkan --ignore-gpu-blocklist" on a Linux desktop. Without
+// a GPU this is far too slow to drive anywhere: CI runs smoke.mjs instead.
+const gpu = process.env.CHROMIUM_ARGS?.split(/\s+/).filter(Boolean) ?? [];
 const browser = await chromium.launch({
   args: [
+    ...gpu,
     ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
     ...(process.platform === "win32" ? ["--use-angle=d3d11"] : []),
     "--enable-unsafe-swiftshader",
@@ -105,10 +110,13 @@ try {
     await p.waitForFunction(
       () => document.querySelector("#speed").textContent === "",
     );
-    await p.keyboard.press("e");
-    await p.waitForFunction(
-      () => document.querySelector("#speed").textContent !== "",
-    );
+    // E does nothing while still stepping down or knocked about by traffic.
+    for (let tries = 0; tries < 10; tries++) {
+      await p.keyboard.press("e");
+      await p.waitForTimeout(500);
+      if (await p.locator("#speed").textContent()) break;
+    }
+    assert.notEqual(await p.locator("#speed").textContent(), "");
     await travel("1", "Fort District");
     await p.waitForSelector("#enter:not(:empty)");
   }

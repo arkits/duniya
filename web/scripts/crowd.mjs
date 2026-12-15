@@ -66,7 +66,7 @@ for (const id of ["a46bc9", "acf520"]) {
   const img = desc.bufferViews[desc.images[desc.textures[0].source].bufferView],
     off = 28 + data.readUInt32LE(12) + img.byteOffset;
   fs.writeFileSync(
-    "public/crowd/" + id + ".jpg",
+    "scripts/source/textures/crowd/" + id + ".jpg",
     data.subarray(off, off + img.byteLength),
   );
   let body;

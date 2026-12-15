@@ -2,7 +2,7 @@
 // the player through the Fort street grid, and the busted / escaped rules.
 //
 // No three.js import. Vehicles face -z at yaw 0; the vans are driven by
-// vehicles/physics.js drive() with synthetic key sets, exactly like the
+// vehicles/physics.ts drive() with synthetic key sets, exactly like the
 // player's car, so they skid, scrape walls and take damage the same way.
 //
 //   const wanted = createWanted()
@@ -217,7 +217,7 @@ export function steerKeys(state, car, aim, final, dt) {
  * { root, v, live, knocked, rejoin, half } shared with the contact solver,
  * which may knock a van off course (knocked) and hand it back (rejoin).
  * A van with `parked` set has let its crew out (arrest.js) and stays put.
- *   drive(root, speed, dt, keys, roadClear) -> speed   (vehicles/physics.js)
+ *   drive(root, speed, dt, keys, roadClear) -> speed   (vehicles/physics.ts)
  *   settle(root)                                       ramps and decks
  *   aim(cop, target, dt) -> { x, z, final, speed }     the way to the player
  */
@@ -227,8 +227,8 @@ export function createPursuit(
   {
     drive,
     roadClear,
-    settle = () => {},
-    aim: aimFor = (c, target) => waypoint(c.root.position, target),
+    settle = (_car) => {},
+    aim: aimFor = (c, target, _dt) => waypoint(c.root.position, target),
   },
 ) {
   for (const c of cops)
@@ -275,7 +275,7 @@ export function pickSpawn(
   points,
   player,
   view,
-  free = () => true,
+  free = (_x, _z) => true,
   min = 55,
   max = 140,
 ) {

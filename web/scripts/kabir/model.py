@@ -239,7 +239,7 @@ def bake_sheet(paint=None):
         paint(sheet)
     else:
         bake_skin(sheet)
-        bake_clothes(sheet, WEB / "public", SKIN, trucker=True)
+        bake_clothes(sheet, WEB / "scripts/source", SKIN, trucker=True)
     sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
     from groom import bake_hair
 

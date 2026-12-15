@@ -204,7 +204,14 @@ export function cullGroup(root, radius, height = 1) {
  * Simplify `mesh` in shadow maps, in the mirror and beyond `distance` metres
  * from the camera (never, for posed batches that pass Infinity).
  */
-export function reduceDetail(mesh, { distance = 30, ratio, error } = {}) {
+export function reduceDetail(
+  mesh,
+  /** @type {{ distance?: number, ratio?: number, error?: number }} */ {
+    distance = 30,
+    ratio,
+    error,
+  } = {},
+) {
   reduceIndex(mesh.geometry, ratio, error);
   drawReduced(mesh, () => {
     if (!open || distance === Infinity) return open?.mirror !== undefined;
@@ -264,7 +271,9 @@ export function createCulling(camera, shadows, { occlusion = true } = {}) {
   };
   /** Call again whenever the shadow maps have been set up anew. */
   function readShadows() {
-    shadows?.maps.forEach(({ light, texel }, i) =>
+    /** @type {{ light: T.DirectionalLight, texel: number }[]} */ (
+      shadows?.maps ?? []
+    ).forEach(({ light, texel }, i) =>
       shadowViews.set(light.shadow.getFrustum(), {
         shadow: true,
         coarse: i > 0,

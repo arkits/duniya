@@ -223,7 +223,16 @@ export function distinguish(o, nearby) {
 
 // Use an independent stream for styling. Adding a new accessory must not
 // move the other people on the street or restart their behaviour sequences.
-export function styleResident(o, seed, { child, female, role, seated }) {
+export function styleResident(
+  o,
+  seed,
+  /** @type {{ child: boolean, female: boolean, role?: string, seated?: boolean }} */ {
+    child,
+    female,
+    role,
+    seated,
+  },
+) {
   let state = Math.floor(seed * 4294967296);
   const roll = () =>
     (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;

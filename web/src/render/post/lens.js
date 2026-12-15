@@ -5,7 +5,13 @@
 import * as T from "three";
 import { fullscreen } from "./pass.js";
 
-export function createLens(renderer, { quality = "high", lens } = {}) {
+export function createLens(
+  renderer,
+  /** @type {{ quality?: string, lens?: any }} */ {
+    quality = "high",
+    lens,
+  } = {},
+) {
   const u = {
     source: { value: null },
     pixel: { value: new T.Vector2() },

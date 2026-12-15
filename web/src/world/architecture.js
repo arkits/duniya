@@ -39,6 +39,7 @@ export async function architecture() {
 }
 
 // Kind (which interior photo), Marathi, English, board colour and lettering (index into letterings).
+/** @type {[trade: string, local: string, english: string, color: string, look: number][]} */
 const trades = [
   ["chai", "इराणी चहा", "IRANI TEA HOUSE", "#86372a", 0],
   ["chai", "सागर उपाहारगृह", "CAFE SAGAR", "#16463e", 4],
@@ -166,6 +167,7 @@ const fontSpec = (f, px) =>
 async function loadLettering() {
   if (typeof document === "undefined" || !document.fonts) return;
   const ready = new Promise((resolve) => {
+    /** @type {HTMLLinkElement} */
     let link = document.querySelector("link[data-shop-fonts]");
     if (!link) {
       link = document.createElement("link");
@@ -249,6 +251,7 @@ function weatherBoard(c, w, h, seed) {
   }
 }
 
+/** @param {(typeof trades)[number]} trade */
 function fascia([, marathi, english, color], look) {
   const W = 1536,
     H = 216;

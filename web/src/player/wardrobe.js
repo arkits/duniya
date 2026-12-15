@@ -1,10 +1,12 @@
 import * as T from "three";
 import { shadeFabric } from "./fabric.js";
 import { skin } from "./skin.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 function strands(shader) {
-  shader.fragmentShader = shader.fragmentShader
-    .replace(
+  shader.fragmentShader = patchShader(
+    shader.fragmentShader,
+    [
       "#include <lights_physical_pars_fragment>",
       `
       #include <lights_physical_pars_fragment>
@@ -30,8 +32,8 @@ function strands(shader) {
       #undef RE_Direct
       #define RE_Direct lightHair
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <map_fragment>",
       `
       // Limit grazing UVs to the opaque groom tile. Blend to its mean
@@ -50,21 +52,22 @@ function strands(shader) {
       vec3 mean = vec3(.009,.008,.007) + loose * vec3(.021,.018,.016);
       diffuseColor.rgb *= mix(mix(grain,fine,.31 - .19 * loose),mean,fade);
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <lights_physical_fragment>",
       `
       #include <lights_physical_fragment>
       material.specularColor *= .51;
     `,
-    );
+    ],
+  );
 }
 
 function clothes(shader) {
   shadeFabric(shader, "vMapUv * vec2(6.,4.5)", "1.");
   // The raised fibres catch a broad highlight along the folds facing the
   // light. Use the shadowed light colour so this fades under awnings.
-  shader.fragmentShader = shader.fragmentShader.replace(
+  shader.fragmentShader = patchShader(shader.fragmentShader, [
     "#include <lights_physical_pars_fragment>",
     `
     #include <lights_physical_pars_fragment>
@@ -79,13 +82,13 @@ function clothes(shader) {
     #undef RE_Direct
     #define RE_Direct lightTwill
     `,
-  );
+  ]);
 }
 
 function leather(shader) {
   // The slider, snaps and zip pull share the brass swatch. Polished
   // edges reflect more sharply than the creases in the hide.
-  shader.fragmentShader = shader.fragmentShader.replace(
+  shader.fragmentShader = patchShader(shader.fragmentShader, [
     "#include <lights_physical_fragment>",
     `
     vec2 px = vMapUv * vec2(2048.,1536.);
@@ -96,7 +99,7 @@ function leather(shader) {
     metalnessFactor = .68 * brass;
     #include <lights_physical_fragment>
     `,
-  );
+  ]);
 }
 
 // A soft contact shadow under the leather is less than a shadow texel
@@ -106,13 +109,13 @@ function jacket(shader) {
   clothes(shader);
   shader.vertexShader =
     "varying vec3 jacketRest;\n" +
-    shader.vertexShader.replace(
+    patchShader(shader.vertexShader, [
       "#include <begin_vertex>",
       "#include <begin_vertex>\njacketRest = position;",
-    );
+    ]);
   shader.fragmentShader =
     "varying vec3 jacketRest;\n" +
-    shader.fragmentShader.replace(
+    patchShader(shader.fragmentShader, [
       "#include <map_fragment>",
       `
       #include <map_fragment>
@@ -133,7 +136,7 @@ function jacket(shader) {
       }
       diffuseColor.rgb *= 1. - .46 * occlusion;
     `,
-    );
+    ]);
 }
 
 export function dressPlayer(body) {

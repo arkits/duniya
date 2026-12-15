@@ -34,6 +34,7 @@ import { armourWashGLSL } from "./tetrapod.js";
 import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 export const SEA_Y = -1.55;
 export const BOUNDS = Object.freeze({ x0: -80, x1: -13, z0: 12, z1: 239 });
@@ -428,7 +429,7 @@ vec3 pools(vec3 p, vec3 n){
 function worldVarying(shader) {
   shader.vertexShader =
     "varying vec3 vWorld;\n" +
-    shader.vertexShader.replace(
+    patchShader(shader.vertexShader, [
       "#include <worldpos_vertex>",
       `#include <worldpos_vertex>
       vec4 wp4=vec4(transformed,1.);
@@ -436,7 +437,7 @@ function worldVarying(shader) {
         wp4=instanceMatrix*wp4;
       #endif
       vWorld=(modelMatrix*wp4).xyz;`,
-    );
+    ]);
 }
 
 export async function createChowpatty(scene, dusk) {
@@ -500,11 +501,11 @@ export async function createChowpatty(scene, dusk) {
       worldVarying(shader);
       shader.fragmentShader = POOL_PARS + "\n" + shader.fragmentShader;
       if (ground) ground(shader);
-      shader.fragmentShader = shader.fragmentShader.replace(
+      shader.fragmentShader = patchShader(shader.fragmentShader, [
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
         reflectedLight.indirectDiffuse+=diffuseColor.rgb*${poolExposure}*pools(vWorld,inverseTransformDirection(normal,viewMatrix));`,
-      );
+      ]);
     };
     return mat;
   };
@@ -569,8 +570,18 @@ export async function createChowpatty(scene, dusk) {
       color,
     );
   };
-  const box = (x, y, z, w, h, d, color, mat = M.paint, rot = 0, geo = BOX) =>
-    put(geo, mat, new V(x, y, z), rot, new V(w, h, d), color);
+  const box = (
+    x,
+    y,
+    z,
+    w,
+    h,
+    d,
+    color,
+    mat = M.paint,
+    rot = 0,
+    geo = /** @type {T.BufferGeometry} */ (BOX),
+  ) => put(geo, mat, new V(x, y, z), rot, new V(w, h, d), color);
 
   // Bulbs + soft glow sprites (one draw call each).
   const bulbs = []; // [x, y, z, r, color, size, group?]
@@ -615,7 +626,8 @@ export async function createChowpatty(scene, dusk) {
     p.frustumCulled = false;
     p.onBeforeRender = (r, _s, cam) => {
       glowMat.uniforms.scale.value =
-        bufferSize(r, tmp2).y / (2 * Math.tan(((cam.fov || 50) * pi) / 360));
+        bufferSize(r, tmp2).y /
+        (2 * Math.tan(((/** @type {any} */ (cam).fov || 50) * pi) / 360));
     };
     p.renderOrder = 5;
     return p;
@@ -675,12 +687,13 @@ export async function createChowpatty(scene, dusk) {
       }),
       (shader) => {
         Object.assign(shader.uniforms, tracks.reflections, { afterglow });
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
+        shader.fragmentShader = patchShader(
+          shader.fragmentShader,
+          [
             "#include <shadowmap_pars_fragment>",
             "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>",
-          )
-          .replace(
+          ],
+          [
             "#include <map_fragment>",
             `#include <map_fragment>
             {
@@ -721,20 +734,20 @@ export async function createChowpatty(scene, dusk) {
               diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.5,.47),wet);
               diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.9),sheen*.5);
             }`,
-          )
-          .replace(
+          ],
+          [
             "#include <roughnessmap_fragment>",
             "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.12,wet*wet);roughnessFactor=min(roughnessFactor,mix(1.,.55,dampR));",
-          )
-          .replace(
+          ],
+          [
             "#include <normal_fragment_maps>",
             `#include <normal_fragment_maps>
             {
               normal=normalize(mix(normal,nonPerturbedNormal,.88*wet)+
                 (viewMatrix*vec4(-foot.y*.052+wind*.08*(1.-dampR),0.,-foot.z*.052,0.)).xyz);
             }`,
-          )
-          .replace(
+          ],
+          [
             "#include <opaque_fragment>",
             `if(dampR>.01 && night>.01){
               vec3 eye=normalize(cameraPosition-vWorld);
@@ -749,8 +762,8 @@ export async function createChowpatty(scene, dusk) {
               outgoingLight*=mix(1.,silhouettes(vWorld,reflected,ripple-.5),film);
             }
             #include <opaque_fragment>`,
-          )
-          .replace(
+          ],
+          [
             "void main() {",
             `${TWILIGHT}
             ${CITY_REFLECTIONS}
@@ -790,7 +803,8 @@ export async function createChowpatty(scene, dusk) {
             }
             void main() {
             float wet=0.,dampR=0.,wind=0.,grit=0.;vec3 foot=vec3(0.);`,
-          );
+          ],
+        );
       },
       // The nearest lamp throws a shadow across the sand. Other bulbs
       // still contribute a little warm light inside that silhouette.
@@ -826,8 +840,9 @@ export async function createChowpatty(scene, dusk) {
     const pave = glowy(
       std({ map: paveMap, normalMap: paveN, roughness: 0.74, color: 0xb8b2a8 }),
       (shader) => {
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
+        shader.fragmentShader = patchShader(
+          shader.fragmentShader,
+          [
             "#include <map_fragment>",
             `#include <map_fragment>
           {
@@ -856,21 +871,21 @@ export async function createChowpatty(scene, dusk) {
             float drift=(1.-smoothstep(.2,1.6,vWorld.x-(${KERB_X.toFixed(2)})))*texture2D(map,p*.3).g;
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.5,.36),clamp(drift*.84,0.,.58)*(1.-puddle));
           }`,
-          )
-          .replace(
+          ],
+          [
             "#include <roughnessmap_fragment>",
             "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor-.34*damp,.105,puddle);",
-          )
-          .replace(
+          ],
+          [
             "#include <normal_fragment_maps>",
             "#include <normal_fragment_maps>\nnormal=normalize(mix(normal,normalize(vNormal),.55*damp+.42*puddle));",
-          )
-          .replace(
+          ],
+          [
             "#include <aomap_fragment>",
             // a puddle at dusk mirrors the dark street, not the bright zenith
             "#include <aomap_fragment>\nreflectedLight.indirectSpecular*=mix(1.,.22,puddle*night);reflectedLight.indirectDiffuse*=1.-.35*puddle;",
-          )
-          .replace(
+          ],
+          [
             "#include <opaque_fragment>",
             `
             vec3 eyeDir=normalize(cameraPosition-vWorld);
@@ -896,8 +911,9 @@ export async function createChowpatty(scene, dusk) {
             }
             outgoingLight+=night*(.15*damp+.65*puddle)*ripple*(.18+1.42*breakup);
             #include <opaque_fragment>`,
-          )
-          .replace("void main() {", "void main() {\nfloat puddle=0.,damp=0.;");
+          ],
+          ["void main() {", "void main() {\nfloat puddle=0.,damp=0.;"],
+        );
       },
     );
     const mesh = new T.Mesh(g, pave);
@@ -1075,8 +1091,9 @@ export async function createChowpatty(scene, dusk) {
           float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.46+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
           return mix(sea,${SEA_Y.toFixed(2)}+washHeight(z,t),smoothstep(-2.5,.5,o));
         }\n` + shader.vertexShader;
-      shader.vertexShader = shader.vertexShader
-        .replace(
+      shader.vertexShader = patchShader(
+        shader.vertexShader,
+        [
           "#include <beginnormal_vertex>",
           `float zz=position.z;
           float yC=surfY(off,zz,time);
@@ -1085,12 +1102,13 @@ export async function createChowpatty(scene, dusk) {
           #ifdef USE_TANGENT
           vec3 objectTangent=vec3(1.,0.,0.);
           #endif`,
-        )
-        .replace(
+        ],
+        [
           "#include <begin_vertex>",
           `vec3 transformed=vec3(position.x,yC,position.z);
           vOff=off;vDepth=yC-ground;vCrest=swell(off,zz,time);vW=transformed;`,
-        );
+        ],
+      );
       shader.fragmentShader =
         `${TWILIGHT}
         ${CITY_REFLECTIONS}
@@ -1102,8 +1120,9 @@ export async function createChowpatty(scene, dusk) {
           return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
         float lace(vec2 p){return n2(p)*.55+n2(p*2.3+7.)*.3+n2(p*5.1)*.15;}
         ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}\n` + shader.fragmentShader;
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
+      shader.fragmentShader = patchShader(
+        shader.fragmentShader,
+        [
           "#include <color_fragment>",
           `#include <color_fragment>
           float depth=vDepth+.063*(lace(vW.xz*1.38+time*.29)-.5); float cover=smoothstep(-.008,.024,depth);
@@ -1138,12 +1157,12 @@ export async function createChowpatty(scene, dusk) {
           float veil=mix(.47,1.,1.-smoothstep(.1,1.6,vOff));
           diffuseColor.a=cover*mix(veil*smoothstep(-22.,-15.,vOff),1.,foam);
           `,
-        )
-        .replace(
+        ],
+        [
           "#include <roughnessmap_fragment>",
           "#include <roughnessmap_fragment>\nroughnessFactor=mix(.06,.8,foam);",
-        )
-        .replace(
+        ],
+        [
           "#include <opaque_fragment>",
           `// Roll the dusk reflection over the face of each wave. Keep
           // the blue underside visible where the crest folds towards us.
@@ -1165,7 +1184,8 @@ export async function createChowpatty(scene, dusk) {
           vec3 froth=mix(vec3(.128,.126,.147),vec3(.28,.249,.226),.36*l+.4*vCrest+.24*fine);
           outgoingLight=mix(outgoingLight,mix(water,froth,foam),night*.95);
           #include <opaque_fragment>`,
-        );
+        ],
+      );
     };
     const mesh = new T.Mesh(g, surfMat);
     mesh.renderOrder = 2;

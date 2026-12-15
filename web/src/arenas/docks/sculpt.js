@@ -2,6 +2,8 @@
 // is 950, and horizontal offsets are measured from its centreline.
 import * as T from "three";
 import { patch, mesh } from "../temple/sculpt.js";
+import { patchShader } from "../../render/patch-shader.ts";
+/** @returns {Vec3} */
 export const point = (x, y, z = 0) => [x, 950 - y, z];
 
 export function joint(parent, name, x, y, z) {
@@ -50,7 +52,7 @@ export function flowing(mat, clock, hair = false) {
     shader.uniforms.motion = clock;
     shader.vertexShader =
       "uniform vec2 motion;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
@@ -62,7 +64,7 @@ export function flowing(mat, clock, hair = false) {
       transformed.z+=f*(12.*sin(t*2.4+a)-motion.y*22.);
       transformed.y+=f*(9.*cos(t*3.2+a)+motion.y*20.);
     `,
-      );
+      ]);
   };
   mat.customProgramCacheKey = () => (hair ? "simhika-hair" : "simhika-silk");
   return mat;

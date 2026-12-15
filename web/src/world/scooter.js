@@ -27,14 +27,14 @@ export function scooterMap() {
   g.fillStyle = "white";
   g.fillRect(0, 0, 512, 512);
   const rib = g.createLinearGradient(0, 0, 48, 0);
-  for (const [at, shade] of [
+  for (const [at, shade] of /** @type {const} */ ([
     [0, "#555"],
     [0.1, "#999"],
     [0.26, "#ddd"],
     [0.65, "#ccc"],
     [0.92, "#999"],
     [1, "#555"],
-  ])
+  ]))
     rib.addColorStop(at, shade);
   for (let i = 0; i < 11; i++) {
     g.fillStyle = rib;
@@ -370,7 +370,11 @@ export function parkedScooter(moving = false) {
   form(paint, true, shield, 0.84, 20);
   for (const s of sides) {
     for (let i = 1; i < shield.length; i++) {
-      const edge = ([y, back, front, w]) => [(back + front) * 0.5, y, w * s];
+      const edge = (/** @type {number[]} */ [y, back, front, w]) => [
+        (back + front) * 0.5,
+        y,
+        w * s,
+      ];
       rod(chrome, edge(shield[i - 1]), edge(shield[i]), 7, 6);
     }
     oval(chrome, 433, 741, 162 * s, 24, 56, 33);

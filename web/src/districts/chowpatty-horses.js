@@ -11,6 +11,7 @@ const liveries = [
   [0xf2e5ca, 0x864024, 0xc26a39, 0x008379, 0xff3955],
 ];
 
+/** @param {number[]} colors */
 function carveHorse([coat, hair, strand, cloth, jewel]) {
   const parts = [];
   function paint(g, color) {

@@ -2,6 +2,7 @@
 // armature's bind space (+Y up, +Z facing the player), in metres.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 export function mesh(parent, material, geometry, x = 0, y = 0, z = 0) {
   const m = new T.Mesh(geometry, material);
@@ -32,7 +33,7 @@ export function patch(cols, rows, point, projection) {
     const u = uv.getX(i),
       v = 1 - uv.getY(i);
     const p = point(u, v);
-    position.setXYZ(i, ...p);
+    position.setXYZ(i, p[0], p[1], p[2]);
     if (projection) {
       const [x, y] = projection(u, v, p);
       uv.setXY(i, x / 1254, 1 - y / 1254);
@@ -79,7 +80,7 @@ export function expressiveFace(
       uniform vec3 eyeLight;
       uniform float eyePower;
       ` +
-      shader.fragmentShader.replace(
+      patchShader(shader.fragmentShader, [
         "#include <emissivemap_fragment>",
         `
       #include <emissivemap_fragment>
@@ -100,7 +101,7 @@ export function expressiveFace(
       float jewel=1.-smoothstep(.1,.28+edge,abs(diamond-.8));
       totalEmissiveRadiance+=eyePower*(eyeLight*(shine*2.1+.25*aura+.68*jewel)
         +vec3(1.,.86,.66)*(shine*shine*1.54+.24*jewel*jewel));`,
-      );
+      ]);
   };
   const portrait = mesh(parent, material, geometry);
   portrait.name = "Expression";
@@ -209,13 +210,13 @@ export function hairSheen(material, tint) {
     shader.uniforms.hairTint = { value: new T.Color(tint) };
     shader.vertexShader =
       "varying vec2 vLock;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\n vLock=uv;",
-      );
+      ]);
     shader.fragmentShader =
       "varying vec2 vLock; uniform vec3 hairTint;\n" +
-      shader.fragmentShader.replace(
+      patchShader(shader.fragmentShader, [
         "#include <emissivemap_fragment>",
         `
       #include <emissivemap_fragment>
@@ -227,7 +228,7 @@ export function hairSheen(material, tint) {
       totalEmissiveRadiance+=hairTint*shine;
       roughnessFactor=clamp(roughnessFactor+.19*(.5-fibres),.24,.54);
       `,
-      );
+      ]);
   };
 }
 

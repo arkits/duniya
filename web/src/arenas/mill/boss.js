@@ -5,6 +5,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { sculptAsura, THIGH_SPLAY } from "./sculpt.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 // 3D cellular cracks evaluated on the bind-pose position so they stay glued
 // to the skin while it animates.
@@ -51,21 +52,21 @@ function lavaMaterial(base, { scale, width, glow, uniforms, skin = false }) {
   });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvBind = position;",
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec3 vBind;"],
+      ["#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;"],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <common>",
         `#include <common>
 varying vec3 vBind;
 uniform float heat, pulse;
 ${CRACKS}`,
-      )
-      .replace(
+      ],
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
 vec3 bp = vBind * ${scale.toFixed(3)};
@@ -90,23 +91,24 @@ float grain = vnoise(vBind*12.0)*0.65 + vnoise(vBind*43.0)*0.35;
 float crust = smoothstep(.015,.093,edge) * smoothstep(.003,.045,fine);
 diffuseColor.rgb *= (.45 + 1.04*grain) * mix(.38,1.,crust);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05,0.02,0.01), crack*0.8);`,
-      )
-      .replace(
+      ],
+      [
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
 normal=relief(normal,-vViewPosition,.012*grain+.004*crust);`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.86, crack) - grain*.22;`,
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float flick = 0.75 + 0.25*sin(pulse*2.0 + vBind.y*3.0 + warp*6.0);
 totalEmissiveRadiance = vec3(1.0,0.105,0.011) * crack * crack * ${glow.toFixed(2)} * heat * flick;`,
-      );
+      ],
+    );
   };
   m.customProgramCacheKey = () => "mill-lava-" + scale + width + glow + skin;
   return m;
@@ -122,18 +124,18 @@ function wornMaterial(metal) {
     roughness: metal ? 0.3 : 0.36,
   });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvBind = position;",
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec3 vBind;"],
+      ["#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;"],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <common>",
         `#include <common>\nvarying vec3 vBind;\n${CRACKS}`,
-      )
-      .replace(
+      ],
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
 float pat = vnoise(vBind*8.0)*0.52 + vnoise(vBind*39.0)*0.48;
@@ -146,17 +148,18 @@ ${
     : `float socket=length((abs(vBind)-vec3(.367,6.45,1.4))*vec3(1.,1.25,1.));
 totalEmissiveRadiance+=vec3(.46,.044,.006)*(1.-smoothstep(.04,.226,socket));`
 }`,
-      )
-      .replace(
+      ],
+      [
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
 normal=relief(normal,-vViewPosition,(pat-.47*etch)*${metal ? ".0032" : ".0059"});`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
 roughnessFactor += pat*0.18 + etch*0.22;`,
-      );
+      ],
+    );
   };
   m.customProgramCacheKey = () => (metal ? "mill-bronze" : "mill-hide");
   return m;

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { patchShader } from "../render/patch-shader.ts";
 
 // A small tile shared by the two player atlases, commuter jackets and
 // instanced clothing. The long ridges follow the tension across folded
@@ -62,8 +63,9 @@ export function shadeFabric(shader, uv, mask) {
   shader.uniforms.fabricRelief = { value: (twill ??= makeTwill()) };
   shader.fragmentShader =
     "uniform sampler2D fabricRelief;\n" +
-    shader.fragmentShader
-      .replace(
+    patchShader(
+      shader.fragmentShader,
+      [
         "#include <normal_fragment_maps>",
         `
         #include <normal_fragment_maps>
@@ -81,8 +83,8 @@ export function shadeFabric(shader, uv, mask) {
         diffuseColor.rgb *= 1. + fibres * weaveSample.b;
         roughnessFactor = clamp(roughnessFactor + fibres * weaveSample.a * .38, .24, 1.);
       `,
-      )
-      .replace(
+      ],
+      [
         "#include <opaque_fragment>",
         `
         float nap = 1. - saturate(dot(normal, geometryViewDir));
@@ -90,5 +92,6 @@ export function shadeFabric(shader, uv, mask) {
           (reflectedLight.indirectDiffuse + reflectedLight.directDiffuse);
         #include <opaque_fragment>
       `,
-      );
+      ],
+    );
 }

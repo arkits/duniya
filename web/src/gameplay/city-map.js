@@ -342,7 +342,10 @@ export function createCityMap({
     c.fillRect(0, 0, w, h);
 
     const metres = scaleBar(view.zoom);
-    scaleBox.style.setProperty("--len", (metres * view.zoom).toFixed(1) + "px");
+    /** @type {HTMLElement} */ (scaleBox).style.setProperty(
+      "--len",
+      (metres * view.zoom).toFixed(1) + "px",
+    );
     const label = metres >= 1000 ? metres / 1000 + " km" : metres + " m";
     if (scaleText.textContent !== label) scaleText.textContent = label;
   }

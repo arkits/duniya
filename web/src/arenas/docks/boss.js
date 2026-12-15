@@ -5,6 +5,7 @@ import { arms } from "./arms.js";
 import { head } from "./head.js";
 import { bodice, skirt } from "./costume.js";
 import { RULES } from "./fight.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 const { sin, cos, PI } = Math;
 const ease = T.MathUtils.smootherstep;
@@ -17,10 +18,10 @@ function shadowSkin(clock) {
     shader.uniforms.motion = clock;
     shader.vertexShader =
       "varying vec3 bindPoint;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nbindPoint=position;",
-      );
+      ]);
     shader.fragmentShader =
       `uniform vec2 motion; varying vec3 bindPoint;
       float speck(vec2 p){return fract(sin(dot(p,vec2(53.7,91.9)))*4367.45);}
@@ -28,7 +29,7 @@ function shadowSkin(clock) {
         vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
         return mix(mix(speck(i),speck(i+vec2(1,0)),f.x),mix(speck(i+vec2(0,1)),speck(i+1.),f.x),f.y);
       }\n` +
-      shader.fragmentShader.replace(
+      patchShader(shader.fragmentShader, [
         "#include <emissivemap_fragment>",
         `
       #include <emissivemap_fragment>
@@ -39,7 +40,7 @@ function shadowSkin(clock) {
       totalEmissiveRadiance+=vec3(.27,.095,.52)*line*motion.y*motion.y;
       totalEmissiveRadiance+=vec3(.14,.09,.25)*pow(1.-abs(dot(normal,normalize(vViewPosition))),4.);
     `,
-      );
+      ]);
   };
   return skin;
 }

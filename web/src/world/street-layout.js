@@ -94,7 +94,7 @@ export function layoutFrontage(frontage) {
     // Second-business boards above the shop fascia where no balcony hides them.
     if (!f.imported && (f.style === 0 || f.style === 2 || r1 < 0.35)) {
       for (const u of [-3, 3]) {
-        const r = hash(f.i * 3 + (u > 0), f.j + f.k * 2, f.l);
+        const r = hash(f.i * 3 + (u > 0 ? 1 : 0), f.j + f.k * 2, f.l);
         if (r > 0.8) continue;
         const wide = 4.8 + Math.floor(r * 4) * 0.3;
         const [x, z] = toWorld(f, u, 6.1);
@@ -105,7 +105,9 @@ export function layoutFrontage(frontage) {
           yaw: f.yaw,
           w: wide,
           h: wide / 5.2,
-          id: Math.floor(hash(f.l * 5 + (u > 0), f.k, f.j * 2 + f.i) * 16),
+          id: Math.floor(
+            hash(f.l * 5 + (u > 0 ? 1 : 0), f.k, f.j * 2 + f.i) * 16,
+          ),
         });
       }
     }

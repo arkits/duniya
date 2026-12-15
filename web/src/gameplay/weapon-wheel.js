@@ -117,8 +117,8 @@ export function createWeaponWheel({ hud, sidearms }) {
     </div>`;
   hud.append(root);
   const dial = root.querySelector(".dial"),
-    pointer = root.querySelector(".pointer"),
-    core = root.querySelector(".core-text"),
+    pointer = /** @type {HTMLElement} */ (root.querySelector(".pointer")),
+    core = /** @type {HTMLElement} */ (root.querySelector(".core-text")),
     coreType = core.querySelector("small"),
     coreName = core.querySelector("strong"),
     coreAmmo = core.querySelector("span"),

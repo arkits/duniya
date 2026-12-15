@@ -17,6 +17,7 @@ import {
   rng,
 } from "./layout.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 /** World-scaled box projection UVs (one tile per `scale` metres). */
 function boxUV(geo, scale) {
@@ -132,14 +133,15 @@ function patina(material, stone) {
     s.uniforms.grit = { value: stone };
     s.vertexShader =
       "varying vec3 hallPoint;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nhallPoint=position;",
-      );
+      ]);
     s.fragmentShader =
       "varying vec3 hallPoint; uniform sampler2D grit;\n" +
-      s.fragmentShader
-        .replace(
+      patchShader(
+        s.fragmentShader,
+        [
           "#include <map_fragment>",
           `#include <map_fragment>
         vec2 stoneUV=vec2(hallPoint.x+hallPoint.z*.83,hallPoint.y+hallPoint.z*.24);
@@ -152,14 +154,14 @@ function patina(material, stone) {
         diffuseColor.rgb+=vec3(.055,.046,.032)*(1.-smoothstep(.0,.065,abs(height-.23)));
         diffuseColor.rgb*=mix(1.,.56,wet);
       `,
-        )
-        .replace(
+        ],
+        [
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
         roughnessFactor=mix(roughnessFactor,.28+min(streak,.29),wet);
       `,
-        )
-        .replace(
+        ],
+        [
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
         // Warm light baked around the low offering shelves and their lintels.
@@ -168,7 +170,8 @@ function patina(material, stone) {
         float shelf=1.-smoothstep(.6,1.6,min(abs(hallPoint.z-7.5),max(-16.5-hallPoint.z,hallPoint.z+4.5)));
         totalEmissiveRadiance+=vec3(2.4,.87,.32)*shelf*falloff*falloff*diffuseColor.rgb;
       `,
-        );
+        ],
+      );
   };
 }
 

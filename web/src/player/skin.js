@@ -1,8 +1,10 @@
+import { patchShader } from "../render/patch-shader.ts";
 // The skin and corneas share one material, including the eyelid morphs.
 // The 144 px iris tile has the same UVs on both heads (kabir/anatomy.py).
 export function skin(shader) {
-  shader.fragmentShader = shader.fragmentShader
-    .replace(
+  shader.fragmentShader = patchShader(
+    shader.fragmentShader,
+    [
       "#include <lights_physical_pars_fragment>",
       `
       #include <lights_physical_pars_fragment>
@@ -32,8 +34,8 @@ export function skin(shader) {
       #undef RE_Direct
       #define RE_Direct lightSkin
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <map_fragment>",
       `
       #include <map_fragment>
@@ -66,23 +68,23 @@ export function skin(shader) {
       // catches the sky as the character turns.
       diffuseColor.rgb *= 1. - cornea * .37 * (1. - smoothstep(-7.,6.,eye.y));
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <roughnessmap_fragment>",
       `
       #include <roughnessmap_fragment>
       float moisture = .08*bridge+.05*forehead+.10*lips+.19*eyelid;
       roughnessFactor = mix(.78 - tissue*(.20+moisture+grain), .205, cornea);
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <lights_physical_fragment>",
       `
       #include <lights_physical_fragment>
       material.specularColor *= mix(.53 + .15*eyelid, .51, cornea);
     `,
-    )
-    .replace(
+    ],
+    [
       "#include <lights_fragment_end>",
       `
       #include <lights_fragment_end>
@@ -111,5 +113,6 @@ export function skin(shader) {
           saturate(dot(normal,key)*2.) * .68;
       #endif
     `,
-    );
+    ],
+  );
 }

@@ -69,7 +69,9 @@ export function createHud() {
     <div class="cue"><kbd></kbd><span></span></div><div class="notice"></div>`;
   const el = (s) => g.querySelector(s),
     seals = g.querySelectorAll(".seals b");
-  const [life, stamina] = g.querySelectorAll(".vitals i");
+  const [life, stamina] = /** @type {NodeListOf<HTMLElement>} */ (
+    g.querySelectorAll(".vitals i")
+  );
   const [strike, rage, shield] = g.querySelectorAll(".states b");
   const bar = el(".blood i"),
     cue = el(".cue span"),

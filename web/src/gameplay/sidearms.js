@@ -27,7 +27,7 @@ export function createSidearms({
   targets,
   onChange,
   poseKukri,
-  pop = () => false,
+  pop = (_balloon) => false,
 }) {
   const surface = (x, z) => ground(x, z, 0);
   const matter = createShotMatter(scene, { ground: surface });

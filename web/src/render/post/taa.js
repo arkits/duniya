@@ -139,7 +139,13 @@ void main(){
   gl_FragColor=vec4((cur*wc+h*wh)/(wc+wh),z);
 }`;
 
-export function createTAA(renderer, { quality = "high", now } = {}) {
+export function createTAA(
+  renderer,
+  /** @type {{ quality?: string, now?: () => number }} */ {
+    quality = "high",
+    now,
+  } = {},
+) {
   const history = [target(), target()];
   const u = {
     current: { value: null },

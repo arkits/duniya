@@ -60,7 +60,7 @@ function texture(c, { srgb = true, repeat = [1, 1], aniso = 8 } = {}) {
   const t = new T.CanvasTexture(c);
   if (srgb) t.colorSpace = T.SRGBColorSpace;
   t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.repeat.set(...repeat);
+  t.repeat.set(repeat[0], repeat[1]);
   t.anisotropy = aniso;
   return t;
 }

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { fitCoachwork } from "./coachwork.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 // One shared street-level reflection probe. Render before adding dynamic actors.
 export function finishVehicles(renderer, scene, models) {
@@ -117,10 +118,10 @@ function lacquer(source, reflection) {
 function weather(shader) {
   shader.vertexShader =
     "varying vec3 panelPos;\n" +
-    shader.vertexShader.replace(
+    patchShader(shader.vertexShader, [
       "#include <begin_vertex>",
       "#include <begin_vertex>\npanelPos=position;",
-    );
+    ]);
   shader.fragmentShader =
     `varying vec3 panelPos;
  float speckle(vec3 p){
@@ -128,8 +129,9 @@ function weather(shader) {
    p+=dot(p,p.yzx+19.19);
    return fract((p.x+p.y)*p.z);
  }\n` +
-    shader.fragmentShader
-      .replace(
+    patchShader(
+      shader.fragmentShader,
+      [
         "#include <map_fragment>",
         `
  #include <map_fragment>
@@ -144,14 +146,15 @@ function weather(shader) {
  diffuseColor.rgb+=vec3(.012,.014,.016)*black;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.159,.123,.083),dirt*.58);
  `,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `
  #include <roughnessmap_fragment>
  roughnessFactor=clamp(roughnessFactor+.56*dirt,.1,.94);
  `,
-      );
+      ],
+    );
 }
 const forward = new T.Vector3(),
   delta = new T.Vector3(),

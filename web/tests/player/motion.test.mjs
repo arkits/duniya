@@ -16,7 +16,7 @@ import { fallRig } from "../../src/physics/ragdoll.js";
 import { bicycleModel } from "../../src/world/bicycle.js";
 import { scooterModel } from "../../src/world/scooter.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
-import { specFor, SPECS } from "../../src/vehicles/physics.js";
+import { specFor, SPECS } from "../../src/vehicles/physics.ts";
 import { mountRider } from "../../src/player/rider.js";
 import { KUKRI } from "../../src/gameplay/melee.js";
 import { createArmRig } from "../../src/player/arm-rig.js";

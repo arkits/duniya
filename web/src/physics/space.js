@@ -20,7 +20,10 @@ const RATE = 120; // steps per second
 const DRIFT = 600; // m from the origin before it moves
 const DROWNED = -15; // m below the ground: nothing to hold it up
 
-export function createSpace({ ground = () => 0, clear = null } = {}) {
+export function createSpace(
+  /** @type {{ ground?: (x: number, z: number) => number, clear?: any }} */
+  { ground = () => 0, clear = null } = {},
+) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const origin = { x: 0, z: 0 };
   const terrain = createTerrain(world, { ground, clear, origin });
@@ -76,7 +79,11 @@ export function createSpace({ ground = () => 0, clear = null } = {}) {
       for (const { body } of loose) if (!body.isSleeping()) return true;
       return false;
     },
-    step(dt, { before, after } = {}) {
+    step(
+      dt,
+      /** @type {{ before?: (h: number) => void, after?: (h: number) => void }} */
+      { before, after } = {},
+    ) {
       for (const thing of loose) {
         if (thing.body.isSleeping()) continue;
         space.at(thing.body, p);

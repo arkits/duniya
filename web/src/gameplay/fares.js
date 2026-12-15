@@ -100,7 +100,7 @@ export const STOPS = (() => {
       [-1, 1].forEach((side) =>
         out.push({
           x: r + side * 5,
-          z: zc + ((ri + bi + (side > 0)) % 2 ? 14 : -14),
+          z: zc + ((ri + bi + (side > 0 ? 1 : 0)) % 2 ? 14 : -14),
           axis: "z",
         }),
       ),
@@ -194,7 +194,13 @@ const rupees = (n) => "₹" + Math.round(n);
 
 export function chooseStop(
   from,
-  { min, max, vehicles = [], except, avoid } = {},
+  /** @type {{ min?: number, max?: number, vehicles?: any[], except?: any, avoid?: any }} */ {
+    min,
+    max,
+    vehicles = [],
+    except,
+    avoid,
+  } = {},
 ) {
   const options = STOPS.filter(
     (s) => s !== avoid && stopFree(s, vehicles, except),
@@ -227,6 +233,7 @@ const FARTHEST = 900; // m to the furthest pickup worth offering
 export function chooseCityStop(
   city,
   from,
+  /** @type {{ min: number, max: number, limit?: number, vehicles?: any[], except?: any, avoid?: any }} */
   { min, max, limit = max, vehicles = [], except, avoid },
 ) {
   const reach = city.from(from),

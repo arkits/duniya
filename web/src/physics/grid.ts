@@ -7,12 +7,12 @@
 // Rebuilt every frame from the actors near the player; queries visit each
 // item at most once.
 
-export function createGrid(cell = 4) {
-  const cells = new Map();
-  const pool = [];
+export function createGrid<T>(cell = 4) {
+  const cells = new Map<number, T[]>();
+  const pool: T[][] = [];
   let used = 0;
   // Exact for |i|, |j| < 32768 cells (±131 km at 4 m), so no two cells share a list.
-  const key = (i, j) => (i + 32768) * 65536 + (j + 32768);
+  const key = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
   return {
     clear() {
       for (const list of cells.values()) {
@@ -22,7 +22,7 @@ export function createGrid(cell = 4) {
       cells.clear();
       used = 0;
     },
-    insert(item, x, z) {
+    insert(item: T, x: number, z: number) {
       const k = key(Math.floor(x / cell), Math.floor(z / cell));
       let list = cells.get(k);
       if (!list) cells.set(k, (list = pool.pop() ?? []));
@@ -32,7 +32,13 @@ export function createGrid(cell = 4) {
     get size() {
       return used;
     },
-    query(minX, minZ, maxX, maxZ, fn) {
+    query(
+      minX: number,
+      minZ: number,
+      maxX: number,
+      maxZ: number,
+      fn: (item: T) => unknown,
+    ) {
       const i0 = Math.floor(minX / cell),
         i1 = Math.floor(maxX / cell),
         j0 = Math.floor(minZ / cell),

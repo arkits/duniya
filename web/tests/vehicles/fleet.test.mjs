@@ -5,10 +5,10 @@ import { Box3, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.js";
 import { regionalFleet } from "../../src/vehicles/fleet.js";
-import { drive, specFor, SPECS } from "../../src/vehicles/physics.js";
+import { drive, specFor, SPECS } from "../../src/vehicles/physics.ts";
 import { makeRoadClear } from "../../src/vehicles/collisions.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
-import { massOf } from "../../src/physics/rigid.js";
+import { massOf } from "../../src/physics/rigid.ts";
 import { doorSpot } from "../../src/gameplay/carjack.js";
 import { panelsOf } from "../../src/vehicles/panels.js";
 

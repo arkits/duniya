@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { finish } from "./coachwork.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 const V = T.Vector3;
 const chrome = 0xdcd6c9,
@@ -59,7 +60,7 @@ export function batch(parent, mat) {
         .applyQuaternion(
           new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), v.normalize()),
         )
-        .translate(...p),
+        .translate(p.x, p.y, p.z),
       col,
     );
   }
@@ -88,10 +89,10 @@ export function grain(material) {
     previous.call(material, shader, renderer);
     shader.vertexShader =
       "varying vec3 restPoint;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nrestPoint = position;",
-      );
+      ]);
     shader.fragmentShader =
       `varying vec3 restPoint;
       float fleck(vec3 p) {
@@ -100,8 +101,9 @@ export function grain(material) {
         return fract((p.x+p.y)*p.z)-.5;
       }
     ` +
-      shader.fragmentShader
-        .replace(
+      patchShader(
+        shader.fragmentShader,
+        [
           "#include <color_fragment>",
           `
       #include <color_fragment>
@@ -110,14 +112,15 @@ export function grain(material) {
       float mottling=fleck(restPoint*246.)*(1.-smoothstep(.003,.009,footprint));
       diffuseColor.rgb*=1.+.19*tooth+.082*mottling;
     `,
-        )
-        .replace(
+        ],
+        [
           "#include <lights_physical_fragment>",
           `
       roughnessFactor=clamp(roughnessFactor+.19*tooth+.08*mottling,.14,1.);
       #include <lights_physical_fragment>
     `,
-        );
+        ],
+      );
   };
 }
 

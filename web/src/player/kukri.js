@@ -224,11 +224,11 @@ export function kukriModel(atlas) {
     gold,
     4.6,
   );
-  for (const [parts, name, metalness, roughness] of [
+  for (const [parts, name, metalness, roughness] of /** @type {const} */ ([
     [steel, "Satin steel", 0.68, 0.29],
     [brass, "Antique brass", 0.63, 0.36],
     [wood, "Rosewood", 0.02, 0.5],
-  ]) {
+  ])) {
     const mesh = new T.Mesh(
       mergeGeometries(parts),
       new T.MeshStandardMaterial({

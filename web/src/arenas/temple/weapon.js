@@ -63,10 +63,10 @@ export function createAxe(maps) {
   edge.side = steel.side = T.DoubleSide;
   for (const s of [-1, 1]) {
     // Polished bevel follows the cheek and flares out to a glowing edge.
-    for (const [material, a, b] of [
+    for (const [material, a, b] of /** @type {const} */ ([
       [steel, 0, 0.82],
       [edge, 0.82, 1],
-    ]) {
+    ])) {
       mesh(
         axe,
         material,
@@ -102,7 +102,8 @@ export function createAxe(maps) {
 // previous 110 ms gives each of the three swings its own swept arc.
 function slashTrail(weapon, { base, tip, tint }) {
   const g = new T.PlaneGeometry(1, 1, 1, 12);
-  const positions = g.attributes.position.setUsage(T.DynamicDrawUsage);
+  const positions = /** @type {T.BufferAttribute} */ (g.attributes.position);
+  positions.setUsage(T.DynamicDrawUsage);
   const trail = new T.Mesh(
     g,
     new T.ShaderMaterial({
@@ -153,6 +154,7 @@ function slashTrail(weapon, { base, tip, tint }) {
   return { trail, update };
 }
 
+/** @param {{ axe?: any, weapon?: any, [option: string]: any }} options */
 export function createWielder({
   axe,
   weapon = axe,

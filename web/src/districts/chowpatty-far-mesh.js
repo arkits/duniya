@@ -268,7 +268,7 @@ export function createFarShore(uniforms, seaY) {
     pts.onBeforeRender = (r, _s, cam) => {
       scale.value =
         bufferSize(r, tmp).y /
-        (2 * Math.tan(((cam.fov || 50) * Math.PI) / 360));
+        (2 * Math.tan(((/** @type {any} */ (cam).fov || 50) * Math.PI) / 360));
     };
     group.add(pts);
   }

@@ -25,7 +25,7 @@ export async function textures() {
           for (let i = 0; i < p.length; i += 4)
             p[i + 3] = (Math.max(p[i], p[i + 1], p[i + 2]) - 8) * 32;
           ctx.putImageData(image, 0, 0);
-          map.image = c;
+          /** @type {T.Texture<any>} */ (map).image = c;
         }
         map.colorSpace = T.SRGBColorSpace;
         map.anisotropy = 4;

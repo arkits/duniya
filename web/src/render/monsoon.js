@@ -6,14 +6,17 @@ import {
   reflectionCache,
   reflectionParallax,
 } from "./reflection.js";
+import { patchShader } from "./patch-shader.ts";
 
 // Puddles fade out completely at this distance from the eye, in metres.
 const REACH = 46;
 
 // One planar reflection shared by all the shallow patches in the road.
 export function wetAsphalt(scene, camera) {
-  const shader = Reflector.ReflectorShader;
+  const shader = /** @type {any} */ (Reflector).ReflectorShader;
   // Stop at the seawall so puddles cannot float above the harbour.
+  // The film drives it through the extra methods added below.
+  /** @type {Reflector & Record<string, any>} */
   const sheet = new Reflector(new T.PlaneGeometry(241, 528), {
     textureWidth: 640,
     textureHeight: 360,
@@ -23,10 +26,10 @@ export function wetAsphalt(scene, camera) {
       ...shader,
       vertexShader:
         "varying vec3 worldPoint;\n" +
-        shader.vertexShader.replace(
+        patchShader(shader.vertexShader, [
           "vUv =",
           "worldPoint=(modelMatrix*vec4(position,1.)).xyz; vUv =",
-        ),
+        ]),
       fragmentShader: `
  varying vec3 worldPoint;
  varying vec4 vUv;
@@ -124,15 +127,18 @@ export function wetAsphalt(scene, camera) {
   });
   sheet.rotation.x = -Math.PI / 2;
   sheet.position.set(107.5, 0.023, 0);
-  sheet.material.transparent = true;
-  sheet.material.depthWrite = false;
+  const material = /** @type {import("three").ShaderMaterial} */ (
+    sheet.material
+  );
+  material.transparent = true;
+  material.depthWrite = false;
   sheet.renderOrder = -2;
   // Depth reprojection handles small translations between traffic updates.
   // Limit reuse across large disocclusions and turns at the image edges.
   const target = sheet.getRenderTarget();
   target.depthTexture = new T.DepthTexture(target.width, target.height);
   const offset = reflectionParallax();
-  Object.assign(sheet.material.uniforms, {
+  Object.assign(material.uniforms, {
     windTime,
     mirrorDepth: { value: target.depthTexture },
     inverseDepth: { value: offset.inverseDepth },
@@ -153,7 +159,9 @@ export function wetAsphalt(scene, camera) {
   sheet.inView = (cam) => {
     if (!sheet.visible) return false;
     const { x, y, z } = cam.position,
-      { width, height } = sheet.geometry.parameters;
+      { width, height } = /** @type {import("three").PlaneGeometry} */ (
+        sheet.geometry
+      ).parameters;
     near.min.set(
       Math.max(x - REACH, sheet.position.x - width / 2),
       sheet.position.y,

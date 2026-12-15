@@ -29,6 +29,7 @@ import {
   tetrapodGeometry,
   weatherTetrapods,
 } from "./tetrapod.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 export const SEA = -1.55;
 export const X0 = -8; // join with the city street (its west curb line)
@@ -1059,7 +1060,7 @@ function hazy(mat, extra, k = 1) {
     sh.uniforms.hazeK = { value: k };
     sh.fragmentShader =
       "uniform float hazeScale;\nuniform float hazeK;\n" +
-      sh.fragmentShader.replace(
+      patchShader(sh.fragmentShader, [
         "#include <fog_fragment>",
         `#ifdef USE_FOG
 #ifdef FOG_EXP2
@@ -1069,7 +1070,7 @@ function hazy(mat, extra, k = 1) {
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar * 3.0, vFogDepth));
 #endif
 #endif`,
-      );
+      ]);
     extra?.(sh);
   };
   return mat;
@@ -1078,23 +1079,25 @@ function asphaltMaterial(map, detail, scale) {
   return hazy(new T.MeshStandardMaterial({ map, roughness: 0.9 }), (sh) => {
     sh.uniforms.detailMap = { value: detail };
     sh.uniforms.detailScale = { value: scale };
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
+    sh.fragmentShader = patchShader(
+      sh.fragmentShader,
+      [
         "uniform float hazeScale;",
         "uniform float hazeScale;\nuniform sampler2D detailMap;\nuniform vec2 detailScale;",
-      )
-      .replace(
+      ],
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
   vec3 dtex = texture2D(detailMap, vMapUv * detailScale).rgb;
   float dl = dot(dtex, vec3(0.3333)) / 0.3;
   diffuseColor.rgb *= mix(1.0, dl, 0.55);`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
   roughnessFactor = clamp(roughnessFactor * (1.15 - 0.22 * dl), 0.45, 1.0);`,
-      );
+      ],
+    );
   });
 }
 
@@ -1217,10 +1220,10 @@ export async function createSeaLink(scene, { base = "/", open = false } = {}) {
         roughness: 0.25,
       }),
       (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace(
+        sh.fragmentShader = patchShader(sh.fragmentShader, [
           "#include <emissivemap_fragment>",
           "#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;",
-        );
+        ]);
       },
     ),
     beacon: hazy(

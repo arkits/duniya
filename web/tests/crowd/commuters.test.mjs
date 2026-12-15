@@ -75,8 +75,8 @@ test("Fort shoppers share a trimmed jacket but have independent clothes and buil
     ]) {
       const shader = {
         uniforms: {},
-        vertexShader: "#include <skinning_vertex>",
-        fragmentShader: "",
+        vertexShader: T.ShaderLib.physical.vertexShader,
+        fragmentShader: T.ShaderLib.physical.fragmentShader,
       };
       material.onBeforeCompile(shader);
       assert.equal(shader.uniforms.proportions.value, build);

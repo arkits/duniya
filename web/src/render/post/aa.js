@@ -5,6 +5,7 @@
 import * as T from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { FXAAShader } from "three/addons/shaders/FXAAShader.js";
+import { patchShader } from "../patch-shader.ts";
 
 export const AA_MODES = ["taa", "fxaa", "off"];
 
@@ -24,12 +25,14 @@ export function createAA(renderer, { quality = "high" } = {}) {
   const material = new T.ShaderMaterial({
     uniforms: T.UniformsUtils.clone(FXAAShader.uniforms),
     vertexShader: FXAAShader.vertexShader,
-    fragmentShader: FXAAShader.fragmentShader
-      .replace(
+    fragmentShader: patchShader(
+      FXAAShader.fragmentShader,
+      [
         "_SubpixelBlending = 1.0",
         `_SubpixelBlending = ${quality === "high" ? "0.55" : "0.75"}`,
-      )
-      .replace("_ContrastThreshold = 0.0312", "_ContrastThreshold = 0.0278"),
+      ],
+      ["_ContrastThreshold = 0.0312", "_ContrastThreshold = 0.0278"],
+    ),
     depthTest: false,
     depthWrite: false,
     toneMapped: false,

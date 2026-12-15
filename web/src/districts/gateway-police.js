@@ -326,10 +326,10 @@ export function policeJeep(tx = {}, { wheels = false, beacons = false } = {}) {
     );
     // Recessed round fog lights, with a black seal and bright inner rim.
     const [cx, cy, cz] = frontPoint(0.749 * s, 0.748);
-    for (const [r, section, mat, color] of [
+    for (const [r, section, mat, color] of /** @type {const} */ ([
       [0.074, 0.009, rubber, black],
       [0.064, 0.003, steel, silver],
-    ]) {
+    ])) {
       add(
         new T.TorusGeometry(r, section, 8, 32).translate(cx, cy, cz - 0.008),
         mat,

@@ -7,8 +7,8 @@ import {
   restitution,
   solveContact,
   tyreFriction,
-} from "../../src/physics/rigid.js";
-import { createGrid } from "../../src/physics/grid.js";
+} from "../../src/physics/rigid.ts";
+import { createGrid } from "../../src/physics/grid.ts";
 
 const body = (x, z, vx, vz, mass = 1000, inertia = 2000) => ({
   x,

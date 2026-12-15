@@ -49,7 +49,7 @@ export function local(root, x, z) {
 }
 
 /** Driver's door first, then the far door, then behind and ahead. */
-export function doorSpot(root, clear = () => true) {
+export function doorSpot(root, clear = (_x, _z) => true) {
   const door = root.userData?.doorZ ?? 0;
   const w = root.userData?.bike ? 0.9 : root.userData?.half < 1 ? 1.2 : 1.6,
     l = (root.userData?.half ?? 1.19) + 1.7;
@@ -91,7 +91,7 @@ const TRIES = [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI];
  * walkable; threat is the stolen vehicle's position (or null), which the
  * driver keeps clear of. Returns the fugitive.
  */
-export function stepFugitive(f, dt, clear = () => true, threat = null) {
+export function stepFugitive(f, dt, clear = (_x, _z) => true, threat = null) {
   f.t += dt;
   if (f.t > GONE) f.done = true;
   if (f.done) return f;

@@ -149,6 +149,10 @@ const shader = {
     }`,
 };
 
+/**
+ * @param {import("three").WebGLRenderer} renderer
+ * @param {{ basinHalf: number, front: number, back: number, water: number }} basin
+ */
 export function createWater(renderer, basin = HALL) {
   const size = new T.Vector2();
   renderer.getDrawingBufferSize(size);
@@ -170,7 +174,7 @@ export function createWater(renderer, basin = HALL) {
   });
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, basin.water, 0);
-  const u = water.material.uniforms;
+  const u = /** @type {T.ShaderMaterial} */ (water.material).uniforms;
   u.level.value = basin.water;
   let slot = 0;
   return {

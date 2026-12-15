@@ -60,10 +60,10 @@ def stitch(field, d, along, weight=1):
     field += weight * line(abs(d) - 3.3, 0.82) * (0.12 + 0.48 * thread)
 
 
-def bake_clothes(sheet, public, warm, trucker=False):
-    twill = swatch(public / "trucker.jpg")
-    jeans = swatch(public / "jeans.jpg")
-    leather = swatch(public / "leather.jpg")
+def bake_clothes(sheet, swatches, warm, trucker=False):
+    twill = swatch(swatches / "trucker.jpg")
+    jeans = swatch(swatches / "jeans.jpg")
+    leather = swatch(swatches / "leather.jpg")
     y, x = np.mgrid[-64:64, -64:64] / 52.5
     r = np.hypot(x, y)
     a = np.arctan2(y, x)

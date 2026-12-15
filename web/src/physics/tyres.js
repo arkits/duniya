@@ -3,7 +3,7 @@
 // on its corner and drags against the road, so a car slides, spins to a stop,
 // trips over a kerb or rocks on its springs on its own.
 
-import { G } from "./rigid.js";
+import { G } from "./rigid.ts";
 
 const SAG = 0.045; // m the springs give under the car's own weight
 const DAMPING = 0.45; // of critical

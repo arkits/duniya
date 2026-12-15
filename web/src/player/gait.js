@@ -3,7 +3,11 @@ import { createHeadMotion } from "./expression.js";
 
 // The two Xbot stride clips begin on the same foot but run at different
 // rates. Sample both at one distance-based phase, including during fades.
-export function createGait(body, mixer, [idle, walk, run]) {
+export function createGait(
+  body,
+  mixer,
+  /** @type {import("three").AnimationAction[]} */ [idle, walk, run],
+) {
   const face = createHeadMotion(body);
   const torso = createTorsoMotion(body);
   const sling = createSlingMotion(body);

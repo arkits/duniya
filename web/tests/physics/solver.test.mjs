@@ -5,9 +5,9 @@ import {
   makeRoadClear,
   segmentDistance,
 } from "../../src/vehicles/collisions.js";
-import { drive } from "../../src/vehicles/physics.js";
+import { drive } from "../../src/vehicles/physics.ts";
 import { createPhysics } from "../../src/physics/solver.js";
-import { PED_RADIUS } from "../../src/physics/rigid.js";
+import { PED_RADIUS } from "../../src/physics/rigid.ts";
 
 const DT = 1 / 60;
 

@@ -66,6 +66,11 @@ export function texelSize({ size, half }) {
  * Pure helper: the cascades to build for a quality level.
  * @returns {{ near: object, far: object | null }}
  */
+/**
+ * @typedef {{ size: number, half: number, radius: number, ahead: number,
+ *   slack?: number, every?: number }} Cascade
+ * @returns {{ near: Cascade, far: Cascade | null }}
+ */
 export function cascadeLayout(quality, { cascade = true } = {}) {
   if (quality === "off") return { near: null, far: null };
   const q = SHADOW_SETTINGS[quality] ?? SHADOW_SETTINGS.high;
@@ -177,6 +182,12 @@ installSunCascade();
 
 // ---------------------------------------------------------------------------
 
+const lightBox = () => ({
+  center: new T.Vector3(),
+  right: new T.Vector3(),
+  up: new T.Vector3(),
+});
+
 function configure(shadow, c, depth) {
   if (shadow.mapSize.x !== c.size) {
     shadow.mapSize.set(c.size, c.size);
@@ -238,11 +249,7 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
       c,
       distance,
       texel: configure(light.shadow, c, depth),
-      box: {
-        center: new T.Vector3(),
-        right: new T.Vector3(),
-        up: new T.Vector3(),
-      },
+      box: lightBox(),
     });
   }
   function release({ shadow }) {

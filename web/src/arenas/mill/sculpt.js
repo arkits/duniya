@@ -22,13 +22,14 @@ function sculptor(root, mats) {
   const names = new Map(bones.map((bone, i) => [bone.name, i]));
   const batches = new Map();
 
+  /** @param {Vec3} origin */
   function joint(name, parent, origin) {
     const index = names.get(parent);
     const bone = new T.Bone();
     bone.name = name;
     // New joints have world-aligned axes in bind space. Factor out the
     // source bone's rotation so the secondary arms inherit the chest clips.
-    const bind = new T.Matrix4().makeTranslation(...origin);
+    const bind = new T.Matrix4().makeTranslation(new T.Vector3(...origin));
     bone.applyMatrix4(new T.Matrix4().multiplyMatrices(inverses[index], bind));
     bones[index].add(bone);
     names.set(name, bones.length);
@@ -60,6 +61,10 @@ function sculptor(root, mats) {
     batches.get(material).push(g);
   }
 
+  /**
+   * @param {Vec3} p
+   * @param {Vec3} scale
+   */
   function oval(mat, bone, p, scale, color, roll = 0, tilt = 0) {
     const fine = Math.max(...scale) > 0.16;
     const g = new T.SphereGeometry(1, fine ? 16 : 9, fine ? 12 : 6)
@@ -154,6 +159,7 @@ function sculptor(root, mats) {
     }
   }
 
+  /** @param {Vec3} p */
   function ring(bone, p, axis, radius, width, color) {
     const q = new T.Quaternion().setFromUnitVectors(front, V(axis).normalize());
     const g = new T.TorusGeometry(radius, width, 6, 24)
@@ -170,7 +176,7 @@ function sculptor(root, mats) {
     const c = V(a).lerp(V(b), 0.5);
     const shell = new T.CylinderGeometry(r2, r1, v.length(), 24)
       .applyQuaternion(q)
-      .translate(...c);
+      .translate(c.x, c.y, c.z);
     add("Gilt", bone, shell, antique);
     for (const t of [0, 0.14, 0.86, 1]) {
       ring(
@@ -203,7 +209,12 @@ function sculptor(root, mats) {
       const p = V([Math.cos(a) * r, 0, Math.sin(a) * r])
         .applyQuaternion(q)
         .add(c);
-      add("Gilt", bone, new T.OctahedronGeometry(0.066).translate(...p), gold);
+      add(
+        "Gilt",
+        bone,
+        new T.OctahedronGeometry(0.066).translate(p.x, p.y, p.z),
+        gold,
+      );
     }
   }
 
@@ -1195,7 +1206,7 @@ function secondaryArms({ limb, joint, oval, sweep, cuff, add }, digit) {
       .translate(0, 0, -0.03)
       .rotateZ(-0.234)
       .rotateY(s < 0 ? Math.PI : 0)
-      .translate(...hand);
+      .translate(hand[0], hand[1], hand[2]);
     add("Steel", fore, geom);
     const at = (x, y, z = 0) => [hand[0] + s * x, hand[1] + y, hand[2] + z];
     sweep(

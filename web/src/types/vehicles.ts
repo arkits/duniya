@@ -1,0 +1,99 @@
+// What the physics, traffic, police and damage code know about a vehicle.
+// Vehicles are three.js objects; everything else hangs off userData.
+import type { Object3D } from "three";
+
+export interface XZ {
+  x: number;
+  z: number;
+}
+/** A position; three's Vector3 is one. */
+export interface Point extends XZ {
+  y: number;
+}
+
+/** State of a driven vehicle, kept by vehicles/physics.ts between frames. */
+export interface DriveState {
+  steer: number; // rad
+  lat: number; // m/s of sideways slip
+  speed: number; // m/s, negative in reverse
+  contact: boolean;
+  pinned?: boolean;
+  spin?: number; // rad/s left over from a collision
+  impact?: number; // m/s into an obstacle this step
+  shove?: XZ | null; // change of world velocity from the last hit, m/s
+  hitV?: { x: number; z: number; w: number } | null; // velocity on arrival
+  scrape?: { x: number; z: number; speed: number } | null;
+  trapTravel?: number; // m moved while overlapping something
+  wobble?: number;
+  pedalling?: boolean;
+}
+
+/** A two-wheeler falling over or lying down (physics/tipping.js). */
+export interface TipState {
+  side: number; // 1 falls to its right, -1 to its left
+  angle: number;
+  rate: number;
+  down: boolean;
+  vx?: number; // the velocity its rider leaves with
+  vz?: number;
+}
+
+/** A car off its wheels (physics/rollover.js). */
+export interface RollState {
+  side: number;
+  angle: number; // 0 upright, π/2 on its side, π on its roof
+  rate: number;
+  done: boolean;
+  pivot: number;
+}
+
+export interface VehicleData {
+  half?: number; // m, half the capsule's straight part
+  halfWidth?: number;
+  height?: number;
+  wheelbase?: number;
+  mass?: number; // kg
+  model?: string; // name of a modelled body; plain taxis have none
+  bike?: boolean; // any two-wheeler; narrowed by the next two
+  bicycle?: boolean;
+  scooter?: boolean;
+  auto?: boolean;
+  truck?: boolean;
+  parkedBus?: boolean;
+  physics?: DriveState;
+  tip?: TipState;
+  roll?: RollState;
+  rollBody?: Object3D;
+  groundShadow?: boolean;
+  [detail: string]: any;
+}
+export interface Vehicle extends Object3D {
+  userData: VehicleData;
+}
+
+/** A vehicle that drives itself: Fort, sea link and street traffic, police. */
+export interface TrafficEntry {
+  root: Vehicle;
+  v?: number; // m/s along its lane
+  live?: boolean; // false while pooled out of sight
+  half?: number;
+  knocked?: boolean; // thrown out of lane: the contact solver moves it
+  rejoin?: boolean; // at rest again: steer back into lane
+  [detail: string]: any;
+}
+
+/** How deep a pose overlaps, in metres. */
+export interface Overlap {
+  solid: number;
+  vehicles: number;
+}
+/** May `car`, turned as it is now, stand at `next`? (vehicles/collisions.js) */
+export interface RoadClear {
+  (car: Vehicle, next: Point): boolean;
+  /** Is a disc clear of static geometry at height y? */
+  point?(x: number, z: number, r: number, y?: number): boolean;
+  /** The same for buildings, posts and map edges only. */
+  solid?(car: Vehicle, next: Point): boolean;
+  depths?(car: Vehicle, next: Point): Overlap;
+  penetration?(car: Vehicle, next: Point): number;
+}

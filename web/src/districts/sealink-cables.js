@@ -11,6 +11,7 @@
 // Also used for Fort's overhead street wires (world.js).
 import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
+import { patchShader } from "../render/patch-shader.ts";
 
 const SEGMENTS = 8;
 
@@ -40,10 +41,10 @@ export function cableGeometry(cables) {
         s = pos.length / 3;
       // Four vertices: (p0,-1) (p0,+1) (p1,-1) (p1,+1). Each knows the other
       // end of its segment so the shader can build the ribbon direction.
-      for (const [p, q, t] of [
+      for (const [p, q, t] of /** @type {const} */ ([
         [p0, p1, t0],
         [p1, p0, t1],
-      ])
+      ]))
         for (const sd of [-1, 1]) {
           pos.push(...p);
           end.push(...q);
@@ -78,8 +79,9 @@ export function createCableMesh(cables, material) {
   material.onBeforeCompile = (sh, r) => {
     prev?.(sh, r);
     sh.uniforms.cableRes = res;
-    sh.vertexShader = sh.vertexShader
-      .replace(
+    sh.vertexShader = patchShader(
+      sh.vertexShader,
+      [
         "void main() {",
         `attribute vec3 aEnd;
 attribute float aSide;
@@ -89,8 +91,8 @@ uniform vec2 cableRes;
 varying float vCableAlpha;
 varying float vAlong;
 void main() {`,
-      )
-      .replace(
+      ],
+      [
         "#include <project_vertex>",
         `vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vec4 mvEnd = modelViewMatrix * vec4(aEnd, 1.0);
@@ -105,19 +107,22 @@ void main() {`,
   mvPosition.xyz += cSide * aSide * cW;
   vNormal = normalize(cSide * aSide + cEye * 0.45);
   gl_Position = projectionMatrix * mvPosition;`,
-      );
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
+      ],
+    );
+    sh.fragmentShader = patchShader(
+      sh.fragmentShader,
+      [
         "void main() {",
         "varying float vCableAlpha;\nvarying float vAlong;\nvoid main() {",
-      )
-      .replace(
+      ],
+      [
         "#include <alphatest_fragment>",
         `#include <alphatest_fragment>
   diffuseColor.a *= clamp(vCableAlpha, 0.0, 1.0);
   // Grime collects towards the lower anchors.
   diffuseColor.rgb *= mix(0.78, 1.0, smoothstep(0.0, 0.25, vAlong));`,
-      );
+      ],
+    );
   };
   // Keep the chained shader's key so differently patched materials (the Sea
   // Link's hazy stays, Fort's street wires) never share a program.
@@ -127,19 +132,21 @@ void main() {`,
   // Shadows: same ribbon, at least 6 cm wide, facing the light.
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader
-      .replace(
+    sh.vertexShader = patchShader(
+      sh.vertexShader,
+      [
         "void main() {",
         "attribute vec3 aEnd;\nattribute float aSide;\nattribute float aRadius;\nvoid main() {",
-      )
-      .replace(
+      ],
+      [
         "#include <project_vertex>",
         `vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vec4 mvEnd = modelViewMatrix * vec4(aEnd, 1.0);
   vec3 cSide = normalize(cross(normalize(mvEnd.xyz - mvPosition.xyz), vec3(0.0, 0.0, 1.0)));
   mvPosition.xyz += cSide * aSide * max(aRadius, 0.06);
   gl_Position = projectionMatrix * mvPosition;`,
-      );
+      ],
+    );
   };
   depth.customProgramCacheKey = () => "sealink-cable-depth";
   mesh.customDepthMaterial = depth;

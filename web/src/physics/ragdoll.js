@@ -10,10 +10,10 @@ export function standingJoints(height) {
     neck: new V(0, 0.83, 0),
     head: new V(0, 0.925, 0.015),
   };
-  for (const [side, s] of [
+  for (const [side, s] of /** @type {const} */ ([
     ["L", 1],
     ["R", -1],
-  ]) {
+  ])) {
     joints[side + "Shoulder"] = new V(s * 0.106, 0.81, 0);
     joints[side + "Elbow"] = new V(s * 0.137, 0.65, -0.02);
     joints[side + "Wrist"] = new V(s * 0.144, 0.5, 0.018);
@@ -59,6 +59,7 @@ const TORSO = ["hips", "neck", "LShoulder", "RShoulder", "LHip", "RHip"];
 const DOWN = new V(0, -1, 0);
 
 // part, its parent, the joints at its two ends, radius, share of body mass
+/** @type {[string, string, string, string, number, number][]} */
 const LIMBS = [["head", "torso", "neck", "head", 0.11, 0.08]];
 for (const s of ["L", "R"])
   LIMBS.push(
@@ -372,6 +373,9 @@ export function segment(doll, a, b, weight = 1) {
 // on impact and drive the real bones, in hierarchy order, until locomotion resumes.
 // hit (optional): { point: world Vector3, dx, dz: world unit direction,
 // power: m/s } places the bullet's impulse on the skeleton.
+/**
+ * @param {{ point: Vector3, dx: number, dz: number, power: number } | null} [hit]
+ */
 export function fallRig(root, dx, dz, speed, hit = null) {
   const bones = { hips: "Hips", neck: "Neck", head: "Head" };
   for (const side of ["L", "R"]) {

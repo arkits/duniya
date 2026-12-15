@@ -22,6 +22,7 @@ import { treeGeometry, treeMaterials } from "../world/trees.js";
 import { createPigeons } from "./pigeons.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { JEEP, JEEP_RECT, POSTS, policeJeep } from "./gateway-police.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 export const SEA = -1.55;
 export const PLAZA = 0.14;
@@ -37,6 +38,7 @@ export const LAND = [
   [-100, -13, -178, -24], // Apollo Bunder plaza
   [-60, -13, -245, -178], // Taj forecourt and hotel site
 ];
+/** @type {[rect: number[], top: number][]} */
 const PLINTH = [
   [[-98, -62, -172, -148], 0.29],
   [[-97, -63, -171, -149], 0.44],
@@ -122,6 +124,7 @@ for (const [x, z, yaw, n] of BARRIERS) {
   else solidRects.push([x, x + len, z - 0.3, z + 0.3]);
 }
 // x, z, species, horizontal scale. Reserve the widest crowns for the plaza.
+/** @type {[x: number, z: number, kind: string, scale: number][]} */
 export const TREES = [
   [-53, -196, "badam", 0.96],
   [-53, -213, "gulmohar", 0.89],
@@ -320,7 +323,14 @@ class Batch {
     this.world = world;
     this.colors = colors;
   }
-  add(geo, m, { world = this.world, color } = {}) {
+  add(
+    geo,
+    m = undefined,
+    /** @type {{ world?: boolean, color?: number }} */ {
+      world = this.world,
+      color,
+    } = {},
+  ) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     for (const k of Object.keys(g.attributes))
       if (!["position", "normal", "uv", "color"].includes(k))
@@ -420,7 +430,7 @@ function archTube(u0, a, hs, cx, w, r, drop = 0.5) {
   );
   pts.unshift(new T.Vector3(u0 + a, hs - drop, w));
   pts.push(new T.Vector3(u0 - a, hs - drop, w));
-  const path = new T.CurvePath();
+  const path = /** @type {T.CurvePath<T.Vector3>} */ (new T.CurvePath());
   for (let i = 1; i < pts.length; i++)
     path.add(new T.LineCurve3(pts[i - 1], pts[i]));
   return new T.TubeGeometry(path, pts.length * 2, r, 6, false);
@@ -538,7 +548,7 @@ vec3 grime(vec3 p,float y){
 // Break up visible tiling by modulating with the same map at a much larger scale.
 function antiTile(mat, scale = 0.083, lo = 0.8, hi = 1.14) {
   mat.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace(
+    s.fragmentShader = patchShader(s.fragmentShader, [
       "#include <map_fragment>",
       `#include <map_fragment>
       #ifdef USE_MAP
@@ -546,7 +556,7 @@ function antiTile(mat, scale = 0.083, lo = 0.8, hi = 1.14) {
         float macro2 = texture2D(map, vMapUv * ${(scale * 0.31).toFixed(4)} + vec2(.13,.29)).r;
         diffuseColor.rgb *= mix(${lo.toFixed(3)}, ${hi.toFixed(3)}, smoothstep(.15,.85,macro*.6+macro2*.4));
       #endif`,
-    );
+    ]);
   };
   mat.customProgramCacheKey = () => "antitile" + scale + lo + hi;
   return mat;
@@ -677,7 +687,7 @@ function materials(tx) {
       compile.call(mat, s, renderer);
       s.vertexShader =
         "varying vec3 masonryP;\n" +
-        s.vertexShader.replace(
+        patchShader(s.vertexShader, [
           "#include <project_vertex>",
           `
           vec4 localPoint = vec4(transformed,1.);
@@ -687,11 +697,11 @@ function materials(tx) {
           masonryP = (modelMatrix*localPoint).xyz;
           #include <project_vertex>
         `,
-        );
+        ]);
       if (key === "facade") {
         // The palace atlas has three bays and two storeys. Restrict the
         // sky tint and curtain colours to dark glazing inside each arch.
-        s.fragmentShader = s.fragmentShader.replace(
+        s.fragmentShader = patchShader(s.fragmentShader, [
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
           vec2 bay = vMapUv*vec2(3.,2.);
@@ -705,12 +715,12 @@ function materials(tx) {
           diffuseColor.rgb+=glass*tint*(.24+.76*curtain);
           roughnessFactor=mix(roughnessFactor,.26,glass);
           diffuseColor.rgb*=mix(1.,.75,smoothstep(.13,.34,uvBay.y)*(1.-smoothstep(.34,.45,uvBay.y)));`,
-        );
+        ]);
       }
       if (key === "paving") {
         // Twelve courses per tile. Change the local weathering in broad
         // patches, with dampness lingering longest in the porous joints.
-        s.fragmentShader = s.fragmentShader.replace(
+        s.fragmentShader = patchShader(s.fragmentShader, [
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
           float row=floor(vMapUv.y*12.);
@@ -720,12 +730,12 @@ function materials(tx) {
           float wet=smoothstep(.77,1.11,rain+.14*joint);
           diffuseColor.rgb *= mix(vec3(.84,.87,.91),vec3(1.12,1.08,1.02),slab)*(1.-.19*wet);
           roughnessFactor=clamp(.72+.18*slab-.34*wet+.12*joint,.38,.97);`,
-        );
+        ]);
       }
       s.fragmentShader =
         "varying vec3 masonryP;\n" +
         GRIME +
-        s.fragmentShader.replace(
+        patchShader(s.fragmentShader, [
           "#include <color_fragment>",
           `#include <color_fragment>
         vec3 gp = abs(masonryP-vec3(-80., .59, -160.));
@@ -755,7 +765,7 @@ function materials(tx) {
           diffuseColor.rgb *= .36+.64*smoothstep(.0,4.,stoneShadow);
         }
         `,
-        );
+        ]);
     };
   }
   return m;
@@ -2650,7 +2660,15 @@ export async function createGateway(scene) {
   for (const k of Object.keys(mat))
     B[k] = new Batch({ world: !["carve", "jali"].includes(k) });
   const instanced = [];
-  const inst = (matName, geo, matrices, { shadow = true, colors } = {}) => {
+  const inst = (
+    matName,
+    geo,
+    matrices,
+    /** @type {{ shadow?: boolean, colors?: any[] }} */ {
+      shadow = true,
+      colors,
+    } = {},
+  ) => {
     const m = new T.InstancedMesh(geo, mat[matName], matrices.length);
     matrices.forEach((x, i) => m.setMatrixAt(i, x));
     if (colors) colors.forEach((c, i) => m.setColorAt(i, new T.Color(c)));

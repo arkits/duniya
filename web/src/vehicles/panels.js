@@ -139,10 +139,10 @@ function layout(root) {
           ];
     const top = min.y + (max.y - min.y) * (tempo ? 0.62 : 0.86);
     for (const [end, z0, z1] of spans)
-      for (const [side, s] of [
+      for (const [side, s] of /** @type {const} */ ([
         ["L", -1],
         ["R", 1],
-      ]) {
+      ])) {
         const edge = s > 0 ? max.x : min.x;
         panels.push({
           key: "door" + end + side,

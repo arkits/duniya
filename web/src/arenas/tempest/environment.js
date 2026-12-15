@@ -24,6 +24,7 @@ import {
   zToAngle,
 } from "./layout.js";
 import { concreteMaps, promenadeMaps } from "./textures.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 export const SODIUM = new T.Color(1.0, 0.52, 0.18);
 
@@ -191,8 +192,9 @@ function seaMaterial(U) {
   });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
-    s.vertexShader = s.vertexShader
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      [
         "#include <common>",
         `#include <common>
 uniform float time,surge;uniform vec3 bossPos,coast;
@@ -228,28 +230,30 @@ float swell(vec2 p,out vec2 g){
  g*=apron;
  return h;
 }`,
-      )
-      .replace(
+      ],
+      [
         "#include <beginnormal_vertex>",
         `vec2 sg;float sh0=swell(position.xz,sg);
 vec3 objectNormal=normalize(vec3(-sg.x,1.,-sg.y));
 #ifdef USE_TANGENT
 vec3 objectTangent=vec3(1.,0.,0.);
 #endif`,
-      )
-      .replace(
+      ],
+      [
         "#include <begin_vertex>",
         `vec3 transformed=position;transformed.y+=sh0;vLocal=transformed;vCrest=sh0;`,
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+      ],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <common>",
         `#include <common>
 uniform sampler2D whitecaps;uniform float time,flash;uniform vec3 coast,bossPos;
 varying vec3 vLocal;varying float vCrest;
 ${NOISE_GLSL}`,
-      )
-      .replace(
+      ],
+      [
         "#include <color_fragment>",
         `#include <color_fragment>
 vec2 sp=vLocal.xz;
@@ -271,12 +275,12 @@ foam*=smoothstep(.018,.225,water.g+.115*streak);
 float lip=smoothstep(.56,1.37,vCrest+.31*churn);
 vec3 swellColor=mix(vec3(.006,.013,.019),vec3(.026,.081,.088),lip);
 diffuseColor.rgb=mix(swellColor+water*.42,vec3(.33,.43,.47)*(.46+water.g+.36*churn),foam);`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `float roughnessFactor=mix(.31,.7,foam);`,
-      )
-      .replace(
+      ],
+      [
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
 { // small chop
@@ -285,14 +289,15 @@ diffuseColor.rgb=mix(swellColor+water*.42,vec3(.33,.43,.47)*(.46+water.g+.36*chu
  vec3 bump=vec3(n0-nx,0.,n0-nz)*1.1*(1.-foam);
  normal=normalize(normal+(viewMatrix*vec4(bump,0.)).xyz);
 }`,
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
 totalEmissiveRadiance+=diffuseColor.rgb*.65+flash*vec3(.05,.07,.1)*(.3+foam)
  +vec3(.043,.064,.078)*grazing*(1.-foam);`,
-      );
+      ],
+    );
   };
   return m;
 }
@@ -325,21 +330,21 @@ function floodSheet(U, gaps) {
       flash: U.flash,
       gaps: { value: gapUniform },
     });
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFl;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFl=position;",
-      );
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
+    sh.vertexShader = patchShader(
+      sh.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec3 vFl;"],
+      ["#include <begin_vertex>", "#include <begin_vertex>\nvFl=position;"],
+    );
+    sh.fragmentShader = patchShader(
+      sh.fragmentShader,
+      [
         "#include <common>",
         `#include <common>
 uniform float time,flash;uniform vec3 coast;uniform vec2 gaps[4];uniform sampler2D whitecaps;
 varying vec3 vFl;
 ${NOISE_GLSL}`,
-      )
-      .replace(
+      ],
+      [
         "#include <color_fragment>",
         `#include <color_fragment>
 vec2 rel=vFl.xz-coast.xy;
@@ -367,15 +372,16 @@ lace=max(lace,plume*(.16+.6*froth.g));
 diffuseColor.rgb=mix(froth+vec3(.013,.026,.031),vec3(.49,.6,.61),lace*.74);
 diffuseColor.a=sheet*(.38+.56*lace);
 float laceR=lace;`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         "float roughnessFactor=mix(.04,.6,laceR);",
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.62+flash*vec3(.1,.12,.16)*laceR;",
-      );
+      ],
+    );
   };
   const mesh = new T.Mesh(g, m);
   mesh.renderOrder = 1;
@@ -557,7 +563,7 @@ function wetConcrete(C, maps) {
     s.uniforms.aggregate = { value: C.map };
     s.vertexShader =
       "varying vec3 surface;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         `#include <begin_vertex>
       #ifdef USE_INSTANCING
@@ -565,11 +571,12 @@ function wetConcrete(C, maps) {
       #else
         surface=position;
       #endif`,
-      );
+      ]);
     s.fragmentShader =
       "uniform sampler2D aggregate; varying vec3 surface;\n" +
-      s.fragmentShader
-        .replace(
+      patchShader(
+        s.fragmentShader,
+        [
           "#include <map_fragment>",
           `#include <map_fragment>
         vec2 q=vec2(surface.x*.57+surface.z,surface.y+surface.x*.76);
@@ -578,21 +585,22 @@ function wetConcrete(C, maps) {
         float wash=1.-smoothstep(-.24,.91,surface.y+.92*stain);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.79,.78,.72)*stone,.39)*(1.-.28*wash);
       `,
-        )
-        .replace(
+        ],
+        [
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
         roughnessFactor=mix(roughnessFactor,.16+stain,.52+.43*wash);
       `,
-        )
-        .replace(
+        ],
+        [
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
         vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
         float sheen=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),4.);
         totalEmissiveRadiance+=vec3(.11,.15,.2)*sheen*max(0.,worldNormal.y)+.14*diffuseColor.rgb;
       `,
-        );
+        ],
+      );
   };
   return mat;
 }
@@ -812,7 +820,7 @@ export function createEnvironment({ origin, maps }) {
       row.length,
     );
     row.forEach((t, i) => {
-      q.setFromEuler(e.set(...t.rot));
+      q.setFromEuler(e.set(t.rot[0], t.rot[1], t.rot[2]));
       m.compose(v.set(t.x, t.y, t.z), q, s.setScalar(t.scale));
       tetra.setMatrixAt(i, m);
     });
@@ -829,8 +837,8 @@ export function createEnvironment({ origin, maps }) {
     db.length,
   );
   db.forEach((d, i) => {
-    q.setFromEuler(e.set(...d.rot));
-    m.compose(v.set(d.x, d.size[1] * 0.3, d.z), q, s.set(...d.size));
+    q.setFromEuler(e.set(d.rot[0], d.rot[1], d.rot[2]));
+    m.compose(v.set(d.x, d.size[1] * 0.3, d.z), q, s.fromArray(d.size));
     slabs.setMatrixAt(i, m);
   });
   slabs.castShadow = slabs.receiveShadow = true;
@@ -959,7 +967,7 @@ void main(){float edge=pow(abs(dot(vN,vV)),1.1);gl_FragColor=vec4(vec3(1.,.55,.2
   group.add(city);
 
   // Puddle reflections on the promenade near the fight.
-  const shader = Reflector.ReflectorShader;
+  const shader = /** @type {any} */ (Reflector).ReflectorShader;
   const puddles = new Reflector(new T.PlaneGeometry(70, 110), {
     textureWidth: 768,
     textureHeight: 432,
@@ -976,10 +984,10 @@ void main(){float edge=pow(abs(dot(vN,vV)),1.1);gl_FragColor=vec4(vec3(1.,.55,.2
       },
       vertexShader:
         "varying vec3 worldPoint;\n" +
-        shader.vertexShader.replace(
+        patchShader(shader.vertexShader, [
           "vUv =",
           "worldPoint=(modelMatrix*vec4(position,1.)).xyz; vUv =",
-        ),
+        ]),
       fragmentShader: `
 varying vec3 worldPoint;varying vec4 vUv;
 uniform sampler2D tDiffuse,wet;uniform float tile,time;uniform vec2 origin;
@@ -1002,8 +1010,9 @@ void main(){
   });
   puddles.rotation.x = -Math.PI / 2;
   puddles.position.set(-4, 0.025, -14);
-  puddles.material.transparent = true;
-  puddles.material.depthWrite = false;
+  const water = /** @type {T.ShaderMaterial} */ (puddles.material);
+  water.transparent = true;
+  water.depthWrite = false;
   puddles.renderOrder = -2;
   group.add(puddles);
   // Sprites and additive volumes don't survive the low-res mirror pass (point
@@ -1047,7 +1056,7 @@ void main(){
     noMirror,
     update(dt, t) {
       U.time.value = t;
-      puddles.material.uniforms.time.value = t;
+      water.uniforms.time.value = t;
     },
   };
 }

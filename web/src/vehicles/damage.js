@@ -95,18 +95,18 @@ function wheelsOf(root) {
   if (!found.size) {
     const z = data.bike ? half + 0.2 : half + 0.08;
     if (data.bike)
-      for (const [key, s] of [
+      for (const [key, s] of /** @type {const} */ ([
         ["F", -1],
         ["R", 1],
-      ])
+      ]))
         found.set(key, { key, x: 0, z: s * z });
     else
-      for (const [key, sx, sz] of [
+      for (const [key, sx, sz] of /** @type {const} */ ([
         ["FL", -1, -1],
         ["FR", 1, -1],
         ["RL", -1, 1],
         ["RR", 1, 1],
-      ])
+      ]))
         found.set(key, { key, x: sx * (width - 0.16), z: sz * z });
   }
   return [...found.values()].map(({ key, x, z }) => ({ key, x, z, damage: 0 }));
@@ -211,6 +211,11 @@ export function condition(root) {
 // `at` places a strike off the usual bumper height: { y } in body space,
 // roof: true to crush downward from the top, ground: true when the road
 // is what hit it (sparks at road level).
+/**
+ * @param {number} [cx] contact point in the world; left out for walls
+ * @param {number} [cz]
+ * @param {{ y?: number, roof?: boolean, ground?: boolean } | null} [at]
+ */
 export function damageVehicle(root, loss, nx, nz, cx, cz, at = null) {
   if (!(loss > 1.4)) return;
   const data = root.userData;

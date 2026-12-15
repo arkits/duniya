@@ -10,6 +10,7 @@ import {
   sweep,
 } from "./sculpt.js";
 import { rng } from "./layout.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 const { sin, cos, PI, abs, exp, pow } = Math;
 const gaussian = (x, w) => exp(-(x * x) / (w * w));
@@ -81,13 +82,13 @@ function wind(mat, uniforms, start, strength) {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
       "uniform float time, veinPower;\n" +
-      shader.vertexShader.replace(
+      patchShader(shader.vertexShader, [
         "#include <begin_vertex>",
         `#include <begin_vertex>
     float drape=max(0.0,${start.toFixed(3)}-position.y);
     float phase=position.x*15.0+position.y*7.0+time*3.1;
     transformed.xz += drape * ${strength} * (0.35+veinPower) * vec2(sin(phase), cos(phase*.87)-.6);`,
-      );
+      ]);
   };
 }
 

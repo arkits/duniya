@@ -11,6 +11,7 @@
     "build": "npm run build -w web",
     "test": "npm test -w web",
     "test:unit": "npm run test:unit -w web",
+    "typecheck": "npm run typecheck -w web",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",

@@ -4,7 +4,7 @@ import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from "three";
 import { ROLL_DV, rollKick, unroll } from "../../src/physics/rollover.js";
 import { createPhysics } from "../../src/physics/solver.js";
 import { makeRoadClear } from "../../src/vehicles/collisions.js";
-import { drive } from "../../src/vehicles/physics.js";
+import { drive } from "../../src/vehicles/physics.ts";
 
 const DT = 1 / 60;
 function car(x = 0, z = 0, yaw = 0) {

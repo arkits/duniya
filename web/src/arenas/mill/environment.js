@@ -18,6 +18,7 @@ import {
   columns,
 } from "./layout.js";
 import * as tex from "./textures.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 function rand(seed) {
   let s = seed;
@@ -125,22 +126,25 @@ function floorMaterial(maps, mask) {
     s.uniforms.hallSize = {
       value: new T.Vector2(HALL.maxX - HALL.minX, HALL.maxZ - HALL.minZ),
     };
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vHall;")
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec2 vHall;"],
+      [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvHall = position.xz;",
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+      ],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <common>",
         `#include <common>
 varying vec2 vHall;
 uniform sampler2D floorMask;
 uniform vec2 hallMin, hallSize;
 vec3 hallMask;`,
-      )
-      .replace(
+      ],
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
 hallMask = texture2D(floorMask, (vHall - hallMin) / hallSize).rgb;
@@ -157,17 +161,18 @@ diffuseColor.rgb *= mix(1.0, 0.18, hallMask.g);
 diffuseColor.rgb *= mix(1.0, 0.62, hallMask.b);
 // damp concrete darkens everywhere under the open roof, standing water most
 diffuseColor.rgb *= mix(0.49, 0.26, wet);`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor * 0.75, .044 + .106*grit, wet);`,
-      )
-      .replace(
+      ],
+      [
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
 normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), wet*(.971-.183*grit)));`,
-      );
+      ],
+    );
   };
   return m;
 }
@@ -277,10 +282,10 @@ export function buildHall() {
         walls.box(x, H.wallHeight / 2, (za + zb) / 2, t, H.wallHeight, zb - za);
   }
   // gable end walls: big window band at the far end, a loading door at ours
-  for (const [z, door] of [
+  for (const [z, door] of /** @type {const} */ ([
     [H.minZ - t / 2, false],
     [H.maxZ + t / 2, true],
-  ]) {
+  ])) {
     const xs = [-17, -11.4, -5.7, 0, 5.7, 11.4, 17];
     for (let i = 0; i < xs.length - 1; i++) {
       const x0 = xs[i],

@@ -72,6 +72,15 @@ export function reflectionParallax() {
 // parallax. Both are measured in reflection texels, and age caps how stale
 // moving traffic may become. A view offset (the aiming shoulder shift)
 // slides the frustum like a turn, exposing the clamped rim by its full shift.
+/**
+ * @param {{
+ *   height?: number,
+ *   maxAge?: number,
+ *   budget?: number,
+ *   translationBudget?: number,
+ *   depth?: number,
+ * }} options
+ */
 export function reflectionCache({
   height,
   maxAge = 66,

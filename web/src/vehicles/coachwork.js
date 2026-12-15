@@ -1,6 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 const tau = Math.PI * 2,
   V = T.Vector3;
@@ -37,21 +38,23 @@ export function metalwork(reflection, map = null) {
   m.onBeforeCompile = (s) => {
     s.vertexShader =
       "attribute vec2 finish; varying vec2 vFinish;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvFinish=finish;",
-      );
+      ]);
     s.fragmentShader =
       "varying vec2 vFinish;\n" +
-      s.fragmentShader
-        .replace(
+      patchShader(
+        s.fragmentShader,
+        [
           "#include <roughnessmap_fragment>",
           "float roughnessFactor=vFinish.y;",
-        )
-        .replace(
+        ],
+        [
           "#include <metalnessmap_fragment>",
           "float metalnessFactor=vFinish.x;",
-        );
+        ],
+      );
   };
   return m;
 }
@@ -180,7 +183,7 @@ function bodyKit(reflection, atlas) {
     const g = new T.CylinderGeometry(r, r, v.length(), 8, 1, true);
     g.applyQuaternion(
       new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), v.normalize()),
-    ).translate(...p);
+    ).translate(p.x, p.y, p.z);
     add(g, col);
   }
   function pipe(points, r, col) {
@@ -194,7 +197,10 @@ function bodyKit(reflection, atlas) {
     const screen = new T.PlaneGeometry(1, 1, 22, 8);
     const uv = screen.attributes.uv;
     for (let i = 0; i < uv.count; i++)
-      screen.attributes.position.setXYZ(i, ...pt(uv.getX(i), uv.getY(i)));
+      screen.attributes.position.setXYZ(
+        i,
+        .../** @type {Vec3} */ (pt(uv.getX(i), uv.getY(i))),
+      );
     screen.computeVertexNormals();
     add(screen, 0xffffff, 0.33, 0.095, sideGlass ? 9 : 8);
     for (const edge of [0, 1]) {

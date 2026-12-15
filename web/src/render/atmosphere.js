@@ -230,7 +230,12 @@ void main(){
  */
 export function setupAtmosphere(
   scene,
-  { panorama, tar, dusk = new T.Texture(), ocean = null } = {},
+  /** @type {{ panorama?: any, tar?: any, dusk?: T.Texture, ocean?: any }} */ {
+    panorama,
+    tar,
+    dusk = new T.Texture(),
+    ocean = null,
+  } = {},
 ) {
   // The sky and water share the same daylight direction and evening texture.
   void panorama;

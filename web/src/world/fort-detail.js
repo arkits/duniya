@@ -1,5 +1,6 @@
 import * as T from "three";
 import { canvasMaterial, hangingCloth } from "./shop-fabric.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 // Bake the mouldings of a single bay, in local metres. Shared geometry keeps the
 // whole arcade down to a few instanced draws, including the mirrored corner.
@@ -75,12 +76,12 @@ function workshop() {
   }
   function bake() {
     const g = new T.BufferGeometry();
-    for (const [key, data, k] of [
+    for (const [key, data, k] of /** @type {const} */ ([
       ["position", p, 3],
       ["normal", n, 3],
       ["color", c, 3],
       ["uv", uv, 2],
-    ])
+    ]))
       g.setAttribute(key, new T.Float32BufferAttribute(data, k));
     g.setIndex(ids);
     return g;
@@ -442,14 +443,14 @@ function cinema(cover) {
   ctx.drawImage(cover, 0, 0, w, w, 4, 4, 530, 530);
   ctx.drawImage(cover, w, 0, w, w, 1002, 4, 530, 530);
   const grad = ctx.createLinearGradient(0, 0, 1536, 0);
-  for (const [pos, c] of [
+  for (const [pos, c] of /** @type {const} */ ([
     [0, "#41171600"],
     [0.26, "#41171600"],
     [0.36, "#411716"],
     [0.64, "#411716"],
     [0.74, "#41171600"],
     [1, "#41171600"],
-  ])
+  ]))
     grad.addColorStop(pos, c);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1536, 540);
@@ -519,7 +520,7 @@ export async function createFortDetails() {
   });
   mat.onBeforeCompile = (s) => {
     // Offset the stone texture by bay, keeping the bump and colour aligned.
-    s.vertexShader = s.vertexShader.replace(
+    s.vertexShader = patchShader(s.vertexShader, [
       "#include <uv_vertex>",
       `
       #include <uv_vertex>
@@ -527,13 +528,13 @@ export async function createFortDetails() {
         vMapUv+=instanceMatrix[3].xz*.317+instanceMatrix[3].yy*.163;
         vBumpMapUv=vMapUv;
       #endif`,
-    );
-    s.fragmentShader = s.fragmentShader.replace(
+    ]);
+    s.fragmentShader = patchShader(s.fragmentShader, [
       "#include <map_fragment>",
       `
  vec3 mottling=texture2D(map,vMapUv).rgb;
  diffuseColor.rgb*=clamp(.39+1.51*mottling,.20,1.15);`,
-    );
+    ]);
   };
   const timber = [windows(false), windows(true)],
     line = clothesline(),

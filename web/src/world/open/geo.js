@@ -74,6 +74,7 @@ export const STYLE = Object.freeze({
 
 // Fort's streets continue through these gaps in its perimeter.
 // [x0, x1, z0, z1], from the last street to the edge of FORT.
+/** @type {readonly (readonly [x0: number, x1: number, z0: number, z1: number])[]} */
 export const EXITS = Object.freeze(
   [
     [60, 84, -288, -259.4],
@@ -81,7 +82,7 @@ export const EXITS = Object.freeze(
     [60, 84, 259.4, 288],
     [132, 156, 259.4, 288],
     [223.4, 248, -12, 12],
-  ].map(Object.freeze),
+  ].map((exit) => Object.freeze(/** @type {any} */ (exit))),
 );
 
 /** How far outside the hand-built places a point is, in metres. */

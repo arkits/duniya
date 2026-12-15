@@ -9,18 +9,19 @@ import { dressMatriarch } from "./regalia.js";
 import { armMatriarch } from "./arms.js";
 import { metalwork } from "./sculpt.js";
 import { RULES } from "./fight.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 function skinMarkings(material, uniforms) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nvBind = position;",
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
+    shader.vertexShader = patchShader(
+      shader.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec3 vBind;"],
+      ["#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;"],
+    );
+    shader.fragmentShader = patchShader(
+      shader.fragmentShader,
+      [
         "#include <common>",
         `#include <common>
         varying vec3 vBind; uniform float veinPower; uniform float time;
@@ -32,8 +33,8 @@ function skinMarkings(material, uniforms) {
           float n = vn(w) * 0.6 + vn(w * 2.3) * 0.4;
           return 1.0 - smoothstep(0.0, 0.019, abs(n - 0.5));
         }`,
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         {
@@ -45,7 +46,8 @@ function skinMarkings(material, uniforms) {
           float pulse = 0.75 + 0.25 * sin(time * 3.0 + vBind.y * 6.0);
           totalEmissiveRadiance += vec3(0.9, 0.008, 0.017) * m * veinPower * pulse;
         }`,
-      );
+      ],
+    );
   };
   material.customProgramCacheKey = () => "taraka-skin";
 }

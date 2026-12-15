@@ -10,7 +10,7 @@ import { createSim } from "../../src/crowd/crowd-ai.js";
 import { GATES, createPursuitRoute } from "../../src/gameplay/pursuit-route.js";
 import { createPursuit, onGrid } from "../../src/gameplay/police.js";
 import { makeRoadClear } from "../../src/vehicles/collisions.js";
-import { drive } from "../../src/vehicles/physics.js";
+import { drive } from "../../src/vehicles/physics.ts";
 
 const map = JSON.parse(
   fs.readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),

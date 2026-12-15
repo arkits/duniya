@@ -18,6 +18,7 @@ import { glowTexture } from "../temple/textures.js";
 import { rng } from "./noise.js";
 import { relief } from "./materials.js";
 import { stormBlade, thundersteel } from "./weapon.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 const V = T.Vector3,
   up = new V(0, 1, 0);
@@ -48,14 +49,14 @@ function wind(m, U, amount) {
     s.uniforms.time = U.time;
     s.vertexShader =
       "uniform float time;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         `
  #include <begin_vertex>
  float weight=${amount > 0 ? "uv.x*uv.x" : "(1.-uv.y)*(1.-uv.y)"};
  transformed.x+=weight*(.6*sin(time*3.4+position.y*1.9)+.26*sin(position.z*4.+time*6.1)+.83)*${Math.abs(amount)};
  transformed.z+=weight*.16*sin(position.x*3.+time*4.); `,
-      );
+      ]);
   };
   m.customProgramCacheKey = () => "storm-wind" + amount;
 }

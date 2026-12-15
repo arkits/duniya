@@ -1,5 +1,6 @@
 import * as T from "three";
 import { windMaterial } from "../render/breeze.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 const V = T.Vector3;
 const tau = 2 * Math.PI;
@@ -71,11 +72,11 @@ function materials(bark, sprays) {
   });
   // Let a little of the sky fill through thin leaves on the shaded side.
   foliage.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.fragmentShader = patchShader(shader.fragmentShader, [
       "#include <lights_fragment_end>",
       `#include <lights_fragment_end>
        reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.19;`,
-    );
+    ]);
   };
   return {
     bark: new T.MeshStandardMaterial({

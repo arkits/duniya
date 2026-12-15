@@ -238,7 +238,7 @@ function cinders(parent) {
 
 export function createEffects(group, renderer, boss, maps) {
   const water = createWater(renderer, YARD);
-  const u = water.mesh.material.uniforms;
+  const u = /** @type {T.ShaderMaterial} */ (water.mesh.material).uniforms;
   u.torchLight.value = 0;
   u.color.value.set(0xeaefff);
   u.deep.value.set(0x090b15);

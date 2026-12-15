@@ -7,7 +7,7 @@ import { retargetClip } from "../src/player/retarget.js";
 import { createSoleProbe, dressPlayer } from "../src/player/wardrobe.js";
 import { mountRider } from "../src/player/rider.js";
 import { makeRoadClear } from "../src/vehicles/collisions.js";
-import { drive } from "../src/vehicles/physics.js";
+import { drive } from "../src/vehicles/physics.ts";
 
 // Image decoding is immaterial to mesh measurements and is absent in Node.
 globalThis.self = globalThis;

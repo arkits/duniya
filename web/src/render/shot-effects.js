@@ -120,7 +120,9 @@ function loadRecordings() {
     for (const file of files)
       loader
         .loadAsync(`/audio/${file}.mp3`)
-        .then((data) => decoder.decodeAudioData(data))
+        .then((data) =>
+          decoder.decodeAudioData(/** @type {ArrayBuffer} */ (data)),
+        )
         .then((buffer) => takes[name].push({ buffer, start: onset(buffer) }))
         .catch((error) => console.warn(`No sound for ${file}`, error));
   }

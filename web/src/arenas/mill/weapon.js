@@ -2,6 +2,7 @@
 // bone of whichever character is active, plus an additive swing pose layered
 // on top of the walk / idle animation (applied after the mixer each frame).
 import * as T from "three";
+import { patchShader } from "../../render/patch-shader.ts";
 
 export function buildSword() {
   const g = new T.Group();
@@ -35,24 +36,28 @@ export function buildSword() {
   // the glow climbs from the guard toward the tip
   blade.material.onBeforeCompile = (s) => {
     s.uniforms.charge = blade.userData.charge;
-    s.vertexShader = s.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vBlade;")
-      .replace(
+    s.vertexShader = patchShader(
+      s.vertexShader,
+      ["#include <common>", "#include <common>\nvarying vec2 vBlade;"],
+      [
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvBlade = position.xy;",
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
+      ],
+    );
+    s.fragmentShader = patchShader(
+      s.fragmentShader,
+      [
         "#include <common>",
         "#include <common>\nvarying vec2 vBlade; uniform float charge;",
-      )
-      .replace(
+      ],
+      [
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
 float edge = smoothstep(.009,.026,abs(vBlade.x));
 float heat = smoothstep(.28,1.,vBlade.y);
 totalEmissiveRadiance *= (.036 + edge * .57 + heat * heat * .89) * (1. + 2.5 * charge);`,
-      );
+      ],
+    );
   };
   blade.userData.charge = { value: 0 };
   blade.position.y = 0.11;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lint, test and build exactly what is being committed. Checks run on a copy of
+# Lint, type-check, test and build exactly what is being committed. Checks run on a copy of
 # the index, so unstaged work in the tree can neither break nor rescue a commit.
 set -e
 
@@ -34,6 +34,7 @@ run() {
 }
 
 run lint npm run lint
+run types npm run typecheck
 run test npm run test:unit
 # Vercel deletes these files before building, so the build must work without them.
 xargs -0 rm -f <"$ignored"

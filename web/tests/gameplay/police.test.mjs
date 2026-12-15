@@ -14,7 +14,7 @@ import {
   HEAT,
   MAX_STARS,
 } from "../../src/gameplay/police.js";
-import { drive } from "../../src/vehicles/physics.js";
+import { drive } from "../../src/vehicles/physics.ts";
 
 test("stars build up and are capped", () => {
   const w = createWanted();

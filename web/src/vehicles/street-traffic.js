@@ -289,9 +289,9 @@ export function createStreetTraffic(
   for (const car of traffic) car.root.userData.streetMover = true;
   let idle = true;
   /**
-   * @param {Object3D[]} others parked cars, police vans and the player's car
-   * @param {{x, z}} look unit view direction, to spawn out of sight
-   * @param {Object3D[]} sirens patrol vehicles to make way for
+   * @param {import("three").Object3D[]} others parked cars, police vans and the player's car
+   * @param {{ x: number, z: number }} look unit view direction, to spawn out of sight
+   * @param {import("three").Object3D[]} sirens patrol vehicles to make way for
    */
   function update(dt, pos, others, look, sirens = []) {
     dt = Math.min(dt, 0.1);

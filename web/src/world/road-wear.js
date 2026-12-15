@@ -71,6 +71,7 @@ export function roadWear() {
   c.globalCompositeOperation = "lighter";
   c.lineJoin = "round";
   function crack(x, y, heading, steps, width) {
+    /** @type {Vec2[]} */
     const points = [[x, y]];
     for (let j = 0; j < steps; j++) {
       const a = heading + (random() - 0.5) * 1.87;

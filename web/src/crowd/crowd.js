@@ -44,6 +44,7 @@ import {
 import { createStreetCrowd } from "./street-crowd.js";
 import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 // Frame layout written by scripts/crowd.mjs (see POSE in crowd-ai.js): three
 // conversation poses, sitting cross-legged, eight stride keys, riding,
@@ -639,22 +640,24 @@ export async function loadCrowd(id) {
       BODY_VERTEX +
       SHAPE +
       SEATED_ARM +
-      s.vertexShader
-        .replace(
+      patchShader(
+        s.vertexShader,
+        [
           "#include <morphnormal_vertex>",
           "#include <morphnormal_vertex>\n" +
             faceTransform +
             "objectNormal=turnedNormal(seatedArm(objectNormal,0.),patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y));",
-        )
-        .replace(
+        ],
+        [
           "#include <begin_vertex>",
           "#include <begin_vertex>\n vZone=zone;garment=patternPoint;vBottom=oBottom;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;",
-        )
-        .replace("#include <morphtarget_vertex>", bodyTransform);
+        ],
+        ["#include <morphtarget_vertex>", bodyTransform],
+      );
     s.fragmentShader =
       BODY_FRAGMENT +
       UNIFORM +
-      s.fragmentShader.replace("#include <color_fragment>", BODY_COLOR);
+      patchShader(s.fragmentShader, ["#include <color_fragment>", BODY_COLOR]);
     shadeFabric(
       s,
       "vec2(garment.x + .62 * garment.z, garment.y) * 3. + vExtra.z",
@@ -671,12 +674,14 @@ export async function loadCrowd(id) {
       BODY_VERTEX +
       SHAPE +
       SEATED_ARM +
-      s.vertexShader
-        .replace(
+      patchShader(
+        s.vertexShader,
+        [
           "#include <begin_vertex>",
           "#include <begin_vertex>\nvec3 objectNormal=normal;" + faceTransform,
-        )
-        .replace("#include <morphtarget_vertex>", bodyTransform);
+        ],
+        ["#include <morphtarget_vertex>", bodyTransform],
+      );
   };
   depth.customProgramCacheKey = () => "crowd-body-depth";
   const gMat = new T.MeshStandardMaterial({
@@ -690,23 +695,28 @@ export async function loadCrowd(id) {
     s.vertexShader =
       GARMENT_VERTEX +
       SHAPE +
-      s.vertexShader
-        .replace(
+      patchShader(
+        s.vertexShader,
+        [
           "#include <morphnormal_vertex>",
           `#include <morphnormal_vertex>
           objectNormal=turnedNormal(objectNormal,gAttr.x==4.?vec3(-.234,.9,.16):capRest,gAttr.x==3.||(gAttr.x==7.&&gAttr.w>.5)?1.:0.);`,
-        )
-        .replace(
+        ],
+        [
           "#include <begin_vertex>",
           "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5. && sellingFruit())vG.w=1.;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
-        )
-        .replace(
+        ],
+        [
           "#include <morphtarget_vertex>",
           "#include <morphtarget_vertex>" + GARMENT_HIDE,
-        );
+        ],
+      );
     s.fragmentShader =
       GARMENT_FRAGMENT +
-      s.fragmentShader.replace("#include <color_fragment>", GARMENT_COLOR);
+      patchShader(s.fragmentShader, [
+        "#include <color_fragment>",
+        GARMENT_COLOR,
+      ]);
     shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)");
   };
   gMat.customProgramCacheKey = () => "crowd-garment";
@@ -717,14 +727,14 @@ export async function loadCrowd(id) {
     s.vertexShader =
       GARMENT_VERTEX +
       SHAPE +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <morphtarget_vertex>",
         "#include <morphtarget_vertex>" + GARMENT_HIDE,
-      );
-    s.vertexShader = s.vertexShader.replace(
+      ]);
+    s.vertexShader = patchShader(s.vertexShader, [
       /varying vec4 vG;.*?vec3 vTop;/,
       "",
-    );
+    ]);
   };
   gDepth.customProgramCacheKey = () => "crowd-garment-depth";
   return { frames, garments, mat, depth, gMat, gDepth, height };
@@ -912,6 +922,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   }
   // Who someone is: scan, outfit and size. Roles without a fixed job may
   // turn out to be children.
+  /** @param {{ role?: string, female?: boolean, child?: boolean, phone?: boolean }} who */
   function person({ role = null, female, child, phone = false } = {}) {
     const model =
       role === "police" ? 0 : female != null ? +female : rnd() < 0.48 ? 1 : 0;
@@ -1526,7 +1537,10 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       // mesh.count. A whole district can be offscreen on the first frame.
       const keys = body.morphAttributes.position?.length;
       if (keys)
-        mesh.setMorphAt(0, { morphTargetInfluences: Array(keys).fill(0) });
+        mesh.setMorphAt(
+          0,
+          /** @type {any} */ ({ morphTargetInfluences: Array(keys).fill(0) }),
+        );
       mesh.setColorAt(0, new T.Color());
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = "Residents";

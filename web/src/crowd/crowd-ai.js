@@ -183,7 +183,10 @@ export function createSim({ rnd = Math.random } = {}) {
       [-0.36, -0.5],
     ],
   };
-  function walkGroup(members, { home, speed } = {}) {
+  function walkGroup(
+    members,
+    /** @type {{ home?: any, speed?: number }} */ { home, speed } = {},
+  ) {
     const n = members.length;
     const g = {
       kind: "walk",
@@ -572,7 +575,17 @@ export function createSim({ rnd = Math.random } = {}) {
     a.dvx = Math.sin(h) * sp;
     a.dvz = Math.cos(h) * sp;
   }
-  function goto(a, x, z, { yaw, pose, then = "idle", speed } = {}) {
+  function goto(
+    a,
+    x,
+    z,
+    /** @type {{ yaw?: number, pose?: any, then?: string, speed?: number }} */ {
+      yaw,
+      pose,
+      then = "idle",
+      speed,
+    } = {},
+  ) {
     if (a.dead) return;
     a.goal = { x, z, yaw, pose, then, speed, t: 0, d: dist(a, x, z) };
     a.mode = "goto";
@@ -1092,7 +1105,13 @@ export function createSim({ rnd = Math.random } = {}) {
    * ({ start, lift }, see physics/ragdoll.js) is kept on the agent as
    * a.thrown for the renderer's ragdoll. They end up at a.anchor.
    */
-  function throwOff(a, vx, vz, { aloft = 0.5, ...pose } = {}) {
+  function throwOff(
+    a,
+    vx,
+    vz,
+    /** @type {{ aloft?: number, [pose: string]: any }} */
+    { aloft = 0.5, ...pose } = {},
+  ) {
     const v = Math.hypot(vx, vz);
     a.kx = vx;
     a.kz = vz;

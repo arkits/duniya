@@ -10,7 +10,7 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { createKnockdown } from "../../src/physics/knockdown.js";
+import { createKnockdown } from "../../src/physics/knockdown.ts";
 import {
   createJump,
   JUMP_HEIGHT,

@@ -8,7 +8,7 @@
 //                                    the player car and AI traffic have moved
 //
 // Who moves what
-//   * The player's car is driven by vehicles/physics.js drive(), which sweeps
+//   * The player's car is driven by vehicles/physics.ts drive(), which sweeps
 //     it against static geometry and other cars (roadClear) and slides. When a
 //     car (not a wall) stops it, drive() records the velocity it arrived with
 //     (userData.physics.hitV).
@@ -50,9 +50,9 @@ import {
   massOf,
   tyreFriction,
   wrap,
-} from "./rigid.js";
-import { createGrid } from "./grid.js";
-import { createKnockdown } from "./knockdown.js";
+} from "./rigid.ts";
+import { createGrid } from "./grid.ts";
+import { createKnockdown } from "./knockdown.ts";
 import { createSpace } from "./space.js";
 import { tyres } from "./tyres.js";
 import { IDLE, THROWN, UPRIGHT, rollShape, vehicleBody } from "./hull.js";
@@ -65,7 +65,7 @@ import {
   tipOver,
 } from "./tipping.js";
 import { rollGroup, rollKick, rolled, unroll } from "./rollover.js";
-import { setVelocity } from "../vehicles/physics.js";
+import { setVelocity } from "../vehicles/physics.ts";
 
 const TELEPORT = 8; // m per frame: respawns, resets, recycling
 const RANGE = 140; // m from the focus within which bodies interact
@@ -95,18 +95,36 @@ const _q = new Quaternion(),
   _one = new Vector3(1, 1, 1),
   _euler = new Euler(0, 0, 0, "YXZ");
 
-export function createPhysics({
-  cars = [],
-  movers = [],
-  roadClear = () => true,
-  settle = () => {},
-  ground = () => 0,
-  clear = roadClear.point ?? null,
-  crowd = () => null,
-  walkers = () => [],
-  pedClear = () => true,
-  footClear = null,
-} = {}) {
+/** @import { Point, RoadClear, TrafficEntry, Vehicle } from "../types/vehicles.ts" */
+/**
+ * @typedef {{
+ *   cars?: Vehicle[],
+ *   movers?: TrafficEntry[],
+ *   roadClear?: RoadClear,
+ *   settle?: (root: Vehicle) => void,
+ *   ground?: (x: number, z: number) => number,
+ *   clear?: RoadClear["point"] | null,
+ *   crowd?: () => any,
+ *   walkers?: () => any[],
+ *   pedClear?: (x: number, z: number, root?: any) => boolean,
+ *   footClear?: ((q: Point) => boolean) | null,
+ * }} PhysicsOptions
+ */
+
+export function createPhysics(
+  /** @type {PhysicsOptions} */ {
+    cars = [],
+    movers = [],
+    roadClear = () => true,
+    settle = () => {},
+    ground = () => 0,
+    clear = roadClear.point ?? null,
+    crowd = () => null,
+    walkers = () => [],
+    pedClear = () => true,
+    footClear = null,
+  } = {},
+) {
   const space = createSpace({ ground, clear });
   const bodies = new Map(); // root -> body
   const owners = new Map(); // collider handle -> body

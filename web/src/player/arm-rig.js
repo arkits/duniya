@@ -159,7 +159,13 @@ export function createArmRig(root) {
       );
     },
     // target is a function, read once the pelvis has turned.
-    kick(side, target, bend, { turn = 0, toes = null } = {}) {
+    kick(
+      side,
+      target,
+      bend,
+      /** @type {{ turn?: number, toes?: T.Vector3 | null }} */
+      { turn = 0, toes = null } = {},
+    ) {
       if (!open || !legged) return;
       const stand = legs[side === "Right" ? "Left" : "Right"],
         l = legs[side];
@@ -178,6 +184,7 @@ export function createArmRig(root) {
       side,
       target,
       bend,
+      /** @type {{ fist?: boolean, palm?: T.Vector3 | null, grip?: any }} */
       { fist: clench = false, palm = null, grip = null } = {},
     ) {
       const a = arms[side];

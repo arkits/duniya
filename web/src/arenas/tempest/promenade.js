@@ -2,6 +2,7 @@ import * as T from "three";
 import { batch, mesh, ring, ball, sweep, patch } from "../temple/sculpt.js";
 import { RINGS, zToAngle, polar } from "./layout.js";
 import { rng } from "./noise.js";
+import { patchShader } from "../../render/patch-shader.ts";
 
 // Ironwork, fire posts and wind-bent palms picked out by the low streetlights.
 export function promenadeDetails(parent, maps, U) {
@@ -31,14 +32,14 @@ export function promenadeDetails(parent, maps, U) {
     s.uniforms.windTime = U.time;
     s.vertexShader =
       "uniform float windTime;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <begin_vertex>",
         `
  #include <begin_vertex>
  float force=sin(windTime*3.+position.z*1.2)+.51*cos(position.x*2.+windTime*4.);
  transformed.x+=force*.39*uv.x;
  transformed.y+=.17*force*uv.x;`,
-      );
+      ]);
   };
   for (const z of [-18, -63, 29]) {
     const { x } = polar(RINGS.wall + 1.04, zToAngle(z));

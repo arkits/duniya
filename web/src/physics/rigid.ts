@@ -1,6 +1,6 @@
 // Planar (XZ) rigid-body helpers shared by the vehicle contact solver.
 //
-// Conventions match three.js and vehicles/physics.js:
+// Conventions match three.js and vehicles/physics.ts:
 //   * heading is Object3D.rotation.y; local -Z is forward, so the forward unit
 //     vector is (-sin y, -cos y) and the right-hand unit vector is (cos y, -sin y);
 //   * a positive yaw rate w (d rotation.y / dt) moves a point at offset (rx, rz)
@@ -12,19 +12,32 @@
 // radius, exactly as collisions.js tests them, so contacts found here agree
 // with what roadClear blocks.
 
+import type { Vehicle } from "../types/vehicles.ts";
+
+/** A body as the contact solver sees it: a point mass with yaw inertia. */
+export interface RigidBody {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  w: number; // yaw rate, rad/s
+  invMass: number;
+  invInertia: number;
+}
+
 export const G = 9.81;
 
 export const PED_RADIUS = 0.3; // m, a standing person
 export const PED_MASS = 72; // kg
 
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export { wrap };
 
 // Mass (kg), yaw inertia (kg m²) and capsule size for a vehicle root.
-export function massOf(o) {
+export function massOf(o: Vehicle) {
   const u = o.userData ?? {};
   const half = u.half ?? 1.19;
-  const radius = u.model ? u.halfWidth : u.bike ? 0.413 : 0.935;
+  const radius = u.model ? u.halfWidth! : u.bike ? 0.413 : 0.935;
   let mass;
   if (u.mass) mass = u.mass;
   else if (u.parkedBus || half > 3) mass = 11500;
@@ -45,7 +58,13 @@ export function massOf(o) {
 }
 
 // Capsule end points for a heading, written into out = [ax, az, bx, bz].
-export function capsuleEnds(x, z, yaw, half, out = [0, 0, 0, 0]) {
+export function capsuleEnds(
+  x: number,
+  z: number,
+  yaw: number,
+  half: number,
+  out = [0, 0, 0, 0],
+) {
   const fx = -Math.sin(yaw) * half,
     fz = -Math.cos(yaw) * half;
   out[0] = x - fx;
@@ -55,10 +74,17 @@ export function capsuleEnds(x, z, yaw, half, out = [0, 0, 0, 0]) {
   return out;
 }
 
-const clamp01 = (t) => (t < 0 ? 0 : t > 1 ? 1 : t);
+const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
 
 // Closest point on segment a-b to p: returns t in [0, 1].
-export function closestT(px, pz, ax, az, bx, bz) {
+export function closestT(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+) {
   const vx = bx - ax,
     vz = bz - az,
     l2 = vx * vx + vz * vz;
@@ -67,7 +93,17 @@ export function closestT(px, pz, ax, az, bx, bz) {
 
 // Closest points between segments p1-q1 and p2-q2 (Ericson, RTCD 5.1.9).
 // Writes [x1, z1, x2, z2] into out and returns the distance.
-export function closestSegments(p1x, p1z, q1x, q1z, p2x, p2z, q2x, q2z, out) {
+export function closestSegments(
+  p1x: number,
+  p1z: number,
+  q1x: number,
+  q1z: number,
+  p2x: number,
+  p2z: number,
+  q2x: number,
+  q2z: number,
+  out: number[],
+) {
   const d1x = q1x - p1x,
     d1z = q1z - p1z,
     d2x = q2x - p2x,
@@ -115,18 +151,32 @@ export function closestSegments(p1x, p1z, q1x, q1z, p2x, p2z, q2x, q2z, out) {
 }
 
 // Velocity of a body point at offset (rx, rz) from its centre.
-export const pointVelX = (b, rx, rz) => b.vx + b.w * rz;
-export const pointVelZ = (b, rx, _rz) => b.vz - b.w * rx;
+export const pointVelX = (b: RigidBody, _rx: number, rz: number) =>
+  b.vx + b.w * rz;
+export const pointVelZ = (b: RigidBody, rx: number, _rz: number) =>
+  b.vz - b.w * rx;
 
 // Effective inverse mass of a body along unit direction (nx, nz) at offset r.
-export function inverseMassAlong(b, rx, rz, nx, nz) {
+export function inverseMassAlong(
+  b: RigidBody,
+  rx: number,
+  rz: number,
+  nx: number,
+  nz: number,
+) {
   if (!b.invMass) return 0;
   const rn = rz * nx - rx * nz;
   return b.invMass + rn * rn * b.invInertia;
 }
 
 // Apply impulse (jx, jz) at offset (rx, rz) to body b.
-export function applyImpulse(b, jx, jz, rx, rz) {
+export function applyImpulse(
+  b: RigidBody,
+  jx: number,
+  jz: number,
+  rx: number,
+  rz: number,
+) {
   if (!b.invMass) return;
   b.vx += jx * b.invMass;
   b.vz += jz * b.invMass;
@@ -135,7 +185,7 @@ export function applyImpulse(b, jx, jz, rx, rz) {
 
 // Restitution falls to zero for slow contacts so pushing and resting
 // contact stay put instead of chattering.
-export function restitution(closing, bounce = 0.22) {
+export function restitution(closing: number, bounce = 0.22) {
   const v = Math.abs(closing);
   if (v < 0.8) return 0;
   if (v > 4) return bounce;
@@ -145,7 +195,16 @@ export function restitution(closing, bounce = 0.22) {
 // Resolve one contact between bodies a and b with unit normal n pointing from
 // b to a, at world point (cx, cz). Coulomb friction mu. Returns the normal
 // impulse magnitude (0 when the bodies are separating).
-export function solveContact(a, b, nx, nz, cx, cz, mu = 0.45, bounce = 0.22) {
+export function solveContact(
+  a: RigidBody,
+  b: RigidBody,
+  nx: number,
+  nz: number,
+  cx: number,
+  cz: number,
+  mu = 0.45,
+  bounce = 0.22,
+) {
   const rax = cx - a.x,
     raz = cz - a.z,
     rbx = cx - b.x,
@@ -182,14 +241,21 @@ export function solveContact(a, b, nx, nz, cx, cz, mu = 0.45, bounce = 0.22) {
 // Tyre forces on a free-rolling or skidding car body for one step h:
 // independent friction budgets along and across the heading, plus yaw damping.
 // `roll` and `slide` are decelerations in m/s².
-export function tyreFriction(b, yaw, h, roll, slide) {
+export function tyreFriction(
+  b: RigidBody & { spinDamp: number },
+  yaw: number,
+  h: number,
+  roll: number,
+  slide: number,
+) {
   const fx = -Math.sin(yaw),
     fz = -Math.cos(yaw),
     rx = Math.cos(yaw),
     rz = -Math.sin(yaw);
   let f = b.vx * fx + b.vz * fz,
     s = b.vx * rx + b.vz * rz;
-  const toward = (v, d) => (v > 0 ? Math.max(0, v - d) : Math.min(0, v + d));
+  const toward = (v: number, d: number) =>
+    v > 0 ? Math.max(0, v - d) : Math.min(0, v + d);
   f = toward(f, roll * h);
   s = toward(s, slide * h);
   b.vx = fx * f + rx * s;

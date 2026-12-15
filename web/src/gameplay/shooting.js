@@ -26,7 +26,7 @@ export const loadout = {
 
 const cycle = ["pistol", "smg", "kukri"];
 
-export function createLoadout(onChange = () => {}) {
+export function createLoadout(onChange = (_slot) => {}) {
   const ammo = {};
   let slot = null,
     cooldown = 0,

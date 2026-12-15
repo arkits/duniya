@@ -14,6 +14,7 @@ const CREAM = [241, 238, 226],
   DEEP = [140, 28, 18];
 
 function tint(d, flash = 0) {
+  /** @type {[damage: number, color: number[]][]} */
   const stops = [
     [0, CREAM],
     [0.35, AMBER],

@@ -2,7 +2,7 @@
 
 ![Tara and Vaayu rendered with the period finishes](tara-vaayu.jpg)
 
-The late 1990s and early 2000s versions of both models share [period-finishes.png](../public/period-finishes.png). The built-in imagegen tool generated the atlas in one pass. Each model uses separate surface properties for blued steel, brushed metal and the nonmetallic panels. A margin around each swatch keeps the colours from bleeding into each other.
+The late 1990s and early 2000s versions of both models share [period-finishes.webp](../public/period-finishes.webp). The built-in imagegen tool generated the atlas in one pass. Each model uses separate surface properties for blued steel, brushed metal and the nonmetallic panels. A margin around each swatch keeps the colours from bleeding into each other.
 
 ## Generation prompt
 
@@ -10,6 +10,6 @@ Create a square PBR base color texture atlas of four tactile, worn real-world ma
 
 ## Earlier arcade version
 
-The earlier [orange enamel atlas](../public/arcade-finishes.png) is retained for reference. Its original prompt follows.
+The earlier [orange enamel atlas](arcade-finishes.png) is retained for reference. Its original prompt follows.
 
 Square game texture atlas, full-bleed, 2 by 2 equal quadrants with exact center seams. Four seamless industrial surface material swatches, straight-on orthographic macro photography with flat even ambient illumination, albedo only. Upper left is dark blue-black brushed anodized steel, softly mottled with fine silver scuffs and tiny hairline scratches. Upper right is medium smoky graphite titanium with fine horizontal machining grain and weathered flecks. Lower left is dense finely stippled charcoal rubber with crisp tiny raised diamond knurling in a regular grid. Lower right is deep burnt orange enamel paint over metal with a few very small chips, fine scratches and subtle grime. All patches perfectly flat, evenly exposed edge to edge. No objects, no seams within each swatch, no borders, no spacing, no gradients, no shadows, no labels, no text, no logos.

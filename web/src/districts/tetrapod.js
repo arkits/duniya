@@ -3,6 +3,7 @@
 import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 /** Unit directions of a tetrapod's four legs (tetrahedral). */
 export const LEGS = Object.freeze(
@@ -88,7 +89,7 @@ export function tetrapodGeometry({
 export function weatherTetrapods(sh, sea) {
   sh.vertexShader =
     "attribute float ao;\nvarying float vTpAo;\nvarying vec3 vTpW;\n" +
-    sh.vertexShader.replace(
+    patchShader(sh.vertexShader, [
       "#include <begin_vertex>",
       `#include <begin_vertex>
   vec4 tpW = vec4(transformed, 1.0);
@@ -97,11 +98,12 @@ export function weatherTetrapods(sh, sea) {
   #endif
   vTpW = (modelMatrix * tpW).xyz;
   vTpAo = ao;`,
-    );
+    ]);
   sh.fragmentShader =
     "varying float vTpAo;\nvarying vec3 vTpW;\n" +
-    sh.fragmentShader
-      .replace(
+    patchShader(
+      sh.fragmentShader,
+      [
         "#include <map_fragment>",
         `#include <map_fragment>
   // A ragged tide line: splash keeps the stone dark well above still water.
@@ -112,17 +114,18 @@ export function weatherTetrapods(sh, sea) {
   diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))), diffuseColor.rgb, 0.45);
   diffuseColor.rgb *= vTpAo * mix(1.0, 0.66, tpWet);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.6, 0.38), tpWeed * 0.85);`,
-      )
-      .replace(
+      ],
+      [
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
   roughnessFactor = mix(roughnessFactor, 0.36, tpWet * 0.85);`,
-      )
-      .replace(
+      ],
+      [
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
   reflectedLight.indirectDiffuse *= vTpAo;`,
-      );
+      ],
+    );
 }
 
 /** [metres out from the wall face, centre height above still water]. */

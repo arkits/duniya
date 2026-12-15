@@ -82,7 +82,7 @@ const LEFT = [0, 0.45, 0.9, 1.4, 2.1, -0.45, -0.9, -1.4, -2.1],
 export function surround(
   officers,
   centre,
-  { radius = RING, taken = [], clear = () => true } = {},
+  { radius = RING, taken = [], clear = (_x, _z) => true } = {},
 ) {
   const all = [
     ...taken.map((at) => ({ at: wrap(at), fixed: true })),
@@ -143,7 +143,7 @@ export function surround(
  * Eases apart officers closer than SPACE, up to 3 m/s. One with fixed set
  * (cuffing the player, or on the ground) stays put and the other gives way.
  */
-export function separate(officers, dt, clear = () => true) {
+export function separate(officers, dt, clear = (_x, _z) => true) {
   const most = 3 * dt;
   for (let i = 0; i < officers.length; i++)
     for (let j = i + 1; j < officers.length; j++) {
@@ -191,7 +191,7 @@ export function stepOfficer(
     look = null,
     door,
     recall,
-    clear = () => true,
+    clear = (_x, _z) => true,
   },
 ) {
   o.t += dt;

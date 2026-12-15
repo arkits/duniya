@@ -669,6 +669,10 @@ export function createImpactFx(scene, space = null) {
     r.z = b.wroteZ = b.baseZ + roll;
   }
 
+  /**
+   * @param {number} dt
+   * @param {{ camera?: any, active?: any, speed?: number }} view
+   */
   fx.update = (dt, { camera, active = null, speed = 0 } = {}) => {
     activeRoot = active;
     if (!(dt > 0)) return;

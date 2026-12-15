@@ -326,12 +326,14 @@ void main(){
     vx: 0,
     vz: 0,
     s: 1,
+    rise: 0,
   }));
   const hazeSpots = [
     { x: -8, z: -40, size: 3 },
     { x: 9, z: -36, size: 3 },
     { x: 0, z: -44, size: 4 },
   ];
+  /** @param {Record<string, number>} p */
   function respawnSmoke(p) {
     const src =
       p.src < FIRES.length ? FIRES[p.src] : hazeSpots[p.src - FIRES.length];
@@ -355,7 +357,17 @@ void main(){
   const BURST = 48;
   const burst = billboards(BURST, FIREBALL, { blending: T.AdditiveBlending });
   root.add(burst.mesh);
-  const burstState = Array.from({ length: BURST }, () => ({ age: 1, dur: 1 }));
+  const burstState = Array.from({ length: BURST }, () => ({
+    age: 1,
+    dur: 1,
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    s: 0,
+  }));
   let burstNext = 0;
 
   const SPARKS = 360;

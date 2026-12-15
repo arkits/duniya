@@ -212,7 +212,7 @@ def fabric(name):
     path = "/Game/Mumbai/" + name
     if not assets.does_asset_exist(path):
         task = u.AssetImportTask()
-        task.filename = str(Path(__file__).resolve().parents[2] / "web" / "public" / (name + ".jpg"))
+        task.filename = str(Path(__file__).resolve().parents[2] / "web" / "scripts" / "source" / (name + ".jpg"))
         task.destination_path = "/Game/Mumbai"
         task.automated = True
         task.save = True

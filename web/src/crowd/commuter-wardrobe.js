@@ -3,6 +3,7 @@ import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { commuterFace, hairGrey, FACE_VERTEX, FACE_FRAGMENT } from "./faces.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { shadeFabric } from "../player/fabric.js";
+import { patchShader } from "../render/patch-shader.ts";
 
 // These skinned Fort pedestrians use a separate rig. Identify the isolated
 // pieces of the formal jacket once, keeping the original skin weights and UVs.
@@ -66,7 +67,7 @@ function fittedStrap(source) {
     // The strap and its rear anchors are bound to the same spine joint.
     joint.copyAt(i, skinIndex, sample);
     weight.copyAt(i, skinWeight, sample);
-    band.attributes.uv.copyAt(i, uv, sample);
+    /** @type {T.BufferAttribute} */ (band.attributes.uv).copyAt(i, uv, sample);
   }
   band.setAttribute("skinIndex", joint);
   band.setAttribute("skinWeight", weight);
@@ -139,14 +140,14 @@ function fabric(s, shirt, style) {
   s.vertexShader =
     vars +
     "attribute float panel;\n" +
-    s.vertexShader.replace(
+    patchShader(s.vertexShader, [
       "#include <begin_vertex>",
       "#include <begin_vertex>\ncut=position;section=panel;",
-    );
+    ]);
   s.fragmentShader =
     vars +
     "uniform vec3 shirt;uniform float style;\n" +
-    s.fragmentShader.replace(
+    patchShader(s.fragmentShader, [
       "#include <color_fragment>",
       `
   vec3 cloth=diffuseColor.rgb;
@@ -168,7 +169,7 @@ function fabric(s, shirt, style) {
   if(style>2.5 && abs(cut.x)<.011 && cut.z>.05)insert*=.63;
   diffuseColor.rgb=section>1.5?vec3(.19,.13,.068):section>.5?insert:cloth;
   `,
-    );
+    ]);
   shadeFabric(
     s,
     "vec2(cut.x + .64 * cut.z,cut.y) * 3. + style * .21",
@@ -225,12 +226,12 @@ function headwear(head, id, colour) {
   }
 }
 function fade(shader) {
-  shader.fragmentShader = shader.fragmentShader.replace(
+  shader.fragmentShader = patchShader(shader.fragmentShader, [
     "#include <clipping_planes_fragment>",
     `#include <clipping_planes_fragment>
     float fade=smoothstep(80.,100.,length(vViewPosition));
     if(fade>0. && fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))<fade) discard;`,
-  );
+  ]);
 }
 
 // Use bind-pose landmarks, then add the offsets in character space so
@@ -244,11 +245,11 @@ function fitMaterial(mat, build) {
     s.vertexShader =
       BODY_FIT +
       "uniform vec4 proportions;\n" +
-      s.vertexShader.replace(
+      patchShader(s.vertexShader, [
         "#include <skinning_vertex>",
         `#include <skinning_vertex>
         transformed.xz+=bodyDelta(position,1.874,proportions);`,
-      );
+      ]);
   };
   mat.customProgramCacheKey = () => key + "-proportions";
 }
@@ -329,24 +330,26 @@ export function dressCommuter(
         s.vertexShader =
           FACE_VERTEX +
           "uniform float faceId;\n" +
-          s.vertexShader
-            .replace(
+          patchShader(
+            s.vertexShader,
+            [
               "#include <morphnormal_vertex>",
               `#include <morphnormal_vertex>
            vec3 faceOffset=fitFace(position,vec3(0.,1.726,.107),0.,faceId,objectNormal);`,
-            )
-            .replace(
+            ],
+            [
               "#include <begin_vertex>",
               "#include <begin_vertex>\n transformed+=faceOffset;",
-            );
+            ],
+          );
         s.fragmentShader =
           FACE_FRAGMENT +
           "uniform vec3 complexion;\n" +
-          s.fragmentShader.replace(
+          patchShader(s.fragmentShader, [
             "#include <color_fragment>",
             `#include <color_fragment>
            diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73);`,
-          );
+          ]);
       };
     } else if (o.name === "Curls") {
       mat.color
@@ -359,12 +362,12 @@ export function dressCommuter(
         s.uniforms.crop = { value: [1, 1.13, 0.78, 0.94, 1.08][style] };
         s.vertexShader =
           "uniform float crop;\n" +
-          s.vertexShader.replace(
+          patchShader(s.vertexShader, [
             "#include <begin_vertex>",
             `#include <begin_vertex>
         transformed.y+=(crop-1.)*max(0.,position.y-1.761);
         transformed.x+=(crop-1.)*.033*smoothstep(1.78,1.87,position.y);`,
-          );
+          ]);
       };
     } else if (pack && o.name === "Cube_1") mat.color.set(shirt);
     if (

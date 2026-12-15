@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D, Vector3 } from "three";
-import { makeRoadClear, segmentDistance } from "../../src/vehicles/collisions.js";
-import { drive } from "../../src/vehicles/physics.js";
+import {
+  makeRoadClear,
+  segmentDistance,
+} from "../../src/vehicles/collisions.js";
+import { drive } from "../../src/vehicles/physics.ts";
 
 const DT = 1 / 60;
 // Same shape as world.js canMove: map bounds, rectangular blocks, posts.

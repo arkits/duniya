@@ -150,7 +150,10 @@ export function whiteBalance(kelvin = 6500, tint = 0) {
 }
 
 /** Weighted blend of the grades (colours blended in linear space). */
-export function blendGrades(weights, grades = GRADES) {
+export function blendGrades(
+  weights,
+  grades = /** @type {Record<string, any>} */ (GRADES),
+) {
   const out = {
     exposure: 0,
     wb: [0, 0, 0],

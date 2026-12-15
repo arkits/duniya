@@ -140,7 +140,7 @@ export function createPursuitRoute({ streets, covers }) {
       return { ...waypoint(q, inner), final: false };
     },
     /** Street points within a tile or so, facing the player. */
-    spawns(pos, ready = () => true) {
+    spawns(pos, ready = (_x, _z) => true) {
       const list = [],
         cx = Math.floor(pos.x / TILE),
         cz = Math.floor(pos.z / TILE);
