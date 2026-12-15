@@ -4,7 +4,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
 import { coverAt, groundAt, heightAt } from "./tile.js";
-import { windDepth, windMaterial } from "../../render/breeze.js";
+import { windDepth, windMaterial, windTime } from "../../render/breeze.js";
 import { createGroundCover } from "./groundcover.js";
 import { hideBehind } from "../../render/occlusion.js";
 import { createDetails, detailShader } from "./details.js";
@@ -180,6 +180,7 @@ function materials({
   print,
   districts,
   frontages,
+  boards,
 }) {
   const maps = {
     asphaltMap: { value: asphalt },
@@ -567,9 +568,9 @@ function materials({
     "monument",
     {
       ...monumentShader,
-      head: monumentShader.pars + NOISE,
+      head: monumentShader.pars + NOISE + "uniform sampler2D boards;",
     },
-    {},
+    { boards: { value: boards }, breeze: { value: windTime } },
   );
   const detail = shade(
     new T.MeshStandardMaterial({ roughness: 0.82 }),

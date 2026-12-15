@@ -4,6 +4,8 @@ import test from "node:test";
 import * as T from "three";
 import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.js";
 import { createOpenWorld } from "../../src/world/open/index.js";
+import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
+import { districts } from "../../src/world/open/district-layout.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.js";
@@ -230,7 +232,7 @@ function loadMap(t) {
   });
 }
 
-test("furniture blocks movement while all ten street destinations stay clear", async (t) => {
+test("furniture blocks movement while all ten map arrivals stay clear", async (t) => {
   const open = await loadMap(t);
   let checked = 0;
   for (const sight of SIGHTS) {
@@ -562,7 +564,12 @@ test("drivable parked vehicles follow the player across districts within a fixed
     true,
   );
   for (const sight of SIGHTS) {
-    const p = open.arrival(sight);
+    // Parking is tested on the road network. The Trombay overlook is
+    // several hundred metres from its nearest kerb.
+    const p =
+      sight.name === "Trombay Hill"
+        ? open.kerbside(sight.x, sight.z)
+        : open.arrival(sight);
     await open.prime(p.x, p.z);
     for (let k = 0; k < 6; k++) open.update(p.x, p.z);
     if (active) active.position.set(p.x, open.height(p.x, p.z), p.z);
@@ -632,11 +639,11 @@ test("floating scenery stays over open water and low detail retains a subset at 
       if (item.y !== SEA_LEVEL) levels.add(item.y);
     }
     for (const { kind, x, y, z } of all) {
-      const sea = kind === "launch" || kind === "skiff";
+      const sea = y === SEA_LEVEL;
       assert.ok(isOpen(x, z));
       assert.ok(!streets.paved(x, z, null, sea ? 15 : 6));
       if (sea) {
-        assert.equal(y, SEA_LEVEL);
+        assert.ok(kind === "launch" || kind === "skiff");
         assert.equal(islandHeight(x, z, -7), null);
       } else {
         assert.ok(!onPier(x, z, -3.4));
@@ -700,4 +707,67 @@ test("water models reuse geometry across tile loads and release instance buffers
     }
   }
   assert.deepEqual(seen, new Set(["skiff", "launch", "lilies", "ducks"]));
+});
+
+test("district walking routes turn back clear of traffic, vendor carts and the water", async (t) => {
+  const open = await loadMap(t);
+  for (const walk of walks) {
+    await open.prime(walk.x, walk.z);
+    for (let i = 0; i < 7; i++) open.update(walk.x, walk.z);
+    for (const off of [0.75, 1.5, 2.25]) {
+      const r = { walk, off, dir: 1, s: walk.start };
+      const dirs = new Set();
+      for (let i = 0; i < 30; i++) {
+        const a = walkPoint(r),
+          b = followWalk(r);
+        dirs.add(r.dir);
+        for (let j = 0; j <= 16; j++) {
+          const x = a.x + ((b.x - a.x) * j) / 16,
+            z = a.z + ((b.z - a.z) * j) / 16;
+          assert.ok(!open.streets.surfaceAt(x, z), walk.id);
+          assert.ok(open.clear({ x, z }, 0.32), walk.id + " " + x + "," + z);
+        }
+      }
+      assert.equal(dirs.size, 2);
+    }
+  }
+});
+
+test("the station leaves clearance for buses and the sea walks have solid outside walls", async (t) => {
+  const open = await loadMap(t);
+  for (const s of districts) {
+    await open.prime(s.x, s.z);
+    for (let i = 0; i < 6; i++) open.update(s.x, s.z);
+    const at = (u, v) => ({
+      x: s.x + u * s.cos + v * s.sin,
+      z: s.z - u * s.sin + v * s.cos,
+    });
+    const tile = open.streamer.tileAt(s.x, s.z);
+    assert.equal(tile.landmarks.filter((l) => l.id === s.id).length, 1);
+    if (s.sight) {
+      assert.deepEqual(
+        open.arrival(SIGHTS.find((p) => p.name === s.name)),
+        s.sight,
+      );
+      assert.ok(open.clear(s.sight, 0.4), s.name);
+    }
+    if (s.id === "borivali") {
+      for (let x = -9; x <= 9; x += 3) assert.ok(open.clear(at(x, 0), 1, true));
+      const gap = open.ray({ ...at(0, 0), y: s.y }, { x: 0, y: 1, z: 0 }, 20);
+      assert.ok(gap >= 5.9 && gap < 6.1);
+      assert.ok(!open.clear(at(17.4, 12), 0.34));
+    }
+    if ("edge" in s) {
+      for (let v = -38; v <= 38; v++) {
+        const p = at(-s.edge - 3, v);
+        assert.ok(open.clear(p, 0.36), s.id);
+        assert.ok(!open.clear(p, 1, true));
+        assert.ok(!open.clear(at(-s.edge - 6.64, v), 0.36));
+      }
+    }
+    if (s.id === "trombay") {
+      assert.ok(open.height(s.x, s.z) > 110);
+      assert.ok(!open.clear(at(0, -6), 0.32));
+    }
+  }
 });

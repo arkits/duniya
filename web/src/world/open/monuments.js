@@ -10,6 +10,7 @@ import {
   PAVING,
   TILE_ROOF,
 } from "./heritage.ts";
+import { districtBuilders } from "./districts.ts";
 import { powai } from "./pier.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.js";
 import * as T from "three";
@@ -26,15 +27,30 @@ const limestone = 0xe6dcc0,
 const tau = Math.PI * 2;
 
 export const monumentShader = {
-  pars: "varying vec3 vLocal, vFace; varying float vFinish;",
-  vertex: "vLocal=position; vFace=normal; vFinish=uv.x;",
+  pars: "varying vec3 vLocal, vFace; varying float vFinish; varying vec2 vBoard; uniform float breeze;",
+  vertex: `vLocal=position; vFace=normal; vFinish=floor(uv.x); vBoard=vec2(fract(uv.x)*2.,uv.y);
+    if(vFinish==26.){
+      float wave=.11*sin(breeze*1.8+position.z*.57)+.09*cos(breeze*.8+position.x*.33);
+      transformed.x+=wave*max(position.y-3.,0.)*.34;
+      transformed.y+=wave*smoothstep(3.,8.,position.y);
+    }else if(vFinish==27.){
+      transformed.z+=.106*(1.-uv.y)*sin(2.4*breeze+.8*position.x+position.z);
+    }`,
   color: `
     float finish=floor(vFinish+.5);
     vec2 p=vec2(dot(vLocal.xz,vec2(vFace.z,-vFace.x)),vLocal.y);
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
-    if(finish==${STONE}.){
+    if(finish>=10.&&finish<26.){
+      float id=finish-10.;
+      vec2 cell=vec2(mod(id,4.),3.-floor(id*.25));
+      paint=texture2D(boards,(cell+.01+vBoard*.98)*.25).rgb;
+    }else if(finish==9.){
+      float rust=oNoise(p*vec2(2.,.45));
+      paint*=.73+.29*rust+.18*detail*cos(p.x*47.);
+      paint=mix(paint,vec3(.29,.102,.048),smoothstep(.75,.94,rust)*.72);
+    }else if(finish==${STONE}.){
       vec2 q=p*vec2(1.5,3.4);
       q.x+=.5*mod(floor(q.y),2.);
       vec2 edge=abs(fract(q)-.5);
@@ -80,6 +96,8 @@ export const monumentShader = {
 
 function workshop(fine) {
   const parts = [];
+  // IDs 10–25 address the 4 × 4 bilingual sign sheet. Pack U into
+  // the fractional part of the finish to keep the shared vertex format.
   function put(geometry, x, y, z, colour, finish = 0) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     g.translate(x, y, z);
@@ -88,7 +106,10 @@ function workshop(fine) {
       tone = new T.Color(colour);
     for (let i = 0; i < position.count; i++) {
       tone.toArray(rgb, i * 3);
-      uv.setX(i, finish);
+      uv.setX(
+        i,
+        finish >= 10 && finish < 26 ? finish + uv.getX(i) * 0.5 : finish,
+      );
     }
     g.setAttribute("color", new T.BufferAttribute(rgb, 3));
     parts.push(g);
@@ -933,6 +954,7 @@ function gilbert({ box, ring, put, orbit, fine }) {
 }
 
 const builders = {
+  ...districtBuilders,
   powai,
   bandraStation,
   kanheri,

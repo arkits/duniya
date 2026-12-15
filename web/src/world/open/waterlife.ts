@@ -3,7 +3,7 @@
 import { CELL, CELLS, COVER, TILE, distanceOut, isOpen } from "./geo.js";
 import { coverAt, groundAt, type decodeTile } from "./tile.js";
 import { islandHeight, LANDMARKS } from "./landmarks.js";
-import { onPier } from "./pier-layout.ts";
+import { pier, onPier } from "./pier-layout.ts";
 import { hash } from "./scatter.js";
 import type { createStreets } from "./streets.js";
 import { SEA_LEVEL } from "../../render/atmosphere.js";
@@ -22,6 +22,11 @@ export type Mooring = {
 };
 const colour = [0x176a8a, 0xe15935, 0x138772, 0xe9ab34, 0x3669bf, 0xac3549];
 
+const moorings = [
+  [-13, -22, 0.91, 0x298c87],
+  [14, -30, 1.82, 0x9a3929],
+  [-23, -22, 1.34, 0x255983],
+];
 export function waterlife(tile: WaterTile, streets: Streets, low = false) {
   const list: Mooring[] = [];
   if (tile.cover.includes(COVER.sea)) {
@@ -70,6 +75,12 @@ export function waterlife(tile: WaterTile, streets: Streets, low = false) {
       }
   }
   for (const lake of tile.lakes) {
+    for (const [u, v, yaw, tint] of moorings) {
+      const x = pier.x + u,
+        z = pier.z + v;
+      if (x >= lake.x0 && x < lake.x1 && z >= lake.z0 && z < lake.z1)
+        list.push({ kind: "skiff", x, z, y: lake.y, yaw, tint, size: 0.91 });
+    }
     for (let x = lake.x0 + CELL / 2; x < lake.x1; x += CELL)
       for (let z = lake.z0 + CELL / 2; z < lake.z1; z += CELL) {
         // Keep the beds flanking the Powai walk and the ducks just beyond
@@ -80,6 +91,11 @@ export function waterlife(tile: WaterTile, streets: Streets, low = false) {
           seed > (besidePier ? 0.6 : low ? 0.2 : 0.32) ||
           !isOpen(x, z) ||
           onPier(x, z, -4) ||
+          (x > pier.x - 29 &&
+            x < pier.x - 7 &&
+            z > pier.z - 40 &&
+            z < pier.z - 11) ||
+          Math.hypot(x - pier.x - 14, z - pier.z + 30) < 8 ||
           streets.paved(x, z, null, 6)
         )
           continue;

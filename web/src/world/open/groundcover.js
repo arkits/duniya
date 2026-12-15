@@ -1,6 +1,7 @@
 // Ground-level details in the same streaming blocks as the street props.
 // Short clusters leave clearings among the trees. Shore plants follow the
 // rendered water plane, which can be metres above the terrain inside a lake.
+import { inDistrict } from "./district-layout.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { windMaterial } from "../../render/breeze.js";
@@ -73,6 +74,7 @@ export function groundPatches(tile, streets, x0, z0, span, low) {
           v >= z + CELL ||
           !isOpen(u, v) ||
           onPier(u, v, -0.9) ||
+          inDistrict(u, v) ||
           streets.paved(u, v, null, FOOTPATH + 1)
         )
           continue;

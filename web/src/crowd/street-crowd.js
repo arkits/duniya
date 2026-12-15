@@ -10,6 +10,7 @@
 //   circles  arrays of two or three agents who stand and talk
 import { COVER, FOOTPATH, TILE, tileKey } from "../world/open/geo.js";
 import { createFootpaths } from "../world/open/footpaths.js";
+import { walks, walkPoint, followWalk } from "../world/open/walks.ts";
 import { POSE } from "./crowd-ai.js";
 
 const GONE = 106; // m, just past the distance at which residents fade out
@@ -41,7 +42,9 @@ export function createStreetCrowd({
     party.out = true;
     for (const a of party.members) {
       a.street = true;
-      a.guide = party.walk ? () => paths.next(a.route) : null;
+      a.guide = party.walk
+        ? () => (a.route.walk ? followWalk(a.route) : paths.next(a.route))
+        : null;
     }
   }
 
@@ -101,12 +104,14 @@ export function createStreetCrowd({
 
   // Pieces of street within reach of where the player last was.
   let pieces = [],
+    nearby = [],
     surveyed = null;
   function survey(pos) {
     if (surveyed && Math.hypot(pos.x - surveyed.x, pos.z - surveyed.z) < SURVEY)
       return;
     surveyed = { x: pos.x, z: pos.z };
     pieces = [];
+    nearby = walks.filter((w) => Math.hypot(w.x - pos.x, w.z - pos.z) < 132);
     const reach = EDGE[1] + SURVEY + 15,
       i1 = Math.floor((pos.x + reach) / TILE),
       j1 = Math.floor((pos.z + reach) / TILE);
@@ -119,19 +124,34 @@ export function createStreetCrowd({
         }
   }
 
-  function place(party, pos, look, arriving) {
-    if (!pieces.length) return false;
+  function streetRoute() {
+    if (!pieces.length) return null;
     const { street, k } = pieces[Math.floor(rnd() * pieces.length)],
       off = 0.8 + rnd() * (FOOTPATH - 1.5);
-    const route = paths.on(
+    return paths.on(
       street,
       street.s[k] + rnd() * (street.s[k + 1] - street.s[k]),
       rnd() < 0.5 ? 1 : -1,
       off,
       rnd() < 0.5 ? 1 : -1,
     );
+  }
+  function place(party, pos, look, arriving) {
+    const walk =
+      nearby.length && rnd() < 0.16
+        ? nearby[Math.floor(rnd() * nearby.length)]
+        : null;
+    const route = walk
+      ? {
+          walk,
+          s: walk.start + rnd() * (walk.end - walk.start),
+          off: 0.8 + rnd() * 1.45,
+          dir: rnd() < 0.5 ? 1 : -1,
+        }
+      : streetRoute();
     if (!route) return false;
-    const q = paths.point(route),
+    const point = walk ? walkPoint : paths.point;
+    const q = point(route),
       dx = q.x - pos.x,
       dz = q.z - pos.z,
       far = Math.hypot(dx, dz),
@@ -142,12 +162,15 @@ export function createStreetCrowd({
       !open.covers(q.x, q.z)
     )
       return false;
-    if (rnd() > BUSY[route.street.class] * (QUIET[open.coverAt(q.x, q.z)] ?? 1))
+    if (
+      !walk &&
+      rnd() > BUSY[route.street.class] * (QUIET[open.coverAt(q.x, q.z)] ?? 1)
+    )
       return false;
-    const { members, walk } = party;
-    if (!walk) {
+    const { members } = party;
+    if (!party.walk) {
       route.off = FOOTPATH / 2;
-      const c = paths.point(route),
+      const c = point(route),
         turn = rnd() * Math.PI * 2,
         r = members.length > 2 ? 0.66 : 0.52,
         spots = members.map((_, k) => {
@@ -168,11 +191,11 @@ export function createStreetCrowd({
       const routes = members.map((_, k) => ({
         ...route,
         via: [],
-        off: members.length > 1 ? 0.75 + k * 0.8 : off,
+        off: members.length > 1 ? 0.75 + k * 0.8 : route.off,
       }));
-      const spots = routes.map((r) => paths.point(r));
+      const spots = routes.map((r) => point(r));
       if (!spots.every(({ x, z }) => free(x, z))) return false;
-      const ahead = paths.point({ ...route, s: route.s + route.dir * 2 }),
+      const ahead = point({ ...route, s: route.s + route.dir * 2 }),
         yaw = Math.atan2(ahead.x - q.x, ahead.z - q.z),
         pace = members[0].speed;
       members.forEach((a, k) => {

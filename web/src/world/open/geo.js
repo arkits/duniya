@@ -97,7 +97,7 @@ export const distanceOut = (x, z) =>
   );
 
 // Places to travel to on the map, picked for their view or their streets.
-// Arrivals use the nearest footpath except at the Powai Lake pier.
+// The map uses the district viewpoint when available, otherwise a nearby footpath.
 export const SIGHTS = Object.freeze(
   [
     ["Malabar Hill", 18.9592, 72.804],

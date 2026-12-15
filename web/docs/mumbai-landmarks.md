@@ -14,6 +14,8 @@ Press **M** and select a pin. The nine sites have proportions adapted to the com
 | Gorai                       | The gold tiers of the Global Vipassana Pagoda rise between two smaller pagodas.                                                                           | [Construction history](https://www.globalpagoda.org/construction-and-development)                                                                |
 | Bhandup                     | Feeding and upright flamingos on Thane Creek, seen from the mangrove bank.                                                                                | [Sanctuary management plan, birdwatching sites](https://rsis.ramsar.org/RISapp/files/4831683/documents/IN2490_mgt220404__TCFS_MPlan.pdf#page=82) |
 
+See the [nine Mumbai neighbourhood references](mocks/mumbai/README.md) for the district pins, including the Carter Road walk, Dharavi market lane and Powai boathouse.
+
 ## Placement
 
 [landmarks.js](../src/world/open/landmarks.js) projects coordinates and reserves each approach across tile boundaries. The pin marks the arrival point, which can be in a different tile from the building. This also allows travel to Gorai without snapping to a distant road. [monuments.js](../src/world/open/monuments.js) merges each model into one mesh per detail level. [heritage.ts](../src/world/open/heritage.ts) builds the station and cave hall. [precincts.ts](../src/world/open/precincts.ts) levels the terrain under them and defines solid walls and pillars. [flamingos.js](../src/world/open/flamingos.js) instances the two poses over submerged terrain and animates the necks with the shared wind clock.

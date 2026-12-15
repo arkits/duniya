@@ -1,8 +1,35 @@
 import * as T from "three";
 import { TILE_ROOF, type Workshop } from "./heritage.ts";
+import { props, tin } from "./district-props.ts";
 import { pier, posts, rows } from "./pier-layout.ts";
 
 export function powai({ put, box, ring, fine }: Workshop) {
+  const { board } = props({ box, put, ring, fine });
+  // Timber launch shed on piles beyond the left rail. The main pier
+  // remains open along its full length.
+  box(-18, -1.1, -31, 13, 0.4, 9, 0x855435);
+  for (const x of [-24, -20, -16, -12])
+    for (const z of [-35, -27]) {
+      box(x, -1.88, z, 0.27, 6.22, 0.27, 0x375654);
+    }
+  box(-20.3, 0.57, -31, 7.7, 3.03, 7.4, 0xe1c79f, tin);
+  for (const side of [-1, 1]) {
+    put(
+      new T.BoxGeometry(14, 0.22, 5.41).rotateX(0.34 * side),
+      -18,
+      2.96,
+      -31 + side * 2.48,
+      0xab4e33,
+      TILE_ROOF,
+    );
+    for (const x of [-22.4, -18.6]) {
+      box(x, 0.68, -31 + side * 3.73, 1.82, 1.36, 0.12, 0x1b3e47);
+      box(x, 0.68, -31 + side * 3.82, 0.09, 1.38, 0.066, 0xf1ddb9);
+    }
+  }
+  board(13, -18, 1.86, -26.82, 4);
+  board(13, -11.84, 1.65, -31, 3.85, Math.PI / 2);
+  for (const z of [-35, -27]) box(-18, 2.18, z, 12.5, 0.24, 0.22, 0x2e504b);
   const { walk, tip, half, wing } = pier;
   const wood = 0x855435,
     cream = 0xffdfa4,

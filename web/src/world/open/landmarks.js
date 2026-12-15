@@ -2,6 +2,12 @@
 // sight pins snap to a street. The grounds here need their own viewpoints,
 // especially at Gorai, across the water from the nearest mapped street.
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.js";
+import {
+  inDistrict,
+  districtTrees,
+  prepareDistricts,
+  districtWalls,
+} from "./district-layout.ts";
 import { pier, pierWalls } from "./pier-layout.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.js";
@@ -167,7 +173,15 @@ export function foundations(s) {
   const boxes = [];
   const cos = Math.cos(s.yaw),
     sin = Math.sin(s.yaw);
-  function box(u, v, w, d, h, yaw = s.yaw, bottom = -4) {
+  function box(
+    u,
+    v,
+    w,
+    d,
+    h,
+    yaw = s.yaw,
+    bottom = s.id === "works" ? -10 : -4,
+  ) {
     boxes.push({
       x: s.x + u * cos + v * sin,
       z: s.z - u * sin + v * cos,
@@ -192,6 +206,7 @@ export function foundations(s) {
       box(x, z, r * 1.9, r * 0.76, h, a);
     }
   }
+  districtWalls(s.id, box, ceiling);
   switch (s.id) {
     case "powai":
       pierWalls(box, ceiling);
@@ -234,9 +249,10 @@ export function foundations(s) {
 }
 
 export function prepareLandmarks(tile) {
-  tile.buildings = tile.buildings.filter(
-    (b) => !inGrounds(b.x, b.z, Math.hypot(b.w, b.d) / 2),
-  );
+  tile.buildings = tile.buildings.filter((b) => {
+    const radius = Math.hypot(b.w, b.d) / 2;
+    return !inGrounds(b.x, b.z, radius) && !inDistrict(b.x, b.z, radius);
+  });
   // The coarse urban mask reaches right to the water at Bhandup. Restore
   // the tidal bank, keeping the inlet and its original heights intact.
   for (const s of LANDMARKS) {
@@ -271,13 +287,14 @@ export function prepareLandmarks(tile) {
     tile.tz === Math.floor(pier.z / TILE)
   )
     tile.landmarks.push(pier);
+  tile.landmarks.push(...prepareDistricts(tile));
   return tile;
 }
 
 // A double row frames the walk in. Assign each planting to the tile under
 // its roots, since the approach may start on the other side of a tile seam.
 export function gardenTrees(tile) {
-  const trees = [];
+  const trees = districtTrees(tile);
   for (const s of LANDMARKS) {
     if (s.wetland || s === island || s.id === "bandraStation") continue;
     const woodland = s === hill || s.id === "kanheri";

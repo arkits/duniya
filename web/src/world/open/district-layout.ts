@@ -1,0 +1,333 @@
+// Measured on the compressed map. Each site has its own local frame, with
+// -Z down the view. A clearing removes only the plots around the new work.
+import { CELL, CELLS, COVER, TILE } from "./geo.js";
+import { coverAt, groundAt, heightAt, type decodeTile } from "./tile.js";
+
+type Rect = [x: number, z: number, halfWidth: number, halfDepth: number];
+type View = [x: number, z: number, turn?: number, pitch?: number];
+function site(
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  clearings: Rect[],
+  view?: View,
+) {
+  const cos = Math.cos(yaw),
+    sin = Math.sin(yaw);
+  const sight = view && {
+    x: x + view[0] * cos + view[1] * sin,
+    z: z - view[0] * sin + view[1] * cos,
+    yaw: yaw + (view[2] ?? 0),
+    pitch: view[3] ?? 0.07,
+  };
+  return { id, name, x, y, z, yaw, cos, sin, clearings, sight };
+}
+
+export const shores = [
+  {
+    ...site(
+      "worli",
+      "Worli",
+      -270.96,
+      3.06,
+      -2808.63,
+      -0.379,
+      [[-21, 0, 11, 50]],
+      [-14, 29, 0.06],
+    ),
+    edge: 11,
+    grade: -0.0158,
+  },
+  {
+    ...site(
+      "carter",
+      "Bandra",
+      -46.27,
+      0.925,
+      -5005.64,
+      0.344,
+      [[-19, 0, 11, 50]],
+      [-12, -29, Math.PI - 0.08],
+    ),
+    edge: 9,
+    grade: 0,
+  },
+];
+const juhu = site(
+  "juhu",
+  "Juhu",
+  72,
+  0.62,
+  -6080,
+  0.31,
+  [[0, 0, 22, 58]],
+  [-3, 24, -0.055],
+);
+const hill = site(
+  "trombay",
+  "Trombay Hill",
+  3328,
+  118,
+  -3240,
+  -2.356,
+  [[0, -11, 30, 31]],
+  [0, -4.7, 0.084, 0.22],
+);
+export const districts = [
+  ...shores,
+  juhu,
+  hill,
+  site("works", "Trombay Tank Farm", 3510, 9, -3060, 0, [[0, 0, 70, 52]]),
+  site("harbour", "Trombay Harbour", 3685, 0.3, -2940, -2.356, [
+    [0, 0, 96, 64],
+  ]),
+  site(
+    "dharavi",
+    "Dharavi",
+    919,
+    0.61,
+    -3882.5,
+    2.229,
+    [[0, 0, 13, 26]],
+    [0, 23],
+  ),
+  site(
+    "malabar",
+    "Malabar Hill",
+    -781.88,
+    5.98,
+    -956.83,
+    -0.544,
+    [[27, 0, 17, 23]],
+    [7.2, 11, -0.47],
+  ),
+  site(
+    "aarey",
+    "Aarey Hills",
+    1847.9,
+    24.28,
+    -7898.48,
+    0.259,
+    [
+      [16, 4, 7, 13],
+      [-11, 0, 2, 39],
+      [11, -20, 2, 12],
+    ],
+    [7.25, 19, -0.12],
+  ),
+  site(
+    "borivali",
+    "Borivali",
+    1392,
+    7.37,
+    -11012,
+    0,
+    [
+      [-19, 7, 5, 14],
+      [19, 7, 5, 14],
+    ],
+    [-12.6, 28, -0.26, -0.035],
+  ),
+];
+function local(s: ReturnType<typeof site>, x: number, z: number) {
+  const dx = x - s.x,
+    dz = z - s.z;
+  return { u: dx * s.cos - dz * s.sin, v: dx * s.sin + dz * s.cos };
+}
+export function inDistrict(x: number, z: number, r = 0) {
+  for (const s of districts) {
+    if (Math.abs(x - s.x) > 130 + r || Math.abs(z - s.z) > 130 + r) continue;
+    const { u, v } = local(s, x, z);
+    for (const [a, b, w, d] of s.clearings)
+      if (Math.abs(u - a) < w + r && Math.abs(v - b) < d + r) return true;
+  }
+  return false;
+}
+export function promenade(x: number, z: number) {
+  for (const s of shores) {
+    if (Math.abs(x - s.x) > 60 || Math.abs(z - s.z) > 60) continue;
+    const { u, v } = local(s, x, z);
+    if (u <= -s.edge + 0.75 && u >= -s.edge - 7 && Math.abs(v) <= 40)
+      return s.y + s.grade * v;
+  }
+  return null;
+}
+
+export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
+  const sites = districts.filter(
+    (s) =>
+      Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
+  );
+  // Extend the sand to the stalls and level a small shelf at the lookout.
+  // Both transitions finish before the edge of the owning tile.
+  for (const s of sites) {
+    if (s !== juhu && s !== hill) continue;
+    for (let j = 1; j < CELLS; j++)
+      for (let i = 1; i < CELLS; i++) {
+        const { u, v } = local(s, tile.ox + i * CELL, tile.oz + j * CELL);
+        const k = heightAt(i, j),
+          c = coverAt(i, j);
+        if (s === juhu) {
+          // Grade out the eight-metre steps in the original shoreline.
+          const weight = Math.min(
+            1,
+            (51 - Math.abs(v)) / 11,
+            (u + 29) / 9,
+            (18 - u) / 9,
+          );
+          if (weight > 0) {
+            const sand = Math.min(
+              0.8,
+              0.37 + u * 0.058 - 0.045 * Math.max(0, -u - 5),
+            );
+            tile.heights[k] += weight * (sand - tile.heights[k]);
+            if (tile.heights[k] > -1.55) tile.cover[c] = COVER.beach;
+          }
+        } else {
+          const fade = Math.min(
+            1,
+            Math.max(0, Math.abs(u) - 17, Math.abs(v) - 8) / 15,
+          );
+          if (fade < 1)
+            tile.heights[k] = hill.y + fade * (tile.heights[k] - hill.y);
+        }
+      }
+  }
+  return sites;
+}
+
+export const cartStops = [-32, -21, -12, 1, 10, 22, 31];
+export const stalls = [-18, -10, -2, 6, 14];
+export const windows = [-20, -12, -4, 4, 12, 20];
+export const lamps = [-36, -18, 0, 18, 36];
+export const tanks = [-70, -44, -18];
+type Box = (
+  x: number,
+  z: number,
+  width: number,
+  depth: number,
+  top: number,
+) => void;
+export function districtWalls(id: string, box: Box, ceiling: Box) {
+  const shore = shores.find((s) => s.id === id);
+  if (shore) {
+    const x = -shore.edge;
+    box(x - 6.7, 0, 0.56, 80, 1.53);
+    for (const side of [-1, 1]) box(x - 5, side * 39.72, 3.5, 0.46, 1.6);
+    for (const z of lamps) {
+      box(x - 6, z, 0.43, 0.43, 5.4);
+      if (z < 36) box(x - 1.2, z + 7, 0.72, 2.42, 1.67);
+    }
+    return;
+  }
+  switch (id) {
+    case "dharavi":
+      for (const side of [-1, 1]) {
+        box(8.4 * side, 0, 8, 48, 10);
+        for (const z of stalls) box(side * 3.64, z, 1.59, 3.95, 1.38);
+      }
+      break;
+    case "juhu":
+      for (const [i, z] of cartStops.entries())
+        box(5 + (i % 3), z, 1.47, 2.57, 1.6);
+      break;
+    case "aarey":
+      box(17, 0, 7.5, 9, 4.5);
+      box(-10.2, 0, 0.38, 74, 1.91);
+      box(10.2, -22, 0.38, 24, 1.35);
+      box(12, 5, 0.24, 2, 3.35);
+      break;
+    case "malabar":
+      box(12, 0, 0.72, 42, 3.5);
+      box(28, 0, 16, 28, 12);
+      break;
+    case "borivali":
+      for (const side of [-1, 1]) box(17.4 * side, 7, 4.1, 18, 9.9);
+      ceiling(0, 0, 38.8, 3.9, 6);
+      break;
+    case "trombay":
+      box(-12, -1, 5, 6, 28);
+      box(-12, 5, 6, 5, 4);
+      box(0, -6, 31, 0.65, 0.75);
+      break;
+    case "works":
+      for (const x of [-48, -14, 20, 54])
+        for (const z of [-30, 7]) box(x, z, 30, 30, 22);
+      box(0, 33, 124, 8, 12);
+      break;
+    case "harbour":
+      for (const x of tanks)
+        for (const z of [-20, 12, 43]) box(x, z, 22, 22, 15);
+      for (const x of [13, 39, 65]) box(x, 18, 21, 52, 48);
+      for (const x of [14, 55]) box(x, -32, 21, 17, 42);
+      break;
+  }
+}
+
+// Use the city's shared fronds, leaf sprays and shrub batches. Trunks on
+// the seawall stand at paving level even where the bank falls away below.
+export function districtTrees(tile: ReturnType<typeof decodeTile>) {
+  const trees: {
+    x: number;
+    z: number;
+    y: number;
+    size: number;
+    tone: number;
+    wild: boolean;
+    palm?: boolean;
+    bedYaw?: number | null;
+    mangrove?: boolean;
+  }[] = [];
+  for (const s of districts) {
+    if (
+      Math.floor(s.x / TILE) !== tile.tx ||
+      Math.floor(s.z / TILE) !== tile.tz
+    )
+      continue;
+    const plant = (
+      u: number,
+      v: number,
+      palm: boolean,
+      size: number,
+      y?: number,
+    ) => {
+      const x = s.x + u * s.cos + v * s.sin,
+        z = s.z - u * s.sin + v * s.cos;
+      const tone = 0.5 + 0.46 * Math.sin(v * 25 + u);
+      trees.push({
+        x,
+        z,
+        y: y ?? groundAt(tile, x, z),
+        size: size + tone,
+        tone,
+        wild: !palm,
+        palm,
+      });
+    };
+    if (s.id === "aarey") {
+      for (const side of [-1, 1])
+        for (let i = -6; i <= 6; i++) {
+          const v = i * 8 + side * 2;
+          if (side > 0 && v > -10 && v < 24) continue;
+          plant(
+            side * (12.6 + Math.cos(i * 4)),
+            v,
+            false,
+            8.3 + Math.sin(i * 3.8),
+          );
+          plant(side * 16.8, v + 2, false, 4.7);
+        }
+    } else if (s.id === "juhu") {
+      for (let i = -4; i <= 4; i++)
+        plant(12 + 2 * Math.sin(i * 7), 10 * i, true, 4.2);
+    } else if (s.id === "malabar") {
+      for (const v of [-18, -10, 10, 18]) plant(16.1, v, true, 4.85);
+    } else if (s.id === "carter") {
+      for (let i = -3; i <= 3; i++) plant(-10.18, 9 * i + 2.5, true, 4.4, s.y);
+    }
+  }
+  return trees;
+}

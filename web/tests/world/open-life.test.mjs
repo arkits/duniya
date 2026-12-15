@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
+import { walks } from "../../src/world/open/walks.ts";
 import { SIGHTS, isOpen } from "../../src/world/open/geo.js";
 import { createStreets } from "../../src/world/open/streets.js";
 import { createFootpaths } from "../../src/world/open/footpaths.js";
@@ -254,4 +255,25 @@ test("vans are offered spawns on the streets around, facing the player", () => {
       -Math.sin(p.yaw) * (pos.x - p.x) - Math.cos(p.yaw) * (pos.z - p.z);
     assert.ok(toward >= -1e-6);
   }
+});
+
+test("the existing crowd pool walks the new paths and returns to city streets", () => {
+  const { walkers, step } = crowd();
+  for (const id of ["juhu", "dharavi", "worli", "carter", "powai"]) {
+    const walk = walks.find((w) => w.id === id);
+    step(walk, 3);
+    const local = walkers.filter(
+      (a) =>
+        a.route?.walk?.id === id && Math.hypot(a.x - walk.x, a.z - walk.z) < 70,
+    );
+    assert.ok(local.length >= 2, id);
+    const prev = local.map((a) => [a.x, a.z]);
+    step(walk, 240);
+    assert.ok(
+      local.some((a, i) => Math.hypot(a.x - prev[i][0], a.z - prev[i][1]) > 3),
+      id,
+    );
+  }
+  step(onStreet(SIGHTS[3]), 3);
+  assert.ok(around(walkers, onStreet(SIGHTS[3])).every((a) => a.route?.street));
 });

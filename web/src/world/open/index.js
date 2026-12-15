@@ -22,6 +22,7 @@ import {
   tileKey,
 } from "./geo.js";
 import { coverAt, decodeTile, groundAt } from "./tile.js";
+import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets } from "./streets.js";
 import { createStreamer } from "./streamer.js";
@@ -78,6 +79,7 @@ export async function createOpenWorld(
     print,
     districts,
     frontages,
+    boards,
     chart,
   ] = await Promise.all([
     get("map.json").then((r) => r.json()),
@@ -92,6 +94,7 @@ export async function createOpenWorld(
     texture("/street-print.webp"),
     texture("/districts.webp"),
     texture("/shops/frontages.webp"),
+    texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
   const streets = createStreets(map);
@@ -107,6 +110,7 @@ export async function createOpenWorld(
       print,
       districts,
       frontages,
+      boards,
     },
     streets,
     low: quality === "low",
@@ -229,7 +233,12 @@ export async function createOpenWorld(
       tile = streamer.tileAt(x, z);
     if (on) return Math.max(on.y, ground(x, z, tile));
     if (onPier(x, z)) return pier.y;
-    return islandHeight(x, z) ?? hillHeight(tile, x, z) ?? ground(x, z, tile);
+    return (
+      promenade(x, z) ??
+      islandHeight(x, z) ??
+      hillHeight(tile, x, z) ??
+      ground(x, z, tile)
+    );
   }
   function clear({ x, z, y }, r = 0.3, drive = false) {
     const edge = 40;
@@ -248,6 +257,8 @@ export async function createOpenWorld(
     if (on) {
       // Parapets line the decks.
       if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3) return false;
+    } else if (promenade(x, z) !== null) {
+      if (drive) return false;
     } else if (onPier(x, z)) {
       if (drive || !onPier(x, z, r + 0.1)) return false;
     } else if (islandHeight(x, z) !== null) {
@@ -328,6 +339,8 @@ export async function createOpenWorld(
   function place(x, z) {
     if (onPier(x, z) || Math.hypot(x - pier.x, z - pier.z) < 8)
       return pier.name;
+    for (const site of scenes)
+      if (Math.hypot(x - site.x, z - site.z) < 48) return site.name;
     for (const site of LANDMARKS)
       if (Math.hypot(x - site.x, z - site.z) < site.approach + 8)
         return site.name;
@@ -456,7 +469,7 @@ export async function createOpenWorld(
     arrival({ name, x, z }) {
       if (name === pier.name)
         return { x: pier.x, z: pier.z + 1, yaw: 0, pitch: 0.06 };
-      return this.kerbside(x, z);
+      return scenes.find((s) => s.name === name)?.sight ?? this.kerbside(x, z);
     },
     /** A spot on the footpath nearest to a point, facing along the street. */
     kerbside(x, z) {

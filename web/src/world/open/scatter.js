@@ -1,6 +1,7 @@
 // Vegetation and street furniture derived from the land cover and the
 // streets so they cost nothing in the download. Plain data, no three.js; the
 // same tile always gives the same trees.
+import { inDistrict } from "./district-layout.ts";
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
 import { gardenTrees, inGrounds } from "./landmarks.js";
@@ -155,6 +156,7 @@ export function scatter(tile, streets, key, blocked) {
         !isOpen(x, z) ||
         streets.surfaceAt(x, z) ||
         inGrounds(x, z, 2.6) ||
+        inDistrict(x, z, 1.2) ||
         blocked(x, z, 2.6)
       )
         continue;
