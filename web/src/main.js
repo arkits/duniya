@@ -10,6 +10,7 @@ import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.js";
 import { fitTextures, keepFullSize } from "./render/texture-budget.js";
+import { cullGroup, splitBatches } from "./render/culling.js";
 import { setAerialCity } from "./render/aerial.js";
 import { upgradeGroundFiltering } from "./render/filtering.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
@@ -95,6 +96,7 @@ import { dressOfficer } from "./crowd/officer.js";
 import { createPatrolLights } from "./vehicles/patrol-lights.js";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.js";
 import { regionalFleet } from "./vehicles/fleet.js";
+import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.js";
@@ -362,6 +364,21 @@ function retarget(clip) {
 const clips = ["idle", "walk", "run"].map((n) =>
   retarget(T.AnimationClip.findByName(motions.animations, n)),
 );
+// Trimmings of the commuter too small to throw a shadow or to see from
+// across the street, with the size in metres that counts as visible.
+const TRIMMINGS = {
+  Wolf3D_Eye: 0.014,
+  Wolf3D_Teeth: 0.02,
+  Buckles: 0.02,
+  Seams: 0.02,
+};
+function fineDetail(mesh) {
+  const size = TRIMMINGS[mesh.material.name];
+  if (!size) return;
+  mesh.castShadow = false;
+  mesh.userData.fine = size;
+  mesh.frustumCulled = true;
+}
 function human(x, z, model = person) {
   const root = new T.Group(),
     body = clone(model.scene);
@@ -370,11 +387,14 @@ function human(x, z, model = person) {
       o.castShadow = true;
       o.frustumCulled = false;
       o.receiveShadow = true;
+      if (model === person) fineDetail(o);
     }
   });
   if (model !== person) root.name = dressPlayer(body);
   root.add(body, shadow(0.8, 0.65));
   scene.add(root);
+  // Wide enough for someone knocked flat, with whatever they carry.
+  if (model === person) cullGroup(root, 4);
   root.position.set(x, 0, z);
   const mixer = new T.AnimationMixer(body),
     actions = (
@@ -603,11 +623,22 @@ function vehicle(x, z, angle, small = false, override, isPlayerBike = false) {
     contact.position.z = wheel.position.z;
     root.add(contact);
   }
+  mergeContacts(root);
   root.userData.half ??= small ? 0.65 : 1.19;
+  const updateCaster = castAsOne(root, source);
   root.position.set(x, 0.015, z);
   root.rotation.y = angle;
   scene.add(root);
-  visuals.set(root, animateVehicle(root));
+  cullGroup(
+    root,
+    root.userData.half + (root.userData.halfWidth ?? 1) + 2.2,
+    (root.userData.height ?? 1.8) / 2,
+  );
+  const animate = animateVehicle(root);
+  visuals.set(root, (dt, braking) => {
+    updateCaster();
+    animate(dt, braking);
+  });
   return root;
 }
 const cars = [
@@ -2533,13 +2564,22 @@ function paintBlips(c, unit) {
     }
   fares.drawMap(c);
 }
-const render = createFilm(renderer, scene, camera);
+const render = createFilm(renderer, scene, camera, { mirror: puddles });
+splitBatches([scene, ...Object.values(sites).map((s) => s.group ?? s.root)]);
 await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
+await render.prepare();
 const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
+let preparing = false; // shaders for a new set of lights are compiling
+let relit = false; // an arena swapped the lights this frame
 function frame(now) {
+  if (preparing) {
+    last = now;
+    requestAnimationFrame(frame);
+    return;
+  }
   if (bust && holdBusted(now)) {
     last = now;
     requestAnimationFrame(frame);
@@ -2725,6 +2765,7 @@ function frame(now) {
     if (arena) sidearms.clear();
     currentArena?.instance.enter?.();
     setAerialCity(!arena);
+    relit = true;
   }
   // How far out of the hand-built city the player is.
   const out = arena ? 0 : distanceOut(pos.x, pos.z);
@@ -2906,6 +2947,11 @@ function frame(now) {
       cabin.root.visible = false;
       active.visible = true;
     }
+  } else if (relit) {
+    // Hold the last picture while the shaders for the new lights compile.
+    relit = false;
+    preparing = true;
+    render.prepare().finally(() => (preparing = false));
   } else render(evening);
   countFrame(now);
   finishLoading();

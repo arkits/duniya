@@ -7,6 +7,9 @@ import {
   reflectionParallax,
 } from "./reflection.js";
 
+// Puddles fade out completely at this distance from the eye, in metres.
+const REACH = 46;
+
 // One planar reflection shared by all the shallow patches in the road.
 export function wetAsphalt(scene, camera) {
   const shader = Reflector.ReflectorShader;
@@ -56,7 +59,7 @@ export function wetAsphalt(scene, camera) {
  vec2 p=worldPoint.xz;
  vec3 v=cameraPosition-worldPoint;
  float d=length(v);
- if(d>46.)discard;
+ if(d>${REACH}.)discard;
  vec2 lane=abs(mod(p+vec2(36.,42.),vec2(72.,84.))-vec2(36.,42.));
  float curb=min(lane.x,lane.y);
  float footprint=length(fwidth(p));
@@ -113,7 +116,7 @@ export function wetAsphalt(scene, camera) {
  reflected+=vec3(.066,.058,.049)*glint*glint;
  float fresnel=pow(1.-clamp((v.y+.033*dot(slope,v.xz))/d,0.,1.),4.);
  float sheen=.34+.16*pool+.41*fresnel;
- gl_FragColor=vec4(reflected*(.12+.77*pool)+.008,wet*sheen*(1.-smoothstep(23.,46.,d)));
+ gl_FragColor=vec4(reflected*(.12+.77*pool)+.008,wet*sheen*(1.-smoothstep(23.,${REACH}.,d)));
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
@@ -137,17 +140,48 @@ export function wetAsphalt(scene, camera) {
   });
   const reflect = sheet.onBeforeRender;
   const cache = reflectionCache({ height: 360, translationBudget: 9 });
-  sheet.onBeforeRender = function (renderer, world, cam, ...args) {
-    const now = performance.now();
-    const view = sheet.getReflectionCamera(cam);
-    if (!cache.stale(cam, now)) {
-      offset.update(view, cam, sheet.position.y);
-      return;
-    }
-    reflect.call(this, renderer, world, cam, ...args);
-    offset.store(view);
+  const frustum = new T.Frustum(),
+    near = new T.Box3(),
+    projection = new T.Matrix4();
+  // Rendered by the film before the main pass, never from inside it: a nested
+  // render gives three.js a second light state, and every lit material then
+  // has its program looked up again twice a frame.
+  sheet.onBeforeRender = () => {};
+  sheet.reach = REACH;
+  sheet.mirrorHeight = target.height;
+  /** Whether any road close enough to show a puddle is in view. */
+  sheet.inView = (cam) => {
+    if (!sheet.visible) return false;
+    const { x, y, z } = cam.position,
+      { width, height } = sheet.geometry.parameters;
+    near.min.set(
+      Math.max(x - REACH, sheet.position.x - width / 2),
+      sheet.position.y,
+      Math.max(z - REACH, sheet.position.z - height / 2),
+    );
+    near.max.set(
+      Math.min(x + REACH, sheet.position.x + width / 2),
+      sheet.position.y,
+      Math.min(z + REACH, sheet.position.z + height / 2),
+    );
+    if (near.isEmpty() || near.distanceToPoint(cam.position) > REACH)
+      return false;
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+      cam.coordinateSystem,
+      cam.reversedDepth,
+    );
+    return y > sheet.position.y && frustum.intersectsBox(near);
+  };
+  /** True when the cached image no longer fits this view. */
+  sheet.stale = (cam, now) => cache.stale(cam, now);
+  sheet.reflect = (renderer, world, cam, now) => {
+    reflect.call(sheet, renderer, world, cam);
+    offset.store(sheet.getReflectionCamera(cam));
     cache.store(cam, now);
   };
+  sheet.reproject = (cam) =>
+    offset.update(sheet.getReflectionCamera(cam), cam, sheet.position.y);
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, world, cam, ...rest) {
     before.call(this, renderer, world, cam, ...rest);

@@ -1169,7 +1169,6 @@ export async function createChowpatty(scene, dusk) {
     };
     const mesh = new T.Mesh(g, surfMat);
     mesh.renderOrder = 2;
-    mesh.frustumCulled = false;
     mesh.name = "chowpatty-surf";
     root.add(mesh);
   }

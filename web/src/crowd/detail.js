@@ -1,6 +1,7 @@
 import * as T from "three";
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { POSE } from "./crowd-ai.js";
+import { reduceDetail } from "../render/culling.js";
 
 // Keep the previous choice in a four-metre band. A shoulder camera can
 // cross the switch distance several times while orbiting a still player.
@@ -89,7 +90,14 @@ function commuterDetail(commuters) {
         } else reduced.set(full, null);
       }
       const low = reduced.get(full);
-      if (low) parts.push({ mesh, full, low });
+      if (!low) return;
+      parts.push({ mesh, full, low });
+      // Up close the shadow map and the puddles still take the short list.
+      reduceDetail(mesh, {
+        distance: Infinity,
+        ratio: mesh.name === "Curls" ? 0.09 : 0.26,
+        error: mesh.name === "Curls" ? 0.02 : 0.007,
+      });
     });
     return { root, parts, far: false };
   });

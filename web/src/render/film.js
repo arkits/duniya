@@ -8,6 +8,8 @@ import { createTAA } from "./post/taa.js";
 import { createLens } from "./post/lens.js";
 import { createSunShadows } from "./post/shadows.js";
 import { resolveQuality } from "./post/pass.js";
+import { createCulling } from "./culling.js";
+import { precompile } from "./precompile.js";
 import { createGpuTimer } from "./post/gpu-timer.js";
 import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.js";
 
@@ -65,6 +67,9 @@ export function createFilm(renderer, scene, camera, options = {}) {
     if (!sun && o.isDirectionalLight && o.castShadow) sun = o;
   });
   const shadows = sun ? createSunShadows(sun, camera, { quality }) : null;
+  const culling = createCulling(camera, shadows);
+  // The wet road (monsoon.js), drawn ahead of the main pass.
+  const { mirror = null } = options;
 
   // ?off=ao,bloom,fit disables stages (for profiling).
   const off = new Set(
@@ -118,13 +123,36 @@ export function createFilm(renderer, scene, camera, options = {}) {
     if (size.x !== width || size.y !== height) resize(size.x, size.y);
     if (!off.has("fit")) shadows?.update();
     grade(dusk);
-    if (!taa) return draw();
-    // Jitter only after the shadow fit, which reads the camera frustum.
-    taa.begin(camera, width, height);
+    culling.begin(height);
+    const now = performance.now();
+    const wet = mirror?.inView(camera);
+    const reflect = wet && mirror.stale(camera, now);
+    if (reflect)
+      culling.prepareMirror(
+        mirror.position.y,
+        mirror.reach,
+        mirror.mirrorHeight,
+      );
+    // Every pass below shows the same instant: update the graph once.
+    scene.updateMatrixWorld();
+    const { matrixWorldAutoUpdate } = scene;
+    scene.matrixWorldAutoUpdate = false;
     try {
-      draw();
+      if (reflect) {
+        timer.begin("mirror");
+        culling.drawMirror(() => mirror.reflect(renderer, scene, camera, now));
+        timer.end();
+      } else if (wet) mirror.reproject(camera);
+      if (!taa) return draw();
+      // Jitter only after the shadow fit, which reads the camera frustum.
+      taa.begin(camera, width, height);
+      try {
+        draw();
+      } finally {
+        taa.end(camera);
+      }
     } finally {
-      taa.end(camera);
+      scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
     }
   }
 
@@ -132,7 +160,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
   function draw() {
     timer.begin("scene");
     renderer.setRenderTarget(frame);
-    renderer.render(scene, camera);
+    culling.drawMain(() => renderer.render(scene, camera));
     timer.end();
 
     timer.begin("ao");
@@ -177,6 +205,9 @@ export function createFilm(renderer, scene, camera, options = {}) {
     bustedPass ??= createBustedPass(renderer);
     bustedPass(resolved, seconds);
   };
+  // Resolves when everything within `reach` metres can draw without stalling.
+  render.prepare = (reach = 2000) =>
+    precompile(renderer, scene, camera, frame, reach);
   render.resetHistory = (reason) => taa?.reset(reason);
   return render;
 }

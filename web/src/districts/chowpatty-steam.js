@@ -67,6 +67,7 @@ export function cookingSteam(emitters, time) {
     for (let j = 0; j < count; j++) mesh.setMatrixAt(i * count + j, matrix);
   });
   mesh.name = "chowpatty-cooking-steam";
+  mesh.userData.whole = true; // the shader seeds each puff by gl_InstanceID
   mesh.computeBoundingSphere();
   mesh.boundingSphere.radius += 1.5;
   return mesh;

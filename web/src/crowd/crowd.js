@@ -3,6 +3,7 @@ import { fruitCarts } from "../world/market.js";
 import { shoeContacts } from "./contacts.js";
 import { seatBus, busQueue } from "./bus-passengers.js";
 import { WIND, windTime } from "../render/breeze.js";
+import { reduceDetail } from "../render/culling.js";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { ridingHelmet } from "../player/helmet.js";
 import { shadeFabric } from "../player/fabric.js";
@@ -1489,7 +1490,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     if (!count) continue;
     const farFrames = updateDetail && distantFrames(frames);
     passengerFrames[model] = farFrames ?? frames;
-    const batch = (pose, body, garment) => {
+    const batch = (pose, body, garment, distantBatch = false) => {
       const mesh = new T.InstancedMesh(body, mat, count);
       // Allocate the morph texture before the first visibility pass reduces
       // mesh.count. A whole district can be offscreen on the first frame.
@@ -1497,7 +1498,6 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       if (keys)
         mesh.setMorphAt(0, { morphTargetInfluences: Array(keys).fill(0) });
       mesh.setColorAt(0, new T.Color());
-      mesh.frustumCulled = false;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = "Residents";
       mesh.count = 0;
@@ -1511,8 +1511,22 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       for (const [k, a] of Object.entries(attrs)) garment.setAttribute(k, a);
       mesh.customDepthMaterial = models[model].depth;
       cloth.customDepthMaterial = gDepth;
-      cloth.frustumCulled = false;
       cloth.castShadow = cloth.receiveShadow = true;
+      // Instances are culled one by one below. The detailed batch holds only
+      // people within 22 m, whose shadows all land in the near cascade.
+      for (const m of [mesh, cloth]) {
+        m.userData.always = true;
+        m.userData.nearOnly = !distantBatch && !!farFrames;
+      }
+      if (!distantBatch && farFrames)
+        reduceDetail(mesh, { distance: Infinity, ratio: 0.2, error: 0.01 });
+      // From 18 m the garments' folds are well under a pixel.
+      if (farFrames)
+        reduceDetail(cloth, {
+          distance: distantBatch ? -1 : Infinity,
+          ratio: 0.3,
+          error: 0.008,
+        });
       cloth.name = "Resident clothing";
       cloth.count = 0;
       cloth.visible = false;
@@ -1523,7 +1537,8 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     };
     for (const pose of SHOWN) {
       const far =
-        farFrames && batch(pose, farFrames[pose], sharedPanels(garments[pose]));
+        farFrames &&
+        batch(pose, farFrames[pose], sharedPanels(garments[pose]), true);
       const near = batch(pose, frames[pose], garments[pose]);
       batchOf[model][pose] = { near, far };
     }
@@ -1541,16 +1556,23 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const seated = (o) =>
     (o.userData.half < 1 || o.userData.sedan) && !o.userData.tip;
   const drivers = movers;
-  const riders = new T.InstancedMesh(
-    models[0].frames[POSE.ride],
-    models[0].mat,
-    Math.max(1, drivers.length),
-  );
-  riders.setColorAt(0, new T.Color());
-  const riderAttrs = instanced(
-    models[0].frames[POSE.ride],
-    Math.max(1, drivers.length),
-  );
+  const rideFrames = models[0].frames[POSE.ride],
+    farRide = passengerFrames[0]?.[POSE.ride];
+  const riderBatch = (geometry) => {
+    const size = Math.max(1, drivers.length);
+    const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
+    mesh.setColorAt(0, new T.Color());
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return { mesh, attrs: instanced(geometry, size), n: 0 };
+  };
+  const nearRiders = riderBatch(rideFrames);
+  const farRiders =
+    farRide && farRide !== rideFrames
+      ? riderBatch(sharedPanels(farRide))
+      : nearRiders;
+  const riderBatches = [...new Set([nearRiders, farRiders])];
   const riderLooks = drivers
     .filter((t) => seated(t.root))
     .map((_, i) => ({
@@ -1567,9 +1589,6 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     r.bodyType = type;
     r.bodySeed = r.extra[2];
   }
-  riders.castShadow = riders.receiveShadow = true;
-  riders.frustumCulled = false;
-  scene.add(riders);
   const seat = new T.Matrix4(),
     ridePose = new T.Matrix4(),
     facing = new T.Quaternion().setFromAxisAngle(
@@ -1780,9 +1799,9 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     }
     seat.compose(dummy.position, facing, dummy.scale);
   }
-  function seatDrivers(pos) {
-    let count = 0,
-      h = 0;
+  function seatDrivers(pos, camera) {
+    let h = 0;
+    for (const b of riderBatches) b.n = 0;
     for (const [i, entry] of drivers.entries()) {
       const { root } = entry;
       const fell = root.userData.tip && mounted.get(entry) === root;
@@ -1797,19 +1816,26 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       saddle(root);
       root.updateMatrix();
       ridePose.multiplyMatrices(root.matrix, seat);
-      riders.setMatrixAt(count, ridePose);
-      write(riderAttrs, riders, count++, riderLooks[i % riderLooks.length]);
+      entry.farRider = distant(
+        root.position.distanceToSquared(camera),
+        entry.farRider,
+      );
+      const b = entry.farRider ? farRiders : nearRiders;
+      b.mesh.setMatrixAt(b.n, ridePose);
+      write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
       if (root.userData.bike) {
         mounted.set(entry, root);
         helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
       }
     }
     helmets = h;
-    riders.count = count;
-    if (count) {
-      riders.instanceMatrix.needsUpdate = true;
-      riders.instanceColor.needsUpdate = true;
-      flush(riderAttrs, count);
+    for (const { mesh, attrs, n } of riderBatches) {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      if (!n) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+      flush(attrs, n);
     }
   }
   const contacts = models.map(({ frames }) => shoeContacts(frames));
@@ -1937,7 +1963,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       a.radius = bodyRadius(a.build, a.extra?.[0]);
       if (t === 1) changing.delete(a);
     }
-    seatDrivers(pos);
+    seatDrivers(pos, camera);
     tendRiders(pos);
     const active = sim.update(dt, pos, driving);
     for (const [a, fall] of falls) {

@@ -2435,10 +2435,20 @@ function plazaContacts(root, birdCount) {
   const contacts = new T.InstancedMesh(disk, shade, birdCount + fixed.length);
   fixed.forEach((m, i) => contacts.setMatrixAt(i, m));
   contacts.name = "Plaza contacts";
-  contacts.frustumCulled = false;
+  overPlaza(contacts);
   contacts.instanceMatrix.setUsage(T.DynamicDrawUsage);
   root.add(contacts);
   return { contacts, fixedCount: fixed.length };
+}
+
+// The flock ranges over the plaza, so its batches are culled as one region
+// (render/culling.js) and by the size of a single bird.
+const FLOCK = new T.Sphere(new T.Vector3(-70, PLAZA + 2, -133), 68);
+const FLOCK_SEEN = 230; // metres from its centre; a bird is under a pixel
+function overPlaza(mesh) {
+  mesh.boundingSphere = FLOCK.clone();
+  mesh.userData.region = FLOCK;
+  mesh.userData.detail = 0.21;
 }
 
 function pigeonTemplates() {
@@ -2939,8 +2949,10 @@ export async function createGateway(scene) {
       mesh.instanceMatrix.needsUpdate = true;
   };
   placeBoats(0);
-  for (const mesh of [...ferryMeshes, ...dinghyMeshes])
+  for (const mesh of [...ferryMeshes, ...dinghyMeshes]) {
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.computeBoundingSphere();
+  }
 
   // A carved inscription above the arch. Transparent texels leave the
   // existing sandstone grain visible through the weathered lettering.
@@ -3039,7 +3051,7 @@ export async function createGateway(scene) {
       { colors },
     );
     mesh.name = name;
-    mesh.frustumCulled = false;
+    overPlaza(mesh);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     return mesh;
   };
@@ -3062,7 +3074,7 @@ export async function createGateway(scene) {
   );
   wings.name = "Pigeon wings";
   wings.castShadow = wings.receiveShadow = true;
-  wings.frustumCulled = false;
+  overPlaza(wings);
   root.add(wings);
   const base = new T.Matrix4(),
     bm = new T.Matrix4(),
@@ -3159,7 +3171,10 @@ export async function createGateway(scene) {
   function update(dt = 0.016, time, player) {
     clock = time ?? clock + dt;
     placeBoats(clock);
-    placeBirds(Math.min(dt, 0.1), player);
+    // Far away they hold still: nobody can see them or scare them.
+    const { x, z } = FLOCK.center;
+    if (!player || Math.hypot(player.x - x, player.z - z) < FLOCK_SEEN)
+      placeBirds(Math.min(dt, 0.1), player);
     // Flag ripple.
     const p = flagGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {

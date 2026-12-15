@@ -238,10 +238,17 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
     });
   }
 
+  for (const cascade of cascades)
+    cascade.box = {
+      center: new T.Vector3(),
+      right: new T.Vector3(),
+      up: new T.Vector3(),
+    };
   const dir = new T.Vector3(),
     fwd = new T.Vector3(),
     anchor = new T.Vector3(),
     center = new T.Vector3(),
+    offset = new T.Vector3(),
     right = new T.Vector3(),
     up = new T.Vector3();
   const lastCenter = new T.Vector3(),
@@ -263,8 +270,11 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
     return center;
   }
 
-  function place({ light, distance }) {
+  function place({ light, distance, box }) {
     light.target.position.copy(center);
+    box.center.copy(center);
+    box.right.copy(right);
+    box.up.copy(up);
     light.position.copy(center).addScaledVector(dir, distance);
     light.target.updateMatrixWorld();
     light.updateMatrixWorld();
@@ -303,8 +313,23 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
     idle = 0;
   }
 
+  /** Could a sphere cast into a map that is rendered this frame? */
+  function casts(point, radius) {
+    return cascades.some(({ light, c, box }) => {
+      if (!light.shadow.autoUpdate && !light.shadow.needsUpdate) return false;
+      offset.subVectors(point, box.center);
+      const reach = c.half + radius;
+      return (
+        Math.abs(offset.dot(box.right)) <= reach &&
+        Math.abs(offset.dot(box.up)) <= reach
+      );
+    });
+  }
+
   return {
     update,
+    casts,
+    maps: cascades,
     texel: cascades[0].texel,
     cascades: cascades.length,
     farLight: cascades[1]?.light ?? null,
