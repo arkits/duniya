@@ -27,6 +27,7 @@ const DENSITY = {
 const FURNITURE = {
   shelter: [3.6, 0.76, 2.65],
   kiosk: [2.15, 1.04, 2.42],
+  cart: [2.04, 1, 2.65],
   bench: [1.95, 0.62, 0.88],
   bins: [1.14, 0.54, 1.08],
   cabinet: [1.34, 0.56, 1.48],
@@ -43,20 +44,24 @@ function furnitureAt(tile, streets, street, n, p, side, blocked) {
   const i = Math.round((p.x - sin * (verge + 5) - tile.ox) / CELL);
   const j = Math.round((p.z - cos * (verge + 5) - tile.oz) / CELL);
   if (i < 0 || i > CELLS || j < 0 || j > CELLS) return null;
-  const urban = tile.cover[coverAt(i, j)] === COVER.urban;
+  const cover = tile.cover[coverAt(i, j)];
+  const urban = cover === COVER.urban;
+  const promenade = cover === COVER.beach || cover === COVER.park;
   const chance = hash(street.id, n, 20);
   if (chance > (urban ? 0.72 : 0.42)) return null;
   const roll = hash(street.id, n, 21);
   const kind =
     roll < 0.13 && street.class !== 2
       ? "shelter"
-      : roll < 0.43 && urban && street.class !== 2
-        ? "kiosk"
-        : roll < 0.64
-          ? "bench"
-          : roll < 0.81
-            ? "bins"
-            : "cabinet";
+      : roll < 0.28 && (urban || promenade) && street.class !== 2
+        ? "cart"
+        : roll < 0.46 && urban && street.class !== 2
+          ? "kiosk"
+          : roll < 0.64
+            ? "bench"
+            : roll < 0.81
+              ? "bins"
+              : "cabinet";
   const [w, d, h] = FURNITURE[kind],
     off = verge - 0.18 - d / 2;
   const x = p.x - sin * off,
@@ -95,7 +100,7 @@ function furnitureAt(tile, streets, street, n, p, side, blocked) {
     w,
     d,
     h,
-    variant: hash(street.id, n, 22),
+    variant: hash(street.id, n, 0x275ad3),
   };
 }
 

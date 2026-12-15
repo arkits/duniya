@@ -64,6 +64,8 @@ export async function createOpenWorld(
     tower,
     sprays,
     frond,
+    groundcover,
+    floor,
     frontages,
     chart,
   ] = await Promise.all([
@@ -74,12 +76,23 @@ export async function createOpenWorld(
     texture("/tower.jpg"),
     texture("/sprays.png"),
     texture("/frond.png"),
+    texture("/groundcover.webp"),
+    texture("/forest-floor.webp"),
     texture("/shops/frontages.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
   const streets = createStreets(map);
   const kit = createKit({
-    textures: { asphalt, facade, tower, sprays, frond, frontages },
+    textures: {
+      asphalt,
+      facade,
+      tower,
+      sprays,
+      frond,
+      groundcover,
+      floor,
+      frontages,
+    },
     streets,
     low: quality === "low",
     seaMaterial,

@@ -4,6 +4,8 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
 import { coverAt, groundAt, heightAt } from "./tile.js";
+import { windDepth, windMaterial } from "../../render/breeze.js";
+import { createGroundCover } from "./groundcover.js";
 import { createDetails, detailShader } from "./details.js";
 import { createMonuments, monumentShader } from "./monuments.js";
 import { createFlock } from "./flamingos.js";
@@ -163,9 +165,18 @@ vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
   return textureGrad(fronts,(cell+.012+.976*uv)*.25,dx*.244,dy*.244).rgb;
 }`;
 
-function materials({ asphalt, facade, tower, sprays, frond, frontages }) {
+function materials({
+  asphalt,
+  facade,
+  tower,
+  sprays,
+  frond,
+  floor,
+  frontages,
+}) {
   const maps = {
     asphaltMap: { value: asphalt },
+    floorMap: { value: floor },
     facadeMap: { value: facade },
     towerMap: { value: tower },
     fronts: { value: frontages },
@@ -192,7 +203,7 @@ function materials({ asphalt, facade, tower, sprays, frond, frontages }) {
     {
       pars: "varying vec3 vAt;varying vec4 vCourt;varying float vPaving;",
       vertex: world + "vCourt=vec4(0.);vPaving=0.;" + courts,
-      head: `uniform sampler2D asphaltMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}`,
+      head: `uniform sampler2D asphaltMap,floorMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}`,
       color: `
         vec3 base=vColor.rgb;
         float grain=texture2D(asphaltMap,vAt.xz/3.1).g;
@@ -203,6 +214,12 @@ function materials({ asphalt, facade, tower, sprays, frond, frontages }) {
         float litter=oNoise(vAt.xz*1.45);
         base=mix(base,base*vec3(1.9,1.27,.7),green*smoothstep(.4,.8,patches+.18*litter));
         base*=mix(1.,.46+.55*litter+1.85*grain,green);
+        // Leaf litter follows the ground, breaking up the light and shade
+        // under the canopy. Shift the pattern gently to hide the repeat.
+        vec3 leaves=texture2D(floorMap,vAt.xz*.22+patches*.43).rgb;
+        float wood=smoothstep(.001,.018,vColor.g-vColor.r);
+        vec3 soil=leaves*vec3(.78,1.12,.81)*(.56+.87*patches+.34*litter);
+        base=mix(base,soil,wood*.76);
         // Open plots: cracked paving, dust, and weeds where nobody walks.
         float plot=(1.-green)*step(.16,vColor.r)*step(vColor.r,.3);
         float tread=oNoise(vAt.xz*.083+41.),fp=fwidth(vAt.x)+fwidth(vAt.z);
@@ -454,12 +471,14 @@ function materials({ asphalt, facade, tower, sprays, frond, frontages }) {
     },
     {},
   );
-  const palmLeaves = new T.MeshStandardMaterial({
-    map: frond ?? null,
-    side: T.DoubleSide,
-    alphaTest: 0.42,
-    roughness: 0.93,
-  });
+  const palmLeaves = windMaterial(
+    new T.MeshStandardMaterial({
+      map: frond ?? null,
+      side: T.DoubleSide,
+      alphaTest: 0.42,
+      roughness: 0.93,
+    }),
+  );
   const metal = new T.MeshStandardMaterial({
     color: 0x4a4d4c,
     roughness: 0.6,
@@ -626,10 +645,18 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
   const mats = materials(textures);
   const flock = createFlock();
   const monuments = createMonuments(mats.monument);
-  const details = createDetails(mats.detail, low ? 95 : 155);
+  const groundCover = createGroundCover(textures.groundcover, streets, low);
+  const details = createDetails(
+    mats.detail,
+    low ? 95 : 155,
+    groundCover,
+    low ? 36 : 65,
+  );
   const block = new T.BoxGeometry().translate(0, 0.5, 0);
   const crown = canopy(low ? 28 : 40);
-  const bush = new T.IcosahedronGeometry(1, 1);
+  // Distant canopies need a round lighting response more than extra faces.
+  const bush = new T.IcosahedronGeometry(1, 0);
+  bush.setAttribute("normal", bush.attributes.position.clone());
   const shrub = canopy(12);
   const trunk = mergeGeometries([
     new T.CylinderGeometry(0.042, 0.078, 1, 6, 1, true).translate(0, 0.5, 0),
@@ -646,12 +673,14 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
     Array.from({ length: low ? 10 : 15 }, (_, i) => {
       const blade = new T.PlaneGeometry(1, 1, 2, low ? 3 : 5);
       const { position, uv } = blade.attributes;
+      const flex = new Float32Array(position.count);
       const rise = 0.2 + (0.8 * ((i * 7) % 15)) / 15,
         length = 2.9 + 0.46 * Math.sin(i * 23);
       for (let j = 0; j < position.count; j++) {
         const t = 0.5 - position.getY(j),
           x = position.getX(j);
         uv.setXY(j, t, x + 0.5);
+        flex[j] = 0.35 * t * t;
         position.setXYZ(
           j,
           x * 1.45,
@@ -659,6 +688,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
           t * length,
         );
       }
+      blade.setAttribute("flex", new T.BufferAttribute(flex, 1));
       blade.computeVertexNormals();
       return blade.rotateY(i * 2.4).translate(0.6, 7.9, 0);
     }),
@@ -740,6 +770,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
     const mesh = new T.InstancedMesh(geometry, material, count);
     for (let k = 0; k < count; k++) fill(mesh, k);
     mesh.castShadow = cast;
+    if (material === mats.palmLeaves) mesh.customDepthMaterial = windDepth;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     return mesh;
@@ -1046,10 +1077,21 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
       ),
     );
   }
-  function trees(tile, fine) {
+  function trees(tile, fine, grove = tile.trees) {
     if (fine) {
-      const palms = tile.trees.filter((t) => t.palm);
-      const broadleaf = tile.trees.filter((t) => !t.palm);
+      // Split dense woodland so off-camera trees can be culled. A single
+      // tile-wide batch can otherwise fill even a 40 m shadow pass.
+      if (grove === tile.trees && grove.length > 500) {
+        const quarters = [[], [], [], []];
+        for (const t of grove) {
+          const east = t.x >= tile.ox + TILE / 2;
+          const south = t.z >= tile.oz + TILE / 2;
+          quarters[Number(east) + 2 * Number(south)].push(t);
+        }
+        return quarters.flatMap((list) => trees(tile, true, list));
+      }
+      const palms = grove.filter((t) => t.palm);
+      const broadleaf = grove.filter((t) => !t.palm);
       const mangroves = broadleaf.filter((t) => t.mangrove);
       const scrub = broadleaf.filter(
         (t) => (t.wild || t.mangrove) && t.tone < (low ? 0.26 : 0.68),

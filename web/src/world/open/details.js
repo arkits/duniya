@@ -1,7 +1,9 @@
 // Near-tile details. Everything is in its host's frame: +Z looks out at
 // the street, +X runs along the frontage, y=0 is the foot of the building.
 import * as T from "three";
-import { STYLE } from "./geo.js";
+import { cartCanopy } from "../cart-canopy.js";
+import { windDepth } from "../../render/breeze.js";
+import { STYLE, TILE } from "./geo.js";
 import { hash } from "./scatter.js";
 
 const STRIPES = 1,
@@ -58,6 +60,144 @@ export const detailShader = {
     }
     diffuseColor.rgb=paint*(.76+.42*wear);`,
 };
+
+// Handcarts share the kiosk batches for the stock and chassis. Only the
+// rubber tyres and the two-tone, wind-driven parasol need their own shapes.
+function handcart({ variant: t, x, z }, box, drum, fruit, wheel, cloth) {
+  const paint = pick(CANVAS, hash(Math.round(x), Math.round(z), 7181));
+  const wood = 0xa06336;
+  const type = Math.floor(3 * t);
+  for (const side of [-1, 1]) {
+    const x = side * 0.61;
+    drum(x, 0.34, 0, 0.064, 0.99, 0.064, STEEL, 0, Math.PI / 2);
+    for (const face of [-1, 1]) {
+      const z = face * 0.451;
+      wheel(x, 0.34, z, 1, 1, 1, 0x292729);
+      for (let i = 0; i < 6; i++)
+        box(x, 0.34, z, 0.012, 0.614, 0.012, 0xb1a99a, 0, 0, (i * Math.PI) / 6);
+      box(x, 0.515, face * 0.36, 0.088, 0.39, 0.08, paint);
+    }
+    box(0, 0.724, side * 0.39, 2, 0.145, 0.082, paint);
+    box(side * 0.954, 0.816, 0, 0.064, 0.155, 0.84, wood);
+  }
+  box(0, 0.767, 0, 1.92, 0.11, 0.83, wood);
+  box(0, 0.701, 0.435, 1.96, 0.026, 0.014, CREAM);
+  drum(0, 1.675, -0.22, 0.046, 1.96, 0.046, STEEL);
+  for (let k = 0; k < 12; k++)
+    cloth(
+      0,
+      2.23,
+      -0.22,
+      1.19,
+      1,
+      1.19,
+      k % 2 ? CREAM : paint,
+      0,
+      0,
+      0,
+      (k * Math.PI) / 6,
+    );
+  drum(0, 2.635, -0.22, 0.095, 0.083, 0.095, paint);
+  if (type === 0) {
+    // Green coconuts, some trimmed for drinking, and a bundle of straws.
+    for (let row = 0; row < 3; row++)
+      for (let j = 0; j < 6; j++) {
+        const v = hash(j, row, 33),
+          x = (j - 2.55) * 0.25 - 0.11,
+          z = (row - 1) * 0.241;
+        fruit(
+          x,
+          0.956,
+          z,
+          0.241,
+          0.266 + 0.04 * v,
+          0.239,
+          v < 0.5 ? 0x8aab26 : 0x577526,
+        );
+        if (row === 2 && j % 2 === 0) {
+          drum(x, 1.083, z, 0.159, 0.043, 0.159, 0xf4dda7);
+          drum(x, 1.18, z, 0.014, 0.21, 0.014, 0xc14134);
+        }
+      }
+    drum(0.746, 0.935, 0.17, 0.154, 0.23, 0.154, 0xb3a193);
+    for (let j = -2; j <= 2; j++)
+      box(
+        0.746 + j * 0.025,
+        1.136,
+        0.17,
+        0.015,
+        0.29,
+        0.015,
+        j % 2 ? CREAM : paint,
+        0,
+        0,
+        -j * 0.09,
+      );
+  } else if (type === 1) {
+    // Woven flower baskets, strings of marigolds draped over the rail.
+    const flowers = [0xffb51d, 0xc12840, 0xff6c0e];
+    for (let j = 0; j < 3; j++) {
+      const x = (j - 1) * 0.612;
+      drum(x, 0.905, 0.046, 0.55, 0.2, 0.55, 0xbe884a, TANK);
+      fruit(x, 1.015, 0.046, 0.554, 0.245, 0.554, flowers[j]);
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5;
+        fruit(
+          x + Math.cos(a) * 0.202,
+          1.096,
+          0.046 + Math.sin(a) * 0.202,
+          0.135,
+          0.131,
+          0.135,
+          flowers[j],
+        );
+      }
+      for (let i = -5; i <= 5; i++) {
+        const a = (i * Math.PI) / 10;
+        fruit(
+          x + 0.27 * Math.sin(a),
+          0.829 - 0.234 * Math.cos(a),
+          0.476,
+          0.089,
+          0.091,
+          0.085,
+          i % 4 === 0 ? CREAM : flowers[2 - j],
+        );
+      }
+    }
+  } else {
+    // Nimbu soda: glass bottles in a crate, a cooler and a tray of limes.
+    box(-0.614, 0.94, 0, 0.572, 0.235, 0.655, paint);
+    for (const face of [-1, 1])
+      box(-0.614, 1.011, face * 0.33, 0.48, 0.048, 0.018, CREAM);
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        const x = -0.614 + i * 0.15,
+          z = j * 0.18;
+        const tint = j % 2 ? 0x29704c : 0x22767a;
+        drum(x, 1.13, z, 0.103, 0.187, 0.103, tint);
+        drum(x, 1.267, z, 0.043, 0.126, 0.043, tint);
+        drum(x, 1.331, z, 0.06, 0.023, 0.06, CREAM);
+      }
+    drum(0.575, 1.127, -0.051, 0.559, 0.616, 0.559, 0xb9372c, TANK);
+    drum(0.575, 1.43, -0.051, 0.589, 0.092, 0.589, CREAM);
+    box(0.575, 0.97, 0.259, 0.07, 0.067, 0.14, STEEL);
+    drum(-0.037, 0.874, 0.118, 0.473, 0.106, 0.473, 0xc2b3a4);
+    for (let j = 0; j < 12; j++) {
+      const a = j * 2.4,
+        r = 0.052 * Math.sqrt(j);
+      fruit(
+        -0.037 + r * Math.cos(a),
+        1.032 - r * 0.4,
+        0.118 + r * Math.sin(a),
+        0.114,
+        0.111,
+        0.113,
+        j % 2 ? 0x8eac22 : 0xf5d135,
+      );
+    }
+  }
+}
 
 function streetProp(p, box, drum, fruit) {
   const { kind, w, variant: t } = p;
@@ -292,9 +432,11 @@ function building(b, box, drum, roof) {
   drum(x, base + 1.82, z, 0.85, 0.13, 0.85, colour);
 }
 
-export function createDetails(material, range) {
+export function createDetails(material, range, groundCover, plantRange) {
   const block = new T.BoxGeometry(),
     tank = new T.CylinderGeometry(0.5, 0.5, 1, 12);
+  const { panel, fabric } = cartCanopy();
+  const tyre = new T.TorusGeometry(0.316, 0.027, 5, 20);
   const orange = new T.SphereGeometry(0.5, 7, 5);
   const hip = new T.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4);
   const matrix = new T.Matrix4(),
@@ -307,18 +449,30 @@ export function createDetails(material, range) {
     // Accumulate transforms, then allocate exactly one instance buffer per shape.
     let host;
     const batches = [];
-    function batch(geometry) {
+    function batch(geometry, surface = material) {
       const transforms = [],
         colours = [];
-      batches.push({ geometry, transforms, colours });
-      return (u, y, v, w, h, d, colour, finish = 0, pitch = 0) => {
+      batches.push({ geometry, transforms, colours, surface });
+      return (
+        u,
+        y,
+        v,
+        w,
+        h,
+        d,
+        colour,
+        finish = 0,
+        pitch = 0,
+        roll = 0,
+        spin = 0,
+      ) => {
         const { cos, sin, yaw } = host;
         position.set(
           host.x - tile.ox + u * cos + v * sin,
           host.y + y,
           host.z - tile.oz - u * sin + v * cos,
         );
-        turn.setFromEuler(angle.set(pitch, yaw, 0, "YXZ"));
+        turn.setFromEuler(angle.set(pitch, yaw + spin, roll, "YXZ"));
         matrix
           .compose(position, turn, scale.set(w, h, d))
           .toArray(transforms, transforms.length);
@@ -329,19 +483,18 @@ export function createDetails(material, range) {
     const box = batch(block),
       drum = batch(tank),
       roof = batch(hip),
-      fruit = batch(orange);
+      fruit = batch(orange),
+      wheel = batch(tyre),
+      cloth = batch(panel, fabric);
     for (host of hosts) {
-      if (host.kind) streetProp(host, box, drum, fruit);
+      if (host.kind === "cart") handcart(host, box, drum, fruit, wheel, cloth);
+      else if (host.kind) streetProp(host, box, drum, fruit);
       else building(host, box, drum, roof);
     }
     return batches
       .filter((b) => b.colours.length)
-      .map(({ geometry, transforms, colours }) => {
-        const mesh = new T.InstancedMesh(
-          geometry,
-          material,
-          colours.length / 3,
-        );
+      .map(({ geometry, transforms, colours, surface }) => {
+        const mesh = new T.InstancedMesh(geometry, surface, colours.length / 3);
         mesh.instanceMatrix.array.set(transforms);
         mesh.instanceColor = new T.InstancedBufferAttribute(
           new Float32Array(colours),
@@ -349,7 +502,8 @@ export function createDetails(material, range) {
         );
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.matrixAutoUpdate = false;
-        mesh.userData.still = true;
+        if (surface === fabric) mesh.customDepthMaterial = windDepth;
+        else mesh.userData.still = true;
         mesh.computeBoundingSphere();
         return mesh;
       });
@@ -362,11 +516,18 @@ export function createDetails(material, range) {
   return {
     add(group, tile) {
       const cells = new Map();
+      // Woodland and lake blocks can have no buildings or furniture at all.
+      for (let x = tile.ox; x < tile.ox + TILE; x += span)
+        for (let z = tile.oz; z < tile.oz + TILE; z += span)
+          cells.set(x + "_" + z, { x, z, hosts: [], tile });
       const insert = (b) => {
         const x = Math.floor(b.x / span) * span,
           z = Math.floor(b.z / span) * span;
         const key = x + "_" + z;
-        if (!cells.has(key)) cells.set(key, { x, z, hosts: [], tile });
+        // A street segment near a seam can put its furniture in the next
+        // tile. Only that neighbour may plant the terrain under it.
+        if (!cells.has(key))
+          cells.set(key, { x, z, hosts: [], tile, plants: [] });
         cells.get(key).hosts.push(b);
       };
       tile.buildings.forEach(insert);
@@ -381,8 +542,15 @@ export function createDetails(material, range) {
         for (const cell of cells.values()) {
           const dx = Math.max(cell.x - x, 0, x - cell.x - span);
           const dz = Math.max(cell.z - z, 0, z - cell.z - span);
-          const near = dx * dx + dz * dz < range * range;
-          if (near && !cell.meshes) {
+          const d2 = dx * dx + dz * dz;
+          const close = d2 < plantRange * plantRange;
+          if (close && !cell.plants) {
+            cell.plants = groundCover(cell.tile, cell.x, cell.z, span);
+            if (cell.plants.length) group.add(...cell.plants);
+          }
+          if (cell.plants) for (const mesh of cell.plants) mesh.visible = close;
+          const near = d2 < range * range;
+          if (near && cell.hosts.length && !cell.meshes) {
             cell.meshes = build(cell.tile, cell.hosts);
             group.add(...cell.meshes);
           }

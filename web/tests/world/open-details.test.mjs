@@ -7,7 +7,8 @@ import { createOpenWorld } from "../../src/world/open/index.js";
 import { createKit } from "../../src/world/open/mesh.js";
 import { scatter } from "../../src/world/open/scatter.js";
 import { createStreets } from "../../src/world/open/streets.js";
-import { decodeTile } from "../../src/world/open/tile.js";
+import { groundPatches } from "../../src/world/open/groundcover.js";
+import { decodeTile, groundAt } from "../../src/world/open/tile.js";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
 const map = JSON.parse(readFileSync(new URL("map.json", dir)));
@@ -22,11 +23,13 @@ function readTile(key) {
 const free = () => false;
 
 test("street furniture faces traffic and leaves a continuous walking lane", () => {
-  const kinds = new Set();
+  const kinds = new Set(),
+    carts = [0, 0, 0];
   for (const key of map.tiles) {
     const tile = readTile(key);
     for (const p of scatter(tile, streets, key, free).furniture) {
       kinds.add(p.kind);
+      if (p.kind === "cart") carts[Math.floor(p.variant * 3)]++;
       assert.ok(isOpen(p.x, p.z));
       for (const u of [-p.w / 2, 0, p.w / 2]) {
         for (const v of [-p.d / 2, 0, p.d / 2]) {
@@ -41,9 +44,13 @@ test("street furniture faces traffic and leaves a continuous walking lane", () =
       assert.ok(streets.paved(p.x + p.sin * 3, p.z + p.cos * 3), key);
     }
   }
+  assert.ok(
+    carts.every((n) => n > 50),
+    carts.join(", "),
+  );
   assert.deepEqual(
     kinds,
-    new Set(["shelter", "kiosk", "bench", "bins", "cabinet"]),
+    new Set(["shelter", "kiosk", "cart", "bench", "bins", "cabinet"]),
   );
 });
 
@@ -52,7 +59,7 @@ test("fine blocks build once on approach, hide at distance and retire with the t
     tile = readTile(key);
   Object.assign(tile, scatter(tile, streets, key, free));
   const kit = createKit({
-    textures: { sprays: new T.Texture() },
+    textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
     streets,
     seaMaterial: new T.MeshBasicMaterial(),
   });
@@ -182,4 +189,69 @@ test("landmark pins face clear walks, solid exteriors and a flock over water", a
       name + " at " + hit,
     );
   }
+});
+
+test("shore and hill plants follow terrain and keep off pavements at both detail levels", () => {
+  // Juhu, Powai and Aarey. Cover the four quadrants of the atlas.
+  const kinds = new Set();
+  for (const [key, x, z] of [
+    ["0_-12", 65, -6078],
+    ["5_-14", 2953, -6909],
+    ["4_-16", 2048, -7928],
+  ]) {
+    const tile = readTile(key);
+    const patch = (low) =>
+      groundPatches(
+        tile,
+        streets,
+        Math.floor(x / 128) * 128,
+        Math.floor(z / 128) * 128,
+        128,
+        low,
+      );
+    const high = patch(false),
+      low = patch(true);
+    assert.ok(low.plants.length > 0 && high.plants.length > low.plants.length);
+    const positions = new Set(high.plants.map((p) => p.x + "," + p.z));
+    for (const p of low.plants) assert.ok(positions.has(p.x + "," + p.z));
+    for (const p of [...high.plants, ...high.stones]) {
+      if (p.type != null) kinds.add(p.type);
+      assert.equal(p.y, groundAt(tile, p.x, p.z));
+      assert.ok(!streets.paved(p.x, p.z, null, FOOTPATH + p.width / 2));
+      for (const lake of tile.lakes) {
+        if (p.x >= lake.x0 && p.x < lake.x1 && p.z >= lake.z0 && p.z < lake.z1)
+          assert.ok(p.y >= lake.y - 0.38);
+      }
+    }
+  }
+  assert.deepEqual(kinds, new Set([0, 1, 2, 3]));
+});
+
+test("ground plants stream in a forest block with no buildings and retire with it", () => {
+  const key = "4_-16",
+    tile = readTile(key);
+  const atlas = new T.Texture();
+  const kit = createKit({
+    textures: { sprays: new T.Texture(), groundcover: atlas },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  Object.assign(tile, { buildings: [], posts: [], trees: [], furniture: [] });
+  const group = kit.build(tile, 2, key);
+  const plants = () => group.children.filter((m) => m.material.map === atlas);
+  assert.equal(plants().length, 0);
+  kit.focus(tile.ox + 64, tile.oz + 64);
+  const first = plants();
+  assert.ok(first.length > 0);
+  let retired = 0;
+  for (const m of first) {
+    assert.ok(m.isInstancedMesh && m.visible);
+    assert.ok(m.instanceMatrix.array.every(Number.isFinite));
+    assert.ok(m.geometry.attributes.flex.array.includes(0));
+    m.addEventListener("dispose", () => retired++);
+  }
+  kit.focus(tile.ox + 1024, tile.oz);
+  assert.ok(first.every((m) => !m.visible));
+  kit.retire(group);
+  assert.equal(retired, first.length);
 });
