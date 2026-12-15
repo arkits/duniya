@@ -1,4 +1,5 @@
 import * as T from "three";
+import { crate, cratePlastic } from "./produce-crate.js";
 import { bicycleModel, bicyclePaint } from "./bicycle.js";
 import {
   parkedScooter,
@@ -478,6 +479,7 @@ export function streetDress({
     switch (c.kind) {
       case "crates": {
         const cols = 1 + (c.seed % 2);
+        const near = Math.hypot(c.x - 72, c.z - 30) < 72;
         for (let col = 0; col < cols; col++)
           solid(
             (col - (cols - 1) / 2) * 0.56,
@@ -488,14 +490,14 @@ export function streetDress({
           for (let n = 0; n < 2 + ((c.seed >> col) % 3); n++) {
             const [x, z] = at((col - (cols - 1) / 2) * 0.56, 0);
             put(
-              cube,
-              plastic,
+              near ? crate : cube,
+              near ? cratePlastic : plastic,
               palette[(c.seed + col + n * 3) % 4],
               x,
-              0.29 + n * 0.32,
+              0.27 + n * 0.32,
               z,
               0.52,
-              0.3,
+              0.32,
               0.36,
               c.yaw + n * 0.05,
             );

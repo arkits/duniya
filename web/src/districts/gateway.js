@@ -16,6 +16,8 @@
 // Everything static is merged into one mesh per material; repeated props
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
+import { cartCanopy, canvasDye } from "../world/cart-canopy.js";
+import { windDepth } from "../render/breeze.js";
 import { treeGeometry, treeMaterials } from "../world/trees.js";
 import { createPigeons } from "./pigeons.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -652,7 +654,7 @@ function materials(tx) {
     rubber: S({ color: 0x141414, roughness: 0.9 }),
     orange: S({ color: 0xe2571e, roughness: 0.6 }),
     vcol: S({ vertexColors: true, roughness: 0.75, side: T.DoubleSide }),
-    pigeon: S({ vertexColors: true, roughness: 0.85, flatShading: true }),
+    pigeon: S({ vertexColors: true, roughness: 0.85 }),
     soil: S({ map: rep(tx.basalt, 1.3), color: 0x77442b, roughness: 1 }),
     paint: S({ color: 0xffffff, roughness: 0.6 }),
   };
@@ -2083,8 +2085,7 @@ function lampTemplates() {
 function cartTemplates() {
   const wood = new Batch({ world: false }),
     iron = new Batch({ world: false }),
-    glass = new Batch({ world: false }),
-    canopy = new Batch({ world: false, colors: true });
+    glass = new Batch({ world: false });
   wood.box(-0.85, 0.85, 0.55, 0.95, -0.5, 0.5);
   wood.box(-0.9, 0.9, 0.95, 1.0, -0.55, 0.55);
   // Hot snack cart with a brass urn, metal tins, chai glasses and a
@@ -2126,40 +2127,25 @@ function cartTemplates() {
         );
     }
   iron.add(new T.CylinderGeometry(0.02, 0.02, 1.4, 6), M(0.75, 1.65, 0));
-  // Striped umbrella.
-  // One triangle per segment on an open cone: alternate the stripe per face.
-  const cone = new T.ConeGeometry(1.25, 0.45, 12, 1, true).toNonIndexed();
-  const cols = new Float32Array(cone.attributes.position.count * 3);
-  const A = new T.Color(0x964022),
-    Bc = new T.Color(0xdbc190);
-  for (let i = 0; i < cone.attributes.position.count; i++) {
-    const c = ((i / 3) | 0) % 2 ? A : Bc;
-    cols.set([c.r, c.g, c.b], i * 3);
-  }
-  cone.setAttribute("color", new T.BufferAttribute(cols, 3));
-  canopy.add(cone, M(0.75, 2.55, 0));
+  // Ribs under the fabric run from the central hub to each corner.
   const goods = new Batch({ world: false, colors: true });
   for (let k = 0; k < 12; k++) {
-    const a = ((k + 0.5) * PI) / 6;
-    canopy.add(
-      new T.BoxGeometry(0.638, 0.14, 0.018),
-      M(0.75 + 1.205 * Math.sin(a), 2.27, 1.205 * Math.cos(a), a),
-      { color: k % 2 ? A : Bc },
-    );
+    const a = (k * PI) / 6;
     iron.add(
       new T.CylinderGeometry(0.009, 0.009, 1.31, 5),
       M(
-        0.75 + 0.596 * Math.sin(a),
-        2.53,
-        0.596 * Math.cos(a),
+        0.75 + 0.625 * Math.sin(a),
+        2.516,
+        0.625 * Math.cos(a),
         a,
         1,
         1,
         1,
-        -1.228,
+        -1.268,
       ),
     );
   }
+  iron.add(new T.SphereGeometry(0.045, 8, 5), M(0.75, 2.73, 0));
   const oranges = [0xd29339, 0x9f3621, 0xc1551f, 0xd9772c, 0x7c8d3b];
   const sphere = new T.IcosahedronGeometry(0.063, 1);
   for (let layer = 0; layer < 3; layer++)
@@ -2178,7 +2164,6 @@ function cartTemplates() {
     wood: wood.geometry(),
     iron: iron.geometry(),
     glass: glass.geometry(),
-    canopy: canopy.geometry(),
     goods: goods.geometry(),
   };
 }
@@ -2421,62 +2406,149 @@ function dinghyTemplate() {
   return { paint: paint.geometry(), wood: wood.geometry() };
 }
 
-function pigeonTemplates() {
-  const body = new Batch({ world: false, colors: true });
-  body.add(new T.SphereGeometry(1, 8, 6), M(0, 0.11, 0, 0, 0.085, 0.08, 0.15), {
-    color: 0x7d828d,
+// Shared soft contact under the carts, benches and flock. This also
+// grounds the small silhouettes outside the high-resolution shadow map.
+function plazaContacts(root, birdCount) {
+  const disk = new T.RingGeometry(0, 1, 14, 4).rotateX(-PI / 2);
+  const { position } = disk.attributes;
+  const rgba = [];
+  for (let i = 0; i < position.count; i++) {
+    const r = Math.hypot(position.getX(i), position.getZ(i));
+    rgba.push(0.012, 0.007, 0.004, 0.64 * Math.max(0, 1 - r * r) ** 3);
+  }
+  disk.setAttribute("color", new T.Float32BufferAttribute(rgba, 4));
+  const shade = new T.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
   });
+  const fixed = [];
+  for (const [x, z, yaw] of CARTS) {
+    const m = M(x, PLAZA + 0.009, z, yaw);
+    fixed.push(mul(m, M(0, 0, 0, 0, 1.54, 1, 1.1)));
+    for (const u of [-0.5, 0.5])
+      for (const v of [-0.57, 0.57])
+        fixed.push(mul(m, M(u, 0, v, 0, 0.31, 1, 0.19)));
+  }
+  for (const [x, z, yaw] of BENCHES)
+    fixed.push(M(x, PLAZA + 0.009, z, yaw, 1.82, 1, 0.75));
+  const contacts = new T.InstancedMesh(disk, shade, birdCount + fixed.length);
+  fixed.forEach((m, i) => contacts.setMatrixAt(i, m));
+  contacts.name = "Plaza contacts";
+  contacts.frustumCulled = false;
+  contacts.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  root.add(contacts);
+  return { contacts, fixedCount: fixed.length };
+}
+
+function pigeonTemplates() {
+  const batch = () => new Batch({ world: false, colors: true });
+  const body = batch(),
+    head = batch(),
+    foot = batch();
   body.add(
-    new T.SphereGeometry(1, 6, 5),
-    M(0, 0.17, 0.11, 0, 0.065, 0.065, 0.07),
-    { color: 0x5d6a6c },
+    new T.SphereGeometry(1, 9, 6),
+    M(0, 0.111, 0.008, 0, 0.077, 0.083, 0.146, -0.18),
+    { color: 0x747988 },
   );
-  body.add(
-    new T.SphereGeometry(1, 6, 5),
-    M(0, 0.23, 0.15, 0, 0.042, 0.044, 0.048),
-    { color: 0x6a6f7c },
+  // Overlapping slate tail feathers with a charcoal terminal band.
+  for (let i = -2; i <= 2; i++) {
+    body.add(
+      new T.IcosahedronGeometry(1, 0),
+      M(
+        0.018 * i,
+        0.115 - Math.abs(i) * 0.004,
+        -0.165,
+        -i * 0.07,
+        0.025,
+        0.012,
+        0.106,
+        0.09,
+      ),
+      { color: Math.abs(i) === 2 ? 0x696b75 : 0x454956 },
+    );
+  }
+  // Neck, head and bill hinge together at the front of the breast.
+  const neck = new T.SphereGeometry(1, 8, 6);
+  const sheen = [];
+  for (let i = 0; i < neck.attributes.position.count; i++) {
+    const h = neck.attributes.position.getY(i);
+    const c = new T.Color(
+      h < -0.4 ? 0x515261 : h < 0.1 ? 0x664769 : h < 0.7 ? 0x386560 : 0x4c515f,
+    );
+    sheen.push(c.r, c.g, c.b);
+  }
+  neck.setAttribute("color", new T.Float32BufferAttribute(sheen, 3));
+  head.add(neck, M(0, 0.031, 0.034, 0, 0.057, 0.082, 0.056, 0.56));
+  head.add(
+    new T.SphereGeometry(1, 8, 6),
+    M(0, 0.101, 0.073, 0, 0.039, 0.043, 0.047),
+    { color: 0x515767 },
   );
-  body.add(
-    new T.ConeGeometry(0.012, 0.04, 4).rotateX(PI / 2),
-    M(0, 0.225, 0.2),
-    { color: 0x2b2522 },
+  head.add(
+    new T.ConeGeometry(0.012, 0.045, 5).rotateX(PI / 2),
+    M(0, 0.095, 0.129, 0, 1, 1, 1, 0.15),
+    { color: 0x292328 },
   );
-  body.add(
-    new T.BoxGeometry(0.09, 0.015, 0.11),
-    M(0, 0.1, -0.18, 0, 1, 1, 1, -0.2),
-    { color: 0x4b4f58 },
+  head.add(
+    new T.IcosahedronGeometry(1, 0),
+    M(0, 0.108, 0.119, 0, 0.009, 0.007, 0.013),
+    { color: 0xd8cdbd },
   );
   for (const s of [-1, 1]) {
+    head.add(new T.IcosahedronGeometry(0.009, 0), M(0.035 * s, 0.11, 0.087), {
+      color: 0xcf792c,
+    });
+    head.add(new T.IcosahedronGeometry(0.005, 0), M(0.04 * s, 0.11, 0.087), {
+      color: 0x16121a,
+    });
     body.add(
-      new T.SphereGeometry(1, 7, 4),
-      M(s * 0.062, 0.13, -0.032, 0, 0.036, 0.055, 0.154, -0.24),
-      { color: 0x92949e },
+      new T.SphereGeometry(1, 8, 5),
+      M(s * 0.06, 0.13, -0.033, 0, 0.032, 0.053, 0.152, -0.13),
+      { color: 0x9da4b1 },
     );
+    for (let j = 0; j < 3; j++)
+      body.add(
+        new T.IcosahedronGeometry(1, 0),
+        M(
+          s * (0.072 - j * 0.01),
+          0.127 + j * 0.013,
+          -0.125 - j * 0.012,
+          0,
+          0.012,
+          0.018,
+          0.116,
+          0.1,
+        ),
+        { color: [0x5c6270, 0x4b515d, 0x343843][j] },
+      );
     for (let i = 0; i < 2; i++)
       body.add(
         new T.IcosahedronGeometry(1, 0),
         M(
-          s * 0.092,
-          0.122 - i * 0.005,
-          -0.045 - i * 0.041,
+          s * (0.09 - i * 0.004),
+          0.128,
+          -0.048 - i * 0.039,
           0,
-          0.008,
-          0.041,
-          0.012,
-          -0.56,
+          0.007,
+          0.051,
+          0.013,
+          -0.47,
         ),
         { color: 0x303339 },
       );
-    body.add(new T.IcosahedronGeometry(0.006, 0), M(0.038 * s, 0.24, 0.163), {
-      color: 0x17110a,
-    });
-    body.add(new T.BoxGeometry(0.011, 0.008, 0.045), M(0.03 * s, 0.006, 0.01), {
-      color: 0xa34836,
-    });
-    body.add(new T.BoxGeometry(0.008, 0.07, 0.008), M(s * 0.03, 0.035, 0.0), {
-      color: 0xb5524a,
-    });
   }
+  // Local origin at the ankle. Splayed toes stay flat on the paving.
+  foot.add(new T.CylinderGeometry(0.006, 0.004, 0.071, 5), M(0, 0.039, 0), {
+    color: 0xad4b43,
+  });
+  for (let toe = -1; toe <= 1; toe++)
+    foot.add(
+      new T.BoxGeometry(0.005, 0.006, 0.042),
+      M(toe * 0.01, 0.004, 0.017, toe * 0.58),
+      { color: 0x973e33 },
+    );
+
   // Cambered wing with swept primary feathers, hinged at the shoulder.
   const wing = new T.BufferGeometry();
   const vertices = [],
@@ -2520,7 +2592,12 @@ function pigeonTemplates() {
   wing.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   wing.setIndex(faces);
   wing.computeVertexNormals();
-  return { body: body.geometry(), wing };
+  return {
+    body: body.geometry(),
+    head: head.geometry(),
+    foot: foot.geometry(),
+    wing,
+  };
 }
 
 // Basalt beds with a projecting sandstone seat, recessed soil and root space.
@@ -2657,6 +2734,27 @@ export async function createGateway(scene) {
         z + 0.4,
       );
     }
+  // Vendor carts.
+  {
+    const c = cartTemplates();
+    const ms = CARTS.map(([x, z, yaw]) => M(x, PLAZA, z, yaw));
+    for (const m of ms) B.wood.add(c.wood, m);
+    inst("iron", c.iron, ms);
+    inst("steel", c.glass, ms, { shadow: false });
+    const { panel, fabric } = cartCanopy();
+    const panels = [],
+      dyes = [];
+    ms.forEach((m, i) => {
+      for (let k = 0; k < 12; k++) {
+        panels.push(mul(m, M(0.75, 2.33, 0, (k * PI) / 6, 1.25, 1, 1.25)));
+        dyes.push(canvasDye(i, k));
+      }
+    });
+    const umbrellas = inst("vcol", panel, panels, { colors: dyes });
+    umbrellas.material = fabric;
+    umbrellas.customDepthMaterial = windDepth;
+    inst("vcol", c.goods, ms, { shadow: false });
+  }
   // Merge static batches.
   for (const [k, b] of Object.entries(B)) {
     const g = b.geometry();
@@ -2741,16 +2839,6 @@ export async function createGateway(scene) {
     root.add(lines);
     inst("glass", new T.SphereGeometry(0.06, 6, 4), bulbs, { shadow: false });
   }
-  // Vendor carts.
-  {
-    const c = cartTemplates();
-    const ms = CARTS.map(([x, z, yaw]) => M(x, PLAZA, z, yaw));
-    inst("wood", c.wood, ms);
-    inst("iron", c.iron, ms);
-    inst("steel", c.glass, ms, { shadow: false });
-    inst("vcol", c.canopy, ms);
-    inst("vcol", c.goods, ms, { shadow: false });
-  }
   // Patrol SUV by the sea-wall barricades.
   {
     const jeep = policeJeep(tx);
@@ -2776,6 +2864,7 @@ export async function createGateway(scene) {
     const m = M(x, PLAZA + 0.36, z, i * 1.7, scale, 1, scale);
     for (const [part, geometry] of Object.entries(tree)) {
       const mesh = new T.Mesh(geometry, treeMat[part]);
+      if (geometry.attributes.flex) mesh.customDepthMaterial = windDepth;
       mesh.name = kind + "-" + part;
       mesh.applyMatrix4(m);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -2931,66 +3020,130 @@ export async function createGateway(scene) {
     rnd,
   );
   const { birds } = flock;
+  const { contacts, fixedCount } = plazaContacts(root, birds.length);
   const pigeonColors = birds.map(() => {
     const k = rnd();
     return k < 0.12
-      ? 0xf2efe9
+      ? 0xfaf1dd
       : k < 0.3
-        ? 0x5a4a44
+        ? 0x84756c
         : k < 0.45
           ? 0x9a9aa0
           : 0xffffff;
   });
-  const pigeonBody = inst(
-    "pigeon",
-    pg.body,
-    birds.map(() => new T.Matrix4()),
-    { shadow: true, colors: pigeonColors },
+  const pigeonPart = (name, geo, colors) => {
+    const mesh = inst(
+      "pigeon",
+      geo,
+      colors.map(() => new T.Matrix4()),
+      { colors },
+    );
+    mesh.name = name;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    return mesh;
+  };
+  const pigeonBody = pigeonPart("Pigeons", pg.body, pigeonColors);
+  const heads = pigeonPart("Pigeon heads", pg.head, pigeonColors);
+  const feet = pigeonPart(
+    "Pigeon feet",
+    pg.foot,
+    pigeonColors.flatMap((c) => [c, c]),
   );
-  pigeonBody.material = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.8,
-  });
-  const wingMat = new T.MeshStandardMaterial({
-    color: 0x999fab,
-    side: T.DoubleSide,
-    roughness: 0.85,
-    vertexColors: true,
-  });
-  const wings = new T.InstancedMesh(pg.wing, wingMat, birds.length * 2);
+  const wings = new T.InstancedMesh(
+    pg.wing,
+    new T.MeshStandardMaterial({
+      color: 0x999fab,
+      side: T.DoubleSide,
+      roughness: 0.85,
+      vertexColors: true,
+    }),
+    birds.length * 2,
+  );
   wings.name = "Pigeon wings";
-  wings.castShadow = true;
+  wings.castShadow = wings.receiveShadow = true;
   wings.frustumCulled = false;
-  pigeonBody.frustumCulled = false;
   root.add(wings);
-  const bm = new T.Matrix4(),
-    wm = new T.Matrix4();
-  const pigeonBodyColor = new T.Color();
+  const base = new T.Matrix4(),
+    bm = new T.Matrix4(),
+    part = new T.Matrix4();
+  const tint = new T.Color();
+  const sides = [-1, 1];
   const placeBirds = (dt, player) => {
     flock.update(dt, player);
     wings.count = 0;
+    contacts.count = fixedCount;
     birds.forEach((b, i) => {
-      bm.compose(
+      const air = T.MathUtils.smoothstep(b.height, 0, 0.53);
+      const size = 0.73 + (0.14 * (b.stride - 0.14)) / 0.18;
+      const peck = b.flight ? 0 : b.pitch / 0.73;
+      const pitch = b.flight ? b.pitch : peck * 0.31;
+      const step = (b.distance * PI) / (size * 0.083);
+      const bob = b.walk * Math.sin(step * 2);
+      base.compose(
         _v.set(b.x, PLAZA + b.height, b.z),
-        _q.setFromEuler(_e.set(b.pitch, b.yaw, b.bank, "YXZ")),
-        _s.set(1, 1, 1),
+        _q.setFromEuler(_e.set(0, b.yaw, 0)),
+        _s.setScalar(size),
       );
+      if (air < 1) {
+        const radius = size * (1 - air);
+        part
+          .makeRotationY(b.yaw)
+          .scale(_s.set(0.211 * radius, 1, 0.32 * radius))
+          .setPosition(b.x, PLAZA + 0.009, b.z);
+        contacts.setMatrixAt(contacts.count++, part);
+      }
+      // Rotate around the breast instead of tipping the feet into the stone.
+      bm.makeRotationFromEuler(_e.set(pitch, 0, b.bank, "YXZ"));
+      _v.set(0, -0.11, 0).applyMatrix4(bm);
+      _v.y += 0.11 + 0.006 * bob;
+      bm.setPosition(_v).premultiply(base);
       pigeonBody.setMatrixAt(i, bm);
+      const glance =
+        (1 - air) * (1 - peck) * 0.48 * Math.tanh(3 * Math.sin(b.phase * 2.2));
+      part
+        .makeRotationFromEuler(
+          _e.set(0.92 * peck + 0.45 * air, glance, 0, "YXZ"),
+        )
+        .setPosition(0, 0.13, 0.075 + 0.017 * bob)
+        .premultiply(bm);
+      heads.setMatrixAt(i, part);
+      for (const side of sides) {
+        const swing = side * b.walk;
+        const rise = 0.022 * Math.max(0, swing * Math.sin(step));
+        part
+          .makeRotationX(air * 1.33)
+          .setPosition(
+            side * 0.028,
+            rise + 0.058 * air,
+            -0.041 * swing * Math.cos(step) - 0.024 * air,
+          )
+          .premultiply(base);
+        feet.setMatrixAt(2 * i + (side > 0 ? 1 : 0), part);
+      }
       if (!b.flight) return;
-      pigeonBody.getColorAt(i, pigeonBodyColor);
+      pigeonBody.getColorAt(i, tint);
       const beat = Math.sin(b.phase * (28 + b.stride * 27));
       const flap = beat * (b.flight < 1 ? 1.15 : 0.76);
-      for (const side of [-1, 1]) {
-        wm.compose(
+      // Sweep the primaries back alongside the tail on landing. On launch
+      // the first downstroke waits until the tips can clear the paving.
+      const spread = T.MathUtils.smoothstep(b.height, 0, 0.34);
+      for (const side of sides) {
+        part.compose(
           _v.set(side * 0.061, 0.15, 0.02),
-          _q.setFromEuler(_e.set(0, 0, side * flap)),
-          _s.set(side, 1, 1),
+          _q.setFromEuler(
+            _e.set(0, side * (1 - spread) * 1.32, side * flap * spread, "YXZ"),
+          ),
+          _s.set(side * (0.48 + 0.52 * spread), 1, 0.45 + 0.55 * spread),
         );
-        wings.setMatrixAt(wings.count, wm.premultiply(bm));
-        wings.setColorAt(wings.count++, pigeonBodyColor);
+        wings.setMatrixAt(wings.count, part.premultiply(bm));
+        wings.setColorAt(wings.count++, tint);
       }
     });
     pigeonBody.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+    contacts.instanceMatrix.needsUpdate = true;
+    feet.instanceMatrix.needsUpdate = true;
     wings.visible = wings.count > 0;
     if (wings.visible) {
       wings.instanceMatrix.needsUpdate = true;

@@ -12,7 +12,7 @@ const steel = 0xafa99f,
 
 // Parts use the same draw call, including the opaque enamel, steel and trim.
 // Pack the two scalar PBR channels separately from the atlas coordinates.
-function finish(g, color, metal, rough) {
+export function finish(g, color, metal, rough) {
   const count = g.attributes.position.count;
   const colors = new T.BufferAttribute(new Float32Array(3 * count), 3);
   const finish = new T.BufferAttribute(new Float32Array(2 * count), 2);
@@ -25,7 +25,7 @@ function finish(g, color, metal, rough) {
   g.setAttribute("finish", finish);
   return g;
 }
-function metalwork(reflection, map = null) {
+export function metalwork(reflection, map = null) {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
     map,

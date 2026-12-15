@@ -22,6 +22,7 @@
       fetchpriority="high"
     />
     <link rel="stylesheet" href="/src/loading.css" />
+    <link rel="stylesheet" href="/src/gameplay/busted.css" />
     <link rel="stylesheet" href="/src/gameplay/sidearms.css" />
     <link rel="stylesheet" href="/src/gameplay/weapon-wheel.css" />
     <link rel="stylesheet" href="/src/gameplay/city-map.css" />
@@ -266,7 +267,7 @@
           color: #fff;
         }
       }
-      /* Busted / escaped banner across the middle of the screen. */
+      /* Short notifications during play. */
       #alert {
         position: absolute;
         top: 34%;
@@ -292,7 +293,7 @@
       #alert.on {
         opacity: 1;
       }
-      #alert.busted {
+      #alert.fine {
         color: #ff5a4a;
       }
       #alert.escaped {
@@ -537,6 +538,32 @@
     <a id="credits" href="/credits.txt" target="_blank" rel="noopener"
       >Model credits</a
     >
+    <div id="busted" role="status">
+      <svg
+        viewBox="0 0 400 104"
+        fill="currentColor"
+        fill-rule="evenodd"
+        role="img"
+        aria-label="Busted"
+      >
+        <path
+          d="M0 0H27V21H48Q60 21 60 33V92Q60 104 48 104H0ZM27 42V83H34V42Z"
+        />
+        <path d="M67 21H94V83H101V21H127V92Q127 104 115 104H79Q67 104 67 92Z" />
+        <path
+          d="M146 21H182Q194 21 194 33V47H168V42H161V52H182Q194 52 194 64V92Q194 104 182 104H146Q134 104 134 92V78H161V83H168V73H146Q134 73 134 61V33Q134 21 146 21Z"
+        />
+        <path
+          d="M205 21H232V26H266V47H232V83H239V52H266V92Q266 104 254 104H217Q205 104 205 92V47H199V26H205Z"
+        />
+        <path
+          d="M284 21H320Q332 21 332 33V73H299V83H306V78H332V92Q332 104 320 104H284Q272 104 272 92V33Q272 21 284 21ZM299 42V52H306V42Z"
+        />
+        <path
+          d="M373 0H400V104H351Q339 104 339 92V33Q339 21 351 21H373ZM366 42V83H373V42Z"
+        />
+      </svg>
+    </div>
     <div id="load">
       <div class="load-art" aria-hidden="true"></div>
       <h1><img src="/loading/duniya.svg" alt="Duniya Mumbai" /></h1>

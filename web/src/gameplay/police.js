@@ -16,7 +16,7 @@
 //   steerKeys(state, car, aim, final, dt)  Set of key codes for drive()
 
 export const MAX_STARS = 3;
-export const COPS_FOR = [0, 2, 3, 4]; // vans hunting at each wanted level
+export const COPS_FOR = [0, 1, 2, 3]; // SUVs hunting at each wanted level: one a star
 export const SEEN = 85; // m: a van this close keeps the heat on
 export const LOSE_TIME = [0, 9, 13, 17]; // s out of sight to lose each level
 export const BUST_TIME = 2.6; // s pinned (slow, a van alongside) to be busted

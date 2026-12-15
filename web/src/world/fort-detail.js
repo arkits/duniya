@@ -1,4 +1,5 @@
 import * as T from "three";
+import { canvasMaterial, hangingCloth } from "./shop-fabric.js";
 
 // Bake the mouldings of a single bay, in local metres. Shared geometry keeps the
 // whole arcade down to a few instanced draws, including the mirrored corner.
@@ -86,10 +87,10 @@ function workshop() {
   }
   return { box, lathe, beam, add, bake };
 }
-const pale = 0xe0bf8d,
-  buff = 0xcaa775,
+const pale = 0xf2dab0,
+  buff = 0xd8bb8e,
   dark = 0x725335,
-  stone = 0xa78561;
+  stone = 0xb89971;
 function arcade() {
   const { box, lathe, beam, add, bake } = workshop();
   // The pointed arch follows two arcs through the springing points and crown.
@@ -339,7 +340,12 @@ function windows(shutter) {
   }
   return bake();
 }
-function cloth() {
+const wash = [
+  [-0.97, 0.94, 1.42, 0xb95642],
+  [-0.09, 0.65, 0.88, 0xe1cba5],
+  [0.92, 0.91, 1.22, 0x467273],
+];
+function clothesline() {
   const { box, beam, bake } = workshop();
   // A triangular clothesline bracket, hung outside the balcony rail.
   for (const side of [-1, 1])
@@ -350,44 +356,17 @@ function cloth() {
       0.022,
     );
   beam(0x392920, new V(-1.59, 1.88, 1.03), new V(1.59, 1.88, 1.03), 0.012);
-  for (const [x, w, h, color] of [
-    [-0.97, 0.94, 1.42, 0xdc6356],
-    [-0.09, 0.65, 0.88, 0xcdbfac],
-    [0.92, 0.91, 1.22, 0x48777a],
-  ]) {
-    for (let i = 0; i < 10; i++) {
-      const dz = 0.039 * Math.sin(i * 2.3);
-      const len = h - 0.043 * Math.cos(i * 1.7);
+  for (const [x, w] of wash)
+    for (const side of [-1, 1])
       box(
-        color,
-        x + ((i - 4.5) * w) / 10,
-        1.89 - len / 2,
-        1.03 + dz,
-        w / 10 + 0.001,
-        len,
-        0.071,
+        0xcdad7b,
+        x + side * (w * 0.5 - 0.016),
+        1.88,
+        1.048,
+        0.024,
+        0.09,
+        0.035,
       );
-      if (i === 0 || i === 9)
-        box(
-          0xcdad7b,
-          x + ((i - 4.5) * w) / 10,
-          1.89,
-          1.094,
-          0.019,
-          0.106,
-          0.028,
-        );
-      box(
-        0xeacb9d,
-        x + ((i - 4.5) * w) / 10,
-        1.96 - len,
-        1.07 + dz,
-        w / 10,
-        0.017,
-        0.01,
-      );
-    }
-  }
   return bake();
 }
 
@@ -539,15 +518,27 @@ export async function createFortDetails() {
     vertexColors: true,
   });
   mat.onBeforeCompile = (s) => {
+    // Offset the stone texture by bay, keeping the bump and colour aligned.
+    s.vertexShader = s.vertexShader.replace(
+      "#include <uv_vertex>",
+      `
+      #include <uv_vertex>
+      #ifdef USE_INSTANCING
+        vMapUv+=instanceMatrix[3].xz*.317+instanceMatrix[3].yy*.163;
+        vBumpMapUv=vMapUv;
+      #endif`,
+    );
     s.fragmentShader = s.fragmentShader.replace(
       "#include <map_fragment>",
       `
  vec3 mottling=texture2D(map,vMapUv).rgb;
- diffuseColor.rgb*=clamp(.31+1.42*mottling,.20,1.1);`,
+ diffuseColor.rgb*=clamp(.39+1.51*mottling,.20,1.15);`,
     );
   };
   const timber = [windows(false), windows(true)],
-    laundry = cloth();
+    line = clothesline(),
+    laundry = hangingCloth(),
+    fabric = canvasMaterial();
   const bay = arcade(),
     galleries = [5, 7, 12].map(gallery);
   return (put) => {
@@ -610,8 +601,22 @@ export async function createFortDetails() {
       [84, 3.78, 39.12, -halfPi, 0xe1e2ce],
       [60, 6.78, -38.91, halfPi, 0xffffff],
       [60, 15.78, -56.87, halfPi, 0xeeeec8],
-    ])
-      put(laundry, mat, tint, x, y, z, 1, 1, 1, r);
+    ]) {
+      put(line, mat, 0xffffff, x, y, z, 1, 1, 1, r);
+      for (const [u, w, h, dye] of wash)
+        put(
+          laundry,
+          fabric,
+          new T.Color(dye).multiply(new T.Color(tint)),
+          x + Math.sin(r) * 1.03,
+          y + 1.88,
+          z - Math.sin(r) * u,
+          w,
+          h,
+          1,
+          r,
+        );
+    }
     // Market façades continuing across the junction from the arcade.
     for (const [x, z, yaw, levels] of [
       [60, -18, halfPi, 3],

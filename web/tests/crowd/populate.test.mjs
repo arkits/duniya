@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
+import { shoeContacts } from "../../src/crowd/contacts.js";
 import { createFall } from "../../src/crowd/fall.js";
 import { PIECES } from "../../src/crowd/crowd-outfits.js";
 import {
@@ -427,6 +428,17 @@ test("populate exposes live agents and an impact hook on the update function", a
       m.geometry.morphAttributes.position.length === 7,
   );
   assert.ok(walk, "walking batch drawn");
+  const shadows = scene.getObjectByName("Resident contact shadows");
+  assert.ok(shadows.count <= shadows.instanceMatrix.count);
+  const close = new T.Matrix4();
+  let shoeCount = 0;
+  for (let i = 0; i < shadows.count; i++) {
+    shadows.getMatrixAt(i, close);
+    assert.ok(close.elements.every(Number.isFinite));
+    const width = new T.Vector3().setFromMatrixColumn(close, 0).length();
+    if (width < 0.4) shoeCount++;
+  }
+  assert.ok(shoeCount > 0, "nearby shoes share the broad shadow batch");
   assert.ok(
     new Set(
       Array.from({ length: walk.count }, (_, i) =>
@@ -526,4 +538,113 @@ test("crowd bake: 25 frames, seated frames rest their seat on the ground", () =>
       assert.ok(seat < 0.02, `${id} frame ${f} seat ${seat}`);
     }
   }
+});
+
+test("shoe contacts alternate with the stride and interpolate the same walk keys", async () => {
+  for (const id of ["a46bc9", "acf520"]) {
+    const { frames } = await loadCrowd(id);
+    const sample = shoeContacts(frames);
+    const weights = Array(7).fill(0);
+    const at = (side) => sample(new T.Vector3(), POSE.walk, side, weights);
+    const start = at(0);
+    assert.ok(start.x < 0 && start.y < 0.01);
+    assert.ok(at(1).x > 0 && at(1).y > 0.03);
+    weights[3] = 1;
+    const half = at(0);
+    assert.ok(half.y > 0.03 && at(1).y < 0.01);
+    assert.ok(half.z < start.z - 0.25);
+    weights[3] = 0.5;
+    assert.ok(at(0).distanceTo(start.lerp(half, 0.5)) < 1e-6);
+  }
+});
+
+test("coach passengers animate in the cabin and the waiting lines stay on the pavement", async () => {
+  const scene = new T.Scene(),
+    coach = new T.Group();
+  coach.position.set(65.66, 0.015, 17);
+  scene.add(coach);
+  const fort = {
+    coach,
+    height: () => 0.11,
+    clear: () => true,
+    spawn: { x: 76.74, z: 31 },
+  };
+  const update = await populate(
+    scene,
+    { fort },
+    () => new T.Mesh(new T.PlaneGeometry()),
+    [],
+  );
+  const near = new T.Vector3(70, 1.8, 17);
+  update(1 / 30, near, near);
+  const waiting = update.agents.filter((a) => a.role === "waiting");
+  for (const door of [12.635, 20.395])
+    assert.ok(
+      waiting.some((a) => Math.abs(a.z - door) < 0.5 && a.x > 63 && a.x < 63.7),
+    );
+
+  const cabin = coach.getObjectByName("Bus passengers");
+  assert.ok(cabin.visible);
+  const occupants = cabin.children.filter(
+    (m) => m.isInstancedMesh && m.geometry.attributes.patternPoint,
+  );
+  assert.equal(
+    occupants.reduce((n, m) => n + m.count, 0),
+    18,
+  );
+  const matrix = new T.Matrix4(),
+    point = new T.Vector3();
+  const wheel = cabin.getObjectByName("Bus steering wheel");
+  wheel.updateMatrix();
+  const wheelSpace = wheel.matrix.clone().invert();
+  const contact = [Infinity, Infinity];
+  for (const mesh of occupants) {
+    const g = mesh.geometry;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      if (mesh.name === "Window passengers" && matrix.elements[12] < 0)
+        for (const z of [-4.365, 3.395])
+          assert.ok(Math.abs(matrix.elements[14] - z) > 0.5);
+      let crown = 0;
+      for (const j of g.index.array) {
+        point
+          .fromBufferAttribute(g.attributes.position, j)
+          .applyMatrix4(matrix);
+        crown = Math.max(crown, point.y);
+        assert.ok(Math.abs(point.x) < 1.22 && Math.abs(point.z) < 5);
+        if (mesh.name === "Bus driver") {
+          point.applyMatrix4(wheelSpace);
+          if (Math.abs(point.x) > 0.2) {
+            const side = +(point.x > 0);
+            contact[side] = Math.min(
+              contact[side],
+              Math.hypot(Math.hypot(point.x, point.y) - 0.27, point.z),
+            );
+          }
+        }
+      }
+      assert.ok(crown > 2.1 && crown < 2.64);
+    }
+  }
+  assert.ok(
+    contact.every((d) => d < 0.02),
+    "both hands meet the steering rim",
+  );
+  const mesh = cabin.getObjectByName("Window passengers");
+  const { oExtra, oPose } = mesh.geometry.attributes;
+  const look = oExtra.getW(0),
+    nod = oPose.getY(1);
+  const clothing = cabin.children.find(
+    (c) => c.instanceMatrix === mesh.instanceMatrix && c !== mesh,
+  );
+  assert.equal(clothing.geometry.attributes.oPose, oPose);
+  for (let i = 0; i < 18; i++) update(1 / 30, near, near);
+  assert.notEqual(oExtra.getW(0), look);
+  assert.notEqual(oPose.getY(1), nod);
+  update(1 / 30, near, new T.Vector3(65.66, 1.8, 66));
+  const fade = mesh.geometry.attributes.oDrape.getW(0);
+  assert.ok(fade > 0 && fade < 1);
+  const far = new T.Vector3(-90, 1, 0);
+  update(1 / 30, far, far);
+  assert.equal(cabin.visible, false);
 });

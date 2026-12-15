@@ -29,32 +29,53 @@ export function standingJoints(height) {
 // under the body, so the trunk topples back against the shot; anything
 // higher drives the struck part away and drops the body after it.
 //   { point: Vector3, dx, dz: unit direction of travel, power: m/s }
-export function shotPlan(rest, hit) {
-  const leg = hit.point.y < rest.hips.y * 0.93;
+export function shotPlan(rest, hit, start = null) {
+  let leg = hit.point.y < rest.hips.y * 0.93;
+  if (start) {
+    // Not standing, so height says nothing: go by the nearest joint.
+    const [near] = Object.entries(start).reduce((a, b) =>
+      a[1].distanceToSquared(hit.point) < b[1].distanceToSquared(hit.point)
+        ? a
+        : b,
+    );
+    leg = /Knee|Ankle/.test(near);
+  }
   const side = hit.point.x >= 0 ? "L" : "R";
   return { ...hit, leg, side, sigma: rest.hips.y * 0.21 };
 }
 
-export function ragdoll(rest, dx, dz, speed, hit = null) {
+// start (optional): the pose the body falls from, joint positions as in rest
+// (a rider still bent over the bars, someone already lying down); lift is an
+// upward speed for the whole body, m/s.
+export function ragdoll(
+  rest,
+  dx,
+  dz,
+  speed,
+  hit = null,
+  { start = null, lift = 0 } = {},
+) {
   const points = {},
     nodes = [],
     links = [];
-  const plan = hit && shotPlan(rest, hit);
+  const plan = hit && shotPlan(rest, hit, start);
   // A leg shot topples the trunk back towards the shooter.
   if (plan?.leg) {
     dx = -plan.dx;
     dz = -plan.dz;
   }
   const power = Math.min(9, speed);
-  for (const [name, p] of Object.entries(rest)) {
+  const from = start ?? rest;
+  for (const name of Object.keys(rest)) {
+    const p = from[name];
     const tip = /Wrist|Ankle/.test(name);
     const arm = /Elbow|Wrist/.test(name);
     const side = name[0] === "L" ? 1 : -1;
-    const push = power * ((p.y - rest.hips.y) * 0.39 + (arm ? 0.32 : 0));
+    const push = power * ((p.y - from.hips.y) * 0.39 + (arm ? 0.32 : 0));
     const spread = power * side * (arm ? 0.23 : tip ? 0.09 : 0.012);
     const v = new V(
       dx * push - dz * spread,
-      arm ? 0.14 * power : 0,
+      lift + (arm ? 0.14 * power : 0),
       dz * push + dx * spread,
     );
     if (plan) {

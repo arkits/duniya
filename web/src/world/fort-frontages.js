@@ -1,10 +1,14 @@
 import * as T from "three";
+import { windDepth } from "../render/breeze.js";
+import { canvasMaterial, hangingCloth } from "./shop-fabric.js";
 
 // Choose details in each existing facade's local frame. The placements don't
 // depend on traversal order, and no new part extends down onto the sidewalk.
 export function dressFort(scene, sources) {
   const batches = new Map();
   const cube = new T.BoxGeometry();
+  const towel = hangingCloth(),
+    fabric = canvasMaterial();
   const pipe = new T.CylinderGeometry(1, 1, 1, 8);
   const pot = new T.CylinderGeometry(0.16, 0.11, 0.25, 10);
   const leaf = new T.IcosahedronGeometry(0.17, 0);
@@ -173,21 +177,25 @@ export function dressFort(scene, sources) {
             p = cable(t),
             l = 0.46 + rnd() * 0.49;
           const col = choose(linen);
-          for (let k = 0; k < 7; k++) {
-            const q = p
-              .clone()
-              .addScaledVector(right, (k - 3) * 0.086)
-              .addScaledVector(front, 0.027 * Math.sin(1.81 * k));
-            q.y -= l * 0.5 + 0.014 * Math.sin(k);
-            add(
-              cube,
-              paint,
-              col,
-              q,
-              [0.094, l, 0.015],
-              yaw + 0.43 * Math.cos(1.81 * k),
-            );
-          }
+          // Both pegs follow the sag in the line. The weighted hem is
+          // free to drift independently of the fixed corners.
+          const left = cable(t - 0.083),
+            rightPeg = cable(t + 0.083);
+          const angle = Math.atan2(rightPeg.y - left.y, 0.166 * 3.65);
+          const orientation = new T.Quaternion().setFromEuler(
+            new T.Euler(0, yaw, angle, "YXZ"),
+          );
+          p.y = (rightPeg.y + left.y) * 0.5;
+          add(
+            towel,
+            fabric,
+            col,
+            p,
+            [left.distanceTo(rightPeg), l, 1],
+            orientation,
+          );
+          for (const peg of [left, rightPeg])
+            add(cube, paint, 0xbb8a54, peg, [0.022, 0.081, 0.028]);
         }
       }
     }
@@ -200,6 +208,7 @@ export function dressFort(scene, sources) {
       group.setColorAt(i, color);
     });
     group.castShadow = group.receiveShadow = true;
+    if (geo.attributes.flex) group.customDepthMaterial = windDepth;
     scene.add(group);
     objects += items.length;
   }

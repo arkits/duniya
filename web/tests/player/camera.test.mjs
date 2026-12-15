@@ -58,6 +58,23 @@ test("initial on-foot shot matches the original framing", () => {
   assert.equal(c.fov, 50);
 });
 
+test("the arrest pullback respects walls and resets to the walking shot", () => {
+  const c = cam();
+  const blocks = [];
+  const chase = createChaseCamera(c, {
+    blocks,
+    walking: { height: 1.445, dist: 3.51 },
+  });
+  const pos = new Vector3();
+  const shot = { pos, pitch: 0.5, pullBack: 1.85 };
+  assert.ok(Math.abs(chase.update(shot).dist - 5.36) < 1e-6);
+  blocks.push([-3, 4, 6, 2]);
+  chase.update(shot);
+  assert.ok(c.position.z < 4);
+  chase.reset();
+  assert.equal(chase.update({ pos }).dist, 3.51);
+});
+
 test("on foot beside a parked taxi, the camera never enters it", () => {
   const taxi = vehicle(0, 0);
   const c = cam();

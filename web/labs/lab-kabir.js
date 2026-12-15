@@ -6,68 +6,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createBlink } from "../src/player/kabir.js";
 import { createHeadMotion } from "../src/player/expression.js";
 import { dressPlayer } from "../src/player/wardrobe.js";
-
-/**
- * Generic world-space rest-pose retarget (no per-bone hacks). Both rigs must be in their bind/rest
- * pose when this runs. Source track names may carry a prefix (Xbot: "mixamorigHips"); target bones
- * use plain Mixamo names. For every quaternion track:
- *   out = inv(Wt(targetParent)) * Ws(sourceParent) * q * inv(Ws(source)) * Wt(target)
- * where W = world-space rest rotation. The Hips position track is re-expressed in the target
- * parent's space and scaled by the ratio of world-space hip heights.
- */
-export function retargetClip(
-  clip,
-  sourceRoot,
-  targetRoot,
-  prefix = "mixamorig",
-) {
-  sourceRoot.updateMatrixWorld(true);
-  targetRoot.updateMatrixWorld(true);
-  const wq = (o) => o.getWorldQuaternion(new T.Quaternion());
-  const wp = (o) => o.getWorldPosition(new T.Vector3());
-  const tracks = [];
-  for (const track of clip.tracks) {
-    const dot = track.name.lastIndexOf(".");
-    const srcName = track.name.slice(0, dot),
-      prop = track.name.slice(dot + 1);
-    const a = sourceRoot.getObjectByName(srcName);
-    const b = targetRoot.getObjectByName(
-      srcName.replace(prefix, "").replace(/^:/, ""),
-    );
-    if (!a || !b || !b.isBone) continue;
-    if (prop === "quaternion") {
-      const left = wq(b.parent).invert().multiply(wq(a.parent));
-      const right = wq(a).invert().multiply(wq(b));
-      const t = track.clone();
-      t.name = b.name + ".quaternion";
-      const q = new T.Quaternion();
-      for (let i = 0; i < t.values.length; i += 4)
-        q.fromArray(t.values, i)
-          .premultiply(left)
-          .multiply(right)
-          .normalize()
-          .toArray(t.values, i);
-      tracks.push(t);
-    } else if (prop === "position" && /Hips$/.test(srcName)) {
-      const ratio = wp(b).y / wp(a).y;
-      const sp = new T.Matrix3().setFromMatrix4(a.parent.matrixWorld);
-      const tp = new T.Matrix3().setFromMatrix4(b.parent.matrixWorld).invert();
-      const t = track.clone();
-      t.name = b.name + ".position";
-      const d = new T.Vector3();
-      for (let i = 0; i < t.values.length; i += 3) {
-        d.fromArray(t.values, i)
-          .sub(a.position)
-          .applyMatrix3(sp)
-          .multiplyScalar(ratio)
-          .applyMatrix3(tp);
-        d.add(b.position).toArray(t.values, i);
-      }
-      tracks.push(t);
-    }
-  }
-  return new T.AnimationClip(clip.name, clip.duration, tracks);
-}
+import { retargetClip } from "../src/player/retarget.js";
+import { createSlingMotion } from "../src/player/gait.js";
 
 const P = new URLSearchParams(location.search);
 const renderer = new T.WebGLRenderer({
@@ -212,6 +152,7 @@ const root = kabir.scene;
 // Same garment shaders and body scale as the game (skip with ?raw).
 if (!P.has("raw")) dressPlayer(root);
 const blink = createBlink(root);
+const sling = createSlingMotion(root);
 const expression = P.has("expression") ? createHeadMotion(root) : null;
 let tris = 0;
 const mats = new Set();
@@ -281,19 +222,22 @@ if (P.has("clean")) {
 
 const clock = new T.Clock();
 renderer.setAnimationLoop(() => {
+  const dt = freeze === null ? clock.getDelta() : 1;
   if (freeze === null) {
-    const dt = clock.getDelta();
     mixer.update(dt);
     if (botMixer) botMixer.update(dt);
   } else root.position.z = 0;
-  // keep walking/running in place for inspection
-  const hips = root.getObjectByName("Hips");
-  if (hips && freeze === null && anim !== "idle") hips.position.z = 0;
-  if (expression)
-    expression.apply(
-      freeze ?? clock.elapsedTime,
-      Number(action?.getClip().name === "run"),
-    );
+  const clip = action?.getClip();
+  const moving = clip?.name === "walk" || clip?.name === "run";
+  const sprint = Number(clip?.name === "run");
+  sling(
+    dt,
+    moving ? action.time / clip.duration : 0,
+    Number(moving),
+    sprint,
+    0,
+  );
+  if (expression) expression.apply(freeze ?? clock.elapsedTime, sprint);
   else blink(freeze ?? clock.elapsedTime);
   renderer.render(scene, camera);
   expression?.restore();

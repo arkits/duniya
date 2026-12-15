@@ -10,6 +10,12 @@ import {
   HOLD,
   DOOR_HOLD,
   STUCK,
+  SPACE,
+  RING,
+  REACH,
+  CORDON,
+  surround,
+  separate,
 } from "../../src/gameplay/arrest.js";
 
 const run = (o, seconds, opts, dt = 1 / 60) => {
@@ -122,4 +128,84 @@ test("the grab needs time in reach and a slow target", () => {
     false,
     "not while climbing out",
   );
+});
+
+const closest = (list) => {
+  let least = Infinity;
+  for (const [i, a] of list.entries())
+    for (const b of list.slice(i + 1))
+      least = Math.min(least, Math.hypot(a.x - b.x, a.z - b.z));
+  return least;
+};
+
+test("officers get their own places round the player, all in reach", () => {
+  assert.ok(RING < REACH);
+  const me = { x: 3, z: -2 };
+  // Arriving together from one side, two of them from the same spot.
+  const crew = [0, 0, 0.3, 0.4, -0.2, 0.1].map((x) =>
+    createOfficer(me.x + x, me.z + 12),
+  );
+  const places = surround(crew, me);
+  assert.ok(closest(places) > SPACE - 0.02, `${closest(places)}`);
+  for (const q of places)
+    assert.ok(Math.abs(Math.hypot(q.x - me.x, q.z - me.z) - RING) < 1e-6);
+  // Too many for the ring: spread evenly instead.
+  const eight = surround([...crew, ...crew.slice(0, 2)], me);
+  assert.ok(closest(eight) > 0.95 * 2 * RING * Math.sin(Math.PI / 8));
+});
+
+test("a lone officer keeps coming from where they are", () => {
+  const [q] = surround([createOfficer(0, 9)], { x: 0, z: 0 });
+  assert.ok(Math.abs(q.x) < 1e-9 && Math.abs(q.z - RING) < 1e-9);
+});
+
+test("places avoid walls and the officer with the cuffs", () => {
+  const me = { x: 0, z: 0 };
+  const crew = [createOfficer(0, 5), createOfficer(0.1, 5)];
+  const clear = (x, z) => z < 0.5;
+  const places = surround(crew, me, {
+    radius: CORDON,
+    taken: [3 * Math.PI], // any turn count
+    clear,
+  });
+  for (const q of places) {
+    assert.ok(clear(q.x, q.z));
+    assert.ok(Math.hypot(q.x, q.z + CORDON) > SPACE - 0.05);
+  }
+  assert.ok(closest(places) > SPACE - 0.05);
+  assert.deepEqual(surround(crew, me, { clear: () => false }), [null, null]);
+});
+
+test("a whole squad closes in without overlapping", () => {
+  const me = { x: 0, z: 0 },
+    step = 1 / 30;
+  const crew = Array.from({ length: 6 }, (_, i) =>
+    createOfficer(i % 2 ? 0.05 : 0, 14 + 0.1 * i),
+  );
+  for (let t = 0; t < 7; t += step) {
+    const places = surround(crew, me);
+    for (const [i, o] of crew.entries())
+      stepOfficer(o, step, {
+        goal: places[i],
+        stop: 0.1,
+        look: me,
+        recall: false,
+      });
+    separate(crew, step);
+    if (t > 1.5) assert.ok(closest(crew) > 0.55, `t=${t} ${closest(crew)}`);
+  }
+  assert.ok(closest(crew) > SPACE - 0.15, `${closest(crew)}`);
+  for (const o of crew) {
+    assert.ok(Math.hypot(o.x, o.z) < REACH, "in reach");
+    const off = Math.atan2(-o.x, -o.z) - o.yaw;
+    assert.ok(Math.cos(off) > 0.95, "facing the player");
+  }
+});
+
+test("a fixed officer stays put while the other gives way", () => {
+  const a = { x: 0, z: 0, fixed: true },
+    b = { x: 0, z: 0 };
+  for (let i = 0; i < 60; i++) separate([a, b], 1 / 60);
+  assert.deepEqual([a.x, a.z], [0, 0]);
+  assert.ok(Math.hypot(b.x, b.z) > SPACE - 1e-6);
 });

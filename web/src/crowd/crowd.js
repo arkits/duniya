@@ -1,4 +1,8 @@
 import * as T from "three";
+import { fruitCarts } from "../world/market.js";
+import { shoeContacts } from "./contacts.js";
+import { seatBus, busQueue } from "./bus-passengers.js";
+import { WIND, windTime } from "../render/breeze.js";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.js";
 import { ridingHelmet } from "../player/helmet.js";
 import { shadeFabric } from "../player/fabric.js";
@@ -8,7 +12,9 @@ import {
   distantFrames,
   sharedPanels,
 } from "./detail.js";
-import { createFall } from "./fall.js";
+import { bakedJoints, createFall } from "./fall.js";
+import { segment, standingJoints } from "../physics/ragdoll.js";
+import { skullPoses } from "./skull.js";
 import {
   chooseFace,
   commuterFace,
@@ -19,7 +25,13 @@ import {
 } from "./faces.js";
 import { fitArms, fitCap, UNIFORM, CAP_COLOUR } from "./police.js";
 import { LATHI_COLOUR, patrolGear } from "./lathi.js";
-import { tailorGarments, fitPhone, tailorSleeves } from "./tailoring.js";
+import {
+  addCamera,
+  addChai,
+  tailorGarments,
+  fitPhone,
+  tailorSleeves,
+} from "./tailoring.js";
 import {
   distinguish,
   styleResident,
@@ -28,7 +40,7 @@ import {
   idlePose,
   PIECES,
 } from "./crowd-outfits.js";
-import { createSim, POSE, ACTIVE } from "./crowd-ai.js";
+import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
 
 // Frame layout written by scripts/crowd.mjs (see POSE in crowd-ai.js): three
@@ -36,6 +48,16 @@ import { CARTS, GATE } from "../districts/gateway.js";
 // photographing, reading a phone, leaning back on the hands, three cart
 // counter keys, two keys holding a seller's pole, three photo poses, a flinch.
 export { POSE };
+
+// Packed in oPose.w so the two meshes and their shadows can share a pose
+// without another vertex attribute. Riders and ragdolls use their own poses.
+export function crowdPosture(pose, fallen = false, gesture = 0) {
+  if (fallen || pose === POSE.ride) return -2;
+  if (isSeated(pose)) return pose === POSE.sit ? -1 + gesture * 0.4 : -1;
+  if (pose === POSE.photo) return 2 + gesture;
+  return +(pose === POSE.phone);
+}
+
 // Frames drawn as their own batch; the rest are morph targets of these.
 const SHOWN = [
   0,
@@ -53,6 +75,8 @@ const SHOWN = [
   23,
   POSE.flinch,
 ];
+// Where riders who are still on their bikes wait, outside every district.
+const AWAY = 1e6;
 // Right hand on a seller's pole, scan metres (matches scripts/crowd.mjs).
 const POLE_HAND = [-0.22, 0.24];
 // Roles that may turn out to be children.
@@ -115,6 +139,29 @@ function morphs(frames) {
   keyed(POSE.pole, [POSE.pole + 1]);
 }
 
+// Store a signed hand lift in the seated posture range. The rest scan
+// identifies the correct hand even when the fingers cross on the lap.
+// Pivoting the normal along with the forearm keeps the cuff light attached.
+const SEATED_ARM = `
+vec3 seatedArm(vec3 value,float point){
+  if(oPose.w<=-1.5 || oPose.w>=0. || oPose.w==-1.)return value;
+  float side=sign(patternPoint.x);
+  float lift=max(0.,side*(oPose.w+1.)*2.5);
+  float elbow=stand>1.8?1.215:1.16;
+  float weight=(1.-smoothstep(elbow-.09,elbow+.075,patternPoint.y))*
+    smoothstep(.142,.185,abs(patternPoint.x))*(1.-zone.z-zone.w);
+  float angle=lift*weight;
+  if(angle<.001)return value;
+  vec3 pivot=stand>1.8?vec3(.246*side,.398,.16):vec3(side>0.?.216:-.16,.372,.175);
+  vec3 q=value-pivot*point;
+  // Raise the hand first and open it outwards on the upstroke.
+  float a=angle*.71;
+  q.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.yz;
+  float b=side*angle*.22;
+  q.xz=mat2(cos(b),-sin(b),sin(b),cos(b))*q.xz;
+  return q+pivot*point;
+}
+`;
 const BODY_VERTEX =
   FACE_VERTEX +
   `
@@ -123,7 +170,20 @@ attribute vec4 oBottom;attribute vec4 oDrape;attribute vec4 oStyle;attribute vec
 varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
 uniform float stand;
 `;
+// Average the print once a repeat spans only a few pixels. Filtering
+// before fract avoids gold flecks flashing on moving, distant residents.
+const PRINT = `
+float printDetail(vec2 repeats){
+ vec2 span=fwidth(repeats);
+ return 1.-smoothstep(.12,.58,max(span.x,span.y));
+}
+vec3 clothDye(vec3 color,float seed){
+ float luma=dot(color,vec3(.25,.62,.13));
+ return mix(color,vec3(luma),.085)*(.77+.17*fract(seed*19.));
+}
+`;
 const BODY_FRAGMENT =
+  PRINT +
   FACE_FRAGMENT +
   `
 varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
@@ -132,22 +192,25 @@ float bit(float m,float b){return mod(floor(m/b),2.);}
 vec3 skinTone(float t){return mix(vec3(.437,.252,.17),vec3(.117,.054,.035),t);}
 vec3 weave(vec3 c,float kind,vec3 g,float seed){
  vec2 q=vec2(g.x+g.z*.6,g.y);
+ c=clothDye(c,seed);
  if(kind>4.5){
   vec2 d=abs(fract(q*vec2(18.,17.)+seed)-.5);
   float r=d.x+d.y;
-  return mix(c,vec3(.86,.57,.21),.64*(1.-smoothstep(.026,.066,abs(r-.27))));
+  float thread=1.-smoothstep(.026,.066,abs(r-.27));
+  return mix(c,vec3(.69,.44,.17),.56*mix(.18,thread,printDetail(q*vec2(18.,17.))));
  }
  if(kind>3.5){
   float band=abs(fract(q.y*7.+seed)-.5);
-  return mix(c,vec3(.82,.72,.55),.84*(1.-smoothstep(.034,.055,abs(band-.21))));
+  float stripe=1.-smoothstep(.034,.055,abs(band-.21));
+  return mix(c,vec3(.73,.64,.5),.76*mix(.18,stripe,printDetail(vec2(q.y*7.))));
  }
  if(kind>2.5){
   vec2 cell=fract(q*vec2(26.,30.)+seed*7.)-.5;
   float dotm=1.-smoothstep(.12,.2,length(cell));
-  return mix(c,mix(vec3(.85,.62,.2),c*.35,step(.5,fract(seed*13.))),dotm*.6);
+  return mix(c,mix(vec3(.85,.62,.2),c*.35,step(.5,fract(seed*13.))),mix(.08,dotm,printDetail(q*vec2(26.,30.)))*.52);
  }
- if(kind>1.5)return c*(1.-.28*smoothstep(.35,.6,abs(sin(q.x*70.+seed*9.))));
- if(kind>.5){vec2 t=smoothstep(vec2(.55),vec2(.9),cos(q*vec2(80.,80.)));return c*(1.04-.3*t.x-.27*t.y);}
+ if(kind>1.5)return c*(1.-.28*mix(.68,smoothstep(.35,.6,abs(sin(q.x*70.+seed*9.))),printDetail(vec2(q.x*22.28))));
+ if(kind>.5){vec2 t=smoothstep(vec2(.55),vec2(.9),cos(q*vec2(80.,80.)));return c*mix(.905,1.04-.3*t.x-.27*t.y,printDetail(q*12.73));}
  return c;
 }
 `;
@@ -178,7 +241,8 @@ const BODY_COLOR =
  float chroma=(tex.r-tex.b)/(tex.r+.03);
  float skinM=bare*smoothstep(.15,.4,chroma)*(1.-hairM);
  bool police=bit(mask,128.)>.5;
- vec3 top=weave(vColor.rgb,police?0.:kind,garment,vExtra.z)*mix(1.,clamp(fold,.8,1.2),.6)*.95;
+ float shirtFold=bit(mask,131072.)>.5?1.:clamp(fold,.71,1.25);
+ vec3 top=(police?vColor.rgb:weave(vColor.rgb,kind,garment,vExtra.z))*shirtFold*.95;
  vec3 bottom=vBottom.rgb*fold*.95;
  vec3 shoe=mix(vec3(.035,.025,.02),vec3(.25,.15,.08),vStyle.w)*fold;
  vec3 c=mix(tex*vec3(.9,.82,.76),skin,skinM);
@@ -192,8 +256,16 @@ const BODY_COLOR =
  if(!police){
   float x=abs(garment.x);
   if(bit(mask,131072.)>.5){
-   top=weave(vColor.rgb,kind,garment,vExtra.z);
    top*=1.-.32*(1.-smoothstep(.003,.008,abs(y-.697)))*step(.152,x);
+  }
+  // The button stand, stitched edges and recessed button holes are
+  // confined to the shirt front. Fade the stitching before it aliases.
+  if(H>1.8 && bit(mask,131072.)<.5 && garment.z>.06 && y>.56 && y<.815){
+    float detail=1.-smoothstep(.004,.019,fwidth(garment.x));
+    float seam=1.-smoothstep(.001,.003,abs(x-.014));
+    float button=length(vec2(x,fract((garment.y-.026)*11.)/11.-.04545));
+    top*=1.-detail*(.38*seam+.07*step(x,.014)+.36*(1.-smoothstep(.006,.009,button)));
+    top=mix(top,vec3(.52,.45,.34),detail*(1.-smoothstep(.004,.006,button)));
   }
   if(bit(mask,32768.)>.5 && x<.17){
    float opening=abs(garment.x)-max(0.,(y-.68)*.76);
@@ -277,17 +349,50 @@ const GARMENT_HIDE = `
   float piece=gAttr.x,mask=oStyle.x;
   float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):piece<4.5?bit(mask,16.):1.;
   if(piece==7.)on=gAttr.y==${PIECES.glasses | PIECES.shades}.?max(bit(mask,256.),bit(mask,512.)):bit(mask,gAttr.y);
+  bool fruit=piece==5. && sellingFruit();
+  if(fruit){
+    on=gAttr.y;
+    transformed.y+=gAttr.z*.061-.012;
+    transformed.z-=.032;
+  }
+  if(piece==9.)on=drinking()?1.:0.;
+  if(piece==4.&&drinking())on=0.;
+  bool device=piece==4.||piece==8.||piece==9.;
+  if(device && oPose.w>=2.)on=(piece==8.)==hasCamera()?1.:0.;
   if(on<.5)transformed=vec3(0.,-50.,0.);
   else {
    bool head=piece==3.||(piece==7.&&gAttr.w>.5);
-   vec3 rest=piece==4.?vec3(-.234,.9,.16):capRest;
+   vec3 rest=device?vec3(-.234,.9,.16):fruit?vec3(.234,.9,.16):capRest;
    // Move the pouch, flap and clasp as a single rigid object at the waist.
    if(piece==7. && gAttr.y==${PIECES.sling}. && rest.y<1.10 && rest.z>.14)
      rest=vec3(-.083,1.065,.196);
-   transformed=shape(transformed,rest,head?1.:0.,piece==4.?1.:0.);
+   transformed=shape(transformed,rest,head?1.:0.,device||fruit?1.:0.);
+   if(piece<2.5 && oPose.w>=0.){
+     // Pin the tuck and shoulder. The free end of the pallu trails
+     // behind the back, with finer ripples across its width.
+     float t=gAttr.y,u=gAttr.z;
+     float push=gust(instanceMatrix[3].xyz);
+     float phase=windTime*3.4+oExtra.z*31.-t*6.;
+     if(piece>1.5){
+       float loose=smoothstep(.68,1.04,t);
+       float wave=sin(phase+u*4.);
+       transformed.x+=loose*(.045*push+.022*wave);
+       transformed.z-=loose*(.012+push*(.065+.022*wave));
+       transformed.y+=loose*push*(.016+.011*wave);
+     } else {
+       // Keep the hem outside the stride. Both sides of the wrap's UV
+       // seam sample the same wave.
+       float wave=sin(phase+u*18.84956);
+       float flare=t*t*(.005+.014*push)*(.62+.55*wave);
+       transformed.xz+=flare*vec2(cos(u*6.283185),sin(u*6.283185));
+       transformed.y+=flare*.42;
+     }
+   }
   }
  }`;
-const GARMENT_FRAGMENT = `
+const GARMENT_FRAGMENT =
+  PRINT +
+  `
 uniform sampler2D policeAtlas;
 varying vec4 vG;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;varying vec3 vTop;
 `;
@@ -296,7 +401,8 @@ const GARMENT_COLOR =
   `
  float piece=vG.x,t=vG.y,u=vG.z,kind=vStyle.y,seed=vExtra.z;
  vec3 c=piece>.5&&piece<1.5?vTop:vDrape.rgb;
- vec3 gold=vec3(.62,.42,.12);
+ vec3 gold=vec3(.56,.34,.115);
+ if(piece<2.5)c=clothDye(c,seed);
  if(piece<.5||(piece>1.5&&piece<2.5)){
   // Sari and pallu: zari border, soft pleats and a small woven print.
   float edge=piece<.5?1.-t:min(min(u,1.-u),1.-t);
@@ -311,10 +417,14 @@ const GARMENT_COLOR =
    vec2 d=abs(fract(q*.72)-.5);
    motif=1.-smoothstep(.035,.086,abs(d.x+d.y-.31));
   }
-  c=mix(c,mix(gold,c*.5,step(.6,fract(seed*7.))),motif*step(2.5,kind)*.7);
+  motif=mix(kind>4.5?.24:.09,motif,printDetail(q));
+  c=mix(c,mix(gold,c*.5,step(.6,fract(seed*7.))),motif*step(2.5,kind)*.56);
   if(edge<.042)c*=.73+.27*smoothstep(.25,.52,abs(sin((piece<.5?u*174.:t*119.)+edge*100.)));
   c=mix(c,mix(gold,c*.45+gold*.3,step(.5,fract(seed*11.))),border*.85);
   c*=pleat;
+  // Self-shading along the shoulder fold and where cloth gathers at the waist.
+  if(piece>1.5)c*=.9+.13*cos(phase*4.+t*2.)-.14*smoothstep(.64,.82,t);
+  else c*=.76+.24*smoothstep(.0,.27,t);
   if(piece<.5){
     // Deep pinches sit between broad folds. Woven gold threads follow the
     // drape rather than forming a flat band all the way round the ankles.
@@ -327,6 +437,7 @@ const GARMENT_COLOR =
   // Kameez or kurta hem, with a print for some.
   vec2 q=vec2(u*36.,t*14.);
   float motif=1.-smoothstep(.12,.2,length(fract(q+seed*5.)-.5));
+  motif=mix(.08,motif,printDetail(q));
   c=mix(c,c*.55+vDrape.rgb*.3,motif*step(2.5,kind)*.5);
   c*=1.-.25*smoothstep(.93,.97,t)*step(.5,fract(seed*3.));
   c*=.90+.1*sin(u*6.283*9.+t)+.04*cos(u*6.283*17.);
@@ -335,6 +446,12 @@ const GARMENT_COLOR =
   if(mod(floor(vStyle.x/128.),2.)>.5){
    ${CAP_COLOUR}
   } else c*=vG.w>.5?.7:1.;
+ } else if(piece>8.5){
+  c=u<.5?mix(vec3(.42,.108,.052),vec3(.72,.29,.125),seed):
+    u<1.5?vec3(.92,.72,.48):vec3(.31,.121,.032);
+ } else if(piece>7.5){
+  c=u<.5?vec3(.011,.012,.014):u<1.5?vec3(.038,.043,.049):
+    u<2.5?vec3(.54,.48,.38):u<3.5?vec3(.031,.094,.122):vec3(.004,.011,.026);
  } else if(piece>6.5){
   float dye=fract(seed*31.);
   vec3 canvas=dye<.25?vec3(.025,.096,.126):dye<.5?vec3(.32,.059,.041):dye<.75?vec3(.11,.164,.073):vec3(.046,.055,.098);
@@ -345,7 +462,8 @@ const GARMENT_COLOR =
  } else if(piece>5.5){
   ${LATHI_COLOUR}
  } else if(piece>4.5){
-  c=mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
+  c=vG.w>.5?mix(vec3(.29,.145,.009),vec3(.92,.4,.026),u):
+    mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
  } else {
   // Phone: a lit camera preview towards the holder, a coloured case outside.
   if(t>.9){
@@ -489,10 +607,13 @@ export async function loadCrowd(id) {
     g.computeVertexNormals();
     return g;
   });
+  addCamera(garments[POSE.photo], female);
+  addChai(garments[POSE.phone], female);
   morphs(garments);
 
   const mat = new T.MeshStandardMaterial({ map, roughness: 0.82 });
   const uniforms = {
+    windTime,
     faceAtlas: { value: faceAtlas },
     stand: { value: height },
     skinRef: { value: SKIN_REF[id] },
@@ -504,7 +625,7 @@ export async function loadCrowd(id) {
     vec3 faceOffset=fitFace(patternPoint,eye,stand>1.8?.31:.245,oPose.x,objectNormal);`;
   const bodyTransform = `
     #include <morphtarget_vertex>
-    transformed+=faceOffset;
+    transformed=seatedArm(transformed,1.)+faceOffset;
     // Tuck the scanned jacket hem and waist tie under the wrap.
     float tuck=step(1.,mod(oStyle.x,4.))*smoothstep(.78,.95,patternPoint.y)*
       (1.-smoothstep(1.054,1.137,patternPoint.y))*max(zone.x,zone.z);
@@ -515,10 +636,13 @@ export async function loadCrowd(id) {
     s.vertexShader =
       BODY_VERTEX +
       SHAPE +
+      SEATED_ARM +
       s.vertexShader
         .replace(
           "#include <morphnormal_vertex>",
-          "#include <morphnormal_vertex>\n" + faceTransform,
+          "#include <morphnormal_vertex>\n" +
+            faceTransform +
+            "objectNormal=turnedNormal(seatedArm(objectNormal,0.),patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y));",
         )
         .replace(
           "#include <begin_vertex>",
@@ -538,11 +662,13 @@ export async function loadCrowd(id) {
   mat.customProgramCacheKey = () => "crowd-body";
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = (s) => {
+    s.uniforms.windTime = windTime;
     s.uniforms.stand = uniforms.stand;
     s.uniforms.faceAtlas = uniforms.faceAtlas;
     s.vertexShader =
       BODY_VERTEX +
       SHAPE +
+      SEATED_ARM +
       s.vertexShader
         .replace(
           "#include <begin_vertex>",
@@ -557,14 +683,20 @@ export async function loadCrowd(id) {
   });
   gMat.onBeforeCompile = (s) => {
     s.uniforms.policeAtlas = uniforms.policeAtlas;
+    s.uniforms.windTime = windTime;
     s.uniforms.stand = uniforms.stand;
     s.vertexShader =
       GARMENT_VERTEX +
       SHAPE +
       s.vertexShader
         .replace(
+          "#include <morphnormal_vertex>",
+          `#include <morphnormal_vertex>
+          objectNormal=turnedNormal(objectNormal,gAttr.x==4.?vec3(-.234,.9,.16):capRest,gAttr.x==3.||(gAttr.x==7.&&gAttr.w>.5)?1.:0.);`,
+        )
+        .replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n vG=gAttr;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
+          "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5. && sellingFruit())vG.w=1.;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
         )
         .replace(
           "#include <morphtarget_vertex>",
@@ -578,6 +710,7 @@ export async function loadCrowd(id) {
   gMat.customProgramCacheKey = () => "crowd-garment";
   const gDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   gDepth.onBeforeCompile = (s) => {
+    s.uniforms.windTime = windTime;
     s.uniforms.stand = uniforms.stand;
     s.vertexShader =
       GARMENT_VERTEX +
@@ -607,17 +740,55 @@ export function policeModel(scan) {
 }
 
 // The same deformation runs for the body, garments and their shadows.
-// Pack the face index with pitch, torso twist and reading pose to stay
-// within 16 attributes.
+// oPose packs face, pitch, twist and posture into the last attribute.
+// Posture is -2 for rigid poses, -1 seated, 0 upright, .1 to .9 sipping,
+// 1 reading, 1 to 2 reaching for fruit and 2 to 3 reviewing a photo.
 const SHAPE = `
+${WIND}
 ${BODY_FIT}
 attribute vec4 oBuild;
 attribute vec4 oPose;
+// 2 = composing, 3 = checking the result. The rear screen turns up as
+// the arms lower. Both hands and their prop rotate through the same arc.
+bool hasCamera(){return fract(oExtra.z*17.)<.55;}
+float cameraArm(vec3 rest){
+ return smoothstep(.14,.19,abs(rest.x))*smoothstep(.09,.26,position.z)*
+    smoothstep(.59,.71,position.y/stand)*(1.-smoothstep(.65,.82,rest.y/stand));
+}
+// The right hand dips to the produce, the left displays the fruit.
+bool sellingFruit(){return oPose.w>1. && oPose.w<2.;}
+// The interval below the reading pose is a one-handed cup lift.
+bool drinking(){return oPose.w>0. && oPose.w<1.;}
+float sip(){return (oPose.w-.1)*1.25;}
+float cupGrip(vec3 rest){
+  float wrist=stand>1.8?.98:.91;
+  return smoothstep(.15,.195,-rest.x)*(1.-smoothstep(wrist,wrist+.29,rest.y));
+}
+float cupTilt(){return -.71*smoothstep(.64,1.,sip());}
+float sortingAngle(vec3 rest){
+  return (oPose.w-1.)*smoothstep(.15,.195,-rest.x)*(1.-smoothstep(.63,.8,rest.y/stand));
+}
+vec2 tiltYZ(vec2 p,float angle){
+ float c=cos(angle),s=sin(angle);
+ return mat2(c,s,-s,c)*p;
+}
+vec3 turnedNormal(vec3 n,vec3 rest,float head){
+ if(drinking())n.yz=tiltYZ(n.yz,cupTilt()*cupGrip(rest));
+ if(sellingFruit())n.yz=tiltYZ(n.yz,sortingAngle(rest));
+ if(oPose.w>=2.)n.yz=tiltYZ(n.yz,(oPose.w-2.)*.85*cameraArm(rest));
+ float yaw=oExtra.w*head+oPose.z*smoothstep(.52,.78,rest.y/stand);
+ float pitch=oPose.y*head;
+ n.xz+=yaw*vec2(n.z,-n.x)-.5*yaw*yaw*n.xz;
+ n.yz+=pitch*vec2(-n.z,n.y)-.5*pitch*pitch*n.yz;
+ return n;
+}
 vec3 shape(vec3 p,vec3 rest,float head,float arm){
  float mass=oBuild.x;
  float held=mod(floor(oStyle.x/16.),2.)*smoothstep(.119,.229,p.z)*(1.-head)*smoothstep(.15,.186,abs(rest.x))*arm;
- float reading=oPose.w*step(rest.x,0.);
- held*=1.-oPose.w+reading;
+ float reading=oPose.w==1.?step(rest.x,0.):0.;
+ if(oPose.w==1.)held*=reading;
+ if(drinking())held=cupGrip(rest)*arm;
+ if(sellingFruit())held=arm*smoothstep(.14,.2,abs(rest.x))*smoothstep(.16,.36,p.z);
  float walking=mod(floor(oStyle.x/${PIECES.walking}.),2.);
  float sari=mod(oStyle.x,2.);
  // Shorten the stride under ankle-length cloth. Keep the foot and the
@@ -649,13 +820,61 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
  p.x+=local.x*profile*.16;
  p.y+=local.y*profile*.095;
  // Lift the phone and both wrists together as the reader refocuses.
- float lift=held*oPose.y;
+ float lift=oPose.w==1.?held*oPose.y:0.;
  p.yz+=lift*vec2(p.z-.1,1.2-p.y);
+ if(drinking()){
+   // Clear the chest first, then tip the near rim to the lips. Grip
+   // and cup share a pivot while the elbow follows a shorter arc.
+   vec2 centre=vec2(stand>1.8?1.291:1.2,.297);
+   float t=sip();
+   p.yz=centre+tiltYZ(p.yz-centre,cupTilt()*held);
+   float elbow=(1.-held)*arm*smoothstep(.158,.21,-rest.x)*
+       (1.-smoothstep(.65,.8,rest.y/stand));
+   p.xyz+=elbow*t*vec3(-.035,.086,.105);
+   p.yz+=held*vec2((stand>1.8?.315:.282)*t,.041*sin(3.14159*t)-(stand>1.8?.069:.084)*t);
+ }
+ if(sellingFruit()){
+   vec2 elbow=vec2(1.28,.16);
+   p.yz=elbow+tiltYZ(p.yz-elbow,arm*sortingAngle(rest));
+ }
+ if(oPose.w>=2.){
+   float review=oPose.w-2.;
+   float reach=cameraArm(rest)*arm;
+   float aim=1.-review;
+   vec2 shoulder=vec2(stand-.35,.012);
+   p.yz=shoulder+tiltYZ(p.yz-shoulder,.85*review*reach);
+   // Tuck the elbows, lean forward at the waist and brace for the shot.
+   float brace=aim*(hasCamera()?1.:.37);
+   p.z-=.19*reach*brace*(1.-smoothstep(.52,.72,rest.y/stand));
+   float torso=max(held,smoothstep(.5,.8,rest.y/stand));
+   p.z+=.096*brace*torso;
+   p.y-=.04*brace*smoothstep(.06,.49,rest.y/stand);
+ }
  float turn=oPose.z*mix(smoothstep(.52,.78,rest.y/stand),1.,held);
  float swing=arm*walking*oPose.z*(.5+oExtra.z)*smoothstep(.154,.221,abs(rest.x))*
     smoothstep(.68,.84,rest.y)*(1.-smoothstep(1.,1.39,rest.y));
  p.z-=sign(rest.x)*swing;
  p.xz+=turn*vec2(p.z,-p.x);
+ if(walking<.5 && oPose.w> -1.5){
+   // Shift through the pelvis and counterbalance at the shoulders.
+   // Support points stay planted, including hands propping up a sitter.
+   float seed=oExtra.z;
+   float cycle=windTime*(.51+.19*seed)+seed*27.;
+   float shift=sin(cycle)+.32*sin(cycle*2.63);
+   float breath=sin(windTime*(1.39+.58*seed)+seed*44.);
+   float chest=max(held,smoothstep(.48,.76,rest.y/stand));
+   if(oPose.w<0.){
+     float supportWeight=smoothstep(.14,.48,p.y)*chest;
+     p.x+=.021*shift*supportWeight;
+     p.z+=.024*sin(cycle*1.38)*supportWeight;
+     p.y+=.006*breath*supportWeight;
+   } else {
+     float hip=smoothstep(.10,.54,rest.y/stand);
+     p.x+=(.031*hip-.014*chest)*shift;
+     p.y+=.006*breath*chest-.027*p.x*shift*(hip-chest);
+     p.z+=.006*breath*chest;
+   }
+ }
  return p;
 }
 `;
@@ -865,7 +1084,11 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     const turn = rnd() * 6.28;
     for (let j = 0; j < n; j++) {
       const ang = turn + (j * 2 * Math.PI) / n;
-      const pose = seated ? (rnd() < 0.75 ? POSE.sit : POSE.lounge) : null;
+      let pose = null;
+      if (seated) pose = rnd() < 0.75 ? POSE.sit : POSE.lounge;
+      // The first person with a clear spot uses the one-handed grip.
+      else if (opts.role === "chai")
+        pose = g.length ? Math.floor(rnd() * 3) : POSE.phone;
       const a = spawn(
         site,
         x + Math.sin(ang) * r,
@@ -1099,6 +1322,82 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       );
     }
 
+  // Stand on the shop side of the Fort carts, reaching over a row of
+  // fruit. Keep the original pedestrian layouts if a pitch is occupied.
+  if (sites.fort) {
+    const pitches = [];
+    for (const side of [-1, 1]) {
+      for (const { x, z } of fruitCarts(side, 0)) {
+        const who = person({ role: "vendor" });
+        for (const along of [0.5, -0.5, 0.23, -0.23]) {
+          const seller = spawn(
+            sites.fort,
+            x + side * 0.84,
+            z + along,
+            (-side * Math.PI) / 2,
+            POSE.vend,
+            who,
+            { role: "vendor", gap: 0.71 },
+          );
+          if (seller) {
+            pitches.push({ x, z, seller });
+            break;
+          }
+        }
+      }
+    }
+    // On the broad corner pavements and in the gaps between shops.
+    // Place after carts so queues never displace their stallholders.
+    for (const [x, z, n] of [
+      [62.1, 10.1, 3],
+      [81.8, 9.8, 3],
+      [55, 10.3, 2],
+      [89.4, 10, 2],
+      [61.9, -9.9, 3],
+      [82.3, -10.3, 2],
+      [53.4, -10, 3],
+      [92, -9.7, 2],
+      [62.4, -19, 2],
+      [81.4, -24, 3],
+      [61.9, -32, 3],
+      [82.5, -42, 2],
+    ])
+      talkCircle(sites.fort, x, z, n, n === 3 ? 0.72 : 0.61, false, {
+        role: "chai",
+        gap: 0.75,
+      });
+
+    // Buyers stand at the short ends of the cart. Keep the long side
+    // facing the shops free for people walking past the stall.
+    for (const { x, z, seller } of pitches) {
+      const group = [seller];
+      for (const end of [-1, 1]) {
+        if (z > 40 && end < 0) continue;
+        const u = x + (rnd() - 0.5) * 0.43;
+        const v = z + end * (1.47 + rnd() * 0.23);
+        const yaw = Math.atan2((seller.x + x) * 0.5 - u, z - v);
+        const buyer = spawn(
+          sites.fort,
+          u,
+          v,
+          yaw,
+          Math.floor(rnd() * 3),
+          null,
+          { role: "customer", gap: 0.78 },
+        );
+        if (buyer) group.push(buyer);
+      }
+      if (group.length > 1) sim.talkGroup(group);
+    }
+    if (sites.fort.coach) {
+      for (const { x, z, yaw, pose } of busQueue(sites.fort.coach))
+        spawn(sites.fort, x, z, yaw, pose, null, {
+          role: "waiting",
+          gap: 0.73,
+        });
+    }
+  }
+
   // One instanced body and one garment mesh per scan and pose, sized for
   // everyone; each frame fills them with whoever currently holds that pose.
   const instanced = (geometry, count) => {
@@ -1129,7 +1428,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       p.portraitId,
       p.pitch ?? 0,
       p.twist ?? 0,
-      +(p.pose === POSE.phone),
+      crowdPosture(p.pose, p.mode === "fallen", p.handLift),
     );
   };
   const flush = (attrs, n) => {
@@ -1167,23 +1466,29 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         return { mesh, cloth, attrs };
       },
       a.dead ? a.shot : null,
+      a.thrown ?? (a.lying && { start: a.lying }) ?? undefined,
     );
     // The player walked away and came back: the body is where it fell.
     if (a.dead && a.settled) fall.settle();
     return fall;
   }
+  // Motorcycle riders who came off and are about on foot, at most this many.
+  const THROWN = movers.length ? 6 : 0;
   const batches = [];
   if (agents.some((a) => a.model === officer))
     models.push(policeModel(models[0]));
   const updateDetail = await createCrowdDetail(commuters);
+  const passengerFrames = [];
   const batchOf = models.map(() => []);
   for (const [
     model,
     { mat, gMat, gDepth, frames, garments },
   ] of models.entries()) {
-    const count = agents.filter((p) => p.model === model).length;
+    const settled = agents.filter((p) => p.model === model).length;
+    const count = settled + (model ? 0 : THROWN);
     if (!count) continue;
     const farFrames = updateDetail && distantFrames(frames);
+    passengerFrames[model] = farFrames ?? frames;
     const batch = (pose, body, garment) => {
       const mesh = new T.InstancedMesh(body, mat, count);
       // Allocate the morph texture before the first visibility pass reduces
@@ -1223,6 +1528,13 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       batchOf[model][pose] = { near, far };
     }
   }
+  const passengers =
+    sites.fort?.coach &&
+    seatBus(sites.fort.coach, models, passengerFrames, {
+      instanced,
+      write,
+      outfit,
+    });
   // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
   // Read each entry's root every frame: a carjacking gives the entry a new
   // body, which may be a different kind of vehicle.
@@ -1242,6 +1554,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const riderLooks = drivers
     .filter((t) => seated(t.root))
     .map((_, i) => ({
+      pose: POSE.ride,
       portraitId: chooseFace(false, false, (i * 0.618034) % 1),
       look3: outfit(dress(rnd, { female: false })),
       extra: [0, 0, rnd(), 0],
@@ -1251,6 +1564,8 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     r.build = bodyBuild(type, r.extra[2]).map((value) => value * 0.62);
     r.look3.c[0] = 0;
     r.extra[1] = hairGrey(r.portraitId, 0);
+    r.bodyType = type;
+    r.bodySeed = r.extra[2];
   }
   riders.castShadow = riders.receiveShadow = true;
   riders.frustumCulled = false;
@@ -1266,7 +1581,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       const mesh = new T.InstancedMesh(
         geometry,
         material,
-        Math.max(1, drivers.length),
+        Math.max(1, drivers.length + THROWN),
       );
       mesh.name = "Traffic " + name;
       mesh.castShadow = mesh.receiveShadow = true;
@@ -1282,35 +1597,214 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const local = new T.Matrix4();
   // The rider bake is Eric's height; seat offsets below were tuned for it.
   const riderScale = 1.859 / models[0].height;
+  let helmets = 0;
+  const mounted = new WeakMap(); // traffic entry -> bike drawn with a rider
+  const thrown = []; // { a, entry, root } riders off their bikes
+  // A bike went over: its rider comes off it in the pose they were sitting
+  // in, at the speed they were going, and becomes a resident (crowd-ai.js).
+  const joints = THROWN && {
+    ride: bakedJoints(models[0], POSE.ride),
+    rest: standingJoints(models[0].height),
+  };
+  const skullAt = THROWN && skullPoses(models[0]);
+  // The helmet's place on the standing scan, so that it starts out exactly
+  // where the mounted rider wears it.
+  const worn =
+    THROWN &&
+    segment({ rest: joints.rest, points: joints.ride }, "neck", "head")
+      .invert()
+      .multiply(head);
+  function throwRider(entry, look, pos) {
+    const { root } = entry,
+      { tip } = root.userData;
+    let who = thrown.length >= THROWN && thrown[0];
+    if (who) {
+      // Everyone is in use: take whoever is furthest away.
+      for (const o of thrown)
+        if (
+          (o.a.x - pos.x) ** 2 + (o.a.z - pos.z) ** 2 >
+          (who.a.x - pos.x) ** 2 + (who.a.z - pos.z) ** 2
+        )
+          who = o;
+      drop(who.a);
+    } else {
+      const spare = agents.find((a) => a.role === "rider" && a.x === AWAY);
+      who = {
+        a:
+          spare ??
+          sim.add({
+            x: AWAY,
+            z: AWAY,
+            role: "rider",
+            ground: sites.road?.height ?? (() => 0.015),
+            site: sites.road ?? null,
+            canPhone: false,
+          }),
+      };
+      thrown.push(who);
+    }
+    const { a } = who;
+    Object.assign(who, { entry, root });
+    saddle(root);
+    root.updateMatrix();
+    ridePose.multiplyMatrices(root.matrix, seat);
+    const at = new T.Vector3().setFromMatrixPosition(ridePose);
+    Object.assign(a, look, {
+      look3: { ...look.look3, b: look.look3.b.slice() },
+      extra: look.extra.slice(),
+      build: look.build.slice(),
+      model: 0,
+      girth: 1,
+      scale: dummy.scale.x,
+      height: models[0].height * dummy.scale.x,
+      x: at.x,
+      z: at.z,
+      y: a.ground(at.x, at.z),
+      yaw: root.rotation.y + Math.PI,
+      dead: false,
+      settled: false,
+      lying: null,
+      shot: null,
+      rest: POSE.talk,
+      bike: root,
+      lclock: -2,
+      shoveX: 0,
+      shoveZ: 0,
+      stuck: 0,
+      stumble: 0,
+      pitch: 0,
+      twist: 0,
+    });
+    // Off the saddle to the side it falls, over the bars if it stopped dead.
+    const c = Math.cos(root.rotation.y),
+      s = Math.sin(root.rotation.y),
+      aside = tip.side * 1.5;
+    let vx = (tip.vx ?? 0) + c * aside,
+      vz = (tip.vz ?? 0) - s * aside;
+    const v = Math.hypot(vx, vz),
+      speed = Math.min(v, 10);
+    vx *= speed / v;
+    vz *= speed / v;
+    const lift = Math.min(2.1, 0.7 + 0.14 * speed);
+    const toLocal = new T.Matrix4()
+      .compose(
+        new T.Vector3(a.x, a.y, a.z),
+        new T.Quaternion().setFromAxisAngle(up, a.yaw),
+        new T.Vector3().setScalar(a.scale),
+      )
+      .invert()
+      .multiply(ridePose);
+    const start = {};
+    for (const [name, p] of Object.entries(joints.ride))
+      start[name] = p.clone().applyMatrix4(toLocal);
+    const cy = Math.cos(a.yaw),
+      sy = Math.sin(a.yaw);
+    sim.throwOff(a, vx, vz, {
+      start,
+      lift,
+      dx: (cy * vx - sy * vz) / speed,
+      dz: (sy * vx + cy * vz) / speed,
+      // Until the hips come down on the road.
+      aloft:
+        (lift + Math.sqrt(lift ** 2 + 19.6 * (start.hips.y - 0.15) * a.scale)) /
+        9.81,
+    });
+  }
+  // Out of sight until the next bike goes over.
+  function drop(a) {
+    a.x = a.z = AWAY;
+    a.mode = "idle";
+    a.pose = POSE.talk;
+    a.dead = false;
+    a.thrown = a.lying = a.anchor = a.goal = a.bike = null;
+    a.kx = a.kz = 0;
+    const fall = falls.get(a);
+    if (fall) bury(a, fall);
+  }
+  function bury(a, fall) {
+    for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+    falls.delete(a);
+  }
+  function tendRiders(pos) {
+    for (let i = thrown.length - 1; i >= 0; i--) {
+      const { a, entry, root } = thrown[i];
+      const { tip } = root.userData;
+      const d = Math.hypot(a.x - pos.x, a.z - pos.z);
+      // Traffic towed the bike away, or the player left them behind.
+      if (d > ACTIVE || (!a.dead && (!tip || entry.root !== root || d > 80))) {
+        thrown.splice(i, 1);
+        drop(a);
+      } else if (a.mode === "fallen") {
+        // Once up they go and stand by the bike, on the side they fell.
+        const c = Math.cos(root.rotation.y),
+          s = Math.sin(root.rotation.y);
+        const side =
+          Math.sign(
+            c * (a.x - root.position.x) - s * (a.z - root.position.z),
+          ) || 1;
+        const out = side * (side === tip.side ? 1.6 : 0.8);
+        const x = root.position.x + c * out,
+          z = root.position.z - s * out;
+        const yaw = Math.atan2(root.position.x - x, root.position.z - z);
+        const free = !a.site || a.site.clear(x, z, a.radius);
+        a.anchor = free
+          ? { x, z, yaw, pose: POSE.talk }
+          : { x: a.x, z: a.z, yaw: a.yaw, pose: POSE.talk };
+      }
+    }
+  }
+  const skull = new T.Matrix4();
+  // Whatever the head is doing in the batch or ragdoll just drawn.
+  function wearHelmet(a, fall, matrix) {
+    const w = a.pose === POSE.walk ? weights : pair;
+    if (fall) skull.copy(fall.skull);
+    else skullAt(skull, a.pose, w.morphTargetInfluences);
+    helmet.setMatrixAt(
+      helmets++,
+      local.multiplyMatrices(matrix, skull).multiply(worn),
+    );
+  }
+  // Seat the shared rider scan on this kind of vehicle (leaves dummy posed).
+  function saddle(root) {
+    const { bike, sedan } = root.userData;
+    if (sedan) {
+      dummy.position.set(0.36, 0.211, 0.018);
+      dummy.scale.setScalar(0.806 * riderScale);
+    } else {
+      dummy.position.set(0, bike ? 0.296 : 0.556, bike ? 0.114 : -0.18);
+      dummy.scale.setScalar((bike ? 0.985 : 0.813) * riderScale);
+    }
+    seat.compose(dummy.position, facing, dummy.scale);
+  }
   function seatDrivers(pos) {
     let count = 0,
       h = 0;
-    for (const [i, { root }] of drivers.entries()) {
+    for (const [i, entry] of drivers.entries()) {
+      const { root } = entry;
+      const fell = root.userData.tip && mounted.get(entry) === root;
+      mounted.delete(entry);
+      if (fell) throwRider(entry, riderLooks[i % riderLooks.length], pos);
       if (
         !seated(root) ||
         !root.visible ||
         root.position.distanceToSquared(pos) > 65 ** 2
       )
         continue;
-      const bike = root.userData.bike;
-      if (root.userData.sedan) {
-        dummy.position.set(0.36, 0.211, 0.018);
-        dummy.scale.setScalar(0.806 * riderScale);
-      } else {
-        dummy.position.set(0, bike ? 0.296 : 0.556, bike ? 0.114 : -0.18);
-        dummy.scale.setScalar((bike ? 0.985 : 0.813) * riderScale);
-      }
-      seat.compose(dummy.position, facing, dummy.scale);
+      saddle(root);
       root.updateMatrix();
       ridePose.multiplyMatrices(root.matrix, seat);
       riders.setMatrixAt(count, ridePose);
       write(riderAttrs, riders, count++, riderLooks[i % riderLooks.length]);
-      if (bike) {
+      if (root.userData.bike) {
+        mounted.set(entry, root);
         helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
       }
     }
-    visor.count = helmet.count = h;
-    if (h) helmet.instanceMatrix.needsUpdate = true;
+    helmets = h;
     riders.count = count;
     if (count) {
       riders.instanceMatrix.needsUpdate = true;
@@ -1318,12 +1812,16 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       flush(riderAttrs, count);
     }
   }
+  const contacts = models.map(({ frames }) => shoeContacts(frames));
+  const foot = new T.Vector3();
   const disc = shadow(1, 1);
   const shade = new T.InstancedMesh(
     disc.geometry,
     disc.material,
-    agents.length,
+    (agents.length + THROWN) * 3,
   );
+  shade.name = "Resident contact shadows";
+  shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shade.frustumCulled = false;
   scene.add(shade);
   const weights = { morphTargetInfluences: Array(7).fill(0) };
@@ -1380,11 +1878,17 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       w[1] = mix[k];
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.vend) {
-      // Stirring on the griddle; every few seconds a plate is handed over.
-      const serve = Math.max(0, Math.sin(elapsed * 0.45 + a.gesture)) ** 6;
-      const stir = 0.5 + 0.5 * Math.sin(elapsed * 3.1 + a.gesture * 3);
-      pair.morphTargetInfluences[0] = stir * 0.85 * (1 - serve);
-      pair.morphTargetInfluences[1] = serve;
+      if (a.site === sites.fort) {
+        // Sort the top layer in short reaches, then offer a selection.
+        pair.morphTargetInfluences[0] = a.sort * (1 - a.offer);
+        pair.morphTargetInfluences[1] = a.offer;
+      } else {
+        // Stirring on the griddle; every few seconds a plate is handed over.
+        const serve = Math.max(0, Math.sin(elapsed * 0.45 + a.gesture)) ** 6;
+        const stir = 0.5 + 0.5 * Math.sin(elapsed * 3.1 + a.gesture * 3);
+        pair.morphTargetInfluences[0] = stir * 0.85 * (1 - serve);
+        pair.morphTargetInfluences[1] = serve;
+      }
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.pole) {
       // Beckoning passers-by now and then.
@@ -1419,6 +1923,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   }
   function updateCrowd(dt, pos, camera, view, driving) {
     elapsed += dt;
+    passengers?.(elapsed, camera);
     updateDetail?.(camera);
     for (const [a, transition] of changing) {
       transition.elapsed += dt;
@@ -1433,20 +1938,16 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       if (t === 1) changing.delete(a);
     }
     seatDrivers(pos);
+    tendRiders(pos);
     const active = sim.update(dt, pos, driving);
     for (const [a, fall] of falls) {
       if (
         a.mode !== "fallen" ||
         Math.abs(a.x - pos.x) >= ACTIVE ||
         Math.abs(a.z - pos.z) >= ACTIVE
-      ) {
-        for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
-          mesh.removeFromParent();
-          mesh.geometry.dispose();
-          mesh.dispose();
-        }
-        falls.delete(a);
-      } else fall.batch.mesh.visible = fall.batch.cloth.visible = false;
+      )
+        bury(a, fall);
+      else fall.batch.mesh.visible = fall.batch.cloth.visible = false;
     }
     // Cull only the rendered instances. Walkers keep following their routes
     // behind the camera. Leave room for shadows and nearby reflections.
@@ -1481,7 +1982,9 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         T.MathUtils.smoothstep(d, 78 ** 2, 104 ** 2),
         1 - T.MathUtils.smoothstep(lens, 0.14 ** 2, 0.63 ** 2),
       );
-      const level = batchOf[a.model][a.pose];
+      // Keep the landscape grip while the group checks its last shot.
+      const reviewing = a.role === "photographer" && a.pose === POSE.phone;
+      const level = batchOf[a.model][reviewing ? POSE.photo : a.pose];
       a.distant = distant(lens, a.distant);
       const b =
         fall?.batch ?? (a.distant && level?.far ? level.far : level?.near);
@@ -1489,23 +1992,10 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       const i = fall ? 0 : b.n++;
       a.dt = dt;
       dummy.position.set(x, a.y + 0.006, z);
-      // Breathing and a slow shift of weight from foot to foot.
-      const standing = !fall && !a.seated && a.pose !== POSE.walk;
-      const breath = standing
-        ? 1 + 0.004 * Math.sin(elapsed * 1.7 + a.gesture)
-        : 1;
-      dummy.scale.set(a.scale * a.girth, a.scale * breath, a.scale * a.girth);
+      dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
       yawQ.setFromAxisAngle(up, a.yaw);
-      let tx = fall ? 0 : a.tiltX,
+      const tx = fall ? 0 : a.tiltX,
         tz = fall ? 0 : a.tiltZ;
-      if (standing) {
-        const sway =
-          0.012 * Math.sin(elapsed * 0.55 + a.gesture * 1.7) +
-          0.006 * Math.sin(elapsed * 1.31 + a.gesture);
-        // Sideways, across the way they face.
-        tx += Math.cos(a.yaw) * sway;
-        tz -= Math.sin(a.yaw) * sway;
-      }
       const lean = Math.hypot(tx, tz);
       if (lean > 1e-5) {
         tiltAxis.set(tz / lean, 0, -tx / lean);
@@ -1522,9 +2012,24 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           ? Math.sin(phase) * 0.18 + Math.sin(phase * 2.7) * 0.065
           : 0.075 * Math.sin(elapsed * 0.9 + a.gesture) +
             0.046 * Math.sin(elapsed * 0.37 + 3 * a.gesture);
-        const who =
-          a.glanceAt?.who ??
-          (a.seated && a.mode === "idle" && d < 49 ? pos : null);
+        // Seated speakers pass their gaze around the circle. Listeners
+        // follow the speaker, with occasional glances at a passer-by.
+        let who = a.glanceAt?.who;
+        if (a.role === "waiting" && a.mode === "idle") {
+          const look = T.MathUtils.smoothstep(Math.sin(phase), 0.2, 0.76);
+          target += 0.37 * look * Math.sin(phase * 0.45 + a.gesture);
+        }
+        if (a.seated && a.mode === "idle") {
+          const group = a.group;
+          if (group?.kind === "talk" && a === group.speaker) {
+            const others = group.members.length - 1;
+            const next = 1 + (Math.floor(phase * 0.78) % others);
+            who =
+              group.members[
+                (group.members.indexOf(a) + next) % group.members.length
+              ];
+          } else if (!who && d < 36 && Math.sin(phase * 1.2) > 0.72) who = pos;
+        }
         if (who) {
           const relative = Math.atan2(who.x - x, who.z - z) - a.yaw;
           if (Math.cos(relative) > 0.2) target = Math.sin(relative) * 0.38;
@@ -1539,24 +2044,71 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       const rhythm = elapsed * (1.27 + 0.13 * a.gesture) + a.gesture;
       const step = Math.sin((a.phase * Math.PI) / 4);
       const beat = Math.max(0, Math.sin(rhythm * 0.59)) ** 5;
-      const focus = a.pose === POSE.phone || a.pose === POSE.photo;
-      const nod = focus
-        ? 0.047 * Math.sin(rhythm) + 0.035 * beat
+      if (a.pose === POSE.sit) {
+        // A few beats of emphasis per phrase, with time for the forearm
+        // to settle back on the knee when a different speaker takes over.
+        const accent = Math.max(0, Math.sin(rhythm * 1.23)) ** 2;
+        const hand = Math.sin(rhythm * 0.57 + a.gesture) > 0 ? 1 : -1;
+        const lift = a.talking
+          ? hand * accent * (0.7 + 0.26 * Math.sin(rhythm * 4.1))
+          : 0;
+        a.handLift = T.MathUtils.damp(a.handLift ?? 0, lift, 7, dt);
+      }
+      const chai = !fall && a.role === "chai" && a.pose === POSE.phone;
+      const focus = !chai && (a.pose === POSE.phone || a.pose === POSE.photo);
+      const composing = !fall && (reviewing || a.pose === POSE.photo);
+      if (composing)
+        a.review = T.MathUtils.damp(a.review ?? +reviewing, +reviewing, 6, dt);
+      let nod = composing
+        ? 0.38 * a.review + 0.024 * Math.sin(rhythm)
+        : focus
+          ? 0.047 * Math.sin(rhythm) + 0.035 * beat
+          : a.pose === POSE.walk
+            ? 0.019 * Math.cos((a.phase * Math.PI) / 2)
+            : 0.022 * Math.sin(rhythm) +
+              beat * (0.07 + 0.065 * (a.talking ?? 0)) * Math.sin(3.6 * rhythm);
+      let turn = composing
+        ? (1 - a.review) * 0.09 * Math.sin(rhythm * 0.67)
         : a.pose === POSE.walk
-          ? 0.019 * Math.cos((a.phase * Math.PI) / 2)
-          : 0.022 * Math.sin(rhythm) +
-            beat * (0.07 + 0.065 * (a.talking ?? 0)) * Math.sin(3.6 * rhythm);
-      const turn =
-        a.pose === POSE.walk
           ? step * (0.036 + 0.03 * a.extra[2])
-          : a.pose < 3
-            ? 0.045 * Math.sin(rhythm * 0.51) +
-              0.075 * (a.speak ?? 0) * Math.sin(rhythm)
-            : 0;
+          : a.seated
+            ? 0.054 * Math.sin(rhythm * 0.46) + 0.18 * a.extra[3]
+            : a.pose < 3
+              ? 0.045 * Math.sin(rhythm * 0.51) +
+                0.075 * (a.speak ?? 0) * Math.sin(rhythm)
+              : 0;
+      if (chai) {
+        const phase = (elapsed + a.gesture * 2) % (6.8 + 3.4 * a.extra[2]);
+        a.sip =
+          T.MathUtils.smoothstep(phase, 0, 0.87) *
+          (1 - T.MathUtils.smoothstep(phase, 1.49, 2.58));
+        nod =
+          -0.16 +
+          0.19 * Math.sin(a.sip * Math.PI) -
+          0.03 * a.sip +
+          nod * (1 - a.sip);
+        a.extra[3] *= Math.exp(-16 * dt * a.sip);
+      }
+      if (a.pose === POSE.vend && a.site === sites.fort) {
+        const cycle = elapsed * (0.72 + 0.24 * a.extra[2]) + a.gesture;
+        a.offer = Math.max(0, Math.sin(cycle)) ** 6;
+        a.sort = 0.5 + 0.5 * Math.sin(3.4 * cycle + 0.62 * Math.sin(6 * cycle));
+        nod = (0.32 + 0.09 * a.sort) * (1 - a.offer);
+        turn = 0.24 * Math.sin(cycle * 1.7) * (1 - a.offer);
+      }
       a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
       a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
       if (focus) a.extra[3] *= Math.exp(-8 * dt);
+      // The helmet is drawn on its own: hold the head still inside it.
+      const rider = a.role === "rider";
+      if (rider) a.extra[3] = a.pitch = a.twist = 0;
       write(b.attrs, b.mesh, i, a);
+      if (chai) b.attrs.oPose.setW(i, 0.1 + 0.8 * a.sip);
+      if (composing)
+        b.attrs.oPose.setW(i, crowdPosture(POSE.photo, false, a.review));
+      if (!fall && a.pose === POSE.vend && a.site === sites.fort)
+        b.attrs.oPose.setW(i, 1.16 + 0.31 * (1 - a.sort) * (1 - a.offer));
+      if (rider) b.attrs.oPose.setW(i, -2);
       if (a.pose !== POSE.phone && a.pose !== POSE.photo)
         b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
       else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
@@ -1567,6 +2119,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           b.mesh.instanceColor.needsUpdate = true;
         flush(b.attrs, 1);
       } else animate(b, i, a);
+      if (rider) wearHelmet(a, fall, dummy.matrix);
       a.wasTalking = a.pose < 3;
       if (d < 52 ** 2) {
         const sat = a.seated,
@@ -1580,6 +2133,34 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         );
         dummy.updateMatrix();
         shade.setMatrixAt(cnt++, dummy.matrix);
+        if (!sat && !fall && d < 22 ** 2) {
+          a.site?.reflectVisitor?.(x, a.y, z, a.height);
+          // Reuse the broad shadow batch for the two sharper contacts.
+          // The walk weights are those just uploaded by animate().
+          const width = a.scale * a.girth;
+          const distance = 1 - T.MathUtils.smoothstep(d, 15 ** 2, 22 ** 2);
+          for (let side = 0; side < 2; side++) {
+            contacts[a.model](
+              foot,
+              a.pose,
+              side,
+              weights.morphTargetInfluences,
+            );
+            if (a.pose === POSE.walk) foot.z *= a.strideScale;
+            const contact =
+              distance * (1 - T.MathUtils.smoothstep(foot.y, 0.012, 0.085));
+            if (contact <= 0) continue;
+            const planted = foot.y < 0.024;
+            foot.y = 0;
+            foot.multiplyScalar(width).applyQuaternion(yawQ);
+            if (planted && a.pose === POSE.walk && a.moving)
+              a.site?.footfall?.(a, side, x + foot.x, z + foot.z, a.yaw, width);
+            dummy.position.set(x + foot.x, a.y + 0.021, z + foot.z);
+            dummy.scale.set(0.245 * width * contact, 0.46 * width * contact, 1);
+            dummy.updateMatrix();
+            shade.setMatrixAt(cnt++, dummy.matrix);
+          }
+        }
       }
     }
     for (const b of batches) {
@@ -1596,8 +2177,14 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       flush(b.attrs, n);
       if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
     }
+    visor.count = helmet.count = helmets;
+    if (helmets) helmet.instanceMatrix.needsUpdate = true;
     shade.count = cnt;
-    shade.instanceMatrix.needsUpdate = true;
+    shade.instanceMatrix.clearUpdateRanges();
+    if (cnt) {
+      shade.instanceMatrix.addUpdateRange(0, cnt * 16);
+      shade.instanceMatrix.needsUpdate = true;
+    }
   }
   // For physics and other systems: every resident as a live, world-space
   // agent ({ x, y, z, yaw, role, pose, radius, height, seated, mode, ... };
@@ -1632,15 +2219,13 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     if (!sim.shotDown(a, dir.x, dir.z, shot)) return false;
     a.downFor = 0;
     a.settled = false;
-    // Rebuild the fall for a resident already knocked over by something else.
+    // Rebuild the fall for a resident already knocked over by something
+    // else, from the way they lie (or fly) now.
     const fall = falls.get(a);
+    a.thrown = a.lying = null;
     if (fall) {
-      for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
-        mesh.removeFromParent();
-        mesh.geometry.dispose();
-        mesh.dispose();
-      }
-      falls.delete(a);
+      a.lying = fall.points;
+      bury(a, fall);
     }
     return true;
   };

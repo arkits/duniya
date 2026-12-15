@@ -107,6 +107,7 @@ function driveTo(stop) {
 driveTo(st.pickup);
 st = fares.state;
 assert.equal(st.stage, "ride");
+assert.equal(st.meter, 32);
 assert.ok(st.dest && st.dest !== st.pickup);
 const trip = route(st.pickup, st.dest).len;
 assert.ok(trip >= 100, "trip " + trip);
@@ -116,6 +117,7 @@ driveTo(st.dest);
 st = fares.state;
 assert.equal(st.stage, "idle");
 assert.equal(st.rides, 1);
+assert.equal(st.meter, 0);
 assert.ok(st.earned >= 32 + 0.12 * trip * 0.9, "earned " + st.earned);
 
 // Cancel with F, then leaving the vehicle clears a job.

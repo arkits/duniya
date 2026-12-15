@@ -1,8 +1,11 @@
+import { palmFrond } from "./trees.js";
+import { windDepth, windMaterial } from "../render/breeze.js";
 import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
 import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
-import { AWNING_STRIPS, AWNING_WALL, awningAt, shopAt } from "./shop-layout.js";
+import { shopAwnings } from "./shop-fabric.js";
+import { awningAt, shopAt } from "./shop-layout.js";
 import { shops } from "./architecture.js";
 import { ironCover, roadWear } from "./road-wear.js";
 import { streetDress } from "./street-dress.js";
@@ -242,7 +245,14 @@ export async function world(
     `
     float wear=texture2D(detail,coord/6.9).r;
     float grit=texture2D(detail,coord*.81).r;
-    diffuseColor.rgb=mix(vec3(wear*.46),diffuseColor.rgb,clamp((grit+wear)*2.35,.04,.78));`,
+    // Chips leave the tar visible through the paint. Soften individual
+    // flecks as they recede and retain the larger scuffs at crossings.
+    float scuff=texture2D(scars,coord*.27).g;
+    float aa=min(.063,fwidth(grit)*.44+fwidth(scuff)*.26);
+    float coverage=smoothstep(.059-aa,.119+aa,.56*grit+.44*scuff);
+    vec3 asphalt=vec3(.94,.88,.82)*wear*.52;
+    diffuseColor.rgb=mix(asphalt,diffuseColor.rgb,
+      (.07+.71*coverage)*clamp(.68+1.47*(wear+grit),.5,1.));`,
   );
   const box = (x, y, z, w, h, d, c, r) =>
     put(cube, y < 0.026 ? marking : masonry, c, x, y, z, w, h, d, r);
@@ -261,21 +271,39 @@ export async function world(
     );
   }
   const surfaces = [];
-  function atlas(t, x, y, w, h) {
+  function atlas(t, x, y, w, h, storey = 0) {
     const map = t.clone();
     map.offset.set(x + 0.002, y + 0.002);
     map.repeat.set(w - 0.004, h - 0.004);
     map.needsUpdate = true;
-    return new T.MeshStandardMaterial({
+    const mat = new T.MeshStandardMaterial({
       map,
-      color: 0xd8d4ce,
+      color: storey ? 0xeee8dc : 0xd8d4ce,
       bumpMap: map,
       bumpScale: 0.027,
     });
+    if (!storey) return mat;
+    // The panels repeat every nine metres. Project the rain and lime
+    // wash continuously, with runoff beginning under each projecting ledge.
+    return project(
+      mat,
+      concrete,
+      `
+      vec2 wallUV=coord+axis.zx*15.7;
+      float plaster=texture2D(detail,wallUV*.21).g;
+      float runoff=texture2D(detail,wallUV*vec2(1.12,.075)).g;
+      float drop=mod(3.65-metric.y,${storey.toFixed(1)});
+      float damp=(1.-smoothstep(.02,.59+runoff*3.,drop))*
+                 (1.-smoothstep(.037,.194,runoff));
+      float lime=smoothstep(.165,.37,plaster)*.24;
+      vec3 paint=diffuseColor.rgb;
+      paint=mix(paint,vec3(dot(paint,vec3(.299,.587,.114)))*vec3(1.1,1.01,.91),.17+lime);
+      diffuseColor.rgb=paint*(.965+lime)*(1.-damp*vec3(.39,.42,.45));`,
+    );
   }
   for (let i = 0; i < 4; i++)
     surfaces.push(
-      atlas(wall, (i % 2) * 0.5, Math.floor(i / 2) * 0.5, 0.5, 0.5),
+      atlas(wall, (i % 2) * 0.5, Math.floor(i / 2) * 0.5, 0.5, 0.5, 3),
     );
   function ground(x, y, z, w, d, mat) {
     const m = new T.Mesh(new T.PlaneGeometry(w, d), mat);
@@ -446,6 +474,7 @@ export async function world(
   for (let z = -252; z <= 252; z += 84)
     for (let x = 10; x < 216; x += 5)
       if (x % 72 > 9 && x % 72 < 63) box(x, 0.012, z, 2.7, 0.015, 0.125, paint);
+  const hangAwning = art && shopAwnings(put);
   function faceAt(a, b, r) {
     return (u, v, t, w, h, d, c, m) =>
       put(
@@ -635,55 +664,35 @@ export async function world(
             }
             for (let u of [-3, 3]) {
               const shop = shopAt(i, j, k, l, r, u);
+              const arcade = heritage && r === pi / 2 && l < 2;
+              const canvas =
+                art &&
+                !arcade &&
+                ((r === pi / 2 && i < 2) || (r === -pi / 2 && i > 0)) &&
+                (shop !== 2 || (i === 1 && j === 0 && r === -pi / 2));
               shopfront(
                 face,
                 u,
                 shop,
                 (u > 0 ? 1 : 0) + 3 * l + 2 * k + 7 * i + 11 * j,
-                heritage && r === pi / 2 && l < 2,
+                arcade,
+                canvas,
               );
-              if (
-                art &&
-                !(heritage && r === pi / 2 && l < 2) &&
-                ((r === pi / 2 && i < 2) || (r === -pi / 2 && i > 0)) &&
-                shop !== 2
-              ) {
-                const { pitch, depth, strips } = awningAt(
-                  (u > 0 ? 1 : 0) + 3 * l + 5 * k + 7 * i + 11 * j + 13 * shop,
+              if (canvas)
+                hangAwning(
+                  a,
+                  b,
+                  r,
+                  u,
+                  awningAt(
+                    (u > 0 ? 1 : 0) +
+                      3 * l +
+                      5 * k +
+                      7 * i +
+                      11 * j +
+                      13 * shop,
+                  ),
                 );
-                const roll = new T.Quaternion().setFromEuler(
-                  new T.Euler(pitch, r, 0, "YXZ"),
-                );
-                // Hang every sheet from the same wall line and let it reach out and down.
-                const mid = AWNING_WALL.offset + (Math.cos(pitch) * depth) / 2;
-                const lip = AWNING_WALL.offset + Math.cos(pitch) * depth;
-                const lipY = AWNING_WALL.height - Math.sin(pitch) * depth;
-                strips.forEach(({ fabric, trim, drop }, strip) => {
-                  const dx = u + (strip - (AWNING_STRIPS - 1) / 2) * 0.32;
-                  put(
-                    cube,
-                    masonry,
-                    fabric,
-                    a + Math.sin(r) * mid,
-                    AWNING_WALL.height - (Math.sin(pitch) * depth) / 2,
-                    b - Math.sin(r) * dx,
-                    0.32,
-                    0.047,
-                    depth,
-                    roll,
-                  );
-                  if (drop)
-                    face(
-                      dx,
-                      lipY + 0.01 - drop / 2,
-                      lip - 0.01,
-                      0.32,
-                      drop,
-                      0.037,
-                      trim,
-                    );
-                });
-              }
               face(u, 0.174, 6.28, 5.72, 0.145, 0.58, 0xa6a099);
               if (shop === 1 || shop === 3) {
                 for (let q = 0; q < 3; q++) {
@@ -830,25 +839,14 @@ export async function world(
     box(-10.53, 0.135, z, 4.8, 0.009, 0.019, 0x92877b);
   }
   // Layered coconut fronds
-  const frond = new T.PlaneGeometry(1, 1, 4, 13),
-    attr = frond.attributes.position;
-  for (let i = 0; i < attr.count; i++) {
-    let t = 0.5 - attr.getY(i);
-    frond.attributes.uv.setXY(i, t, attr.getX(i) + 0.5);
-    attr.setXYZ(
-      i,
-      attr.getX(i),
-      t * 1.19 - t * t * 1.6 - Math.abs(attr.getX(i)) * 0.18,
-      t,
-    );
-  }
-  frond.computeVertexNormals();
+  const frond = palmFrond();
   const green = new T.MeshStandardMaterial({
     map: leaf,
     side: T.DoubleSide,
     alphaTest: 0.32,
     roughness: 0.8,
   });
+  windMaterial(green);
   const trunk = new T.CylinderGeometry(0.124, 0.21, 1, 12, 30);
   const trunkPos = trunk.attributes.position;
   for (let i = 0; i < trunkPos.count; i++) {
@@ -984,7 +982,16 @@ export async function world(
     }
   }
   if (art) {
-    const trees = marketStreet({ box, beam, put, base, plane, posts, art });
+    const trees = marketStreet({
+      box,
+      beam,
+      put,
+      base,
+      plane,
+      shade,
+      posts,
+      art,
+    });
     await plantTrees(trees.concat(gardenTrees), put);
     streetDress({
       put,
@@ -1021,6 +1028,7 @@ export async function world(
         mesh.setColorAt(i, c);
       });
       if (geo.userData.prop) mesh.userData.prop = geo.userData.prop;
+      if (geo.attributes.flex) mesh.customDepthMaterial = windDepth;
       mesh.castShadow = geo !== plane;
       mesh.receiveShadow = true;
       scene.add(mesh);

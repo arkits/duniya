@@ -101,7 +101,8 @@ export function createSidearms({
     marker = 0,
     heat = 0,
     alarm = 0,
-    aiming = false;
+    aiming = false,
+    reloading = null;
   const gear = createLoadout(() => {
     aiming = false;
     focus = kick = heat = marker = 0;
@@ -312,6 +313,12 @@ export function createSidearms({
       if ((later[i].t -= dt) <= 0) later.splice(i, 1)[0].run();
     const firing = gear.step(dt);
     const slot = gear.slot;
+    if (gear.reloadLeft && !reloading) audio.reload((reloading = slot));
+    else if (reloading && (!gear.reloadLeft || slot !== reloading)) {
+      // Putting the gun away cuts it short. A finished reload rings out.
+      if (slot !== reloading) audio.reload(null);
+      reloading = null;
+    }
     if (!slot && !shots.length && !fx.active) return;
     if (panel.hidden !== (!slot || blocked)) panel.hidden = !slot || blocked;
     if (slot && panel.dataset.slot !== slot) panel.dataset.slot = slot;

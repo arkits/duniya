@@ -9,6 +9,7 @@ import {
   steerKeys,
   pickSpawn,
   BUST_TIME,
+  COPS_FOR,
   LOSE_TIME,
   HEAT,
   MAX_STARS,
@@ -19,6 +20,11 @@ test("stars build up and are capped", () => {
   const w = createWanted();
   for (let i = 0; i < 5; i++) w.raise();
   assert.equal(w.level, MAX_STARS);
+});
+
+test("each star puts one SUV on the player's tail", () => {
+  for (let level = 0; level <= MAX_STARS; level++)
+    assert.equal(COPS_FOR[level], level);
 });
 
 test("a van alongside a stopped player busts them; driving on does not", () => {

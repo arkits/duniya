@@ -1,5 +1,5 @@
 // Synthesised street-fight and pursuit sounds: punches landing and the
-// patrol SUVs' wailing siren. Nothing plays until unlock() runs from a user
+// patrol SUVs' sirens. Nothing plays until unlock() runs from a user
 // gesture, as browsers require.
 //
 //   const audio = streetAudio()
@@ -7,11 +7,13 @@
 //   audio.punch(strength)          0..1, a jab is light, a hook heavy
 //   audio.whiff()                  a punch that met nothing
 //   audio.block()                  a blow taken on the forearms
-//   audio.siren(distance)          every frame: metres to the nearest
-//                                  patrol SUV, Infinity for none
+//   audio.sirens(patrol)           every frame: what each patrol SUV's siren
+//                                  is doing (gameplay/siren.js)
+
+import { createSirens } from "./siren.js";
 
 export function streetAudio() {
-  let ctx, noise, siren;
+  let ctx, noise, sirens;
   function burst(now, { gain, from, to, length, type = "lowpass", q = 0.7 }) {
     const env = ctx.createGain(),
       hiss = ctx.createBufferSource(),
@@ -26,34 +28,6 @@ export function streetAudio() {
     env.gain.exponentialRampToValueAtTime(0.0001, now + length);
     hiss.start(now);
     hiss.stop(now + length + 0.02);
-  }
-  function startSiren() {
-    // A two-oscillator wail rising and falling every couple of seconds.
-    const out = ctx.createGain(),
-      tone = ctx.createOscillator(),
-      edge = ctx.createOscillator(),
-      sweep = ctx.createOscillator(),
-      depth = ctx.createGain(),
-      filter = ctx.createBiquadFilter();
-    tone.type = "triangle";
-    edge.type = "sawtooth";
-    tone.frequency.value = edge.frequency.value = 980;
-    sweep.frequency.value = 0.42;
-    depth.gain.value = 360;
-    sweep.connect(depth);
-    depth.connect(tone.frequency);
-    depth.connect(edge.frequency);
-    const mix = ctx.createGain();
-    mix.gain.value = 0.18;
-    edge.connect(mix);
-    filter.type = "lowpass";
-    filter.frequency.value = 2400;
-    tone.connect(filter);
-    mix.connect(filter);
-    filter.connect(out).connect(ctx.destination);
-    out.gain.value = 0;
-    for (const o of [tone, edge, sweep]) o.start();
-    return out;
   }
   return {
     unlock() {
@@ -125,14 +99,10 @@ export function streetAudio() {
         length: 0.09,
       });
     },
-    siren(distance) {
+    sirens(patrol) {
       if (!ctx) return;
-      const level = Number.isFinite(distance)
-        ? 0.11 * Math.min(1, 25 / Math.max(25, distance))
-        : 0;
-      if (!level && !siren) return;
-      siren ??= startSiren();
-      siren.gain.setTargetAtTime(level, ctx.currentTime, 0.25);
+      sirens ??= createSirens(ctx, ctx.destination);
+      sirens.update(patrol);
     },
   };
 }

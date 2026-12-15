@@ -1,10 +1,12 @@
-import { MathUtils } from "three";
+import { Euler, MathUtils, Quaternion } from "three";
 import { createHeadMotion } from "./expression.js";
 
 // The two Xbot stride clips begin on the same foot but run at different
 // rates. Sample both at one distance-based phase, including during fades.
 export function createGait(body, mixer, [idle, walk, run]) {
   const face = createHeadMotion(body);
+  const torso = createTorsoMotion(body);
+  const sling = createSlingMotion(body);
   let effort = 0,
     focus = 0,
     turn = 0,
@@ -44,6 +46,7 @@ export function createGait(body, mixer, [idle, walk, run]) {
     for (const action of [walk, run])
       action.time = phase * action.getClip().duration;
     face.restore();
+    torso.restore();
     mixer.update(dt);
     effort = MathUtils.damp(effort, sprint, sprint > effort ? 3.4 : 0.76, dt);
     const facing = body.parent.rotation.y;
@@ -63,7 +66,89 @@ export function createGait(body, mixer, [idle, walk, run]) {
       dt,
     );
     face.apply(mixer.time, effort, focus, turn);
+    torso.apply(
+      dt,
+      mixer.time,
+      move,
+      sprint,
+      effort,
+      turn,
+      focused || airborne,
+    );
+    sling(dt, phase, move, sprint, turn);
     braid(phase, move, sprint);
+  };
+}
+
+// Bend above the pelvis so planted feet never move with the idle shift.
+// Restore the mixer pose even on frames where a constant track isn't written.
+function createTorsoMotion(body) {
+  const spine = body.getObjectByName("Spine");
+  const chest = body.getObjectByName("Spine2");
+  const lower = spine.quaternion.clone();
+  const upper = chest.quaternion.clone();
+  const rotation = new Quaternion();
+  const angles = new Euler(0, 0, 0, "YXZ");
+  const side = body.getObjectByName("Mira_Skin") ? -1 : 1;
+  let freedom = 1,
+    load = 0;
+  return {
+    restore() {
+      spine.quaternion.copy(lower);
+      chest.quaternion.copy(upper);
+    },
+    apply(dt, time, move, sprint, effort, turn, constrained) {
+      lower.copy(spine.quaternion);
+      upper.copy(chest.quaternion);
+      freedom = MathUtils.damp(freedom, constrained ? 0 : 1, 20, dt);
+      load = MathUtils.damp(load, move * sprint, 5, dt);
+      const idle = freedom * (1 - move);
+      // Hold weight on one side for a few seconds, then ease across.
+      const shift = side * Math.tanh(2.1 * Math.cos(time * 0.74 + 0.29)) * idle;
+      const breath =
+        idle *
+        (0.012 * Math.cos(time * 1.75) - 0.033 * effort * Math.sin(time * 4.9));
+      const bank = turn * freedom * (0.055 + 0.12 * sprint);
+      const brake = freedom * (load - move * sprint);
+      angles.set(0.08 * brake + breath, 0.075 * shift, -0.09 * shift - bank);
+      spine.quaternion.multiply(rotation.setFromEuler(angles));
+      // The ribcage counter-rotates to keep the shoulders nearly level.
+      angles.set(
+        -1.5 * breath,
+        0.05 * shift + 0.09 * turn * freedom,
+        0.05 * shift,
+      );
+      chest.quaternion.multiply(rotation.setFromEuler(angles));
+    },
+  };
+}
+
+export function createSlingMotion(body) {
+  const bag = body.getObjectByName("Kabir_Leather");
+  if (!bag?.morphTargetDictionary) return () => {};
+  const { sway, bounce } = bag.morphTargetDictionary;
+  const weights = bag.morphTargetInfluences;
+  let swing = 0,
+    lift = 0;
+  return (dt, phase, move, sprint, turn) => {
+    // One lateral swing per stride, two vertical impulses. Let the bag
+    // trail a change of direction and settle after the shoulders stop.
+    const angle = 2 * Math.PI * phase;
+    const force = move * (0.32 + 0.68 * sprint);
+    swing = MathUtils.damp(
+      swing,
+      force * Math.sin(angle) - 0.65 * turn,
+      14,
+      dt,
+    );
+    lift = MathUtils.damp(
+      lift,
+      force * (0.5 - 0.5 * Math.cos(2 * angle)),
+      24,
+      dt,
+    );
+    weights[sway] = MathUtils.clamp(swing, -1, 1);
+    weights[bounce] = lift;
   };
 }
 

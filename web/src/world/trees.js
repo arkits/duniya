@@ -1,4 +1,5 @@
 import * as T from "three";
+import { windMaterial } from "../render/breeze.js";
 
 const V = T.Vector3;
 const tau = 2 * Math.PI;
@@ -84,7 +85,7 @@ function materials(bark, sprays) {
       vertexColors: true,
       roughness: 0.96,
     }),
-    foliage,
+    foliage: windMaterial(foliage),
   };
 }
 
@@ -92,9 +93,11 @@ function meshData() {
   const positions = [],
     uvs = [],
     colors = [],
-    indices = [];
+    indices = [],
+    flex = [];
   return {
-    vertex(p, u, v, color) {
+    vertex(p, u, v, color, bend) {
+      if (bend !== undefined) flex.push(bend);
       positions.push(...p);
       uvs.push(u, v);
       colors.push(...color);
@@ -108,6 +111,8 @@ function meshData() {
       g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
       g.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
       g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+      if (flex.length)
+        g.setAttribute("flex", new T.Float32BufferAttribute(flex, 1));
       g.setIndex(indices);
       g.computeVertexNormals();
       return g;
@@ -179,6 +184,7 @@ export function treeGeometry(name, seed) {
           ((tile % 2) + u) / 2,
           (1 - Math.floor(tile / 2) + v) / 2,
           tone,
+          length * 0.095 * v * v,
         );
         if (v && u) foliage.quad(j - 3, j - 2, j, j - 1);
       }
@@ -317,4 +323,24 @@ export function treeGeometry(name, seed) {
     }
   }
   return { bark: bark.geometry(), foliage: foliage.geometry() };
+}
+
+export function palmFrond() {
+  const frond = new T.PlaneGeometry(1, 1, 4, 13),
+    a = frond.attributes.position;
+  const flex = [];
+  for (let i = 0; i < a.count; i++) {
+    const t = 0.5 - a.getY(i);
+    flex.push(0.46 * t * t);
+    frond.attributes.uv.setXY(i, t, a.getX(i) + 0.5);
+    a.setXYZ(
+      i,
+      a.getX(i),
+      t * 1.19 - t * t * 1.6 - Math.abs(a.getX(i)) * 0.18,
+      t,
+    );
+  }
+  frond.setAttribute("flex", new T.Float32BufferAttribute(flex, 1));
+  frond.computeVertexNormals();
+  return frond;
 }

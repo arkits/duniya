@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { populate, POSE } from "../../src/crowd/crowd.js";
 import * as beach from "../../src/districts/chowpatty.js";
+import { fruitCarts } from "../../src/world/market.js";
 import * as plaza from "../../src/districts/gateway.js";
 
 test("the shipped poses drive visible vendors, mat groups, photos and walking groups in the actual districts", async (t) => {
@@ -29,13 +30,81 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     people: plaza.PEOPLE,
     spawn: plaza.SPAWN,
   };
+  const fort = {
+    clear: () => true,
+    height: () => 0.11,
+    spawn: { x: 76.74, z: 31 },
+  };
   const update = await populate(
     scene,
-    { chowpatty, gateway },
+    { chowpatty, gateway, fort },
     () => new T.Mesh(new T.PlaneGeometry()),
     [],
   );
   assert.equal(typeof update.impact, "function");
+  const stalls = update.agents.filter(
+    (a) => a.role === "vendor" && a.site === fort,
+  );
+  assert.equal(stalls.length, 6);
+  for (const side of [-1, 1]) {
+    for (const bed of fruitCarts(side, 0)) {
+      const vendor = stalls.find((a) => Math.abs(a.z - bed.z) < 0.6);
+      assert.ok(vendor);
+      assert.ok(
+        Math.abs(vendor.x - bed.x + Math.sin(vendor.yaw) * 0.84) < 0.001,
+      );
+      const buyers =
+        vendor.group?.members.filter((a) => a.role === "customer") ?? [];
+      assert.ok(buyers.length > 0);
+      for (const buyer of buyers) {
+        assert.ok(Math.abs(buyer.z - bed.z) > 1.4);
+        assert.ok(Math.abs(buyer.x - bed.x) < 0.25);
+        assert.ok(Math.cos(buyer.yaw) * (bed.z - buyer.z) > 0);
+      }
+    }
+  }
+  const street = new T.Vector3(76, 1, 31);
+  update(1 / 30, street, street);
+  const tea = update.agents.filter(
+    (a) => a.role === "chai" && a.pose === POSE.phone,
+  );
+  for (const side of [-1, 1]) {
+    for (const end of [-1, 1]) {
+      assert.ok(
+        tea.some(
+          (a) =>
+            a.group?.kind === "talk" &&
+            Math.abs(a.x - 72 - side * 10) < 1.3 &&
+            Math.abs(a.z - end * 10) < 1.3,
+        ),
+      );
+    }
+  }
+  const cups = () => {
+    const poses = [];
+    for (const mesh of scene.children) {
+      if (mesh.name !== "Resident clothing" || !mesh.visible) continue;
+      const { oPose, gAttr } = mesh.geometry.attributes;
+      for (let i = 0; i < mesh.count; i++) {
+        const w = oPose.getW(i);
+        if (w <= 0 || w >= 1) continue;
+        assert.equal(gAttr.getX(gAttr.count - 1), 9);
+        poses.push(w);
+      }
+    }
+    return poses;
+  };
+  const held = cups();
+  assert.equal(held.length, tea.length);
+  const first = stalls.map((a) => a.sort);
+  for (let i = 0; i < 14; i++) update(1 / 30, street, street);
+  assert.notDeepEqual(cups(), held);
+  assert.ok(
+    stalls.every(
+      (a, i) =>
+        Number.isFinite(a.sort) && first[i] !== a.sort && a.pose === POSE.vend,
+    ),
+  );
   const picnics = update.agents.filter((a) => a.role === "picnic");
   assert.ok(picnics.length >= chowpatty.mats.length);
   for (const p of picnics) {
@@ -122,4 +191,40 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
       "offscreen walkers keep moving",
     );
   }
+
+  // The simulation switches to review immediately. The rendered shot
+  // stays in the two-handed batch and eases down to the rear display.
+  const photographer = update.agents.find(
+    (a) => a.site?.height === gateway.height && a.group?.photographer === a,
+  );
+  focus.set(photographer.x + 6, 0, photographer.z);
+  cam.copy(focus).add(new T.Vector3(0, 2, 0));
+  const reviewPose = () => {
+    update(1 / 30, focus, cam);
+    const m = new T.Matrix4();
+    for (const mesh of scene.children) {
+      if (mesh.name !== "Resident clothing" || !mesh.visible) continue;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        if (
+          Math.hypot(
+            m.elements[12] - photographer.x,
+            m.elements[14] - photographer.z,
+          ) > 0.01
+        )
+          continue;
+        const { gAttr, oPose } = mesh.geometry.attributes;
+        assert.equal(gAttr.getX(gAttr.count - 1), 8);
+        return oPose.getW(i);
+      }
+    }
+    assert.fail("photographer missing");
+  };
+  assert.equal(reviewPose(), 2);
+  photographer.group.timer = 0;
+  const lowering = reviewPose();
+  assert.equal(photographer.pose, POSE.phone);
+  assert.ok(lowering > 2 && lowering < 2.3);
+  for (let i = 0; i < 22; i++) update(1 / 30, focus, cam);
+  assert.ok(reviewPose() > 2.98);
 });

@@ -60,7 +60,7 @@ def stitch(field, d, along, weight=1):
     field += weight * line(abs(d) - 3.3, 0.82) * (0.12 + 0.48 * thread)
 
 
-def bake_clothes(sheet, public, warm):
+def bake_clothes(sheet, public, warm, trucker=False):
     twill = swatch(public / "trucker.jpg")
     jeans = swatch(public / "jeans.jpg")
     leather = swatch(public / "leather.jpg")
@@ -75,7 +75,7 @@ def bake_clothes(sheet, public, warm):
     )
     sheet[1021:1149, 2122:2250, :3] = dial[..., None] * [0.88, 0.84, 0.73]
     rng = np.random.default_rng(451)
-    olive = np.array([0.324, 0.341, 0.292])
+    jacket = np.array([0.283, 0.308, 0.339] if trucker else [0.324, 0.341, 0.292])
     indigo = np.array([0.193, 0.222, 0.249])
     for piece, (left, top, w, h) in PATTERNS.items():
         y, x = np.mgrid[: h + 1, : w + 1]
@@ -90,8 +90,22 @@ def bake_clothes(sheet, public, warm):
             + 0.038 * grain
             + 0.035 * np.sin(2.36 * x + 1.7 * y)
         )
-        dye = olive
-        if piece in ("front", "back"):
+        dye = jacket
+        if trucker and piece == "back":
+            # Fit the entire trucker back to the rounded panel. Keep the
+            # waist tabs on the back, before the material turns the corner.
+            across = 2 * u - 1
+            px = np.clip(0.5 + 0.74 * across, 0.005, 0.995)
+            py = np.interp(v, [0, 0.225, 0.93, 1], [0.005, 0.22, 0.922, 0.995])
+            weave = twill[(py * 1023).astype(int), (px * 1023).astype(int)]
+            field = 0.53 + 3.45 * weave[:, :, 1] + 0.032 * grain
+            side = smooth((abs(across) - 0.63) * 8)
+            field = field * (1 - side) + 0.76 * side
+            field -= 0.18 * line(v - 0.33, 0.19) * side
+            # Keep the copper thread and fasteners warm through the wash.
+            brass = np.maximum(weave[:, :, 0] - weave[:, :, 2], 0)
+            dye = jacket + brass[..., None] * [0.54, 0.24, -0.21]
+        elif piece in ("front", "back"):
             width = abs(2 * u - 1) if piece == "back" else u
             side = width**2
             # Soft pulls from the armhole, waist and under the waistband.
@@ -129,7 +143,7 @@ def bake_clothes(sheet, public, warm):
                 stitch(field, x - w * 0.76 + 9 * np.sin(4 * v), y, 0.88)
                 stitch(field, y - 56 - 9 * np.cos(a), x, 0.82)
             else:
-                dye = olive * 1.16
+                dye = jacket * 1.16
                 field += 0.095 * np.cos(4 * a + v) - 0.24 * line(y - 33, 4)
                 stitch(field, y - 7, x)
                 stitch(field, y - 39, x, 0.67)
@@ -177,6 +191,9 @@ def bake_clothes(sheet, public, warm):
             stitch(field, x - w / 2, y, 0.86)
             stitch(field, y - h + 7, x)
             dye = indigo
+            if trucker:
+                field += 0.19 * line(v - 0.34, 0.29) * line(u - 0.75, 0.17)
+                field += 0.15 * line(v - 0.27, 0.18) * line(u - 0.25, 0.16)
         elif piece == "tee":
             # Broken screen print on a faded charcoal jersey.
             r = np.hypot(x - 85, y - 193)
@@ -188,6 +205,9 @@ def bake_clothes(sheet, public, warm):
             ink *= smooth(0.69 + grain)
             dye = np.array([0.229, 0.194, 0.165]) + ink[..., None] * [0.75, 0.57, 0.39]
             field = 0.87 + 0.08 * np.sin(y * 0.083 + 3 * u) + 0.038 * grain
+            if trucker:
+                field += 0.89 * smooth((v - 0.76) * 6)
+                field += 0.12 * np.sin(85 * v + 4 * u) * line(v - 0.81, 0.15)
             stitch(field, y - h + 7, x, 0.8)
         elif piece == "arm":
             dye = warm
@@ -215,6 +235,9 @@ def bake_clothes(sheet, public, warm):
                 [0.95, 1.04, 1.1]
             ) + [0.037, 0.028, 0.023]
             field = 1 + 0.029 * grain
+            if trucker:
+                # Burnished saddle leather, paler along creases and piping.
+                dye = dye * [0.74, 0.94, 1.04] + [0.086, 0.077, 0.062]
             if piece == "belt":
                 field += 0.11 * line(x - w * 0.5, w * 0.34)
                 stitch(field, x - 7, y)
@@ -226,6 +249,10 @@ def bake_clothes(sheet, public, warm):
                     np.power(abs(2 * u - 1), 4) + np.power(abs(2 * v - 1), 4)
                 ) ** 0.25
                 field += 0.13 * line(rim - 0.74, 0.1) - 0.19 * smooth((rim - 0.79) * 6)
+                if trucker:
+                    field += 0.24 * line(rim - 0.76, 0.042)
+                    field += 0.15 * line(v - 0.55, 0.16) * line(u - 0.44, 0.34)
+                    field -= 0.22 * line(rim - 0.91, 0.036)
                 stitch(field, (rim - 0.82) * 180, x + y)
                 # Recessed zip and staggered brass teeth.
                 d = y - h * 0.33 - 8 * np.sin(4 * u)
@@ -238,6 +265,8 @@ def bake_clothes(sheet, public, warm):
                     * line(abs(d) - 3, 3.2)
                     * smooth(0.66 + np.sin(1.43 * x + np.sign(d)))
                 )
+                if trucker:
+                    teeth *= 1.8
                 dye = dye + teeth[..., None] * np.array([0.92, 0.77, 0.51])
             if piece == "boots":
                 field += 0.19 * line(v - 0.67, 0.17) - 0.22 * line(y - h + 9, 5)

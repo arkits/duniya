@@ -100,13 +100,47 @@ export function shotEffects(scene) {
   };
 }
 
-// Synthesized gunfire and bullet impacts. Each shot layers a supersonic
-// crack, the muzzle blast's body and a low thump through soft saturation,
-// then sends it into a short street reverb (slap-back off the shopfronts).
-// The action clatters a few milliseconds later. Create audio only on a user
-// gesture.
+// Recorded takes of a .45 pistol and a 9 mm submachine gun, with their
+// reloads. scripts/gunfire.py bakes them.
+const recordings = {
+  pistol: ["pistol-1", "pistol-2", "pistol-3", "pistol-4"],
+  smg: ["smg-1", "smg-2", "smg-3", "smg-4", "smg-5"],
+  "pistol-reload": ["pistol-reload"],
+  "smg-reload": ["smg-reload"],
+};
+
+// Decode ahead of the first click: an offline context needs no gesture.
+function loadRecordings() {
+  const takes = {};
+  if (!globalThis.OfflineAudioContext) return takes;
+  const decoder = new OfflineAudioContext(1, 1, 48000),
+    loader = new T.FileLoader().setResponseType("arraybuffer");
+  for (const [name, files] of Object.entries(recordings)) {
+    takes[name] = [];
+    for (const file of files)
+      loader
+        .loadAsync(`/audio/${file}.mp3`)
+        .then((data) => decoder.decodeAudioData(data))
+        .then((buffer) => takes[name].push({ buffer, start: onset(buffer) }))
+        .catch((error) => console.warn(`No sound for ${file}`, error));
+  }
+  return takes;
+}
+
+// Some browsers keep the silence MP3 encoders add in front. Skip it, or the
+// report trails the flash.
+export function onset(buffer) {
+  const samples = buffer.getChannelData(0);
+  const first = samples.findIndex((v) => Math.abs(v) > 0.02);
+  return Math.max(0, first / buffer.sampleRate - 0.001);
+}
+
+// Recorded gunfire, synthesized bullet impacts and a short street reverb
+// (slap-back off the shopfronts). Create audio only on a user gesture.
 export function shotAudio() {
-  let ctx, noise, bus, verb, send;
+  let ctx, noise, bus, verb, voice, handling;
+  const takes = loadRecordings(),
+    last = {};
   const jitter = (k) => 1 + (Math.random() - 0.5) * k;
   function impulse(seconds) {
     const rate = ctx.sampleRate,
@@ -134,18 +168,6 @@ export function shotAudio() {
       }
     }
     return buffer;
-  }
-  function saturator(drive) {
-    const shaper = ctx.createWaveShaper(),
-      n = 1024,
-      curve = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1;
-      curve[i] = Math.tanh(x * drive) / Math.tanh(drive);
-    }
-    shaper.curve = curve;
-    shaper.oversample = "2x";
-    return shaper;
   }
   // One enveloped layer: a source through a filter chain into `out`.
   function layer(
@@ -200,7 +222,23 @@ export function shotAudio() {
     out.connect(w).connect(verb);
     return out;
   }
-  const sounds = {
+  // Start one take of a recording, never the same one twice running.
+  function recorded(name, gain, detune) {
+    const all = takes[name];
+    if (!all?.length) return null;
+    let pick = Math.floor(Math.random() * all.length);
+    if (pick === last[name]) pick = (pick + 1) % all.length;
+    last[name] = pick;
+    const source = ctx.createBufferSource(),
+      out = ctx.createGain();
+    source.buffer = all[pick].buffer;
+    source.playbackRate.value = jitter(detune);
+    out.gain.value = gain;
+    source.connect(out).connect(bus);
+    source.start(0, all[pick].start);
+    return out;
+  }
+  return {
     unlock() {
       if (!window.AudioContext) return;
       if (!ctx) {
@@ -223,9 +261,11 @@ export function shotAudio() {
         verb.buffer = impulse(1.6);
         const back = ctx.createGain();
         back.gain.value = 0.55;
-        verb.connect(back).connect(limiter);
-        send = ctx.createGain();
-        send.connect(verb);
+        // Street echoes lose their treble over distance.
+        verb
+          .connect(filter("lowpass", 3400, 0.5))
+          .connect(back)
+          .connect(limiter);
       }
       if (ctx.state === "suspended") void ctx.resume();
     },
@@ -244,64 +284,21 @@ export function shotAudio() {
     },
     play(slot) {
       if (!ctx) return;
-      const now = ctx.currentTime + 0.002,
-        smg = slot === "smg",
-        pitch = jitter(0.08);
-      // The gun bus: saturation glues the layers, the send adds the street.
-      const gun = ctx.createGain();
-      gun.gain.value = smg ? 0.8 : 1;
-      const drive = saturator(smg ? 2.2 : 2.8);
-      gun.connect(drive).connect(bus);
+      const now = ctx.currentTime;
+      // Automatic fire: duck the previous round's tail under the new one, so
+      // a long burst stays a string of shots and does not smear into a roar.
+      if (slot === "smg") voice?.gain.setTargetAtTime(0.3, now, 0.02);
+      voice = recorded(slot, (slot === "smg" ? 0.8 : 1) * jitter(0.12), 0.06);
+      if (!voice) return;
       const wet = ctx.createGain();
-      wet.gain.value = smg ? 0.32 : 0.48;
-      gun.connect(wet).connect(send);
-      // 1. Supersonic crack: bright, almost instantaneous.
-      layer(hiss(1.3), gun, now, {
-        gain: 0.95,
-        attack: 0.0004,
-        decay: smg ? 0.03 : 0.045,
-        filters: [
-          filter("highpass", 1500 * pitch),
-          filter("peaking", 3400 * pitch, 1.2),
-        ],
-      });
-      // 2. Muzzle blast body: a low-passed roar that darkens as it decays.
-      const body = filter("lowpass", (smg ? 2600 : 2100) * pitch, 0.9);
-      body.frequency.setValueAtTime((smg ? 2600 : 2100) * pitch, now);
-      body.frequency.exponentialRampToValueAtTime(smg ? 420 : 260, now + 0.14);
-      layer(hiss(0.9), gun, now, {
-        gain: smg ? 0.85 : 1.05,
-        attack: 0.0015,
-        decay: smg ? 0.1 : 0.19,
-        filters: [body],
-      });
-      // 3. Chest thump.
-      layer(
-        tone("sine", (smg ? 190 : 150) * pitch, smg ? 60 : 44, now, 0.09),
-        gun,
-        now,
-        { gain: smg ? 0.7 : 0.95, attack: 0.002, decay: smg ? 0.09 : 0.15 },
-      );
-      // 4. Mid "bark" that gives each gun its voice.
-      layer(
-        tone("triangle", (smg ? 620 : 410) * pitch, 90, now, 0.05),
-        gun,
-        now,
-        { gain: 0.3, attack: 0.001, decay: 0.06 },
-      );
-      // 5. The action: slide back and forward (dry, close).
-      for (const [t, g] of smg
-        ? [[0.028, 0.08]]
-        : [
-            [0.032, 0.12],
-            [0.074, 0.16],
-          ])
-        layer(hiss(1.6), bus, now + t * jitter(0.2), {
-          gain: g,
-          attack: 0.0005,
-          decay: 0.012,
-          filters: [filter("bandpass", 4200 * jitter(0.2), 2.5)],
-        });
+      wet.gain.value = slot === "smg" ? 0.1 : 0.16;
+      voice.connect(wet).connect(verb);
+    },
+    /** Work the magazine and slide, or stop short with null. */
+    reload(slot) {
+      if (!ctx) return;
+      handling?.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
+      handling = slot && recorded(slot + "-reload", 0.32, 0.03);
     },
     /**
      * A bullet striking something. kind: "flesh" | "glass" | "break" |
@@ -430,5 +427,4 @@ export function shotAudio() {
       }
     },
   };
-  return sounds;
 }

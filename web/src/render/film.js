@@ -1,6 +1,7 @@
 import * as T from "three";
 import { createAO } from "./post/ao.js";
 import { createBloom } from "./post/bloom.js";
+import { createBustedPass } from "./post/busted.js";
 import { createComposite } from "./post/composite.js";
 import { createAA, resolveAAMode } from "./post/aa.js";
 import { createTAA } from "./post/taa.js";
@@ -127,6 +128,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
     }
   }
 
+  let resolved, bustedPass;
   function draw() {
     timer.begin("scene");
     renderer.setRenderTarget(frame);
@@ -165,11 +167,16 @@ export function createFilm(renderer, scene, camera, options = {}) {
       out = graded.texture;
     }
     renderer.setRenderTarget(null);
+    resolved = out;
     lens.render(out, width, height);
     timer.end();
   }
 
   render.aa = aaMode;
+  render.busted = (seconds) => {
+    bustedPass ??= createBustedPass(renderer);
+    bustedPass(resolved, seconds);
+  };
   render.resetHistory = (reason) => taa?.reset(reason);
   return render;
 }

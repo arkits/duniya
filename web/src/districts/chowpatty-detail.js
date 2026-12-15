@@ -93,3 +93,67 @@ export function kerbScatter(kerb, sandY, z0, z1) {
   geometry.computeVertexNormals();
   return geometry;
 }
+
+// Cotton dhurries. Each palette occupies a separate atlas row so cream
+// thread can cross the dyed bands without taking the colour of the ground.
+export const rugs = [
+  ["#366078", "#192e44", "#b27343"],
+  ["#a54b3e", "#4e2730", "#db9251"],
+  ["#497163", "#1b393f", "#c39b55"],
+  ["#c78c48", "#723a24", "#8c4940"],
+  ["#7f4b60", "#322635", "#98724b"],
+];
+
+export function weaveRugs(ctx, w, h) {
+  const row = h / rugs.length;
+  const cream = "#dfc698";
+  for (const [i, [base, ink, accent]] of rugs.entries()) {
+    ctx.save();
+    ctx.translate(0, i * row);
+    const bar = (x, width, col) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, 0, width, row);
+    };
+    bar(0, w, base);
+    for (let x = 0; x < w; x += 48) {
+      bar(x, 6, accent);
+      bar(x + 10, 2, cream);
+      bar(x + 14, 2, ink);
+    }
+    for (let y = 0; y < row; y += 36) {
+      ctx.fillStyle = i % 2 ? "#29171635" : "#ffeebe26";
+      ctx.fillRect(0, y, w, i % 2 ? 18 : 5);
+    }
+    for (let end = 0; end < 2; end++) {
+      ctx.save();
+      if (end) {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+      }
+      bar(0, 9, ink);
+      bar(10, 3, cream);
+      bar(17, 28, ink);
+      bar(46, 4, accent);
+      bar(53, 2, cream);
+      for (let y = 12; y < row; y += 24) {
+        ctx.fillStyle = cream;
+        ctx.beginPath();
+        ctx.moveTo(20, y);
+        ctx.lineTo(31, y - 9);
+        ctx.lineTo(42, y);
+        ctx.lineTo(31, y + 9);
+        ctx.fill();
+        ctx.fillStyle = accent;
+        ctx.fillRect(28, y - 3, 6, 6);
+      }
+      ctx.restore();
+    }
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(5, 5, w - 10, row - 10);
+    for (let x = 0; x < w; x += 3) bar(x, 1, "#24150922");
+    ctx.fillStyle = "#fff6d51c";
+    for (let y = 0; y < row; y += 2) ctx.fillRect(0, y, w, 1);
+    ctx.restore();
+  }
+}

@@ -632,6 +632,7 @@ export function createFares(scene, options = {}) {
     get state() {
       return {
         stage: job?.stage ?? (vehicle ? "idle" : "off"),
+        meter: job?.stage === "ride" ? Math.round(fareNow()) : 0,
         pickup: job?.pickup ?? null,
         dest: job?.dest ?? null,
         distance: path?.len ?? null,

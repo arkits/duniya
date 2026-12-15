@@ -21,6 +21,11 @@ function strands(shader) {
         float secondary = pow(saturate(1. - (h + offset)*(h + offset)), 10.);
         result.directSpecular += light.color * saturate(.20 + dot(light.direction,n)) *
           (primary * (.001 + .016 * grain) + secondary * .13 * surface.diffuseColor);
+        // Backlit flyaways transmit a little warm light around the silhouette.
+        float rim = 1. - saturate(dot(n,v));
+        float back = saturate(-dot(light.direction,v));
+        result.directDiffuse += light.color * vec3(.056,.033,.016) * back * back *
+          rim * rim * saturate(.42 + dot(n,light.direction)) * (.3 + grain);
       }
       #undef RE_Direct
       #define RE_Direct lightHair
@@ -57,6 +62,41 @@ function strands(shader) {
 
 function clothes(shader) {
   shadeFabric(shader, "vMapUv * vec2(6.,4.5)", "1.");
+  // The raised fibres catch a broad highlight along the folds facing the
+  // light. Use the shadowed light colour so this fades under awnings.
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <lights_physical_pars_fragment>",
+    `
+    #include <lights_physical_pars_fragment>
+    void lightTwill(IncidentLight light, vec3 p, vec3 n, vec3 v, vec3 coat,
+        PhysicalMaterial surface, inout ReflectedLight result) {
+      RE_Direct_Physical(light, p, n, v, coat, surface, result);
+      float grazing = 1. - saturate(dot(n,v));
+      float fuzz = grazing * grazing * saturate(dot(n,light.direction) + .19);
+      result.directSpecular += light.color * fuzz * surface.roughness *
+        (.038 + .14 * surface.diffuseColor);
+    }
+    #undef RE_Direct
+    #define RE_Direct lightTwill
+    `,
+  );
+}
+
+function leather(shader) {
+  // The slider, snaps and zip pull share the brass swatch. Polished
+  // edges reflect more sharply than the creases in the hide.
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <lights_physical_fragment>",
+    `
+    vec2 px = vMapUv * vec2(2048.,1536.);
+    vec2 snap = abs(px - vec2(886.,1020.));
+    float brass = 1. - step(21.,max(snap.x,snap.y));
+    float wear = smoothstep(.032,.19,diffuseColor.g);
+    roughnessFactor = mix(.74 - .29 * wear, .32, brass);
+    metalnessFactor = .68 * brass;
+    #include <lights_physical_fragment>
+    `,
+  );
 }
 
 // A soft contact shadow under the leather is less than a shadow texel
@@ -119,7 +159,8 @@ export function dressPlayer(body) {
       if (/_(Cloth|Denim|Leather)$/.test(mat.name)) {
         mat.bumpMap = mat.map;
         mat.bumpScale = mat.name.endsWith("_Leather") ? 0.045 : 0.07;
-        if (!mat.name.endsWith("_Leather")) {
+        if (mat.name.endsWith("_Leather")) mat.onBeforeCompile = leather;
+        else {
           mat.onBeforeCompile = clothes;
           if (mat.name.endsWith("_Cloth")) {
             mat.onBeforeCompile = jacket;

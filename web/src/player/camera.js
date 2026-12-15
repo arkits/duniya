@@ -187,6 +187,7 @@ export function createChaseCamera(
     pitch = 0,
     speed = 0,
     armed = false,
+    pullBack = 0,
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     const mode = active?.userData?.truck
@@ -201,7 +202,7 @@ export function createChaseCamera(
     zoom = active
       ? 0
       : damp(zoom, armed ? Math.max(0.44, desiredZoom) : desiredZoom, 8, dt);
-    const ideal = mode.dist + (1.41 - mode.dist) * zoom;
+    const ideal = mode.dist + (1.41 - mode.dist) * zoom + pullBack;
 
     if (active !== lastActive && !fresh) blend = 0.55;
     lastActive = active;

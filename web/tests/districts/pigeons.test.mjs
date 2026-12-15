@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as T from "three";
 import { createPigeons } from "../../src/districts/pigeons.js";
-import { clear, height, PLAZA, SPAWN } from "../../src/districts/gateway.js";
+import {
+  createGateway,
+  clear,
+  height,
+  PLAZA,
+  SPAWN,
+} from "../../src/districts/gateway.js";
 
 const safe = (x, z) => height(x, z) === PLAZA && clear(x, z, 0.2);
 function flock() {
@@ -49,4 +56,36 @@ test("sprinting startles birds farther away without triggering them on fast trav
   };
   assert.ok(count(5.5) > count(1.85));
   assert.equal(count(5000), count(0));
+});
+
+test("feeding brings the beak to the stone and walking keeps a supporting foot down", async () => {
+  const scene = new T.Scene();
+  const g = await createGateway(scene);
+  const heads = scene.getObjectByName("Pigeon heads");
+  const feet = scene.getObjectByName("Pigeon feet");
+  const m = new T.Matrix4(),
+    bill = new T.Vector3();
+  let lowest = Infinity,
+    highest = -Infinity,
+    step = 0;
+  for (let tick = 0; tick < 50; tick++) {
+    g.update(1 / 30, tick / 30);
+    for (let i = 0; i < heads.count; i++) {
+      heads.getMatrixAt(i, m);
+      bill.set(0, 0.092, 0.151).applyMatrix4(m);
+      lowest = Math.min(lowest, bill.y - PLAZA);
+      highest = Math.max(highest, bill.y - PLAZA);
+      feet.getMatrixAt(2 * i, m);
+      const left = m.elements[13] - PLAZA;
+      feet.getMatrixAt(2 * i + 1, m);
+      const right = m.elements[13] - PLAZA;
+      assert.ok(Math.abs(Math.min(left, right)) < 1e-5);
+      step = Math.max(step, Math.abs(left - right));
+    }
+  }
+  assert.ok(
+    lowest > -0.01 && lowest < 0.015 && highest > 0.18,
+    [lowest, highest].join(","),
+  );
+  assert.ok(step > 0.01);
 });

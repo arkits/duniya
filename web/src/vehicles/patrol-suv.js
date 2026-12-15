@@ -56,30 +56,78 @@ export async function patrolTemplate(tx) {
   return { scene: root };
 }
 
-// Red and blue alternate in double pulses, a quarter second each side.
-export function beaconLevels(t) {
-  const k = ((t % 1) + 1) % 1,
-    side = k < 0.5 ? 0 : 1,
-    pulse = Math.sin(((k % 0.5) / 0.5) * Math.PI * 4) > 0;
-  return side ? [0.08, pulse ? 6 : 0.08] : [pulse ? 6 : 0.08, 0.08];
+// Flash programmes the bar runs through, as real ones do. Each step is
+// [seconds, red, blue, white]: the side lenses and the clear strobe between
+// them. Every flash lasts 50 ms or more so a 30 fps frame cannot skip it.
+const flashes = (n, on, off, ...lamps) =>
+  Array.from({ length: n }, () => [
+    [on, ...lamps],
+    [off, 0, 0, 0],
+  ]).flat();
+const times = (n, steps) => Array.from({ length: n }, () => steps).flat();
+export const PROGRAMMES = [
+  // Triple bursts, side to side.
+  times(3, [
+    ...flashes(3, 0.06, 0.05, 1, 0, 0),
+    ...flashes(3, 0.06, 0.05, 0, 1, 0),
+  ]),
+  // Quick wig-wag with a white pop on each change.
+  times(5, [
+    [0.12, 1, 0, 0],
+    [0.05, 0, 0, 1],
+    [0.12, 0, 1, 0],
+    [0.05, 0, 0, 1],
+  ]),
+  // Both sides together, then a white double.
+  times(3, [
+    ...flashes(2, 0.08, 0.06, 1, 1, 0),
+    ...flashes(2, 0.05, 0.06, 0, 0, 1),
+  ]),
+];
+const STEPS = PROGRAMMES.flat();
+const CYCLE = STEPS.reduce((t, [s]) => t + s, 0);
+
+/**
+ * [red, blue, white] brightness, 0..1, at t seconds. calm is a slow
+ * cross-fade for players who ask their system for less motion.
+ */
+export function beaconLevels(t, calm = false) {
+  if (calm) {
+    const k = 0.5 + 0.5 * Math.sin(t * 2.4);
+    return [k, 1 - k, 0];
+  }
+  let at = ((t % CYCLE) + CYCLE) % CYCLE;
+  for (const [length, ...lamps] of STEPS) {
+    if (at < length) return lamps;
+    at -= length;
+  }
+  return [0, 0, 0];
 }
 
+const IDLE = 0.08, // emissive of an unlit lens
+  LIT = 9;
+const OFF = [0, 0, 0];
+
 /** Give one SUV copy its own light-bar materials. */
-export function dressBeacons(root, phase = Math.random()) {
+export function dressBeacons(root, phase = Math.random() * CYCLE) {
   const own = new Map();
   root.traverse((o) => {
     if (o.name !== "BeaconRed" && o.name !== "BeaconBlue") return;
     if (!own.has(o.material)) own.set(o.material, o.material.clone());
     o.material = own.get(o.material);
   });
-  const [red, blue] = ["BeaconRed", "BeaconBlue"].map(
+  const lenses = ["BeaconRed", "BeaconBlue"].map(
     (n) => root.getObjectByName(n)?.material,
   );
-  return {
+  const calm = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
+    .matches;
+  const livery = {
+    levels: OFF, // [red, blue, white] this frame, for patrol-lights.js
     update(time, on = true) {
-      const [r, b] = on ? beaconLevels(time * 1.3 + phase) : [0.08, 0.08];
-      if (red) red.emissiveIntensity = r;
-      if (blue) blue.emissiveIntensity = b;
+      livery.levels = on ? beaconLevels(time + phase, calm) : OFF;
+      for (const [i, lens] of lenses.entries())
+        if (lens) lens.emissiveIntensity = IDLE + LIT * livery.levels[i];
     },
   };
+  return livery;
 }

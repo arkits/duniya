@@ -10,9 +10,23 @@
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
 import * as T from "three";
+import {
+  beachTracks,
+  SWASH,
+  WAKES,
+  SHORE_REFLECTIONS,
+} from "./chowpatty-tracks.js";
+import { TWILIGHT, CITY_REFLECTIONS } from "../render/coastal-water.js";
+import { palmFrond } from "../world/trees.js";
+import { windDepth, windMaterial } from "../render/breeze.js";
 import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
-import { kerbScatter, stallCrates } from "./chowpatty-detail.js";
+import {
+  kerbScatter,
+  stallCrates,
+  rugs,
+  weaveRugs,
+} from "./chowpatty-detail.js";
 import { cookingSteam, steamSource } from "./chowpatty-steam.js";
 import { CAUSEWAYS, WALL_FACE, deckHeight } from "./sealink.js";
 import { armourWashGLSL } from "./tetrapod.js";
@@ -100,8 +114,8 @@ export const MENU = [
   ["FRESH JUICE", "ताजा ज्यूस", "#ff9f1c", "#2a1a6e", "juice"],
 ];
 const TARPS = [
-  0x1f5fb8, 0xe0532a, 0xf2b81f, 0x2c7bd4, 0xd23a2a, 0x1d8f74, 0xf07c1f,
-  0x7b3bb0,
+  0x345586, 0xb75a38, 0xd09d45, 0x396b99, 0xac4333, 0x407969, 0xbd7238,
+  0x714b78,
 ];
 
 function buildLayout() {
@@ -424,7 +438,7 @@ function worldVarying(shader) {
     );
 }
 
-export async function createChowpatty(scene) {
+export async function createChowpatty(scene, dusk) {
   const L = layout;
   const loader = new T.TextureLoader();
   const load = async (n, srgb = true, rep = true) => {
@@ -456,6 +470,7 @@ export async function createChowpatty(scene) {
   const root = new T.Group();
   root.name = "chowpatty";
   scene.add(root);
+  const afterglow = { value: dusk ?? (await loadShared("twilight.jpg")) };
   const uniforms = {
     time: { value: 0 },
     night: { value: 1 },
@@ -476,7 +491,7 @@ export async function createChowpatty(scene) {
     );
   }
   let glowyId = 0;
-  const glowy = (mat, ground) => {
+  const glowy = (mat, ground, poolExposure = "1.") => {
     const key = "chowpatty-" + (ground ? "g" + glowyId++ : "pool");
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
@@ -487,7 +502,7 @@ export async function createChowpatty(scene) {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse+=diffuseColor.rgb*pools(vWorld,inverseTransformDirection(normal,viewMatrix));`,
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*${poolExposure}*pools(vWorld,inverseTransformDirection(normal,viewMatrix));`,
       );
     };
     return mat;
@@ -572,12 +587,13 @@ export async function createChowpatty(scene) {
     },
     vertexShader: `attribute vec3 tint;attribute float size;varying vec3 vTint;uniform float scale,time;
       void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
-      float tw=.88+.12*sin(time*7.+position.x*13.+position.z*7.);
+      float phase=dot(position,vec3(13.,3.,7.));
+      float tw=.96+.04*sin(time*3.2+phase)*sin(time*.91+phase*.3);
       float px=size*scale/-mv.z;
-      vTint=tint*tw*min(1.,px/2.)*1.25;gl_PointSize=clamp(px,2.,140.);}`,
+      vTint=tint*tw*min(1.,px/3.)*1.32;gl_PointSize=clamp(px*1.8,6.,180.);}`,
     fragmentShader: `varying vec3 vTint;uniform float night;
       void main(){vec2 c=gl_PointCoord-.5;float d=length(c)*2.;if(d>1.)discard;
-      float g=exp(-d*d*7.)*.55+exp(-d*d*40.)*.5;gl_FragColor=vec4(vTint*g*night,1.);}`,
+      float g=exp(-d*d*5.)*.105+exp(-d*d*24.)*.54+exp(-d*d*130.)*.48;gl_FragColor=vec4(vTint*g*night,1.);}`,
   });
   function glowPoints(list) {
     const g = new T.BufferGeometry(),
@@ -618,6 +634,14 @@ export async function createChowpatty(scene) {
     return m;
   }
 
+  const tracks = beachTracks({
+    time: uniforms.time,
+    sea: SEA_Y,
+    kerb: KERB_X,
+    sandY,
+  });
+  root.add(tracks.prints);
+
   // ------------------------------------------------------------ sand terrain
   {
     const x0 = -92,
@@ -645,19 +669,24 @@ export async function createChowpatty(scene) {
       std({
         map: sandMap,
         normalMap: sandN,
-        normalScale: new T.Vector2(0.29, 0.29),
+        normalScale: new T.Vector2(0.24, 0.24),
         roughness: 0.96,
         color: 0xffffff,
       }),
       (shader) => {
+        Object.assign(shader.uniforms, tracks.reflections, { afterglow });
         shader.fragmentShader = shader.fragmentShader
+          .replace(
+            "#include <shadowmap_pars_fragment>",
+            "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>",
+          )
           .replace(
             "#include <map_fragment>",
             `#include <map_fragment>
             {
               vec2 p=vWorld.xz;
               float big=texture2D(map,p*.031+.37).g;
-              float mid=texture2D(map,p*.083).r;
+              float mid=texture2D(map,p*.083).r;grit=diffuseColor.r;
               // Keep noisy grains subordinate to the ripples and footfalls.
               diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.49,.32,.175),.52);
               diffuseColor.rgb*=vec3(.99,1.04,1.08)*(.96+.43*big*mid);
@@ -669,7 +698,7 @@ export async function createChowpatty(scene) {
               float ridges=sin(phase)+.27*sin(phase*2.);
               wind=(1.-trod)*(1.-smoothstep(.03,.16,length(fwidth(p))))*
                 smoothstep(.25,.72,vn(p*.51))*ridges;
-              diffuseColor.rgb*=(1.-.14*trod)*(1.+.07*wind);
+              diffuseColor.rgb*=(1.-.14*trod)*(1.+.042*wind);
               // trodden footprints: soft pits with a raised rim, densest on
               // the dry sand, fading out where the swash smooths the beach
               float fpFade=1.-smoothstep(.05,.2,length(fwidth(p)));
@@ -682,12 +711,12 @@ export async function createChowpatty(scene) {
               float damp=1.-smoothstep(1.,9.5+2.*fbm3(p*.21),vWorld.x-sx);
               damp*=.75+.25*fbm3(p*.9);
               diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.66,.64),damp);dampR=damp;
-              float swash=${SEA_Y.toFixed(2)}+.12+.115*sin(time*.91+p.y*.13+sin(p.y*.259))+.033*sin(time*1.1+p.y*1.12);
+              float swash=${SEA_Y.toFixed(2)}+washHeight(p.y,time);
               wet=1.-smoothstep(swash-.02,swash+.55,vWorld.y);
               foot*=1.-max(wet,damp*.8);
               // The edge facing the lamps catches a lip of light. Shallow
               // creases survive ambient fill even between two pools of light.
-              diffuseColor.rgb*=1.+.87*clamp(foot.x,-.86,.35);
+              diffuseColor.rgb*=1.+.79*clamp(foot.x,-.86,.35);
               float sheen=1.-smoothstep(swash-.02,swash+.12,vWorld.y);
               diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.5,.47),wet);
               diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.75,.85,.9),sheen*.5);
@@ -702,18 +731,39 @@ export async function createChowpatty(scene) {
             `#include <normal_fragment_maps>
             {
               normal=normalize(mix(normal,nonPerturbedNormal,.88*wet)+
-                (viewMatrix*vec4(-foot.y*.049+wind*.13*(1.-dampR),0.,-foot.z*.049,0.)).xyz);
+                (viewMatrix*vec4(-foot.y*.052+wind*.08*(1.-dampR),0.,-foot.z*.052,0.)).xyz);
             }`,
           )
           .replace(
+            "#include <opaque_fragment>",
+            `if(dampR>.01 && night>.01){
+              vec3 eye=normalize(cameraPosition-vWorld);
+              float ripple=vn(vWorld.xz*vec2(14.,5.));
+              vec3 n=normalize(vec3(.05*(ripple-.5)-.058,1.,.024*(grit-.5)));
+              vec3 reflected=reflect(-eye,n);
+              float film=night*(.56*wet+.44*dampR*dampR);
+              float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
+              vec3 sheen=twilight(reflected)*vec3(.49,.51,.57);
+              sheen+=cityReflections(eye,(ripple-.5)*.33,ripple)*.75;
+              outgoingLight=mix(outgoingLight,sheen,film*(.27+.66*fresnel));
+              outgoingLight*=mix(1.,silhouettes(vWorld,reflected,ripple-.5),film);
+            }
+            #include <opaque_fragment>`,
+          )
+          .replace(
             "void main() {",
-            `uniform float time;
+            `${TWILIGHT}
+            ${CITY_REFLECTIONS}
+            ${SHORE_REFLECTIONS}
+            ${SWASH}
+            uniform float time;
             // Soft heel and forefoot impressions, each with a displaced rim.
             vec3 pit(vec2 q, vec2 radii){
               vec2 dv=q/(radii*radii);
               float e=dot(q,dv);
-              float a=exp(-e),b=exp(-.42*e);
-              return vec3(.43*b-a,2.*dv*(a-.1806*b));
+              // Flatten the compressed sole and bank sand around its edge.
+              float a=exp(-e*e),b=exp(-.56*e);
+              return vec3(.49*b-a,2.*dv*(2.*e*a-.2744*b));
             }
             vec3 footprints(vec2 p){
               vec3 acc=vec3(0.);
@@ -723,25 +773,28 @@ export async function createChowpatty(scene) {
                 float angle=i==0?.07:i==1?-.38:1.9;
                 vec2 along=vec2(sin(angle),cos(angle)),across=vec2(along.y,-along.x);
                 vec2 t=vec2(dot(p,across),dot(p,along))+float(i)*5.18;
-                float lane=floor(t.x/1.35);
+                float lane=floor(t.x/1.04);
                 float stepLength=.49+.18*hh(vec2(lane,angle));
                 float stepId=floor(t.y/stepLength+hh(vec2(lane,5.)));
                 vec2 id=vec2(lane,stepId);
                 float r=hh(id+angle),side=mod(stepId,2.)*2.-1.;
-                float x=(lane+.5)*1.35+.27*sin(stepId*.24+lane*9.)+side*.105;
+                float x=(lane+.5)*1.04+.20*sin(stepId*.24+lane*9.)+side*.105;
                 vec2 q=vec2(t.x-x,(fract(t.y/stepLength+hh(vec2(lane,5.)))-.5)*stepLength);
                 if(abs(q.x)>.27||r<.16)continue;
                 q.x-=q.y*(.14*side+.34*r-.17);
-                vec3 h=pit(q-vec2(.005*side,.055),vec2(.073,.097))+
-                  .92*pit(q+vec2(.008*side,.082),vec2(.06,.066));
-                acc+=vec3(h.x,across*h.y+along*h.z)*(.72+.36*r);
+                vec3 h=pit(q-vec2(.005*side,.055),vec2(.067,.105))+
+                  .92*pit(q+vec2(.008*side,.082),vec2(.055,.073));
+                acc+=vec3(h.x,across*h.y+along*h.z)*(.39+.62*r);
               }
               return acc;
             }
             void main() {
-            float wet=0.,dampR=0.,wind=0.;vec3 foot=vec3(0.);`,
+            float wet=0.,dampR=0.,wind=0.,grit=0.;vec3 foot=vec3(0.);`,
           );
       },
+      // The nearest lamp throws a shadow across the sand. Other bulbs
+      // still contribute a little warm light inside that silhouette.
+      "mix(.25,.74,getShadowMask())",
     );
     const mesh = new T.Mesh(g, sand);
     mesh.receiveShadow = true;
@@ -781,7 +834,9 @@ export async function createChowpatty(scene) {
             vec2 p=vWorld.xz;
             float n=fbm3(p*vec2(.45,.3));
             float grime=fbm3(p*1.7+3.);
-            diffuseColor.rgb*=.72+.38*grime;
+            // Sand and wear fill the sharpest seams between slabs.
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.22,.18,.14),.18+.22*n);
+            diffuseColor.rgb*=.51+.53*grime;
             // red clay pavers under the cart row, oily and darker
             float row=smoothstep(-17.6,-17.3,vWorld.x);
             vec2 bp=vec2(vWorld.x*4.2,vWorld.z*2.1+step(.5,fract(vWorld.x*2.1))*.5);
@@ -791,21 +846,24 @@ export async function createChowpatty(scene) {
             diffuseColor.rgb=mix(diffuseColor.rgb,brick*(.8+.4*fbm3(p*.8)),row);
             diffuseColor.rgb*=mix(1.,.86,smoothstep(-16.6,-14.,vWorld.x)); // oily ground under the carts
             float coarse=fbm3(p*vec2(.81,.54)+vec2(.12,-1.));
-            puddle=smoothstep(.601,.659,.67*n+.33*coarse+.106*vn(p*6.));
-            float damp=smoothstep(.52,.66,n);
-            diffuseColor.rgb*=1.-.28*damp-.45*puddle;
+            // Runoff follows the kerb and the strip below the counters.
+            float gutter=1.-smoothstep(.08,1.32,min(abs(p.x+20.63),abs(p.x+17.46)));
+            float film=.58*n+.32*coarse+.10*vn(p*6.)+.105*gutter;
+            puddle=smoothstep(.58,.635,film);
+            damp=smoothstep(.395,.605,film);
+            diffuseColor.rgb*=1.-.31*damp-.42*puddle;
             // sand blown onto the slabs near the kerb
             float drift=(1.-smoothstep(.2,1.6,vWorld.x-(${KERB_X.toFixed(2)})))*texture2D(map,p*.3).g;
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.5,.36),clamp(drift*1.4,0.,.8));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.5,.36),clamp(drift*.84,0.,.58)*(1.-puddle));
           }`,
           )
           .replace(
             "#include <roughnessmap_fragment>",
-            "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.08,smoothstep(.35,.75,puddle));",
+            "#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor-.34*damp,.105,puddle);",
           )
           .replace(
             "#include <normal_fragment_maps>",
-            "#include <normal_fragment_maps>\nnormal=normalize(mix(normal,normalize(vNormal),puddle));",
+            "#include <normal_fragment_maps>\nnormal=normalize(mix(normal,normalize(vNormal),.55*damp+.42*puddle));",
           )
           .replace(
             "#include <aomap_fragment>",
@@ -822,7 +880,7 @@ export async function createChowpatty(scene) {
             vec2 jit=vec2((breakup-.5)*.45,(vn(noiseUV*3.)-.5)*.53);
             vec2 gd=normalize(gloss.xz+1e-4);
             vec3 ripple=vec3(0.);
-            if(puddle>.01){
+            if(damp>.01 && night>.01){
               for(int i=0;i<${POOL_COUNT};i++){
                 if(poolPos[i].w>16.)continue;
                 float hgt=poolPos[i].y-vWorld.y;
@@ -832,13 +890,14 @@ export async function createChowpatty(scene) {
                 float al=dot(delta,gd), ac=dot(delta,vec2(-gd.y,gd.x));
                 float sc=1./(1.+.35*hgt);
                 float f=(ac*ac*5.+al*al*.035)*sc*sc;
-                ripple+=poolCol[i]*vec3(1.,.85,.7)*(.03/(.4+f)+1.3*exp(-f*9.))*(hgt>3.?.38:.55);
+                float streak=.09/(.45+f)+2.25*exp(-f*6.);
+                ripple+=poolCol[i]*vec3(1.,.71,.49)*streak*(hgt>3.?.55:.8);
               }
             }
-            outgoingLight+=night*puddle*ripple*(.38+breakup);
+            outgoingLight+=night*(.15*damp+.65*puddle)*ripple*(.18+1.42*breakup);
             #include <opaque_fragment>`,
           )
-          .replace("void main() {", "void main() {\nfloat puddle=0.;");
+          .replace("void main() {", "void main() {\nfloat puddle=0.,damp=0.;");
       },
     );
     const mesh = new T.Mesh(g, pave);
@@ -980,8 +1039,8 @@ export async function createChowpatty(scene) {
     envMapIntensity: 0.62,
   });
   {
-    const nz = 320,
-      nx = 48;
+    const nz = 400,
+      nx = 72;
     const g = new T.PlaneGeometry(1, 1, nx, nz);
     const pos = g.attributes.position;
     const off = new Float32Array(pos.count),
@@ -999,6 +1058,8 @@ export async function createChowpatty(scene) {
     g.setAttribute("ground", new T.BufferAttribute(ground, 1));
     g.computeVertexNormals();
     surfMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, tracks.reflections, { afterglow });
+      shader.uniforms.steps = tracks.steps;
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader =
         `attribute float off;attribute float ground;uniform float time;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
@@ -1009,10 +1070,10 @@ export async function createChowpatty(scene) {
           float zone=smoothstep(-21.,-9.,o)*(1.-smoothstep(-2.5,.5,o));
           return c*zone;
         }
-        float runup(float z,float t){return ${SEA_Y.toFixed(2)}+.12+.115*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12);}
+        ${SWASH}
         float surfY(float o,float z,float t){
           float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.46+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
-          return mix(sea,runup(z,t),smoothstep(-2.5,.5,o));
+          return mix(sea,${SEA_Y.toFixed(2)}+washHeight(z,t),smoothstep(-2.5,.5,o));
         }\n` + shader.vertexShader;
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -1031,7 +1092,11 @@ export async function createChowpatty(scene) {
           vOff=off;vDepth=yC-ground;vCrest=swell(off,zz,time);vW=transformed;`,
         );
       shader.fragmentShader =
-        `uniform float time;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
+        `${TWILIGHT}
+        ${CITY_REFLECTIONS}
+        ${WAKES}
+        ${SHORE_REFLECTIONS}
+        uniform float time,night;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
         float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
@@ -1045,17 +1110,21 @@ export async function createChowpatty(scene) {
           vec2 fp=vW.xz*vec2(1.3,.55)+vec2(time*.06,0.);
           float l=lace(fp*2.2+lace(fp)*.8-vec2(.48*time,0.));
           // bubble lattice: foam is cells of air, not streaks
-          vec2 bp=vW.xz*vec2(3.6,2.4)+vec2(-time*.35,0.)+l*1.6;
-          float cells=awCells(bp),fine=awCells(bp*2.7+3.1);
-          float edge=(1.-smoothstep(.0,.105,depth))*cover;
+          vec2 bp=vW.xz*vec2(5.9,4.8)+vec2(-time*.67,0.)+l*2.3;
+          float span=length(fwidth(bp));
+          float cells=mix(awCells(bp),.24,smoothstep(.12,.69,span));
+          float fine=mix(awCells(bp*2.7+3.1),.24,smoothstep(.05,.26,span));
+          float edge=(1.-smoothstep(.012,.075,depth))*cover;
           float crest=smoothstep(.12,.74,vCrest)*smoothstep(.24,.57,l);
           float trail=smoothstep(.15,.55,vCrest)*smoothstep(.5,.74,l)*mix(.35,1.,cells);
-          float sheet=crest*mix(.72,1.,fine);
-          float foam=clamp(max(edge*smoothstep(.3,.6,l)*1.4,max(sheet,trail)),0.,1.);
+          float sheet=crest*mix(.59,.94,fine);
+          float foam=clamp(max(edge*smoothstep(.31,.63,l)*mix(.91,1.31,fine),max(sheet,trail)),0.,1.);
           // receding swash leaves a lace of bubbles on the shallows
           foam=max(foam,(1.-smoothstep(.0,.3,depth))*cover*cells*smoothstep(.45,.7,l)*.55);
           foam*=smoothstep(-21.,-14.,vOff);
           foam=max(foam,armourWash(vW.xz,time)*cover);
+          vec3 wake=stepWaves(vW.xz,time);
+          foam=max(foam,wake.z*(.36+.64*cells));
           float shallow=1.-smoothstep(0.,.9,vDepth);
           // sunlit turquoise over the sand, deepening offshore; suspended sand
           // browns the water where the waves stir the bed
@@ -1064,12 +1133,38 @@ export async function createChowpatty(scene) {
           diffuseColor.rgb=mix(diffuseColor.rgb,sandC,shallow*shallow);
           diffuseColor.rgb*=1.+.18*(l-.5);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
-          diffuseColor.a=cover*mix(mix(.42,.9,smoothstep(.0,1.2,vDepth))*smoothstep(-22.,-15.,vOff),1.,foam);
+          // Hide the straight edge of the underlying ocean. Only the
+          // advancing film over the sand should expose the bed below.
+          float veil=mix(.47,1.,1.-smoothstep(.1,1.6,vOff));
+          diffuseColor.a=cover*mix(veil*smoothstep(-22.,-15.,vOff),1.,foam);
           `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           "#include <roughnessmap_fragment>\nroughnessFactor=mix(.06,.8,foam);",
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `// Roll the dusk reflection over the face of each wave. Keep
+          // the blue underside visible where the crest folds towards us.
+          vec3 eye=normalize(cameraPosition-vW);
+          vec3 surface=inverseTransformDirection(normal,viewMatrix);
+          vec2 waveUV=vW.xz*vec2(3.4,1.6)-vec2(.97,.25)*time;
+          float ripple=n2(waveUV+l*.4);
+          vec2 slope=vec2(ripple-.5,n2(waveUV*1.5+1.7)-.5);
+          slope+=wake.xy*1.12;
+          surface=normalize(surface+vec3(slope.x,0.,slope.y)*.19);
+          vec3 reflected=reflect(-eye,surface);
+          reflected.y=max(.012,reflected.y);
+          float graze=pow(1.-clamp(dot(eye,surface),0.,1.),4.);
+          vec3 horizon=twilight(normalize(reflected))*vec3(.38,.49,.59);
+          vec3 body=mix(vec3(.008,.018,.033),vec3(.094,.071,.059),shallow);
+          vec3 water=mix(body,horizon,.28+.67*graze);
+          water+=cityReflections(eye,slope.x*.45+surface.x,ripple);
+          if(vOff> -5.)water*=silhouettes(vW,reflected,slope.x);
+          vec3 froth=mix(vec3(.128,.126,.147),vec3(.28,.249,.226),.36*l+.4*vCrest+.24*fine);
+          outgoingLight=mix(outgoingLight,mix(water,froth,foam),night*.95);
+          #include <opaque_fragment>`,
         );
     };
     const mesh = new T.Mesh(g, surfMat);
@@ -1200,8 +1295,10 @@ export async function createChowpatty(scene) {
 
   // ------------------------------------------------------------ canopy geometry
   // Sagging tarp from the back (x=0,y=0) to the front (x=-1,y=-1 in units), z in [-0.5,0.5].
+  const awning = windMaterial(glowy(M.cloth.clone()));
   const canopyGeo = (() => {
     const g = new T.PlaneGeometry(1, 1, 10, 8);
+    const flex = [];
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i) + 0.5,
@@ -1209,21 +1306,26 @@ export async function createChowpatty(scene) {
       const sag =
         Math.sin(u * pi) * Math.sin(v * pi) * 0.12 +
         Math.sin(u * pi * 4) * 0.015 * v;
+      flex.push(0.061 * Math.sin(pi * u) * Math.sin(pi * v));
       p.setXYZ(i, -v, v * 0.45 - sag, u - 0.5);
     }
+    g.setAttribute("flex", new T.Float32BufferAttribute(flex, 1));
     g.computeVertexNormals();
     return g;
   })();
   const valanceGeo = (() => {
     const g = new T.PlaneGeometry(1, 1, 24, 2);
+    const flex = [];
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i),
         v = p.getY(i) + 0.5;
       const scallop =
         v < 0.01 ? 0.25 * Math.abs(Math.sin((u + 0.5) * pi * 6)) : 0;
+      flex.push(0.076 * (1 - v) ** 2);
       p.setXYZ(i, 0, v - 1 + scallop, u);
     }
+    g.setAttribute("flex", new T.Float32BufferAttribute(flex, 1));
     g.computeVertexNormals();
     return g;
   })();
@@ -1342,7 +1444,7 @@ export async function createChowpatty(scene) {
       th = 0.38 / 0.45 / tw;
     put(
       canopyGeo,
-      M.cloth,
+      awning,
       new V(-13.75, y0 + 2.94, z),
       0,
       new V(tw, th * tw, W + 0.55),
@@ -1353,7 +1455,7 @@ export async function createChowpatty(scene) {
     for (const side of [-1, 1])
       put(
         valanceGeo,
-        M.cloth,
+        awning,
         new V(-15.7, y0 + 3.1, z + side * (W / 2 + 0.27)),
         new T.Euler(0.0, pi / 2, -0.097, "ZXY"),
         new V(1, 0.26, 3.9),
@@ -1700,19 +1802,7 @@ export async function createChowpatty(scene) {
 
   // ------------------------------------------------------------ palms
   {
-    const frond = new T.PlaneGeometry(1, 1, 4, 13),
-      a = frond.attributes.position;
-    for (let i = 0; i < a.count; i++) {
-      const t = 0.5 - a.getY(i);
-      frond.attributes.uv.setXY(i, t, a.getX(i) + 0.5);
-      a.setXYZ(
-        i,
-        a.getX(i),
-        t * 1.19 - t * t * 1.6 - Math.abs(a.getX(i)) * 0.18,
-        t,
-      );
-    }
-    frond.computeVertexNormals();
+    const frond = palmFrond();
     const leaf = glowy(
       new T.MeshStandardMaterial({
         map: frondMap,
@@ -1721,6 +1811,7 @@ export async function createChowpatty(scene) {
         roughness: 0.8,
       }),
     );
+    windMaterial(leaf);
     const trunk = new T.CylinderGeometry(0.13, 0.22, 1, 12, 30);
     const tp = trunk.attributes.position;
     for (let i = 0; i < tp.count; i++) {
@@ -2521,29 +2612,17 @@ export async function createChowpatty(scene) {
 
   // ------------------------------------------------------------ mats, bags, slippers, litter
   {
-    const patt = canvasTexture(256, 256, (c) => {
-      c.fillStyle = "#fff";
-      c.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 16; i++) {
-        c.fillStyle = ["#0003", "#0000", "#fff0", "#0001"][i % 4];
-        c.fillRect(i * 16, 0, 8, 256);
-      }
-      c.strokeStyle = "#0005";
-      c.lineWidth = 6;
-      c.strokeRect(10, 10, 236, 236);
-    });
+    const patt = canvasTexture(480, 336 * rugs.length, weaveRugs);
     const matMat = glowy(
       std({
         map: patt,
         roughness: 0.95,
         side: T.DoubleSide,
-        vertexColors: true,
       }),
     );
     const matGeos = [];
-    const MAT = new T.PlaneGeometry(1, 1, 4, 4);
+    const MAT = new T.PlaneGeometry(1, 1, 24, 18);
     MAT.rotateX(-pi / 2);
-    const cols = [0x2e6fd1, 0xd8342a, 0x2a9d5c, 0xf2b81f, 0x8e3ab0];
     let sd = 101;
     const r = () =>
       (sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -2558,44 +2637,154 @@ export async function createChowpatty(scene) {
           lz = p.getZ(i) * m.d;
         const wx = m.x + lx * c + lz * s,
           wz = m.z - lx * s + lz * c;
-        p.setXYZ(i, wx, sandY(wx, wz) + 0.025, wz);
+        const uv = g.attributes.uv;
+        const edge = Math.max(Math.abs(lx / m.w), Math.abs(lz / m.d));
+        const hem = T.MathUtils.smoothstep(edge, 0.36, 0.5);
+        const folds =
+          0.006 * Math.sin(23 * lx + 3 * lz) + 0.004 * Math.sin(31 * lz + wx);
+        p.setXYZ(
+          i,
+          wx,
+          sandY(wx, wz) + 0.019 + folds * (0.44 + hem) + hem * 0.009,
+          wz,
+        );
+        uv.setY(i, 1 - (m.col + 0.01 + 0.98 * (1 - uv.getY(i))) / rugs.length);
       }
       g.computeVertexNormals();
-      const cc = new T.Color(cols[m.col]),
-        ca = [];
-      for (let i = 0; i < p.count; i++) ca.push(cc.r, cc.g, cc.b);
-      g.setAttribute("color", new T.Float32BufferAttribute(ca, 3));
       matGeos.push(g);
-      // a bag, a steel tiffin, slippers
-      const bx = m.x + c * m.w * 0.35,
-        bz = m.z - s * m.w * 0.35;
+      const onSand = (x, z) => {
+        const wx = m.x + x * c + z * s,
+          wz = m.z - x * s + z * c;
+        return new V(wx, sandY(wx, wz), wz);
+      };
+      // Worn overnight bag with a stitched pocket and two webbing handles.
+      const bag = onSand(m.w * 0.35, 0);
+      const canvas = [0x905539, 0x4d5663, 0xa0743f][m.col % 3];
+      const atBag = (x, y, z) =>
+        new V(bag.x + c * x + s * z, bag.y + y, bag.z - s * x + c * z);
       put(
         RBOX,
         M.cloth,
-        new V(bx, sandY(bx, bz) + 0.15, bz),
+        atBag(0, 0.159, 0),
         m.yaw,
-        new V(0.35, 0.28, 0.2),
-        [0x6a3a2a, 0x2a2a5a, 0xb8860b][m.col % 3],
+        new V(0.361, 0.268, 0.196),
+        canvas,
       );
       put(
-        CYL,
+        RBOX,
+        M.cloth,
+        atBag(0.18, 0.134, 0),
+        m.yaw,
+        new V(0.036, 0.15, 0.16),
+        0x64412c,
+      );
+      put(
+        RBOX,
+        M.cloth,
+        atBag(0, 0.292, 0),
+        m.yaw,
+        new V(0.29, 0.012, 0.016),
+        0x30211a,
+      );
+      for (const side of [-1, 1]) {
+        put(
+          TORUS,
+          M.cloth,
+          atBag(0, 0.292, side * 0.082),
+          m.yaw,
+          new V(0.17, 0.197, 0.14),
+          0x382b21,
+        );
+        for (const dx of [-0.084, 0.084])
+          put(
+            BOX,
+            M.cloth,
+            atBag(dx, 0.17, side * 0.099),
+            m.yaw,
+            new V(0.023, 0.251, 0.009),
+            0x493021,
+          );
+      }
+      // A stacked dabba, lid clips, a cup, and a plate of fruit.
+      const tiffin = onSand(0.35, -0.07);
+      const tin = (v, y, d, h, color) =>
+        put(
+          CYL,
+          M.steel,
+          new V(v.x, v.y + y, v.z),
+          m.yaw,
+          new V(d, h, d),
+          color,
+        );
+      tin(tiffin, 0.124, 0.164, 0.198, 0xd1d4da);
+      for (const y of [0.083, 0.151, 0.222])
+        tin(tiffin, y, 0.175, 0.012, 0xffffff);
+      for (const side of [-1, 1])
+        put(
+          BOX,
+          M.steel,
+          new V(tiffin.x + 0.084 * side, tiffin.y + 0.14, tiffin.z),
+          0,
+          new V(0.01, 0.185, 0.024),
+          0xbbbbbb,
+        );
+      put(
+        TORUS,
         M.steel,
-        new V(m.x - c * 0.2, sandY(m.x, m.z) + 0.1, m.z + s * 0.2),
-        0,
-        new V(0.16, 0.2, 0.16),
+        new V(tiffin.x, tiffin.y + 0.229, tiffin.z),
+        m.yaw,
+        new V(0.076, 0.057, 0.084),
         0xdddddd,
       );
+      const cup = onSand(0.44, 0.12);
+      tin(cup, 0.083, 0.077, 0.117, 0xe3e3e3);
+      tin(cup, 0.142, 0.083, 0.007, 0xffffff);
+      const plate = onSand(0.235, 0.135);
+      tin(plate, 0.04, 0.201, 0.026, 0xf3e5d3);
+      for (let k = 0; k < 3; k++)
+        put(
+          SPH,
+          M.food,
+          new V(
+            plate.x + 0.046 * Math.cos(k * 2.1),
+            plate.y + 0.089,
+            plate.z + 0.046 * Math.sin(k * 2.1),
+          ),
+          0,
+          0.085,
+          k === 1 ? 0x99a741 : 0xf09b33,
+        );
       for (let k = 0; k < 2; k++) {
-        const sx = m.x - c * (m.w * 0.5 + 0.25) + k * 0.12,
-          sz = m.z + s * (m.w * 0.5 + 0.25);
+        const base = onSand(-m.w * 0.5 - 0.24, (k - 0.5) * 0.16);
+        const yaw = m.yaw + pi / 2 + (r() - 0.5) * 0.38;
+        const sole = [0x335378, 0x893132, 0x352e29][m.col % 3];
         put(
           RBOX,
           M.plastic,
-          new V(sx, sandY(sx, sz) + 0.02, sz),
-          m.yaw + r() * 0.4,
-          new V(0.1, 0.03, 0.26),
-          [0x1565c0, 0xc62828, 0x222222][m.col % 3],
+          base.clone().add(new V(0, 0.016, 0)),
+          yaw,
+          new V(0.102, 0.023, 0.26),
+          sole,
         );
+        const toe = base
+          .clone()
+          .add(new V(Math.sin(yaw) * 0.078, 0.063, Math.cos(yaw) * 0.078));
+        for (const side of [-1, 1])
+          beam(
+            toe,
+            base
+              .clone()
+              .add(
+                new V(
+                  Math.cos(yaw) * side * 0.047,
+                  0.024,
+                  -Math.sin(yaw) * side * 0.047,
+                ),
+              ),
+            0.009,
+            0x915d36,
+            M.plastic,
+          );
       }
     }
     const mats = new T.Mesh(mergeGeometries(matGeos), matMat);
@@ -2727,6 +2916,7 @@ export async function createChowpatty(scene) {
       m.setMatrixAt(i, mm);
       m.setColorAt(i, c);
     });
+    if (geo.attributes.flex) m.customDepthMaterial = windDepth;
     m.castShadow = shadow && geo !== PLANE;
     m.receiveShadow = true;
     m.computeBoundingSphere();
@@ -2760,12 +2950,13 @@ export async function createChowpatty(scene) {
   let flutter = 0,
     chase = 0;
   function update(dt, time) {
+    tracks.reflections.visitorCount.value = 0;
     uniforms.time.value = time;
     const k = uniforms.night.value;
     far.update(scene.fog);
     skyGrade.visible = k > 0.3;
-    M.cloth.emissiveIntensity = 0.014 * k;
-    signMat.emissiveIntensity = 0.05 + 0.42 * k;
+    awning.emissiveIntensity = M.cloth.emissiveIntensity = 0.014 * k;
+    signMat.emissiveIntensity = 0.05 + 0.32 * k;
     for (const s of spin) {
       if (s.flag) {
         const p = s.flag.geometry.attributes.position,
@@ -2844,16 +3035,22 @@ export async function createChowpatty(scene) {
     lightSpots.sort(
       (a, b) => a.distanceToSquared(cam) - b.distanceToSquared(cam),
     );
+    // The last light fades to zero where two candidates swap rank.
+    const cutoff = lightSpots[real.length].distanceTo(cam);
     real.forEach((l, i) => {
       const s = lightSpots[i];
       l.position.copy(s);
-      l.intensity = 7.1 * k;
+      l.intensity =
+        7.1 * k * T.MathUtils.smoothstep(cutoff - s.distanceTo(cam), 0, 2.5);
     });
   }
   update(0, 0);
 
   return {
     height: beachHeight,
+    reflectVisitor: tracks.reflectVisitor,
+    footfall: tracks.step,
+    playerFootfalls: tracks.playerFootfalls,
     clear: beachClear,
     update,
     spawn: { ...SPAWN },

@@ -184,7 +184,14 @@ def hairstyle():
                     h = -3 * (1 - t) + (2 + 3 * tier) + sin(pi * t) * uniform(5, 8)
                     if k == 6:
                         h += uniform(-2, 4) - 6 * rear
-                    points.append(at(s * az, e, h))
+                    p = at(s * az, e, h)
+                    # Break up the outline at the nape. Carry the longest
+                    # locks below the hairline, clear of the neck and collar.
+                    fall = rear * smooth(t, 0.54, 1)
+                    p.y -= fall * (19 + 8 * sin(7 * j + s) - 10 * tier)
+                    p.z += fall * (7 + 4 * cos(4 * j))
+                    p.x += s * fall * (5 + 5 * sin(3 * j))
+                    points.append(p)
                 tuft(points, uniform(6.3, 9.1), uniform(2.4, 4.7), 8, 4)
 
     # Crown whorl. Splay outwards from behind the part, turning into

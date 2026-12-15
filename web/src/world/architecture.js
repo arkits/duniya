@@ -76,7 +76,8 @@ const letterings = [
   {
     local: face("Rozha One"),
     en: face("Abril Fatface", 400, "normal", 2),
-    ink: "#f6e3b4",
+    board: "#f3e1bb",
+    ink: "#812c20",
     frame: "double",
   },
   {
@@ -90,7 +91,8 @@ const letterings = [
   {
     local: face("Mukta", 800),
     en: face("Montserrat", 700, "normal", 3),
-    ink: "#ffffff",
+    board: "#e6ecd8",
+    ink: "#095745",
     frame: "rule",
   },
   {
@@ -122,14 +124,16 @@ const letterings = [
   {
     local: face("Sarpanch", 700),
     en: face("Sarpanch", 700),
-    ink: "#fff1d6",
+    board: "#eddfc1",
+    ink: "#19403c",
     frame: "none",
     split: 820,
   },
   {
     local: face("Modak"),
     en: face("Modak", 400, "normal", 2),
-    ink: "#fff4c2",
+    board: "#f6d797",
+    ink: "#872917",
     frame: "rule",
   },
   {
@@ -148,7 +152,8 @@ const letterings = [
   {
     local: face("Amita", 700),
     en: face("Cinzel", 700, "normal", 2),
-    ink: "#f3dca2",
+    board: "#eddbb5",
+    ink: "#70232a",
     frame: "double",
   },
 ];
@@ -189,6 +194,61 @@ const fallback = {
   local: '"Kohinoor Devanagari","Noto Sans Devanagari",sans-serif',
   en: "Arial,sans-serif",
 };
+// Rain works its way under the enamel from the rim and screw holes.
+// Bake it over the lettering once so all instances share the same wear.
+function weatherBoard(c, w, h, seed) {
+  const random = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  c.shadowColor = "transparent";
+  const wash = c.createLinearGradient(0, 0, 0, h);
+  wash.addColorStop(0, "#311909a6");
+  wash.addColorStop(0.061, "#6741212c");
+  wash.addColorStop(0.18, "#fff1cb24");
+  wash.addColorStop(0.69, "#e5ccb20f");
+  wash.addColorStop(0.94, "#54220420");
+  wash.addColorStop(1, "#270e037d");
+  c.fillStyle = wash;
+  c.fillRect(0, 0, w, h);
+
+  function drip(x, y, width, length, strength) {
+    const rust = c.createLinearGradient(0, y, 0, y + length);
+    rust.addColorStop(0, strength);
+    rust.addColorStop(1, "#6e381500");
+    c.fillStyle = rust;
+    c.fillRect(x - width * 0.5, y, width, length);
+  }
+  for (let i = 0; i < 51; i++) {
+    const x = random() * w;
+    drip(x, 0, 6 + random() * 26, 28 + random() * 152, "#3a201331");
+    drip(x, 0, 1 + random() * 4, 13 + random() * 109, "#36180843");
+  }
+  for (let i = 0; i < 250; i++) {
+    const x = random() * w;
+    const y = (random() < 0.5 ? 0 : h) + (random() - 0.5) * h * random() ** 3;
+    c.fillStyle = random() < 0.67 ? "#421f0c96" : "#f0dcc07b";
+    for (let j = 0; j < 7; j++)
+      c.fillRect(
+        x + random() * 15,
+        y + random() * 7 - 4,
+        1 + random() * 7,
+        1 + random() * 3,
+      );
+  }
+  for (const x of [34, w * 0.335, w * 0.665, w - 34]) {
+    for (const y of [23, h - 23]) {
+      drip(x, y, 14, 46 + random() * 72, "#8c360677");
+      drip(x + 1, y, 4, 54 + random() * 95, "#50251396");
+      const bolt = c.createRadialGradient(x - 2, y - 2, 0, x, y, 9);
+      bolt.addColorStop(0, "#ffe9bd");
+      bolt.addColorStop(0.41, "#796552");
+      bolt.addColorStop(0.62, "#251808");
+      bolt.addColorStop(1, "#89431400");
+      c.fillStyle = bolt;
+      c.fillRect(x - 9, y - 9, 18, 18);
+    }
+  }
+}
+
 function fascia([, marathi, english, color], look) {
   const W = 1536,
     H = 216;
@@ -196,7 +256,7 @@ function fascia([, marathi, english, color], look) {
   board.width = W;
   board.height = H;
   const c = board.getContext("2d");
-  c.fillStyle = color;
+  c.fillStyle = look.board ?? color;
   c.fillRect(0, 0, W, H);
   // A faint vertical sheen so flat boards read as painted tin.
   const sheen = c.createLinearGradient(0, 0, 0, H);
@@ -224,7 +284,8 @@ function fascia([, marathi, english, color], look) {
   c.textAlign = "center";
   c.textBaseline = "alphabetic";
   c.fillStyle = look.ink;
-  c.shadowColor = "#0000005a";
+  const shadow = look.board ? "#fff3cf96" : "#0000005a";
+  c.shadowColor = shadow;
   c.shadowOffsetX = 3;
   c.shadowOffsetY = 3;
   // Shrink to fit, then centre the drawn glyphs (not the font's nominal box) on cy.
@@ -265,7 +326,7 @@ function fascia([, marathi, english, color], look) {
     const split = look.split ?? (swap ? 830 : 706);
     c.shadowColor = "transparent";
     c.fillRect(split, 43, 3, 130);
-    c.shadowColor = "#0000005a";
+    c.shadowColor = shadow;
     const left = [split / 2 + 4, split - 80];
     const right = [(split + W) / 2, W - split - 80];
     if (swap) {
@@ -276,6 +337,7 @@ function fascia([, marathi, english, color], look) {
       en(right[0], 110, right[1], 100);
     }
   }
+  weatherBoard(c, W, H, parseInt(color.slice(1), 16));
   const map = new T.CanvasTexture(board);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
@@ -314,7 +376,7 @@ export async function shops(loader) {
   });
   await lettering;
   const signs = trades.map((t) => fascia(t, letterings[t[4]]));
-  return (face, u, shop, variant, heritage = false) => {
+  return (face, u, shop, variant, heritage = false, canvas = false) => {
     if (heritage) {
       face(u, 1.904, 6.036, 6, 3.562, 1, 0xffeedd, archPanels[u > 0 ? 1 : 0]);
       return;
@@ -330,7 +392,11 @@ export async function shops(loader) {
     face(u, 3.207, 6.428, 5.82, 0.819, 1, 0xffffff, signs[id]);
     for (const s of [-1, 1]) {
       face(u + s * 2.81, 1.48, 6.053, 0.15, 2.67, 0.095, color);
-      face(u + s * 2.67, 2.544, 6.52, 0.032, 0.21, 0.96, 0x343537);
+      if (!canvas) face(u + s * 2.67, 2.544, 6.52, 0.032, 0.21, 0.96, 0x343537);
+    }
+    if (canvas) {
+      face(u, 2.667, 6.188, 5.81, 0.055, 0.407, 0x544741);
+      return;
     }
     face(u, 2.639, 6.55, 5.85, 0.086, 1.11, color);
     face(u, 2.555, 7.088, 5.85, 0.155, 0.047, color);

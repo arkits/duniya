@@ -40,6 +40,8 @@ export function createPigeons(clear, random) {
         vz: 0,
         height: 0,
         pitch: 0,
+        distance: 0,
+        walk: 0,
         bank: 0,
         flight: 0,
         alarm: 0,
@@ -162,8 +164,11 @@ export function createPigeons(clear, random) {
     const speed = travel > 12 * dt ? 0 : travel / dt;
     lastX = player?.x;
     lastZ = player?.z;
+    const decay = Math.exp(-dt * 18);
     for (const b of birds) {
       b.phase += dt;
+      // Ease the gait to rest when stopping to feed or taking flight.
+      b.walk *= decay;
       if (b.flight) {
         fly(b, dt, player, speed);
         continue;
@@ -193,6 +198,8 @@ export function createPigeons(clear, random) {
       const x = b.x + Math.sin(b.yaw) * step,
         z = b.z + Math.cos(b.yaw) * step;
       if (clear(x, z)) {
+        b.distance += step;
+        b.walk += 1 - decay;
         b.x = x;
         b.z = z;
       } else b.yaw += Math.PI;

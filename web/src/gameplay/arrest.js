@@ -10,7 +10,9 @@
 //   shouldDeploy({ distance, copSpeed, onFoot, targetSpeed })
 //   shouldRecall({ inCar, targetSpeed, fromSuv })
 //   createOfficer(x, z, yaw)
-//   stepOfficer(o, dt, { goal, door, recall, clear })
+//   surround(officers, centre, { radius, taken, clear })   a place for each
+//   stepOfficer(o, dt, { goal, stop, look, door, recall, clear })
+//   separate(officers, dt, clear)                   no two in one spot
 //   grabbed(o, dt, { distance, onFoot, speed })     true when the cuffs go on
 
 export const DEPLOY_RANGE = 18; // m from the SUV to the player
@@ -29,6 +31,9 @@ export const GIVE_UP = 70; // m from the SUV to a player on foot
 export const EXIT = 0.75; // s climbing out before the run starts
 export const ARREST = 3.6; // s from the grab to "Busted"
 export const COOLDOWN = 3; // s after boarding before the crew gets out again
+export const SPACE = 0.75; // m between two officers, centre to centre
+export const RING = 0.9; // m: officers round the player, all in reach
+export const CORDON = 1.6; // m: standing back while a colleague has hold
 export const STUCK = 1.5; // s blocked on the way back before boarding anyway
 
 /** Should a pursuit SUV stop and let its crew out? */
@@ -69,13 +74,126 @@ const LEFT = [0, 0.45, 0.9, 1.4, 2.1, -0.45, -0.9, -1.4, -2.1],
   RIGHT = LEFT.map((t) => -t);
 
 /**
+ * Gives every officer a place on a ring round centre, as close as possible to
+ * the side they are already on. Places are SPACE apart (or evenly spread, if
+ * the ring is too small for that) and clear of the bearings in taken.
+ * Returns a { x, z } per officer, null where there is no walkable room left.
+ */
+export function surround(
+  officers,
+  centre,
+  { radius = RING, taken = [], clear = () => true } = {},
+) {
+  const all = [
+    ...taken.map((at) => ({ at: wrap(at), fixed: true })),
+    ...officers.map((o) => ({
+      at: Math.atan2(o.x - centre.x, o.z - centre.z),
+      fixed: false,
+    })),
+  ];
+  const n = all.length,
+    gap = Math.min(
+      2 * Math.asin(Math.min(1, SPACE / (2 * radius))),
+      (2 * Math.PI) / n,
+    );
+  // Ease neighbours apart round the circle.
+  const order = all.slice().sort((a, b) => a.at - b.at);
+  for (let pass = n > 1 ? 0 : 60; pass < 60; pass++)
+    for (let i = 0; i < n; i++) {
+      const a = order[i],
+        b = order[(i + 1) % n],
+        turn = 2 * Math.PI;
+      const between = i + 1 < n ? b.at - a.at : b.at + turn - a.at;
+      const short = gap - between;
+      if (short <= 1e-4 || (a.fixed && b.fixed)) continue;
+      a.at -= a.fixed ? 0 : b.fixed ? short : short / 2;
+      b.at += b.fixed ? 0 : a.fixed ? short : short / 2;
+    }
+  // A place inside a wall or a car moves round to the nearest free one.
+  const point = (at) => ({
+    x: centre.x + Math.sin(at) * radius,
+    z: centre.z + Math.cos(at) * radius,
+  });
+  const free = (at) => {
+    const q = point(at);
+    return clear(q.x, q.z);
+  };
+  const mine = all.slice(taken.length);
+  for (const s of mine) s.ok = free(s.at);
+  for (const s of mine) {
+    if (s.ok) continue;
+    for (let turn = 0.25; turn <= Math.PI && !s.ok; turn += 0.25)
+      for (const at of [s.at + turn, s.at - turn]) {
+        const room = all.every(
+          (q) =>
+            q === s ||
+            !(q.fixed || q.ok) ||
+            Math.abs(wrap(q.at - at)) > gap - 0.02,
+        );
+        if (!room || !free(at)) continue;
+        s.at = at;
+        s.ok = true;
+        break;
+      }
+  }
+  return mine.map((s) => (s.ok ? point(s.at) : null));
+}
+
+/**
+ * Eases apart officers closer than SPACE, up to 3 m/s. One with fixed set
+ * (cuffing the player, or on the ground) stays put and the other gives way.
+ */
+export function separate(officers, dt, clear = () => true) {
+  const most = 3 * dt;
+  for (let i = 0; i < officers.length; i++)
+    for (let j = i + 1; j < officers.length; j++) {
+      const a = officers[i],
+        b = officers[j];
+      if (a.fixed && b.fixed) continue;
+      let dx = b.x - a.x,
+        dz = b.z - a.z,
+        d = Math.hypot(dx, dz);
+      if (d >= SPACE) continue;
+      if (d < 1e-3) {
+        // Exactly on top of each other: any direction will do.
+        dx = Math.sin(i + 2 * j);
+        dz = Math.cos(i + 2 * j);
+        d = 1;
+      }
+      const push = Math.min(most, SPACE - Math.hypot(b.x - a.x, b.z - a.z));
+      const share = a.fixed || b.fixed ? push : push / 2;
+      for (const [o, s] of [
+        [a, -share / d],
+        [b, share / d],
+      ]) {
+        if (o.fixed || !clear(o.x + dx * s, o.z + dz * s)) continue;
+        o.x += dx * s;
+        o.z += dz * s;
+      }
+    }
+}
+
+/**
  * Moves one officer for dt seconds.
  *   goal    {x, z} to run at: the player, or the player's door
+ *   stop    how close to the goal is close enough, m
+ *   look    {x, z} to face once there, instead of the way they came
  *   door    {x, z} of the officer's own seat in the SUV
  *   recall  run back to the SUV instead
  *   clear   (x, z) => walkable
  */
-export function stepOfficer(o, dt, { goal, door, recall, clear = () => true }) {
+export function stepOfficer(
+  o,
+  dt,
+  {
+    goal,
+    stop: near = REACH * 0.7,
+    look = null,
+    door,
+    recall,
+    clear = () => true,
+  },
+) {
   o.t += dt;
   if (o.state === "aboard") return o;
   if (o.state === "exit" && o.t >= EXIT) {
@@ -103,7 +221,7 @@ export function stepOfficer(o, dt, { goal, door, recall, clear = () => true }) {
     o.gait = 0;
     return o;
   }
-  const stop = back ? 0.3 : REACH * 0.7;
+  const stop = back ? 0.3 : near;
   const want =
     o.state === "exit" || o.state === "hold" || d <= stop
       ? 0
@@ -133,7 +251,11 @@ export function stepOfficer(o, dt, { goal, door, recall, clear = () => true }) {
   }
   if (!moved) o.speed *= 0.5;
   o.gait = o.speed > 2.6 ? 2 : o.speed > 0.2 ? 1 : 0;
-  o.yaw += wrap(o.heading - o.yaw) * Math.min(1, 12 * dt);
+  const facing =
+    look && !back && d < stop + 0.6
+      ? Math.atan2(look.x - o.x, look.z - o.z)
+      : o.heading;
+  o.yaw += wrap(facing - o.yaw) * Math.min(1, 12 * dt);
   return o;
 }
 

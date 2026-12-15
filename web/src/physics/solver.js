@@ -229,6 +229,8 @@ export function createPhysics({
               b,
               wn[0] * Math.cos(b.yaw) - wn[1] * Math.sin(b.yaw),
               -vn,
+              b.vx,
+              b.vz,
             );
           const e = Math.abs(vn) > 2 ? 0.18 : 0;
           b.vx -= (1 + e) * vn * wn[0];
@@ -284,9 +286,12 @@ export function createPhysics({
     } else b.rest = 0;
   }
 
-  // Two-wheelers (not the one being ridden) go over when shoved.
-  function knockOver(b, side, shove) {
+  // Two-wheelers (not the one being ridden) go over when shoved. (vx, vz) is
+  // the velocity a traffic rider leaves the saddle with (see crowd.js).
+  function knockOver(b, side, shove, vx, vz) {
     if (b.kind === "player" || !topple(b.root, side, shove)) return;
+    b.root.userData.tip.vx = vx;
+    b.root.userData.tip.vz = vz;
     // A bike on its side can't be ridden on along its lane: the solver
     // keeps it until it lies still, then traffic writes it off as a wreck.
     b.free = true;
@@ -513,6 +518,8 @@ export function createPhysics({
       (p) => {
         if (p.y !== undefined && Math.abs(p.y - b.root.position.y) > 2.2)
           return;
+        // A rider coming off starts out inside their own bike.
+        if (p.ref.bike === b.root && p.ref.mode === "fallen") return;
         // First touching sub-pose along the sweep.
         let hit = -1,
           nx = 0,
@@ -842,7 +849,15 @@ export function createPhysics({
           Math.abs(side) > (ridden ? RIDDEN_SIDE : TIP_SIDE) ||
           Math.hypot(dvx, dvz) > (ridden ? RIDDEN_ANY : TIP_ANY)
         )
-          knockOver(b, side, Math.hypot(dvx, dvz));
+          // The rider keeps going as the bike is stopped or shoved from
+          // under them, and takes part of the blow.
+          knockOver(
+            b,
+            side,
+            Math.hypot(dvx, dvz),
+            was.vx + 0.6 * dvx,
+            was.vz + 0.6 * dvz,
+          );
       }
       if (b.free) continue;
       if (Math.abs(dvx) + Math.abs(dvz) + Math.abs(dw) < 1e-4) continue;

@@ -83,6 +83,45 @@ function player(model, dt = 1 / 60) {
 
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
+  test(name + " shifts weight without sliding the staggered boots", () => {
+    const { pos, advance, sole } = player(model);
+    advance(0);
+    const left = pos("LeftFoot"),
+      right = pos("RightFoot");
+    assert.ok(left.z - right.z > 0.07);
+    let min = Infinity,
+      max = -Infinity;
+    for (let i = 0; i < 36; i++) {
+      advance(0, 15);
+      const x = pos("Head").x;
+      min = Math.min(min, x);
+      max = Math.max(max, x);
+      assert.ok(pos("LeftFoot").distanceTo(left) < 0.005);
+      assert.ok(pos("RightFoot").distanceTo(right) < 0.005);
+      assert.ok(Math.abs(sole()) < 0.005);
+    }
+    assert.ok(max - min > 0.04 && max - min < 0.09);
+  });
+
+  test(name + " banks into a running turn and straightens on exit", () => {
+    const left = player(model),
+      right = player(model);
+    const lean = ({ root, pos }) =>
+      pos("Head")
+        .sub(pos("Hips"))
+        .applyQuaternion(root.quaternion.clone().invert()).x;
+    for (let i = 0; i < 30; i++) {
+      left.root.rotation.y += 0.08;
+      right.root.rotation.y -= 0.08;
+      left.advance(5.5);
+      right.advance(5.5);
+    }
+    assert.ok(lean(left) - lean(right) > 0.12);
+    left.advance(5.5, 40);
+    right.advance(5.5, 40);
+    assert.ok(Math.abs(lean(left) - lean(right)) < 0.001);
+  });
+
   test(name + " keeps loose fibres on their own atlas tile", () => {
     const mesh = model.scene.getObjectByName(
       name === "kabir" ? "Kabir_Strands" : "Mira_Strands",
@@ -562,6 +601,36 @@ for (const name of ["kabir", "mira"]) {
     },
   );
 }
+
+test("Kabir's sling moves below the shoulder pad, leaving the boots and watch fixed", async () => {
+  const { root, advance } = player(await read("kabir"));
+  const bag = root.getObjectByName("Kabir_Leather");
+  const { sway, bounce } = bag.morphTargetDictionary;
+  const p = bag.geometry.attributes.position;
+  for (const index of [sway, bounce]) {
+    const delta = bag.geometry.morphAttributes.position[index];
+    let travel = 0;
+    for (let i = 0; i < p.count; i++) {
+      const offset = new T.Vector3().fromBufferAttribute(delta, i).length();
+      if (p.getY(i) > 1.34 || p.getY(i) < 1 || p.getZ(i) >= 0)
+        assert.equal(offset, 0);
+      travel = Math.max(travel, offset);
+    }
+    assert.ok(travel > 0.012 && travel < 0.024);
+  }
+  const w = bag.morphTargetInfluences;
+  const samples = [];
+  for (let i = 0; i < 60; i++) {
+    advance(5.5);
+    samples.push(w[sway]);
+    assert.ok(w[bounce] >= 0 && w[bounce] <= 1);
+  }
+  assert.ok(Math.min(...samples) < -0.7 && Math.max(...samples) > 0.7);
+  advance(0);
+  assert.ok(w[bounce] > 0.1);
+  advance(0, 60);
+  assert.ok(Math.abs(w[sway]) < 0.001 && w[bounce] < 0.001);
+});
 
 test("Mira's plait swings with her gait while the roots stay planted, then settles at rest", async () => {
   const { root, advance } = player(await read("mira"));

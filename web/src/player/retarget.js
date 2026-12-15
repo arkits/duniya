@@ -1,6 +1,6 @@
 import * as T from "three";
 /**
- * World-space retarget with a narrower idle stance. Both rigs must be in their bind/rest
+ * World-space retarget with a staggered idle stance. Both rigs must be in their bind/rest
  * pose when this runs. Source track names may carry a prefix (Xbot: "mixamorigHips"); target bones
  * use plain Mixamo names. For every quaternion track:
  *   out = inv(Wt(targetParent)) * Ws(sourceParent) * q * inv(Ws(source)) * Wt(target)
@@ -30,25 +30,28 @@ export function retargetClip(
     if (prop === "quaternion") {
       const left = wq(b.parent).invert().multiply(wq(a.parent));
       const right = wq(a).invert().multiply(wq(b));
+      if (clip.name === "idle" && /(UpLeg|Foot)$/.test(b.name)) {
+        // Set the left boot a little ahead and turn the trailing toe out.
+        // Undo the stride pitch at the ankle to keep both soles planted.
+        const side = b.name.startsWith("Left") ? 1 : -1;
+        const angle = b.name.endsWith("UpLeg")
+          ? new T.Euler(-side * 0.058, 0, -side * 0.071)
+          : new T.Euler(side * 0.058, side < 0 ? -0.17 : -0.06, 0);
+        const parent = wq(b.parent);
+        const adjustment = new T.Quaternion().setFromEuler(angle);
+        left.premultiply(
+          parent.clone().invert().multiply(adjustment).multiply(parent),
+        );
+      }
       const t = track.clone();
       t.name = b.name + ".quaternion";
       const q = new T.Quaternion();
       for (let i = 0; i < t.values.length; i += 4) {
         q.fromArray(t.values, i).premultiply(left).multiply(right);
-        if (clip.name === "idle" && /UpLeg$/.test(b.name)) {
-          const parent = wq(b.parent);
-          const adjustment = new T.Quaternion().setFromAxisAngle(
-            new T.Vector3(0, 0, 1),
-            b.name.startsWith("Left") ? -0.071 : 0.071,
-          );
-          q.premultiply(
-            parent.clone().invert().multiply(adjustment).multiply(parent),
-          );
-        }
         q.normalize().toArray(t.values, i);
       }
       tracks.push(t);
-    } else if (prop === "position" && /Hips$/.test(srcName)) {
+    } else if (prop === "position" && srcName.endsWith("Hips")) {
       const ratio = wp(b).y / wp(a).y;
       const sp = new T.Matrix3().setFromMatrix4(a.parent.matrixWorld);
       const tp = new T.Matrix3().setFromMatrix4(b.parent.matrixWorld).invert();

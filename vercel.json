@@ -15,7 +15,7 @@
       ]
     },
     {
-      "source": "/(.*)\\.(glb|png|jpg|jpeg|webp|ktx2|hdr|bin)",
+      "source": "/(.*)\\.(glb|png|jpg|jpeg|webp|ktx2|hdr|bin|mp3)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -138,10 +138,111 @@ function fitCamera(poses, gear, attr, zone, female) {
       v.x +=
         side *
         (0.015 * smooth(t, -0.115, 0.045) - 0.014 * smooth(t, 0.1, 0.17));
-      v.add(wrist).toArray(p, 3 * i);
+      // Curl the fingertips over the top instead of splaying them
+      // straight up past the case. Keep the heel of each palm planted.
+      v.add(wrist);
+      const tip = Math.max(0, v.y - y - 0.024);
+      const angle = Math.min(1.7, tip / 0.033);
+      v.y += 0.033 * Math.sin(angle) - tip;
+      v.x -= side * 0.033 * (1 - Math.cos(angle));
+      v.toArray(p, 3 * i);
     }
   }
   placePhone(gear[POSE.photo], attr, V(0, y, 0.387), V(-1, 0, 0), V(0, 1, 0));
+}
+
+// Keep hand props in the garment draw call for the pose that uses
+// them, without carrying them in every walking morph target.
+function handProp(geometry, piece, y, build) {
+  const { position, gAttr, capRest } = geometry.attributes;
+  const points = [...position.array],
+    attrs = [...gAttr.array],
+    rest = [...capRest.array];
+  const indices = [...geometry.index.array];
+  const part = (g, x, h, z, dye) => {
+    const offset = points.length / 3;
+    for (const i of g.index.array) indices.push(i + offset);
+    g.translate(x, y + h, z);
+    points.push(...g.attributes.position.array);
+    for (let i = 0; i < g.attributes.position.count; i++) {
+      attrs.push(piece, 0, dye, 0);
+      rest.push(-0.234, 0.9, 0.16);
+    }
+  };
+  build(part);
+  geometry.setIndex(indices);
+  geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  geometry.setAttribute("gAttr", new T.Float32BufferAttribute(attrs, 4));
+  geometry.setAttribute("capRest", new T.Float32BufferAttribute(rest, 3));
+  geometry.deleteAttribute("normal");
+  geometry.computeVertexNormals();
+}
+
+export function addChai(geometry, female) {
+  handProp(geometry, 9, female ? 1.2 : 1.291, (part) => {
+    // A thrown clay cup with a foot, wheel marks, rolled lip and tea.
+    const profile = [
+      [0, -45],
+      [30, -45],
+      [31, -39],
+      [29, -36],
+      [34, -11],
+      [36, -9],
+      [35, -6],
+      [38, 16],
+      [40, 18],
+      [39, 21],
+      [43, 54],
+      [46, 57],
+      [46, 62],
+      [43, 65],
+      [40, 63],
+      [38, 52],
+      [37, 41],
+    ];
+    const shell = new T.LatheGeometry(
+      profile.map(([r, h]) => new T.Vector2(r * 0.001, h * 0.001)),
+      16,
+    );
+    part(shell, 0, 0, 0.297, 0);
+    part(
+      new T.TorusGeometry(0.043, 0.003, 5, 16).rotateX(Math.PI / 2),
+      0,
+      0.062,
+      0.297,
+      1,
+    );
+    part(
+      new T.CircleGeometry(0.038, 16).rotateX(-Math.PI / 2),
+      0,
+      0.044,
+      0.297,
+      2,
+    );
+  });
+}
+
+export function addCamera(geometry, female) {
+  handProp(geometry, 8, female ? 1.561 : 1.696, (part) => {
+    const box = (w, h, d) => new T.BoxGeometry(w, h, d);
+    const barrel = (r, d) =>
+      new T.CylinderGeometry(r, r, d, 16).rotateX(Math.PI / 2);
+    // Rubber grip, silver top plate, viewfinder, shutter and rear display.
+    part(box(0.147, 0.086, 0.05), 0, 0, 0.391, 0);
+    part(box(0.035, 0.088, 0.062), -0.054, -0.003, 0.402, 1);
+    part(box(0.144, 0.009, 0.048), 0, 0.045, 0.391, 2);
+    part(box(0.052, 0.021, 0.041), 0.006, 0.058, 0.389, 0);
+    part(new T.CylinderGeometry(0.011, 0.011, 0.007, 10), -0.05, 0.053, 0.4, 1);
+    part(box(0.087, 0.058, 0.003), 0.006, 0, 0.365, 3);
+    // Alternating knurled rings, coloured coating and recessed front glass.
+    part(barrel(0.042, 0.032), 0.006, 0, 0.43, 1);
+    part(barrel(0.041, 0.006), 0.006, 0, 0.447, 2);
+    part(barrel(0.039, 0.053), 0.006, 0, 0.475, 0);
+    part(barrel(0.041, 0.017), 0.006, 0, 0.483, 1);
+    part(barrel(0.033, 0.003), 0.006, 0, 0.502, 3);
+    part(barrel(0.025, 0.003), 0.006, 0, 0.504, 4);
+    part(barrel(0.006, 0.002), 0.015, 0.012, 0.506, 2);
+  });
 }
 
 // The baked leg-to-leg axis flips rapidly as the ankles pass. Re-slice
@@ -333,6 +434,15 @@ export function tailorGarments(bodies, gear, attr, index, female, zone) {
         }
     }
   }
+  // The oval on the tray shares its local coordinates across all serving
+  // keys. At a fruit stall it sits directly in the palm as a single mango.
+  let bottom = Infinity;
+  for (let i = 0; i < attr.count; i++)
+    if (attr.getX(i) === 5 && attr.getY(i) === 1)
+      bottom = Math.min(bottom, gear[POSE.vend][3 * i + 1]);
+  for (let i = 0; i < attr.count; i++)
+    if (attr.getX(i) === 5 && attr.getY(i) === 1)
+      attr.setZ(i, (gear[POSE.vend][3 * i + 1] - bottom) / 0.046);
   const pieces = [],
     indices = [],
     extra = gear.map(() => []);

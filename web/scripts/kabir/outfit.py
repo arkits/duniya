@@ -18,6 +18,7 @@ from model import (
     smooth,
     torso,
     weights,
+    xyz,
 )
 from textiles import uv as pattern
 
@@ -72,7 +73,9 @@ def surface(x, y, back=False):
     return (b if back else f) * max(0.002, 1 - (abs(x) / width) ** 2.45) ** 0.41
 
 
-def jacket():
+def jacket(trucker=False):
+    first_button = len(gear.verts)
+
     def tee(u, t):
         a = (u - 0.5) * TAU
         y = 873 + 628 * t - 38 * max(0, cos(a)) ** 2 * t**9
@@ -82,6 +85,10 @@ def jacket():
             35 * t + 2 * a
         )
         z += (14 * t**4 + 7 * exp(-(((y - 1390) / 42) ** 2))) * max(0, cos(a))
+        if trucker:
+            # Tuck the jersey clear of the deepest compression folds.
+            z += 15 * max(0, -cos(a)) * smooth(y, 928, 1000) * smooth(y, 1470, 1350)
+            z += 8 * max(0, cos(a)) * smooth(y, 982, 918)
         fit = smooth(t, 0.858, 1)
         x = mix(x, 60 * sin(a), fit)
         z = mix(z, -7 + 63 * cos(a), fit)
@@ -100,6 +107,7 @@ def jacket():
         )
 
     cloth.grid(36, 4, crew)
+    first_panel = len(cloth.verts)
     for back in (False, True):
 
         def panel(u, t, back=back):
@@ -131,6 +139,10 @@ def jacket():
                 25 * a + 2 * sin(t * 8)
             )
             folds += 5 * sin(52 * t + 4 * a) * exp(-(((t - 0.21) / 0.14) ** 2))
+            if trucker and back:
+                # Diagonal pulls converge under the load of the sling.
+                folds += 6 * sin(43 * t - 7 * a) * exp(-(((t - 0.24) / 0.18) ** 2))
+                folds += 4 * sin(35 * t + 8 * a) * exp(-(((t - 0.67) / 0.17) ** 2))
             taper = smooth(y, 930, 960) * (1 - smooth(y, 1360, 1420))
             z += folds * cos(a) * taper
             x += folds * sin(a) * 0.45 * taper
@@ -220,6 +232,9 @@ def jacket():
             if s > 0:
                 p.z -= 14 * smooth(u, 0.16, 0.76) * smooth(t, 0.68, 0.98)
             p.y += 8 * u * sin(pi * t)
+            if trucker:
+                p.y -= 17 * u * smooth(t, 0.54, 0)
+                p.z += 5 * u * smooth(t, 0.44, 0)
             p.x *= s
             uv = pattern("collar", u, t)
             return p, uv, torso(p.y)
@@ -254,8 +269,25 @@ def jacket():
 
             cloth.grid(12, 1, seam, s < 0)
 
+    if trucker:
+        # The jacket ends above the jersey. Raise the plackets and snaps
+        # with it, reweighting to the new waistline before posing.
+        for part, start in ((cloth, 0), (gear, first_button)):
+            for i in range(start, len(part.verts)):
+                p = part.verts[i]
+                y = p.z * 1000
+                if y >= 1160:
+                    continue
+                tee_layer = part is cloth and i < first_panel
+                lift = 42 if tee_layer else 59
+                gather = smooth(y, 1160, 890)
+                p.z += gather * (lift + 5 * sin(29 * p.x + 10 * p.y)) * 0.001
+                p.x *= 1 - (0.015 if tee_layer else 0.046) * gather
+                p.y *= 1 - (0.02 if tee_layer else 0.054) * gather
+                part.bones[i] = torso(p.z * 1000)
 
-def arms():
+
+def arms(trucker=False):
     sleeve_shape = [
         (115, 31),
         (142, 44),
@@ -299,6 +331,11 @@ def arms():
                     exp(-((d / 0.052) ** 2)) - 1.34 * exp(-(((d + 0.043) / 0.031) ** 2))
                 )
             r += fold * smooth(t, 0.12, 0.32)
+            if trucker:
+                # Compression folds where the sleeve is pushed up to the elbow.
+                crease = 53 * t + 3.7 * cos(a + 4 * t) + sin(3 * a)
+                r += (4.6 * sin(crease) - 1.8 * cos(2 * crease)) * smooth(t, 0.36, 0.72)
+                r -= 9 * smooth(t, 0.87, 0.94)
             return (
                 (s * x, 1428 + r * sin(a), -30 + r * 1.13 * cos(a)),
                 pattern("sleeve", u, t),
@@ -393,7 +430,7 @@ def arms():
     gear.grid(28, 5, dial)
 
 
-def sling():
+def sling(hardware=False):
     # Front belt, shoulder pad, side return and short back strap follow
     # identical weights to the corresponding horizontal coat sections.
     path = [
@@ -422,6 +459,13 @@ def sling():
         (55, 1225, -160),
     ]
 
+    if hardware:
+        path[0] = (-144, 1089, -123)
+        path[1] = (-158, 1044, -83)
+        path[2] = (-184, 1037, -43)
+        path[3] = (-195, 1040, 0)
+        path[21] = (61, 1251, -136)
+
     def guide(u, i):
         p = Vector(path[i])
         tangent = (
@@ -441,7 +485,10 @@ def sling():
         if i in (10, 11, 12):
             p.z = max(p.z, 127 - 0.58 * max(0, p.y - 1405) - 0.1 * (p.x - 85))
         if 16 <= i < 21:
-            p.z = -surface(p.x, p.y, True) - (18 if i == 16 else 12)
+            clearance = 18 if i == 16 else 12
+            if hardware and i >= 17:
+                clearance = 5 if i < 20 else 9
+            p.z = -surface(p.x, p.y, True) - clearance
         if 12 <= i <= 16:
             # Match the slope of the yoke across the entire pad.
             crest = (1457, 1468, 1472, 1466, 1452)[i - 12]
@@ -461,7 +508,7 @@ def sling():
             )
         return p, pattern("belt", u, t), torso(p.y)
 
-    gear.grid(8, 2 * (len(path) - 1), belt)
+    first_strap = gear.grid(8, 2 * (len(path) - 1), belt)
     for edge in [0.07, 0.93]:
 
         def piping(u, t, edge=edge):
@@ -471,6 +518,25 @@ def sling():
 
         gear.grid(1, 2 * (len(path) - 1), piping)
 
+    if hardware:
+        # Raised brass slider around the back strap, with a leather keeper.
+        def slider(u, t):
+            a = TAU * u
+            dx = (25 - 4 * t) * signed(cos(a), 0.34)
+            dy = (13 - 4 * t) * signed(sin(a), 0.34)
+            p, _, group = belt(0.5 + dx / 39, (19.5 + dy / 54) / 22)
+            p.z -= 3 + 2.6 * sin(pi * t)
+            return p, pattern("snap", 0.5 + 0.35 * cos(a), 0.5 + 0.35 * sin(a)), group
+
+        gear.grid(20, 3, slider)
+
+        def keeper(u, t):
+            p, _, group = belt(1.12 * u - 0.06, (18.3 + 0.36 * t) / 22)
+            p.z -= 3.5 * sin(pi * u) + 1.5 * sin(pi * t)
+            return p, pattern("belt", u, 0.76 + 0.09 * t), group
+
+        gear.grid(8, 3, keeper)
+
     # Leather pouch, inset panel and zipper on the biased lower seam.
     def pouch(u, t):
         a = (u - 0.5) * TAU
@@ -479,10 +545,36 @@ def sling():
         x = 41 + 0.842 * l - 0.54 * h
         y = 1161 - 0.54 * l - 0.842 * h
         z = -139 - 51 * signed(cos(a), 0.61) * sin(pi * t) ** 0.3 + 46 * (x / 180) ** 2
+        if hardware:
+            z -= 7 * cos(a) * sin(pi * t) + 3 * sin(5 * a + 4 * t) * sin(pi * t)
         uv = pattern("pouch", 0.5 + l / 300, 0.5 + h / 175)
         return (-x, y, z), uv, torso(y)
 
-    gear.grid(32, 16, pouch)
+    first_bag = gear.grid(32, 16, pouch)
+    if not hardware:
+        return
+
+    def pull(u, t):
+        # A flattened loop hangs from the high end of the zip.
+        a = TAU * u
+        x = 17 + (7 - 3.5 * t) * signed(cos(a), 0.58)
+        y = 1208 + (20 - 5 * t) * signed(sin(a), 0.51)
+        z = -199 - 2 * sin(pi * t) + 0.37 * (y - 1208)
+        return (x, y, z), pattern("snap", 0.5 + 0.34 * cos(a), 0.5 + 0.34 * sin(a)), torso(y)
+
+    gear.grid(16, 3, pull, True)
+    # The shoulder pad stays fixed. Ease the last strap sections into
+    # the same motion as the pouch, including the zipper hardware.
+    sway, bounce = {}, {}
+    for i in range(first_strap, len(gear.verts)):
+        p = gear.verts[i]
+        weight = 1
+        if i < first_bag:
+            weight = smooth(p.y, 0.06, 0.125) * smooth(p.z, 1.335, 1.245)
+        if weight:
+            sway[i] = xyz((13, 6 + 42 * p.x, -3)) * weight
+            bounce[i] = xyz((2, 17, -10)) * weight
+    gear.shapes.update(sway=sway, bounce=bounce)
 
 
 def legs():

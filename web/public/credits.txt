@@ -4,6 +4,18 @@ Bark Brown 01 by Rob Tuytel, Poly Haven (CC0)
 https://polyhaven.com/a/bark_brown_01
 bark.jpg uses the 1K diffuse scan.
 
+The Free Firearm Sound Library by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (CC0)
+https://opengameart.org/content/the-free-firearm-sound-library
+audio/pistol-*.mp3 and audio/smg-*.mp3 layer its 1911 and Carl Gustav M45 recordings.
+
+Handgun Reload Sound Effect by zer0_sol (CC0)
+https://opengameart.org/content/handgun-reload-sound-effect
+audio/pistol-reload.mp3 is retimed.
+
+Gun Reload Sounds by SpringySpringo (CC0)
+https://opengameart.org/content/gun-reload-sounds
+audio/smg-reload.mp3 is retimed.
+
 The Omni taxi body, cabin, trim and livery were built for Duniya with scripts/omni.mjs.
 
 The following models were downloaded from Sketchfab under Creative Commons Attribution 4.0.

@@ -1,7 +1,33 @@
-import { MathUtils, Quaternion, Vector3 } from "three";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import { ragdoll, standingJoints, segment } from "../physics/ragdoll.js";
 
 const ramp = MathUtils.smoothstep;
+
+// Joints of another baked pose: carry each rest joint along with the skin
+// around it. The frames share their vertices.
+export function bakedJoints({ frames, height }, pose) {
+  const from = frames[0].attributes.position,
+    to = frames[pose].attributes.position;
+  const joints = standingJoints(height),
+    reach = 2 * (0.03 * height) ** 2;
+  const p = new Vector3(),
+    q = new Vector3(),
+    moved = new Vector3();
+  for (const joint of Object.values(joints)) {
+    let total = 0;
+    moved.set(0, 0, 0);
+    for (let i = 0; i < from.count; i++) {
+      const d = p.fromBufferAttribute(from, i).distanceToSquared(joint);
+      if (d > 5 * reach) continue;
+      const w = Math.exp(-d / reach);
+      total += w;
+      moved.addScaledVector(q.fromBufferAttribute(to, i).sub(p), w);
+    }
+    joint.addScaledVector(moved, 1 / total);
+  }
+  return joints;
+}
+
 // Rotate a rigid hand prop about the palm when its end meets the floor.
 // The height-based limb weights below would bend it around the knee.
 function handTransform(prop, forearm) {
@@ -27,12 +53,13 @@ function handTransform(prop, forearm) {
 // leaves the shared batch. Bind its scan and clothing to the same links.
 // shot (optional): { point, dx, dz, power } in the resident's own frame
 // (scan units, +z the way they face): see physics/ragdoll.js.
-export function createFall(model, speed, makeBatch, shot = null) {
+// pose (optional): { start, lift, dx, dz } when they were not standing.
+export function createFall(model, speed, makeBatch, shot = null, pose = {}) {
   const { height } = model,
     rest = standingJoints(height);
   const doll = shot
-    ? ragdoll(rest, shot.dx, shot.dz, speed, shot)
-    : ragdoll(rest, 0, -1, speed);
+    ? ragdoll(rest, shot.dx, shot.dz, speed, shot, pose)
+    : ragdoll(rest, pose.dx ?? 0, pose.dz ?? -1, speed, null, pose);
   const body = model.frames[0],
     garment = model.garments[0];
   const batch = makeBatch(body.clone(), garment.clone());
@@ -80,8 +107,11 @@ export function createFall(model, speed, makeBatch, shot = null) {
     dst.computeVertexNormals();
   }
   let time = 0;
+  const skull = new Matrix4();
   return {
     batch,
+    /** Moves anything worn on the standing head along with the drawn one. */
+    skull,
     /** Simulated joint positions in the resident's frame (scan units). */
     points: doll.points,
     /** Jump to where the fall ends (a body found already lying there). */
@@ -96,6 +126,7 @@ export function createFall(model, speed, makeBatch, shot = null) {
       const matrix = (a, b) => segment(doll, a, b, weight);
       const torso = matrix("hips", "neck"),
         head = matrix("neck", "head");
+      skull.copy(head);
       const limbs = ["R", "L"].map((s) => [
         matrix(s + "Shoulder", s + "Elbow"),
         matrix(s + "Elbow", s + "Wrist"),

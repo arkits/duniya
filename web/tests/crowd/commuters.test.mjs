@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
+import * as T from "three";
+import { shoppingBag } from "../../src/crowd/shopping.js";
 import { dressCommuter } from "../../src/crowd/commuter-wardrobe.js";
 import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.js";
 import {
@@ -143,4 +145,40 @@ test("a shop visitor starts clear of the counter and existing residents", () => 
     assert.ok(Math.hypot(p.x - guest.x, p.z - guest.z) >= 0.65);
   }
   assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.65);
+});
+
+test("shopping handles stay in either hand through a stride and settle at rest", () => {
+  for (const id of [17, 26]) {
+    const side = id % 2 ? -1 : 1,
+      name = side < 0 ? "Right" : "Left";
+    const root = new T.Group(),
+      arm = new T.Bone(),
+      hand = new T.Bone();
+    root.rotation.y = 0.73;
+    root.position.set(82, 0.11, 21);
+    root.scale.set(0.87, 0.92, 0.92);
+    root.userData.build = [0, 0, 0, 0];
+    arm.name = name + "Arm";
+    arm.position.set(side * 0.17, 1.47, 0);
+    hand.name = name + "HandMiddle1";
+    hand.position.set(side * 0.064, -0.61, 0.11);
+    root.add(arm);
+    arm.add(hand);
+    const carry = shoppingBag(root, id);
+    let peak = 0;
+    for (let i = 0; i < 180; i++) {
+      carry.restore();
+      arm.rotation.x = i < 60 ? 0.45 * Math.sin((i * Math.PI) / 15) : 0;
+      const before = arm.quaternion.clone();
+      carry.update(1 / 30);
+      const handle = carry.bag.getWorldPosition(new T.Vector3());
+      const palm = hand.localToWorld(new T.Vector3(0, 0.028, 0.022));
+      assert.ok(handle.distanceTo(palm) < 0.001);
+      peak = Math.max(peak, Math.abs(carry.bag.rotation.x));
+      carry.restore();
+      assert.ok(arm.quaternion.equals(before));
+    }
+    assert.ok(peak > 0.1 && peak < 0.43);
+    assert.ok(Math.abs(carry.bag.rotation.x) < 0.001);
+  }
 });

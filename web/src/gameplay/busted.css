@@ -1,0 +1,63 @@
+/* The black layer stays over the cut back to Fort, then dissolves. */
+#busted {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: #000;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.45s ease-out,
+    visibility 0s 0.45s;
+}
+body.busted #hud,
+body.busted #credits {
+  display: none;
+}
+body.busted #busted {
+  background: transparent;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  cursor: none;
+  transition: none;
+}
+#busted svg {
+  display: none;
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(31.25vw, 65vh);
+  color: #ddd9d8;
+  filter: drop-shadow(0 2px 4px #08122155);
+}
+body.busted #busted svg {
+  display: block;
+  animation: busted-title 0.24s 0.1s cubic-bezier(0.15, 0.75, 0.25, 1) both;
+}
+body.busted #busted::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: black;
+  opacity: var(--blackout, 0);
+}
+@keyframes busted-title {
+  from {
+    opacity: 0;
+    scale: 1.13;
+    filter: blur(4px);
+  }
+}
+@media (orientation: portrait) {
+  #busted svg {
+    width: 64vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.busted #busted svg {
+    animation: none;
+  }
+}

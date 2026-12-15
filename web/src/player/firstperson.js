@@ -8,6 +8,7 @@
 // collapsed so its back faces never fill the screen.
 
 import * as T from "three";
+import { cabinFor } from "../vehicles/cabin-layout.js";
 
 const DURATION = 0.5; // seconds for a full move in or out
 const SIGHT_DURATION = 0.16; // snapping up to the iron sights from third person
@@ -17,9 +18,8 @@ const ray = new T.Raycaster(),
   down = new T.Vector3();
 
 /**
- * Hood camera for a car without a rider rig (the car bodies are shells with
- * no cabin): probe the roofline down the centre from the nose, find where
- * the bonnet meets the windscreen and sit just above the bonnet there. A
+ * Hood camera for a car without a rider rig. Probe the centreline from
+ * the nose and sit above the bonnet where it meets the windscreen. A
  * flat-fronted van has no bonnet, so the eye rides above its front roof edge.
  * Vehicles face local -z. Measured once per car, in car space.
  */
@@ -74,9 +74,12 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 export function createFirstPerson(camera) {
   let on = false,
+    hood = false,
     blend = 0,
     zoom = 0, // 0 = FP_FOV, 1 = ZOOM_FOV; eased toward desiredZoom
     desiredZoom = 0;
+  const inCabin = (active) => on && !hood && !!cabinFor(active);
+  const headTurn = new T.Euler(0, 0, 0, "YXZ");
   const fpFov = () => FP_FOV + (ZOOM_FOV - FP_FOV) * zoom;
   const hidden = [],
     chasePos = new T.Vector3(),
@@ -133,6 +136,8 @@ export function createFirstPerson(camera) {
   // moves much faster than the V toggle so aiming feels immediate.
   function update({ dt, yaw, pitch, active, root, enabled = true, sight }) {
     restore();
+    if (!active) hood = false;
+    const cabin = enabled && inCabin(active);
     const target = (on || sight) && enabled ? 1 : 0;
     blend = T.MathUtils.clamp(
       blend +
@@ -140,6 +145,8 @@ export function createFirstPerson(camera) {
       0,
       1,
     );
+    // Cut to the seat. Gliding there would pass through the roof and seat back.
+    if (cabin) blend = 1;
     const t = ease(blend);
     if (!on || !enabled) desiredZoom = 0;
     zoom = T.MathUtils.damp(zoom, desiredZoom, 10, dt);
@@ -152,6 +159,16 @@ export function createFirstPerson(camera) {
         t;
     camera.updateProjectionMatrix();
     if (t === 0) return 0;
+
+    if (cabin) {
+      const body = active.userData.rollBody ?? active;
+      camera.position.fromArray(cabinFor(active).eye);
+      body.localToWorld(camera.position);
+      body.getWorldQuaternion(camera.quaternion);
+      headTurn.set(-pitch, yaw - active.rotation.y, 0);
+      camera.quaternion.multiply(fpQ.setFromEuler(headTurn));
+      return t;
+    }
 
     // Look along the reverse of the chase boom.
     forward.set(
@@ -182,9 +199,16 @@ export function createFirstPerson(camera) {
 
   return {
     update,
-    toggle() {
-      on = !on;
-      if (!on) desiredZoom = 0;
+    inCabin,
+    nextView(active) {
+      if (inCabin(active)) return "Hood view";
+      if (on) return "Third person";
+      return cabinFor(active) ? "Driver’s seat" : "First person";
+    },
+    toggle(active) {
+      hood = inCabin(active);
+      on = !on || hood;
+      if (!on || hood) desiredZoom = 0;
       return on;
     },
     /** Mouse-wheel zoom while in first person; amount > 0 zooms in. */

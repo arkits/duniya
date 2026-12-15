@@ -17,7 +17,8 @@
 //   linger   stands a while somewhere new after a short stroll, then goes back
 //   stagger  stumbles after a bump, stepping with the push, then flinches
 //   fallen   knocked down, then gets up and goes back to what it was doing
-//            (shot: a.dead, and stays down for good)
+//            (shot: a.dead, and stays down for good; a.thrown: came off a
+//            motorcycle, see throwOff)
 //
 // Standing people are never quite still: they shift their weight, glance at
 // passers-by, take turns to speak in a chat, check their phones and stroll a
@@ -771,6 +772,7 @@ export function createSim({ rnd = Math.random } = {}) {
         // Up again: a moment to steady, then carry on.
         a.mode = "stagger";
         a.timer = 0.6;
+        a.thrown = null;
       }
     },
   };
@@ -905,11 +907,13 @@ export function createSim({ rnd = Math.random } = {}) {
         a.x = nx;
         a.z = nz;
       } else a.kx = a.kz = 0;
-      const f = Math.exp(-4.5 * dt);
+      // Nothing to rub against until a thrown rider lands.
+      const f = Math.exp(-(a.aloft > 0 ? 0.2 : 4.5) * dt);
       a.kx *= f;
       a.kz *= f;
       if (a.kx * a.kx + a.kz * a.kz < 0.004) a.kx = a.kz = 0;
     }
+    if (a.aloft > 0) a.aloft -= dt;
     a.moving = moved > 0.1 * dt;
     a.vx = a.moving ? (Math.sin(a.yaw) * moved) / dt : 0;
     a.vz = a.moving ? (Math.cos(a.yaw) * moved) / dt : 0;
@@ -1028,7 +1032,7 @@ export function createSim({ rnd = Math.random } = {}) {
     nx /= l;
     nz /= l;
     const v = Math.min(speed, 9);
-    if (a.dead) {
+    if (a.dead || (a.thrown && a.mode === "fallen")) {
       // A body only slides.
       a.kx += nx * v * 0.4;
       a.kz += nz * v * 0.4;
@@ -1077,6 +1081,27 @@ export function createSim({ rnd = Math.random } = {}) {
       for (const m of a.group.members)
         if (m !== a && !BUSY.has(m.mode))
           m.look = { x: a.x, z: a.z, who: a, t: 2.5 + rnd() };
+  }
+
+  /**
+   * Thrown off a motorcycle at (vx, vz) m/s: flies for `aloft` seconds, then
+   * slides, lies there and gets up like anyone else knocked down. `pose`
+   * ({ start, lift }, see physics/ragdoll.js) is kept on the agent as
+   * a.thrown for the renderer's ragdoll. They end up at a.anchor.
+   */
+  function throwOff(a, vx, vz, { aloft = 0.5, ...pose } = {}) {
+    const v = Math.hypot(vx, vz);
+    a.kx = vx;
+    a.kz = vz;
+    a.aloft = aloft;
+    a.thrown = pose;
+    a.fallSpeed = v;
+    a.light = false;
+    a.mode = "fallen";
+    a.timer = 3.2 + v * 0.2 + rnd();
+    a.pose = POSE.lounge;
+    a.seated = isSeated(a.pose);
+    a.look = a.glanceAt = a.goal = a.target = null;
   }
 
   /**
@@ -1144,5 +1169,6 @@ export function createSim({ rnd = Math.random } = {}) {
     update,
     impact,
     shotDown,
+    throwOff,
   };
 }

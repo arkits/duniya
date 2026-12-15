@@ -239,7 +239,7 @@ def bake_sheet(paint=None):
         paint(sheet)
     else:
         bake_skin(sheet)
-        bake_clothes(sheet, WEB / "public", SKIN)
+        bake_clothes(sheet, WEB / "public", SKIN, trucker=True)
     sheet[1260:1290, 940:970, :3] = [0.06, 0.045, 0.04]
     from groom import bake_hair
 
@@ -263,10 +263,16 @@ def bake_sheet(paint=None):
     pixels = np.ascontiguousarray(sheet[::-1, 352:]).ravel()
     atlas.pixels.foreach_set(pixels)
     with TemporaryDirectory() as tmp:
-        atlas.filepath_raw = str(Path(tmp) / "Fort.png")
-        atlas.file_format = "PNG"
-        atlas.save()
-        packed = bpy.data.images.load(atlas.filepath_raw)
+        # Opaque atlas. Save the painted sRGB values without a view transform
+        # or a fourth channel, and keep the artist's render settings intact.
+        path = str(Path(tmp) / "Fort.png")
+        scene = bpy.data.scenes.new("Atlas")
+        scene.view_settings.view_transform = "Raw"
+        scene.render.image_settings.color_mode = "RGB"
+        scene.render.image_settings.compression = 100
+        atlas.save_render(path, scene=scene)
+        bpy.data.scenes.remove(scene)
+        packed = bpy.data.images.load(path)
         packed.pack()
         packed.filepath = "//Fort.png"
     bpy.data.images.remove(atlas)
