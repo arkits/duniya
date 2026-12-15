@@ -13,6 +13,12 @@ export const wheelSlots = [
     accent: "var(--pistol-accent)",
   },
   {
+    kind: "kukri",
+    name: "Kukri",
+    type: "Melee",
+    accent: "var(--kukri-accent)",
+  },
+  {
     kind: "smg",
     name: loadout.smg.name,
     type: "Machine pistol",
@@ -133,6 +139,7 @@ export function createWeaponWheel({ hud, sidearms }) {
 
   function ammoText(slot) {
     if (!slot.kind) return "Fists";
+    if (slot.kind === "kukri") return "Knife";
     const left = sidearms.ammo(slot.kind),
       max = loadout[slot.kind].capacity;
     return left + " / " + max;
@@ -152,14 +159,15 @@ export function createWeaponWheel({ hud, sidearms }) {
     pointer.style.transform = `rotate(${angle}deg)`;
     coreType.textContent = slot.type;
     coreName.textContent = slot.name;
-    coreAmmo.textContent = slot.kind
+    const gun = loadout[slot.kind];
+    coreAmmo.textContent = gun
       ? ammoText(slot) + " rounds"
-      : "Hands free";
+      : slot.kind
+        ? "3-hit combo"
+        : "Hands free";
     core.style.setProperty(
       "--fill",
-      slot.kind
-        ? (100 * sidearms.ammo(slot.kind)) / loadout[slot.kind].capacity + "%"
-        : "0%",
+      gun ? (100 * sidearms.ammo(slot.kind)) / gun.capacity + "%" : "0%",
     );
     // Restart the swap-in animation for the new name.
     core.classList.remove("swap");

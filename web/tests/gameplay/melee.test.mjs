@@ -7,6 +7,7 @@ import {
   createBrawler,
   PUNCHES,
   KICKS,
+  KUKRI,
   COMBO_WINDOW,
   GUARD_BLOWS,
   GUARD_BROKEN,
@@ -149,4 +150,27 @@ test("a constable swings only while willing, with a gap between blows", () => {
   assert.ok(Math.abs(hits[1] - hits[0] - SWING.time - SWING_GAP) < 0.05);
   b.cancel();
   assert.equal(b.current, null);
+});
+
+test("buffered kukri attacks land once each, then reset after a pause or kick", () => {
+  const combo = createCombo();
+  combo.press("kukri");
+  for (const [i, move] of KUKRI.entries()) {
+    assert.equal(combo.current, move);
+    assert.equal(combo.step(move.strike - dt), null);
+    assert.equal(combo.step(2 * dt), move);
+    assert.equal(combo.step(move.time * 0.25), null);
+    if (i < KUKRI.length - 1) combo.press("kukri");
+    assert.equal(combo.step(move.time * 0.5), null);
+  }
+  assert.equal(combo.busy, false);
+  combo.press("kukri");
+  assert.deepEqual(throwOne(combo), ["sweep"]);
+  combo.step(COMBO_WINDOW + dt);
+  combo.press("kukri");
+  assert.deepEqual(throwOne(combo), ["sweep"]);
+  combo.press("kick");
+  assert.deepEqual(throwOne(combo), ["roundhouse"]);
+  combo.press("kukri");
+  assert.deepEqual(throwOne(combo), ["sweep"]);
 });

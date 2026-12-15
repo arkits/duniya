@@ -45,8 +45,9 @@ const CONTROLS = [
     [
       ["Tab", "Weapon wheel"],
       ["Q", "Swap weapon"],
-      ["LMB", "Fire"],
-      ["RMB", "Iron sights"],
+      ["LMB", "Punch / slash / fire"],
+      ["RMB", "Block / iron sights"],
+      ["F", "Kick"],
       ["R", "Reload"],
       ["H", "Holster"],
     ],

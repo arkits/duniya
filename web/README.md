@@ -21,15 +21,15 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Shift                      | Sprint                                                                                                                                          |
 | Mouse drag                 | Orbit the camera                                                                                                                                |
 | V                          | Toggle first and third person outside arenas                                                                                                    |
-| Q / H                      | Draw or switch weapons on foot in the city / holster                                                                                            |
-| Right mouse drag           | Aim while a weapon is equipped                                                                                                                  |
-| Left click or J            | Fire the Tara pistol once per press, or hold for automatic fire with the Vaayu SMG                                                              |
-| R while armed              | Reload the equipped weapon                                                                                                                      |
+| Tab / Q / H                | Hold Tab to select a weapon, press Q to cycle, or press H to holster                                                                            |
+| Right mouse                | Block with fists or the kukri, or aim with a firearm                                                                                            |
+| Left click or J            | Punch, swing the kukri, fire the Tara pistol once, or hold for automatic fire with the Vaayu SMG                                                |
+| R with a firearm           | Reload the equipped firearm                                                                                                                     |
 | Left / right arrows        | Orbit horizontally on foot                                                                                                                      |
 | Mouse wheel                | Zoom between a full-body view and a close-up on foot                                                                                            |
 | G                          | Wave while standing still and unarmed outside an arena                                                                                          |
 | E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic, or get out |
-| F                          | Request or cancel a fare in a taxi or auto-rickshaw                                                                                             |
+| F                          | Kick while unarmed or holding the kukri, or request or cancel a fare in a taxi or auto-rickshaw                                                 |
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving                                                 |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |
 | R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                 |
@@ -42,7 +42,9 @@ iOS closes a page that uses too much memory, so phones and tablets default to `?
 
 The counter beside your earnings displays rendered frames per second. It samples half a second of real time and starts over when you return to the tab.
 
-Each weapon keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. Both models share a [generated texture atlas](docs/arcade-finishes.md).
+Select the kukri at the bottom of the weapon wheel. Chain three presses for a sweep, return swing and overhead finish. A pause resets the combo.
+
+Each firearm keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. All three models share a [generated texture atlas](docs/arcade-finishes.md).
 
 ## Riding and collisions
 

@@ -27,6 +27,7 @@ const situations = {
   walking: {},
   beside: { near: true },
   armed: { armed: true },
+  knife: { armed: true, knife: true },
   driving: { driving: true },
   taxi: { driving: true, fare: true },
   arena: { arena: true },
@@ -47,6 +48,10 @@ test("buttons follow the situation", () => {
   assert.ok(!buttonsFor(situations.walking).includes("enter"));
   assert.ok(buttonsFor(situations.beside).includes("enter"));
   assert.ok(buttonsFor(situations.armed).includes("fire"));
+  const knife = buttonsFor(situations.knife);
+  for (const id of ["slash", "block", "kick"]) assert.ok(knife.includes(id));
+  for (const id of ["fire", "punch", "reload", "aim"])
+    assert.ok(!knife.includes(id));
   assert.ok(!buttonsFor(situations.driving).includes("fare"));
   assert.ok(buttonsFor(situations.taxi).includes("fare"));
   assert.ok(buttonsFor(situations.arena).includes("leave"));

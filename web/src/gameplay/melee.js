@@ -1,14 +1,13 @@
-// Unarmed combat on foot. LMB throws a jab, a cross and a hook in turn; F
-// throws a front kick, or a roundhouse straight after another blow. Presses
-// during a blow queue the next one; a pause longer than the combo window
-// starts again with the jab. The hook and the roundhouse floor people.
+// Melee combat on foot. LMB cycles through punches or kukri swings. F
+// throws a front kick, or a roundhouse straight after another blow. Late
+// presses queue the next move. A pause resets the chain.
 // Holding RMB raises a guard that soaks up blows from the front until it
 // breaks, and constables hit back with a brawler each.
 //
 // No three.js import. People are { x, z } on the ground; yaw 0 faces +z.
 //
 //   const combo = createCombo()
-//   combo.press("punch" | "kick")
+//   combo.press("punch" | "kick" | "kukri")
 //   combo.step(dt) -> blow spec at the moment of contact, else null
 //   combo.current, combo.progress (0..1), combo.busy
 //   pickTarget({ x, z, yaw }, people, reach, cone) -> nearest in front or null
@@ -45,6 +44,11 @@ export const PUNCHES = [
     reach: 1.2,
   },
 ];
+export const KUKRI = [
+  { name: "sweep", time: 0.46, strike: 0.19, force: 3.6, reach: 1.38 },
+  { name: "return", time: 0.5, strike: 0.21, force: 4, reach: 1.4 },
+  { name: "overhead", time: 0.72, strike: 0.34, force: 6.1, reach: 1.46 },
+];
 export const KICKS = [
   {
     name: "front",
@@ -63,8 +67,8 @@ export const KICKS = [
     reach: 1.5,
   },
 ];
-export const COMBO_WINDOW = 0.5; // s after a punch to carry on the combo
-export const BUFFER = 0.45; // fraction of a punch after which a press queues
+export const COMBO_WINDOW = 0.5; // s after a move to carry on the combo
+export const BUFFER = 0.45; // fraction of a move after which a press queues
 export const LOCK = 2.6; // m: turn to face the nearest person this close
 export const CONE = 1.0; // rad either side of facing a punch can land
 
@@ -73,14 +77,17 @@ export function createCombo() {
     last = null, // the one before
     t = 0,
     since = Infinity, // s since the last blow ended
-    queued = null, // "punch" or "kick"
+    queued = null,
     struck = false;
   function start(kind) {
     const chain = since < COMBO_WINDOW ? last : null;
     if (kind === "kick")
       blow = KICKS[chain && chain.name !== "roundhouse" ? 1 : 0];
-    // After a kick indexOf gives -1, so the punches start from the jab.
-    else blow = PUNCHES[(PUNCHES.indexOf(chain) + 1) % PUNCHES.length];
+    else {
+      const moves = kind === "kukri" ? KUKRI : PUNCHES;
+      // A kick or a pause puts the next attack back at the start.
+      blow = moves[(moves.indexOf(chain) + 1) % moves.length];
+    }
     last = blow;
     t = 0;
     struck = false;

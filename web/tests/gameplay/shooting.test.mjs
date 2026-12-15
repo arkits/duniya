@@ -25,7 +25,7 @@ test("short clicks survive a frame, holding the pistol fires once, and reloads b
   kit.switch();
   assert.equal(kit.rounds, 30);
   assert.equal(kit.reloadLeft, 0);
-  kit.switch();
+  kit.equip("pistol");
   assert.equal(kit.rounds, 10);
   kit.reload();
   kit.step(1.1);

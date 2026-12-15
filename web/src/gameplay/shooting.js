@@ -24,7 +24,9 @@ export const loadout = {
   },
 };
 
-export function createLoadout() {
+const cycle = ["pistol", "smg", "kukri"];
+
+export function createLoadout(onChange = () => {}) {
   const ammo = {};
   let slot = null,
     cooldown = 0,
@@ -37,7 +39,10 @@ export function createLoadout() {
   function select(next) {
     cancel();
     remaining = 0;
-    slot = next;
+    if (slot !== next) {
+      slot = next;
+      onChange(next);
+    }
   }
   function reset() {
     select(null);
@@ -47,7 +52,7 @@ export function createLoadout() {
   }
   reset();
   function reload() {
-    if (slot && !remaining && ammo[slot] < loadout[slot].capacity) {
+    if (loadout[slot] && !remaining && ammo[slot] < loadout[slot].capacity) {
       remaining = loadout[slot].reload;
       pending = false;
     }
@@ -69,7 +74,7 @@ export function createLoadout() {
     cancel,
     reload,
     switch() {
-      select(slot === "pistol" ? "smg" : "pistol");
+      select(cycle[(cycle.indexOf(slot) + 1) % cycle.length]);
     },
     holster() {
       select(null);
@@ -78,6 +83,7 @@ export function createLoadout() {
       if (next !== slot) select(next);
     },
     press() {
+      if (!loadout[slot]) return;
       if (!held && !remaining) pending = true;
       held = true;
     },
@@ -86,7 +92,7 @@ export function createLoadout() {
     },
     step(dt) {
       cooldown = Math.max(0, cooldown) - dt;
-      if (!slot) return false;
+      if (!loadout[slot]) return false;
       if (remaining) {
         remaining = Math.max(0, remaining - dt);
         if (remaining) return false;

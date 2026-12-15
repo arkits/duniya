@@ -32,7 +32,8 @@ export function stickKeys({ x, y }, driving) {
 // in touch.css and `show` the situation it belongs to.
 const onFoot = (s) => !s.driving && !s.arena;
 const fists = (s) => onFoot(s) && !s.armed;
-const armed = (s) => onFoot(s) && s.armed;
+const armed = (s) => onFoot(s) && s.armed && !s.knife;
+const melee = (s) => fists(s) || (onFoot(s) && s.knife);
 export const BUTTONS = [
   { id: "gas", label: "Gas", at: "main", code: "KeyW", show: (s) => s.driving },
   {
@@ -63,13 +64,20 @@ export const BUTTONS = [
     act: (a, down) => down && a.punch(),
     show: fists,
   },
-  { id: "kick", label: "Kick", at: "mid", code: "KeyF", show: fists },
+  {
+    id: "slash",
+    label: "Slash",
+    at: "main",
+    code: "KeyJ",
+    show: (s) => onFoot(s) && s.knife,
+  },
+  { id: "kick", label: "Kick", at: "mid", code: "KeyF", show: melee },
   {
     id: "block",
     label: "Block",
     at: "up",
     act: (a, down) => a.block(down),
-    show: fists,
+    show: melee,
   },
   {
     id: "fire",

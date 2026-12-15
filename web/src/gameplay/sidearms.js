@@ -1,4 +1,5 @@
 import * as T from "three";
+import { kukriModel } from "../player/kukri.js";
 import { aimPose } from "../player/aim-pose.js";
 import { sidearmModel } from "../player/sidearms.js";
 import { shotAudio, shotEffects } from "../render/shot-effects.js";
@@ -23,6 +24,8 @@ export function createSidearms({
   wanted,
   hud,
   targets,
+  onChange,
+  poseKukri,
   pop = () => false,
 }) {
   const surface = (x, z) => ground(x, z, 0);
@@ -48,8 +51,7 @@ export function createSidearms({
     targets,
     props,
   });
-  const gear = createLoadout(),
-    fx = shotEffects(scene),
+  const fx = shotEffects(scene),
     audio = shotAudio();
   // Things that happen a moment after a hit (blood pooling under a body).
   const later = [];
@@ -81,6 +83,9 @@ export function createSidearms({
     model.root.visible = false;
     scene.add(model.root);
   }
+  const kukri = kukriModel(atlas);
+  kukri.visible = false;
+  scene.add(kukri);
   const panel = document.createElement("div");
   panel.id = "sidearms";
   panel.hidden = true;
@@ -97,6 +102,11 @@ export function createSidearms({
     heat = 0,
     alarm = 0,
     aiming = false;
+  const gear = createLoadout(() => {
+    aiming = false;
+    focus = kick = heat = marker = 0;
+    onChange();
+  });
   const center = new T.Vector2(),
     sight = new T.Raycaster(),
     view = new T.Quaternion();
@@ -114,6 +124,7 @@ export function createSidearms({
     gear.holster();
     focus = kick = heat = marker = 0;
     panel.hidden = true;
+    kukri.visible = false;
     for (const model of Object.values(models)) model.root.visible = false;
   }
   function clear() {
@@ -303,9 +314,16 @@ export function createSidearms({
     const slot = gear.slot;
     if (!slot && !shots.length && !fx.active) return;
     if (panel.hidden !== (!slot || blocked)) panel.hidden = !slot || blocked;
+    if (slot && panel.dataset.slot !== slot) panel.dataset.slot = slot;
     for (const [key, model] of Object.entries(models))
       model.root.visible = key === slot && !blocked;
-    if (slot && !blocked) {
+    kukri.visible = slot === "kukri" && !blocked;
+    if (kukri.visible) {
+      poseKukri(kukri, firstPerson);
+      setText(label, "Kukri");
+      setText(status, "Melee");
+      setText(count, "");
+    } else if (slot && !blocked) {
       const spec = loadout[slot],
         model = models[slot];
       focus = T.MathUtils.damp(focus, aiming ? 1 : 0, 16, dt);
@@ -330,7 +348,6 @@ export function createSidearms({
         firstPerson,
       );
       if (firing) fire(model, shoulder, spec);
-      if (panel.dataset.slot !== slot) panel.dataset.slot = slot;
       panel.classList.toggle("sights", focus * firstPerson > 0.6);
       panel.style.setProperty(
         "--gap",
@@ -370,29 +387,31 @@ export function createSidearms({
     get equipped() {
       return !!gear.slot;
     },
+    get firearm() {
+      return !!loadout[gear.slot];
+    },
+    get knife() {
+      return gear.slot === "kukri";
+    },
     get slot() {
       return gear.slot;
     },
     ammo: gear.ammo,
-    /** Weapon wheel pick: a slot name, or null to put the gun away. */
+    /** Weapon wheel pick: a slot name, or null to holster. */
     equip(slot) {
       if (slot === gear.slot) return;
       if (!slot) return holster();
       gear.equip(slot);
-      kick = heat = 0;
     },
     get focusing() {
       return aiming;
     },
-    switch() {
-      gear.switch();
-      kick = heat = 0;
-    },
+    switch: gear.switch,
     focus(on) {
-      aiming = on && !!gear.slot;
+      aiming = on && !!loadout[gear.slot];
     },
     press() {
-      if (gear.slot) {
+      if (loadout[gear.slot]) {
         audio.unlock();
         gear.press();
       }

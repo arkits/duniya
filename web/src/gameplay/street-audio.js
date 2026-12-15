@@ -94,6 +94,17 @@ export function streetAudio() {
       thump.start(now);
       thump.stop(now + 0.18);
     },
+    slash() {
+      if (!ctx) return;
+      burst(ctx.currentTime, {
+        gain: 0.18,
+        from: 5200,
+        to: 650,
+        length: 0.19,
+        type: "bandpass",
+        q: 1.6,
+      });
+    },
     whiff() {
       if (!ctx) return;
       burst(ctx.currentTime, {

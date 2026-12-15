@@ -1,6 +1,7 @@
 /* Per-weapon accents, shared with the weapon wheel. */
 :root {
   --pistol-accent: #ffbb55;
+  --kukri-accent: #79dac4;
   --smg-accent: #d4c4a2;
 }
 #sidearms {
@@ -8,6 +9,12 @@
 }
 #sidearms[data-slot="smg"] {
   --accent: var(--smg-accent);
+}
+#sidearms[data-slot="kukri"] {
+  --accent: var(--kukri-accent);
+}
+#sidearms[data-slot="kukri"] :is(#reticle, #ammo b, .charge) {
+  display: none;
 }
 #ammo {
   position: absolute;
@@ -71,6 +78,43 @@
     2% 96%,
     12% 48%,
     2% 41%
+  );
+}
+.silhouette.kukri,
+#sidearms[data-slot="kukri"] .silhouette {
+  width: 72px;
+  height: 34px;
+  clip-path: polygon(
+    0% 23%,
+    3% 21%,
+    7% 26%,
+    15% 25%,
+    16% 22%,
+    18% 25%,
+    28% 24%,
+    30% 20%,
+    51% 18%,
+    60% 19%,
+    73% 31%,
+    88% 50%,
+    95% 64%,
+    100% 80%,
+    89% 81%,
+    80% 77%,
+    72% 69%,
+    59% 51%,
+    50% 43%,
+    38% 41%,
+    36% 37%,
+    35% 42%,
+    30% 42%,
+    28% 39%,
+    18% 38%,
+    16% 41%,
+    15% 38%,
+    7% 37%,
+    3% 43%,
+    0% 42%
   );
 }
 .silhouette.smg,

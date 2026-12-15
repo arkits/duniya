@@ -80,6 +80,7 @@ import {
   SWING,
 } from "./gameplay/melee.js";
 import { streetAudio } from "./gameplay/street-audio.js";
+import { kukriPose } from "./player/kukri-pose.js";
 import { createArmRig } from "./player/arm-rig.js";
 import { dressOfficer } from "./crowd/officer.js";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.js";
@@ -831,7 +832,7 @@ function rigFor(root) {
   if (!rigs.has(root)) rigs.set(root, createArmRig(root));
   return rigs.get(root);
 }
-// Fists on LMB, kicks on F, guard on RMB (gameplay/melee.js).
+// Melee attacks on LMB, kicks on F, guard on RMB (gameplay/melee.js).
 const combo = createCombo();
 const shield = createGuard();
 const ANGER = 6; // s constables fight after one is struck, before the cuffs
@@ -888,8 +889,8 @@ function assault(target) {
   wanted.raise();
   heatCool = 4;
 }
-// Guard up while fighting; land each punch at its moment of contact.
-function fists(dt) {
+// Resolve melee hits and update the guard before posing the player.
+function melee(dt) {
   heatCool = Math.max(0, heatCool - dt);
   const hit = combo.step(dt);
   if (hit) {
@@ -899,8 +900,9 @@ function fists(dt) {
       hit.reach + 0.3,
       CONE,
     );
-    if (!target) audio.whiff();
-    else {
+    if (sidearms.knife && !hit.foot) audio.slash();
+    else if (!target) audio.whiff();
+    if (target) {
       const dx = target.x - p.x,
         dz = target.z - p.z,
         l = Math.hypot(dx, dz) || 1;
@@ -917,7 +919,7 @@ function fists(dt) {
       assault(target);
     }
   }
-  shield.step(dt, blockHeld && !combo.busy && canPunch());
+  shield.step(dt, blockHeld && !combo.busy && canMelee());
   sinceFight = combo.busy || shield.up ? 0 : sinceFight + dt;
   cover = T.MathUtils.damp(cover, shield.up ? 1 : 0, 20, dt);
   jolt = T.MathUtils.damp(jolt, 0, 9, dt);
@@ -927,7 +929,8 @@ function fists(dt) {
     combo.busy || shield.up ? 22 : 7,
     dt,
   );
-  if (guard < 0.01) return;
+  // The kukri pose needs the finished eye camera, like the other props.
+  if (sidearms.knife || guard < 0.01) return;
   const rig = rigFor(player.root);
   rig.begin();
   fightPose(rig, combo.current, combo.progress, cover, jolt);
@@ -1633,6 +1636,21 @@ const sidearms = createSidearms({
   scene,
   camera,
   atlas: finishAtlas,
+  onChange() {
+    combo.cancel();
+    lastPunch = punchAim = null;
+    guard = 0;
+    sinceFight = Infinity;
+  },
+  poseKukri(model, eyeBlend) {
+    const rig = rigFor(player.root);
+    const blow = combo.current;
+    rig.begin();
+    if (blow?.foot)
+      kickPose(rig, blow, combo.progress, blow.strike / blow.time);
+    kukriPose(rig, model, blow, combo.progress, cover, jolt, camera, eyeBlend);
+    rig.end();
+  },
   objects: cityScenery,
   ground: coast.height,
   cars,
@@ -1646,7 +1664,7 @@ const sidearms = createSidearms({
   pop: (b) => chowpatty.pop(b),
 });
 const wheel = createWeaponWheel({ hud: $("hud"), sidearms });
-// The wheel is for picking a gun on foot, out in the city.
+// The wheel is for picking a weapon on foot, out in the city.
 const wheelReady = () =>
   !active && !currentArena && !physics.busy(player.root) && !jump.vaulting;
 stage("Switching on the street lights");
@@ -1823,7 +1841,7 @@ onkeydown = (e) => {
   )
     return;
   // In a taxi F is the fare meter; on foot it kicks.
-  if (e.code === "KeyF" && canPunch()) combo.press("kick");
+  if (e.code === "KeyF" && canMelee()) combo.press("kick");
   if (e.code === "KeyC" && !switching) {
     switching = true;
     changePlayer().finally(() => (switching = false));
@@ -1832,9 +1850,9 @@ onkeydown = (e) => {
     if (e.code === "KeyQ" && !physics.busy(player.root) && !jump.vaulting)
       sidearms.switch();
     if (e.code === "KeyH") sidearms.holster();
-    if (e.code === "KeyJ") sidearms.press();
+    if (e.code === "KeyJ") attack();
     if (e.code === "KeyR" && sidearms.equipped) {
-      sidearms.reload();
+      if (sidearms.firearm) sidearms.reload();
       return;
     }
     if (e.code === "KeyG" && !sidearms.equipped) jump.wave();
@@ -1938,17 +1956,19 @@ canvas.addEventListener("mousedown", (e) => {
     blockHeld = true; // with a gun drawn it raises the sights instead
     sidearms.focus(true);
   }
-  if (e.button === 0) {
-    if (canPunch()) combo.press();
-    else sidearms.press();
-  }
+  if (e.button === 0) attack();
 });
-// Bare fists: on foot in the city with no gun drawn.
-const canPunch = () =>
+function attack() {
+  if (wheel.open) return;
+  if (canMelee()) combo.press(sidearms.knife ? "kukri" : "punch");
+  else sidearms.press();
+}
+// Fists or kukri on foot in the city.
+const canMelee = () =>
   !active &&
   !currentArena &&
   !arrest &&
-  !sidearms.equipped &&
+  !sidearms.firearm &&
   !jump.airborne &&
   !jump.vaulting &&
   !physics.busy(player.root);
@@ -1993,7 +2013,7 @@ const touch = isHandheld()
       actions: {
         // A thumb covers less ground than a mouse.
         look: (dx, dy) => lookBy(dx * 1.5, dy * 1.5),
-        punch: () => canPunch() && combo.press(),
+        punch: attack,
         block: (on) => (blockHeld = on),
         aim: () => sidearms.focus(!sidearms.focusing),
         weapons: () => !arrest && wheelReady() && wheel.show(),
@@ -2011,7 +2031,8 @@ const touchState = () => ({
   wheel: wheel.open,
   driving: !!active,
   arena: !!currentArena,
-  armed: !!sidearms.equipped,
+  armed: sidearms.equipped,
+  knife: sidearms.knife,
   aiming: sidearms.focusing,
   near: !active && !!nearest && !jump.airborne && !sidearms.equipped,
   fare: !!forHire(),
@@ -2074,7 +2095,7 @@ function hud(pos) {
   const hint =
     (active ? "Exit" : nearest ? "Drive" : "") +
     (firstPerson.on ? "1p" : "") +
-    (sidearms.equipped ? "armed" : currentArena ? "arena" : "") +
+    (sidearms.slot ?? (currentArena ? "arena" : "")) +
     (mouseLocked() ? "locked" : "");
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
@@ -2082,9 +2103,17 @@ function hud(pos) {
       sidearms.equipped
         ? [
             ["Tab", "Weapons"],
-            ["RMB", "Iron sights"],
-            ["LMB", "Fire"],
-            ["R", "Reload"],
+            ...(sidearms.knife
+              ? [
+                  ["LMB", "Slash"],
+                  ["RMB", "Block"],
+                  ["F", "Kick"],
+                ]
+              : [
+                  ["RMB", "Iron sights"],
+                  ["LMB", "Fire"],
+                  ["R", "Reload"],
+                ]),
             ["H", "Holster"],
             ["V", firstPerson.on ? "Third person" : "First person"],
           ]
@@ -2311,8 +2340,8 @@ function frame(now) {
   last = now;
   if (wheel.open && !wheelReady()) wheel.hide(false);
   let busted = false;
-  // Fists only on foot in the city.
-  if (active || currentArena) combo.cancel();
+  if (active || currentArena || jump.vaulting || physics.busy(player.root))
+    combo.cancel();
   // The stick gives any direction on foot; pedals and steering are keys.
   const stick = touch?.stick.active && !active ? touch.stick : null;
   const a = stick ? -stick.x : axis("A", "D"),
@@ -2407,7 +2436,7 @@ function frame(now) {
         (1 - Math.exp(-18 * dt));
     } else if (!punching) lastPunch = null;
     if (
-      (firstPerson.on || sidearms.equipped) &&
+      (firstPerson.on || (sidearms.equipped && !punching && !blocking)) &&
       !vault &&
       !physics.busy(player.root)
     )
@@ -2425,7 +2454,7 @@ function frame(now) {
     );
     if (arrest) {
       if (arrestStep(dt) === "busted") busted = true;
-    } else fists(dt);
+    } else melee(dt);
     jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
     // Run on out of a vault with the speed it carried.
     if (vault && !jump.vaulting)

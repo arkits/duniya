@@ -8,7 +8,7 @@
 //   rig.lean(angle)                     tip the trunk back, or forward if < 0
 //   rig.kick("Right", target, bend, { turn, toes })
 //                                       one foot to target, the other planted
-//   rig.reach("Right", target, bend, { fist, palm })
+//   rig.reach("Right", target, bend, { fist, palm, grip })
 //   rig.end(weight)                     blend from the mixer pose by weight
 //   rig.restore()                       before the next mixer update
 //   rig.local(x, y, z)                  right, up, forward in world space
@@ -16,7 +16,7 @@
 //   rig.length("Right")                 upper arm plus forearm, metres
 //   rig.hip("Right"), rig.foot("Right"), rig.legLength("Right")
 //
-// Rest-pose fingers are left alone unless a fist is asked for.
+// A grip supplies the prop orientation and receives its world position.
 import * as T from "three";
 import { aim, at, curl, limb, rotate } from "./limb.js";
 
@@ -87,7 +87,7 @@ export function createArmRig(root) {
         .applyQuaternion(c.getWorldQuaternion(new Q()).invert()),
     );
   }
-  function fist(a, forward, palm) {
+  function fist(a, forward, palm, grip) {
     if (a.fingers.length < 5) return;
     // Roll the hand about its own axis so the palm faces `palm`.
     const across = at(a.fingers[0][0])
@@ -109,10 +109,14 @@ export function createArmRig(root) {
       .projectOnPlane(forward)
       .normalize();
     const n = forward.clone().cross(along).multiplyScalar(a.sign).normalize();
-    const r = 0.011;
+    // The palm wraps inward around a prop. Use the actual knuckle positions
+    // after IK, including any reach limit, so the handle never floats free.
+    if (grip) n.negate();
+    const r = grip ? 0.014 : 0.011;
     const center = at(a.fingers[1][0])
       .lerp(at(a.fingers[2][0]), 0.5)
       .addScaledVector(n, r + 0.011);
+    if (grip) grip.position.copy(center);
     for (const [i, chain] of a.fingers.entries()) {
       const thumb = i === 4;
       curl(
@@ -170,16 +174,31 @@ export function createArmRig(root) {
       limb(l.thigh, l.shin, l.foot, target(), bend.clone());
       if (toes) aim(l.foot, l.toe, at(l.foot).add(toes));
     },
-    reach(side, target, bend, { fist: clench = false, palm = null } = {}) {
+    reach(
+      side,
+      target,
+      bend,
+      { fist: clench = false, palm = null, grip = null } = {},
+    ) {
       const a = arms[side];
       if (!open || !a.arm || !a.fore || !a.hand) return;
       measure(a);
       limb(a.arm, a.fore, a.hand, target, bend.clone());
-      // Keep the wrist straight along the forearm.
-      const forward = at(a.hand).sub(at(a.fore)).normalize();
+      // A held prop sets the wrist direction and roll. Bare hands follow
+      // the forearm.
+      const forward = grip
+        ? new V(0, 0, -1).applyQuaternion(grip.quaternion)
+        : at(a.hand).sub(at(a.fore)).normalize();
       if (a.fingers.length)
         aim(a.hand, a.fingers[1][0], at(a.hand).add(forward));
-      if (clench) fist(a, forward, palm ?? local(0, -1, 0));
+      if (grip)
+        fist(
+          a,
+          forward,
+          new V(a.sign, 0, 0).applyQuaternion(grip.quaternion),
+          grip,
+        );
+      else if (clench) fist(a, forward, palm ?? local(0, -1, 0));
     },
     end(weight = 1) {
       if (!open) return;

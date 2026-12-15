@@ -18,6 +18,10 @@ import { scooterModel } from "../../src/world/scooter.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.js";
 import { specFor, SPECS } from "../../src/vehicles/physics.js";
 import { mountRider } from "../../src/player/rider.js";
+import { KUKRI } from "../../src/gameplay/melee.js";
+import { createArmRig } from "../../src/player/arm-rig.js";
+import { kukriModel } from "../../src/player/kukri.js";
+import { kukriPose } from "../../src/player/kukri-pose.js";
 import { aimPose } from "../../src/player/aim-pose.js";
 import { createSoleProbe, dressPlayer } from "../../src/player/wardrobe.js";
 
@@ -196,6 +200,63 @@ for (const name of ["kabir", "mira"]) {
       rider.userData.updateFace(1 / 60, 7, -0.35);
       assert.ok(mounted.morphTargetInfluences[gaze] < -0.4);
       assert.ok(head.quaternion.equals(original));
+    },
+  );
+  test(
+    name +
+      " keeps the kukri in hand through all three arcs and recovers the gait",
+    () => {
+      const { root, advance, pos } = player(model);
+      root.rotation.y = Math.PI;
+      advance(1.5, 8);
+      const rig = createArmRig(root);
+      const prop = kukriModel(new T.Texture());
+      const camera = new T.PerspectiveCamera(72, 16 / 9, 0.01, 100);
+      camera.position.copy(pos("Head")).add(new T.Vector3(0, 0.09, -0.11));
+      camera.rotation.x = -0.12;
+      camera.updateMatrixWorld();
+      const rest = new Map();
+      root.traverse((o) => {
+        if (o.isBone) rest.set(o, o.quaternion.clone());
+      });
+      for (const first of [0, 1]) {
+        function sample(move, t, block = 0) {
+          rig.begin();
+          kukriPose(rig, prop, move, t, block, 0, camera, first);
+          rig.end();
+          const center = pos("RightHandMiddle1").lerp(
+            pos("RightHandRing1"),
+            0.5,
+          );
+          assert.ok(Math.abs(center.distanceTo(prop.position) - 0.025) < 0.001);
+          const along = new T.Vector3(0, 1, 0).applyQuaternion(prop.quaternion);
+          const across = pos("RightHandIndex1")
+            .sub(pos("RightHandPinky1"))
+            .normalize();
+          assert.ok(along.dot(across) > 0.94);
+          const tip = prop.localToWorld(new T.Vector3(0, 0.325, -0.068));
+          rig.restore();
+          return tip;
+        }
+        const ready = sample(null, 0);
+        if (first) {
+          const ndc = ready.clone().project(camera);
+          assert.ok(Math.abs(ndc.x) < 1 && Math.abs(ndc.y) < 1 && ndc.z < 1);
+        }
+        assert.ok(ready.distanceTo(sample(null, 0, 1)) > 0.1);
+        const hits = [];
+        for (const move of KUKRI) {
+          assert.ok(ready.distanceTo(sample(move, 0)) < 1e-5);
+          for (let i = 1; i < 20; i++) sample(move, i / 20);
+          const hit = sample(move, move.strike / move.time);
+          assert.ok(hit.z < ready.z - 0.1);
+          for (const other of hits) assert.ok(hit.distanceTo(other) > 0.1);
+          hits.push(hit);
+          assert.ok(ready.distanceTo(sample(move, 1)) < 1e-5);
+        }
+      }
+      for (const [bone, q] of rest)
+        assert.ok(bone.quaternion.equals(q), bone.name);
     },
   );
   test(name + " holds both sidearms and restores the walking pose", () => {
