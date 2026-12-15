@@ -95,3 +95,27 @@ test("reflections use the visitor height and skip the dry upper beach", () => {
     reflections.visitors.value.length,
   );
 });
+
+test("only submerged impacts throw spray and each drop falls back into the wash", () => {
+  const { time, spray, splash, steps, waterLevel, updateSpray } = beach();
+  const z = 122,
+    x = shoreX(z) + 0.5;
+  assert.equal(splash(x + 8, z, 1), false);
+  assert.equal(splash(x, z, 1), true);
+  const level = waterLevel(z);
+  assert.ok(level > sandY(x, z));
+  assert.equal(steps.value[0].x, x);
+  time.value = 0.115;
+  updateSpray();
+  assert.ok(spray.visible && spray.count === 10);
+  const matrix = new T.Matrix4();
+  for (let i = 0; i < spray.count; i++) {
+    spray.getMatrixAt(i, matrix);
+    const drop = new T.Vector3().setFromMatrixPosition(matrix);
+    assert.ok(drop.y > level && drop.y < level + 0.32);
+    assert.ok(Math.hypot(drop.x - x, drop.z - z) < 0.19);
+  }
+  time.value = 0.55;
+  updateSpray();
+  assert.ok(!spray.visible && spray.count === 0);
+});

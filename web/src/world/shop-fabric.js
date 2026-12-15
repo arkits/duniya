@@ -74,29 +74,38 @@ export function shopAwnings(put) {
       0.052 * v * v * scallop,
     ];
   });
-  return (a, b, yaw, offset, { pitch, depth, strips }) => {
+  return (
+    a,
+    b,
+    yaw,
+    offset,
+    { pitch, depth, strips, height = AWNING_WALL.height },
+  ) => {
     const rotation = new T.Quaternion().setFromEuler(
       new T.Euler(pitch, yaw, 0, "YXZ"),
     );
-    const dir = Math.sin(yaw);
-    const wall = a + dir * AWNING_WALL.offset;
-    const lip = wall + dir * Math.cos(pitch) * depth;
-    const lipY = AWNING_WALL.height - Math.sin(pitch) * depth;
+    const nx = Math.sin(yaw),
+      nz = Math.cos(yaw);
+    const reach = Math.cos(pitch) * depth;
+    const lipY = height - Math.sin(pitch) * depth;
     for (const [i, { fabric, trim, drop }] of strips.entries()) {
-      const z = b - dir * (offset + (i - (strips.length - 1) / 2) * 0.32);
-      put(
-        roof,
-        cloth,
-        fabric,
-        wall,
-        AWNING_WALL.height,
-        z,
-        0.32,
-        1,
-        depth,
-        rotation,
-      );
-      if (drop) put(hem, cloth, trim, lip, lipY, z, 0.32, drop, 1, yaw);
+      const u = offset + (i - (strips.length - 1) / 2) * 0.32;
+      const x = a + nx * AWNING_WALL.offset + nz * u;
+      const z = b + nz * AWNING_WALL.offset - nx * u;
+      put(roof, cloth, fabric, x, height, z, 0.32, 1, depth, rotation);
+      if (drop)
+        put(
+          hem,
+          cloth,
+          trim,
+          x + nx * reach,
+          lipY,
+          z + nz * reach,
+          0.32,
+          drop,
+          1,
+          yaw,
+        );
     }
   };
 }

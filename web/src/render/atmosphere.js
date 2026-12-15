@@ -272,7 +272,21 @@ export function setupAtmosphere(
   // `ocean` [x0, x1, z0, z1] surrounds the streamed map; otherwise the water
   // only fills the bay west of the Fort seawall.
   const [x0, x1, z0, z1] = ocean ?? [SHORE_X - 2400, SHORE_X, -2000, 2000];
-  const sea = new T.Mesh(new T.PlaneGeometry(x1 - x0, z1 - z0), seaMat);
+  // Kilometre-wide triangles clip imprecisely at grazing angles, exposing
+  // wedges of deep water through the shallows. Keep the ocean in one draw.
+  const width = x1 - x0,
+    depth = z1 - z0;
+  const sea = new T.Mesh(
+    new T.PlaneGeometry(
+      width,
+      depth,
+      Math.ceil(width / 192),
+      Math.ceil(depth / 192),
+    ),
+    seaMat,
+  );
+  // The plane spans every camera position. Skip static scenery splitting.
+  sea.frustumCulled = false;
   sea.rotation.x = -Math.PI / 2;
   sea.position.set((x0 + x1) / 2, SEA_LEVEL, (z0 + z1) / 2);
   sea.onBeforeRender = () => {

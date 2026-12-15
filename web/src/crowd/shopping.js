@@ -93,6 +93,44 @@ function marketBag(dye) {
   return geometry;
 }
 
+// Shared with the scan shader. Positions are in the two scans' local
+// metres before height, girth, heading and lean are applied.
+export const marketGrip = [
+  new V(-0.348, 0.87, 0.087),
+  new V(-0.328, 0.815, 0.087),
+];
+
+export function crowdBags(scene, count) {
+  if (!count) return null;
+  const mesh = new T.InstancedMesh(marketBag(0xb04324), canvas, count);
+  mesh.name = "Resident market bags";
+  mesh.count = 0;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  const local = new T.Matrix4();
+  return {
+    reset() {
+      mesh.count = 0;
+    },
+    carry(a, matrix, walking, dt) {
+      // The load trails the wrist on each step and settles during a chat.
+      const phase = (a.phase * Math.PI) / 4;
+      a.carry = T.MathUtils.damp(a.carry ?? 0, walking ? 1 : 0, 6, dt);
+      const swing = a.carry * 0.108 * Math.sin(phase);
+      const grip = marketGrip[a.model];
+      local.makeRotationX(-0.245 * a.carry * Math.sin(phase - 1.14));
+      local.setPosition(grip.x, grip.y + swing * swing, grip.z + swing);
+      mesh.setMatrixAt(mesh.count++, local.premultiply(matrix));
+      return swing;
+    },
+    flush() {
+      if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 export function shoppingBag(root, id) {
   const side = id % 2 ? -1 : 1;
   const name = side === 1 ? "Left" : "Right";

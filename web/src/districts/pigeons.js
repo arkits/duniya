@@ -45,6 +45,7 @@ export function createPigeons(clear, random) {
         bank: 0,
         flight: 0,
         alarm: 0,
+        food: null,
         turn: 0,
         tx: x,
         tz: z,
@@ -90,6 +91,7 @@ export function createPigeons(clear, random) {
     b.vz = Math.cos(angle) * launch;
     b.turn = (random() < 0.5 ? -1 : 1) * (0.9 + random() * 0.8);
     b.flight = 0.001;
+    b.food = null;
     b.alarm = 0;
     destination(b, player);
     // A wingbeat startles neighbours with a short reaction delay. Cap the
@@ -153,6 +155,67 @@ export function createPigeons(clear, random) {
     }
   }
 
+  // Draw a few of the closest birds to different parts of a handful.
+  // Keep their normal flight destinations and give a passer-by priority.
+  function feed(x, z) {
+    const distance = (b) => (b.x - x) ** 2 + (b.z - z) ** 2;
+    const nearby = birds.filter(
+      (b) => !b.flight && !b.alarm && distance(b) < 2.35 ** 2,
+    );
+    nearby.sort((a, b) => distance(a) - distance(b));
+    // Leave a clear lane for each bird's approach from the edge of the flock.
+    const slots = new Set();
+    for (const b of nearby) {
+      const angle = Math.atan2(b.x - x, b.z - z);
+      const slot = Math.floor(((angle + Math.PI) * 7) / tau) % 7;
+      if (slots.has(slot)) continue;
+      const radius = 0.42 + 0.09 * Math.sin(b.phase);
+      const tx = x + radius * Math.sin(angle),
+        tz = z + radius * Math.cos(angle);
+      if (!clear(tx, tz)) continue;
+      b.food = {
+        x: tx,
+        z: tz,
+        wait: 0.08 + 0.055 * slots.size,
+        left: 3.7 + 0.3 * Math.sin(b.phase),
+      };
+      slots.add(slot);
+    }
+  }
+  function approach(b, dt, decay) {
+    const target = b.food;
+    if ((target.wait -= dt) > 0) return;
+    const dx = target.x - b.x,
+      dz = target.z - b.z,
+      d = Math.hypot(dx, dz);
+    const diff = Math.atan2(dx, dz) - b.yaw;
+    const turn = Math.atan2(Math.sin(diff), Math.cos(diff));
+    b.yaw += clamp(turn, -dt * 5.6, dt * 5.6);
+    if (d < 0.17) {
+      b.pitch = 0.73 * Math.max(0, Math.sin(10.2 * b.phase)) ** 4;
+      return;
+    }
+    b.pitch *= decay;
+    if (Math.abs(turn) > 0.85) return;
+    const step = Math.min(d - 0.15, dt * (0.31 + b.stride));
+    const x = b.x + Math.sin(b.yaw) * step,
+      z = b.z + Math.cos(b.yaw) * step;
+    if (
+      !clear(x, z) ||
+      birds.some(
+        (other) =>
+          other !== b &&
+          !other.flight &&
+          (other.x - x) ** 2 + (other.z - z) ** 2 < 0.25 ** 2,
+      )
+    )
+      return;
+    b.distance += step;
+    b.walk += 1 - decay;
+    b.x = x;
+    b.z = z;
+  }
+
   let lastX, lastZ;
   function update(dt, player) {
     if (dt <= 0) return;
@@ -169,6 +232,7 @@ export function createPigeons(clear, random) {
       b.phase += dt;
       // Ease the gait to rest when stopping to feed or taking flight.
       b.walk *= decay;
+      if (b.food && (b.food.left -= dt) <= 0) b.food = null;
       if (b.flight) {
         fly(b, dt, player, speed);
         continue;
@@ -185,6 +249,10 @@ export function createPigeons(clear, random) {
         continue;
       }
       b.alarm = Math.max(0, b.alarm - dt);
+      if (b.food && d2 > 16) {
+        approach(b, dt, decay);
+        continue;
+      }
       b.pitch = Math.max(0, Math.sin(b.phase * 5.7)) ** 6 * 0.73;
       if (Math.sin(b.phase * 1.4) < 0.12 || b.pitch > 0.25) continue;
       const angle =
@@ -205,5 +273,5 @@ export function createPigeons(clear, random) {
       } else b.yaw += Math.PI;
     }
   }
-  return { birds, update };
+  return { birds, update, feed };
 }

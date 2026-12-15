@@ -1,3 +1,4 @@
+import { paintDish } from "../districts/chowpatty-vendors.js";
 import { createFortDetails } from "./fort-detail.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -39,7 +40,16 @@ export async function architecture() {
 }
 
 // Kind (which interior photo), Marathi, English, board colour and lettering (index into letterings).
-/** @type {[trade: string, local: string, english: string, color: string, look: number][]} */
+/** @typedef {[trade: string, local: string, english: string, color: string, look: number]} Board */
+/** @type {Board} */
+const teaBoard = [
+  "chai",
+  "साईकृपा चहा आणि वडा पाव",
+  "CHAI & VADA PAV",
+  "#d89b51",
+  0,
+];
+/** @type {Board[]} */
 const trades = [
   ["chai", "इराणी चहा", "IRANI TEA HOUSE", "#86372a", 0],
   ["chai", "सागर उपाहारगृह", "CAFE SAGAR", "#16463e", 4],
@@ -180,7 +190,7 @@ async function loadLettering() {
     link.addEventListener("error", resolve, { once: true });
   }).then(() =>
     Promise.all(
-      trades.flatMap(([, local, en, , look]) => [
+      [...trades, teaBoard].flatMap(([, local, en, , look]) => [
         document.fonts.load(fontSpec(letterings[look].local, 100), local),
         document.fonts.load(fontSpec(letterings[look].en, 100), en),
       ]),
@@ -315,7 +325,16 @@ function fascia([, marathi, english, color], look) {
     : english;
   const en = (cx, cy, w, px) =>
     write(latin, look.en, fallback.en, cx, cy, w, px);
-  if (look.layout === "stack") {
+  if (look.layout === "tea") {
+    c.shadowColor = "transparent";
+    paintDish(c, "chai", 149, 108);
+    paintDish(c, "vada", W - 149, 108);
+    local(W / 2, 83, 1020, 96);
+    c.fillStyle = "#45251c";
+    en(W / 2, 162, 970, 60);
+    for (const side of [-1, 1])
+      c.fillRect(W / 2 + side * 409 - 94, 159, 188, 4);
+  } else if (look.layout === "stack") {
     const above = local(W / 2, 76, 1300, 92);
     const below = en(W / 2, 164, 1200, 62);
     // Only rule the gap when deep matras leave room for it.
@@ -379,7 +398,21 @@ export async function shops(loader) {
   });
   await lettering;
   const signs = trades.map((t) => fascia(t, letterings[t[4]]));
-  return (face, u, shop, variant, heritage = false, canvas = false) => {
+  const teaSign = fascia(teaBoard, {
+    ...letterings[0],
+    layout: "tea",
+    board: "#edbb73",
+    ink: "#8c2416",
+  });
+  return (
+    face,
+    u,
+    shop,
+    variant,
+    heritage = false,
+    canvas = false,
+    recess = 0,
+  ) => {
     if (heritage) {
       face(u, 1.904, 6.036, 6, 3.562, 1, 0xffeedd, archPanels[u > 0 ? 1 : 0]);
       return;
@@ -390,9 +423,18 @@ export async function shops(loader) {
       boards[((variant % boards.length) + boards.length) % boards.length];
     const [key, , , color] = trades[id];
     // The opening matches the full 2:1 interior photo. An independent 7:1 sign sits proud of the wall.
-    face(u, 1.613, 6.006, 5.5, 2.75, 1, 0xffffff, interiors[key]);
+    face(u, 1.613, 6.006 - recess, 5.5, 2.75, 1, 0xffffff, interiors[key]);
     face(u, 3.207, 6.2, 5.9, 0.865, 0.44, 0x282923);
-    face(u, 3.207, 6.428, 5.82, 0.819, 1, 0xffffff, signs[id]);
+    face(
+      u,
+      3.207,
+      6.428,
+      5.82,
+      0.819,
+      1,
+      0xffffff,
+      recess ? teaSign : signs[id],
+    );
     for (const s of [-1, 1]) {
       face(u + s * 2.81, 1.48, 6.053, 0.15, 2.67, 0.095, color);
       if (!canvas) face(u + s * 2.67, 2.544, 6.52, 0.032, 0.21, 0.96, 0x343537);

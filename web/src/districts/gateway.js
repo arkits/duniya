@@ -749,7 +749,8 @@ function materials(tx) {
           float lip = max((1.-smoothstep(.0,1.35,ledge-y))*step(y,ledge),
             (1.-smoothstep(0.,.71,6.3-y))*step(y,6.3));
           float rib = (1.-smoothstep(.5,1.2,abs(gp.x-7.)))*smoothstep(7.7,8.9,gp.z);
-          diffuseColor.rgb *= (1.-.84*vault)*(1.-.7*lip)*(1.-.62*rib);
+          float nose = smoothstep(.10,.82,max(gp.z-8.94,gp.x-16.08));
+          diffuseColor.rgb *= (1.-.84*vault)*(1.-lip*(.82-.65*nose))*(1.-.62*rib);
         }
         if(masonryP.x > -49. && masonryP.z < -149. && y>4.6){
           float sill = 1.-smoothstep(.0,.84,mod(5.71-masonryP.y,3.6));
@@ -822,10 +823,110 @@ function buildGateway(B) {
       const rib = archRing(0, 3.82, 4.0, 8.2, -1.4, 7.7);
       B.trim.add(extrude(rib, 0.35), mul(base, M(0, 0, z - 0.17)));
     }
+    // A pierced transom above the harbour end of the passage. Recess
+    // the screen between the two faces of its stone frame.
+    const screen = mul(base, M(0, 0, -6));
+    // Carry the sill on a second pointed arch. Its spring line keeps
+    // the whole width of the passage clear at street level.
+    const spandrels = new T.Shape(
+      toV2([...archPts(0, 4, 3.04, -0.4), [-4, 7.64], [4, 7.64]]),
+    );
+    B.stone.add(extrude(spandrels, 0.46), mul(screen, M(0, 0, -0.23)));
+    B.trim.add(
+      extrude(archRing(0, 3.82, 4, 3.04, -0.4, 2.95), 0.64),
+      mul(screen, M(0, 0, -0.32)),
+    );
+    B.trim.add(
+      extrude(archRing(0, 3.42, 3.85, 8.2, -1.4, 7.58), 0.46),
+      mul(screen, M(0, 0, -0.23)),
+    );
+    B.trim.box(-4, 4, 7.45, 7.76, -0.29, 0.29, screen);
+    B.jali.add(
+      new T.ShapeGeometry(archFill(0, 3.44, 8.2, -1.4, 7.73)),
+      screen,
+      { world: false },
+    );
+    for (let y = 8.6; y < archApex(3.42, 8.2, -1.4); y += 1.04) {
+      const w = archHalf(3.42, 8.2, -1.4, y);
+      B.trim.box(-w, w, y - 0.068, y + 0.068, -0.1, 0.1, screen);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 1.14;
+      const top = 8.2 + Math.sqrt(4.82 ** 2 - (Math.abs(x) + 1.4) ** 2);
+      B.trim.box(x - 0.073, x + 0.073, 7.76, top, -0.14, 0.14, screen);
+    }
   }
   // Roof slabs over cores (slightly lower parapet sits on the skins).
   B.basalt.box(-15, 15, 14.3, 14.38, -8, 8, base);
   B.basalt.box(-7, 7, 19.4, 19.48, -8, 8, base);
+
+  // The bracket bottoms are cut back in steps. Keep the stone noses
+  // proud of the dark recess between them, even beyond the shadow map.
+  const profile = new T.Shape(
+    toV2([
+      [0, 0],
+      [0, -0.88],
+      [-0.14, -0.88],
+      [-0.19, -0.7],
+      [-0.19, -0.62],
+      [-0.33, -0.6],
+      [-0.34, -0.51],
+      [-0.42, -0.38],
+      [-0.57, -0.32],
+      [-0.57, -0.22],
+      [-0.74, -0.22],
+      [-0.74, 0],
+    ]),
+  );
+  const bracket = extrude(profile, 0.24).rotateY(PI / 2);
+  function cornice(F, left, right, y, scale) {
+    const count = Math.round((right - left) / (0.72 * scale));
+    const step = (right - left) / count;
+    B.trim.box(
+      left,
+      right,
+      y - 0.95 * scale,
+      y - 0.88 * scale,
+      SK - 0.13,
+      SK + 0.17,
+      F,
+    );
+    for (let i = 0; i < count; i++) {
+      const x = left + (i + 0.5) * step;
+      B.trim.add(
+        bracket,
+        mul(F, M(x - 0.12 * scale, y, SK - 0.035, 0, scale, scale, scale)),
+      );
+      B.trim.box(
+        x - 0.21 * scale,
+        x + 0.21 * scale,
+        y - 0.135 * scale,
+        y,
+        SK + 0.07,
+        SK + 0.77 * scale,
+        F,
+      );
+    }
+    B.trim.box(left - 0.08, right + 0.08, y, y + 0.24, 0, SK + 0.94 * scale, F);
+    B.trim.box(
+      left - 0.11,
+      right + 0.11,
+      y + 0.24,
+      y + 0.33,
+      SK - 0.08,
+      SK + 1.02 * scale,
+      F,
+    );
+    B.trim.box(
+      left,
+      right,
+      y + 0.33,
+      y + 0.43,
+      SK - 0.12,
+      SK + 0.82 * scale,
+      F,
+    );
+  }
 
   for (const { F, long } of frames) {
     const W = long ? 15 : 8;
@@ -1061,7 +1162,7 @@ function buildGateway(B) {
     band(B.trim, 0.55, 0.72, 0, SK + 0.2);
     // String course at the window sills.
     band(B.trim, 6.3, 6.6, 0, SK + 0.22);
-    // Wing frieze, corbel table, cornice, parapet, merlons.
+    // Flat coping and linked stone reliefs above the wing cornices.
     const wingSpans = long
       ? [
           [-W - 1.05, -7.9],
@@ -1075,22 +1176,21 @@ function buildGateway(B) {
         { world: false },
       );
       B.trim.box(uL, uR, 12.6, 12.72, 0, SK + 0.12, F);
-      for (let u = uL + 0.3; u < uR - 0.2; u += 0.48) {
-        B.trim.box(u - 0.08, u + 0.08, 13.62, 13.95, 0, SK + 0.42, F);
-        B.trim.box(u - 0.08, u + 0.08, 13.5, 13.62, 0, SK + 0.22, F);
-      }
-      B.trim.box(uL - 0.1, uR + 0.1, 13.95, 14.3, 0, SK + 0.6, F);
+      cornice(F, uL, uR, 13.95, 0.89);
       B.stone.box(uL, uR, 14.3, 15.15, SK - 0.55, SK - 0.05, F);
       B.carve.add(
         scaleUV(new T.PlaneGeometry(uR - uL - 0.2, 0.6), (uR - uL) / 3.2, 0.75),
         mul(F, M((uL + uR) / 2, 14.72, SK - 0.04)),
         { world: false },
       );
-      B.trim.box(uL, uR, 15.15, 15.28, SK - 0.6, SK, F);
-      for (let u = uL + 0.45; u < uR - 0.3; u += 0.9)
-        B.stone.add(
-          extrude(merlonShape(1), 0.3),
-          mul(F, M(u, 15.28, SK - 0.45)),
+      B.trim.box(uL, uR, 15.1, 15.25, SK - 0.6, SK + 0.12, F);
+      const links = Math.round((uR - uL) / 0.53);
+      const step = (uR - uL) / links;
+      const relief = new T.TorusGeometry(0.244, 0.038, 4, 8);
+      for (let i = 0; i < links; i++)
+        B.trim.add(
+          relief,
+          mul(F, M(uL + step * (i + 0.5), 14.72, SK - 0.013, 0, 1.23, 1, 1)),
         );
     }
     if (long) {
@@ -1103,15 +1203,11 @@ function buildGateway(B) {
         },
       );
       B.trim.box(-7.2, 7.2, 14.9, 15.0, 0, SK + 0.12, F);
-      for (let u = -6.75; u <= 6.8; u += 0.45) {
-        B.trim.box(u - 0.09, u + 0.09, 15.85, 16.25, 0, SK + 0.48, F);
-        B.trim.box(u - 0.09, u + 0.09, 15.72, 15.85, 0, SK + 0.25, F);
-      }
-      B.trim.box(-7.6, 7.6, 16.25, 16.6, 0, SK + 0.68, F);
+      cornice(F, -7.35, 7.35, 16.25, 1.06);
       B.trim.box(-7.3, 7.3, 19.4, 19.72, 0, SK + 0.42, F);
-      for (let u = -6.5; u <= 6.6; u += 1.0)
+      for (let u = -6.6; u <= 6.61; u += 0.4)
         B.stone.add(
-          extrude(merlonShape(1.25), 0.36),
+          extrude(merlonShape(0.6), 0.36),
           mul(F, M(u, 19.72, SK - 0.4)),
         );
       // Spandrel roundels either side of the main arch.
@@ -3213,6 +3309,7 @@ export async function createGateway(scene) {
     blocks: [...solidRects.slice(0, 4), TAJ, ANNEX, BOOTH].map(
       ([x0, x1, z0, z1]) => [x0, z0, x1 - x0, z1 - z0],
     ),
+    feedPigeons: flock.feed,
     spawn: { ...SPAWN },
     people: PEOPLE.map((p) => ({ ...p })),
   };

@@ -78,3 +78,14 @@ export function awningAt(seed) {
   });
   return { pitch, depth, strips };
 }
+
+// The tea shop faces west at the corner of the market avenue.
+export const TEA_HOUSE = { x: 84, z: 15, depth: 1.65 };
+
+export function teaAwning() {
+  const strips = Array.from({ length: AWNING_STRIPS }, (_, i) => {
+    const fabric = i % 2 ? 0xf7dfb5 : 0xb64331;
+    return { fabric, trim: fabric, drop: 0.195 };
+  });
+  return { pitch: 0.225, depth: 1.34, strips };
+}

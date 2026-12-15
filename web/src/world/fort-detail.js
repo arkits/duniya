@@ -92,6 +92,28 @@ const pale = 0xf2dab0,
   buff = 0xd8bb8e,
   dark = 0x725335,
   stone = 0xb89971;
+// Cut a six-petal flower against a recessed, shaded field. The projecting
+// rim, petal ridges and boss catch sunlight even at grazing angles.
+function rosette(add, x, y, z, radius) {
+  const bud = new T.SphereGeometry(1, 6, 4);
+  add(new T.CircleGeometry(radius, 18), dark, x, y, z);
+  add(new T.TorusGeometry(radius, 0.026, 5, 18), buff, x, y, z + 0.019);
+  for (let i = 0; i < 6; i++) {
+    const t = (i * Math.PI) / 3;
+    add(
+      bud,
+      pale,
+      x + radius * 0.53 * Math.sin(t),
+      y + radius * 0.53 * Math.cos(t),
+      z + 0.031,
+      radius * 0.207,
+      radius * 0.48,
+      0.047,
+      new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), -t),
+    );
+  }
+  add(bud, buff, x, y, z + 0.072, 0.055, 0.055, 0.042);
+}
 function arcade() {
   const { box, lathe, beam, add, bake } = workshop();
   // The pointed arch follows two arcs through the springing points and crown.
@@ -150,21 +172,7 @@ function arcade() {
       [2.12, 0.042, 0.58, 0.47, pale],
     ])
       box(tone, s * (2 - w * 0.5), y, z / 2, w, h, z);
-    const rim = new T.TorusGeometry(0.178, 0.024, 5, 18);
-    add(rim, buff, 1.61 * s, 3.58, 0.15);
-    for (let a = 0; a < 6; a++) {
-      const t = (a * Math.PI) / 3;
-      box(
-        pale,
-        1.61 * s + 0.075 * Math.sin(t),
-        3.58 + 0.075 * Math.cos(t),
-        0.142,
-        0.042,
-        0.139,
-        0.09,
-        new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), -t),
-      );
-    }
+    rosette(add, s * 1.61, 3.58, 0.131, 0.186);
   }
   // Limestone rail, turned balusters and bracketed ledge.
   for (const [y, h, d, tone] of [
@@ -408,8 +416,38 @@ function entrance() {
     }
     box(pale, side * 1.72, 1.745, 0.144, 0.546, 0.097, 0.227);
     box(stone, side * 1.954, 1.742, 0.126, 0.118, 3.379, 0.202);
-    const rose = new T.TorusGeometry(0.129, 0.032, 5, 16);
-    add(rose, pale, side * 1.55, 3.066, 0.077);
+    rosette(add, side * 1.55, 3.066, 0.079, 0.168);
+    // Faceted stones between the two raised archivolts.
+    for (let i = 0; i < 12; i++) {
+      const t = ((i + 0.5) * 1.415) / 12;
+      const u = Math.cos(t),
+        v = Math.sin(t);
+      box(
+        i % 3 === 1 ? buff : 0xc9aa7e,
+        side * (2.032 * u - 0.32),
+        1.72 + 1.727 * v,
+        0.181,
+        0.155,
+        0.179 + 0.032 * v,
+        0.049,
+        new T.Quaternion().setFromAxisAngle(
+          new V(0, 0, 1),
+          side * Math.atan2(v, 0.85 * u),
+        ),
+      );
+    }
+    for (const x of [1.67, 1.86]) {
+      for (const dx of [-0.065, 0, 0.065]) {
+        beam(
+          pale,
+          new V(side * x + dx * 0.6, 1.515, 0.222),
+          new V(side * x + dx, 1.68, 0.282),
+          0.029,
+          0.039,
+        );
+      }
+    }
+    box(buff, side * 1.72, 1.81, 0.151, 0.572, 0.04, 0.284);
   }
   for (let k = -8; k <= 8; k++) {
     const x = 0.167 * k,

@@ -24,6 +24,7 @@ import { createCarouselHorses } from "./chowpatty-horses.js";
 import { createVendorModels, paintDish } from "./chowpatty-vendors.js";
 import {
   kerbScatter,
+  kerbShopping,
   stallCrates,
   rugs,
   weaveRugs,
@@ -94,6 +95,10 @@ export function sandY(x, z) {
 export function beachHeight(x, z) {
   return x > KERB_X ? plazaY(x) : sandY(x, z);
 }
+function kerbLift(z) {
+  const stone = BOUNDS.z0 + Math.floor((z - BOUNDS.z0) / 1.2) * 1.2;
+  return 0.035 + 0.012 * Math.sin(stone * 12.9898);
+}
 const kerbDrop = (z) => plazaY(KERB_X) - sandY(KERB_X - 0.25, z);
 
 // ---------------------------------------------------------------- layout
@@ -132,6 +137,18 @@ function buildLayout() {
     bins: [],
     sellers: [],
     mats: [],
+    // Clear stretches between the lamps and benches, facing the water.
+    kerbSeats: [123.25, 74.65, 146.95, 196.2].map((z) =>
+      [0, 0.87].map((offset, i) => {
+        const centre = z + offset;
+        return {
+          x: KERB_X + 0.02,
+          z: centre,
+          yaw: -Math.PI / 2 + (i ? -0.25 : 0.28),
+          lift: kerbLift(centre),
+        };
+      }),
+    ),
     boats: [],
     circles: [], // [x, z, r]
     boxes: [], // [x0, x1, z0, z1]
@@ -554,7 +571,29 @@ export async function createChowpatty(scene, dusk) {
     }),
     bulb: new T.MeshBasicMaterial({ color: new T.Color(1, 1, 1) }),
     rock: glowy(std({ map: grimeMap, color: 0x6d675f, roughness: 0.92 })),
-    kerb: glowy(std({ normalMap: sandN, color: 0x9a958c, roughness: 0.8 })),
+    kerb: glowy(
+      std({ normalMap: sandN, color: 0xb7ada2, roughness: 0.85 }),
+      (shader) => {
+        shader.fragmentShader = patchShader(shader.fragmentShader, [
+          "#include <color_fragment>",
+          `#include <color_fragment>
+        // Dark water marks along the foot of each stone, worn pale lips
+        // and grit trapped in the recessed ends of each course.
+        vec2 stoneUV=vec2(vWorld.z,vWorld.y+vWorld.x);
+        float aggregate=vn(stoneUV*104.);
+        float stain=fbm3(stoneUV*5.);
+        float block=(vWorld.z-${BOUNDS.z0.toFixed(1)})/1.2;
+        float groove=abs(fract(block+.0083)-.5);
+        float joint=smoothstep(.452,.5,groove+.013*(aggregate-.5));
+        float lip=smoothstep(.098,.137,vWorld.y+.047*(stain-.5)+.022*(aggregate-.5));
+        float dry=smoothstep(-.14,.066,vWorld.y+.135*(stain-.5));
+        diffuseColor.rgb*=.62+.48*aggregate+.34*stain+.22*vn(vec2(floor(block),7.));
+        diffuseColor.rgb*=mix(vec3(.38,.32,.30),vec3(1.),dry)*(1.-.52*joint);
+        diffuseColor.rgb+=vec3(.058,.048,.034)*lip*(1.-joint);
+      `,
+        ]);
+      },
+    ),
   };
   M.cloth.emissive = new T.Color(0xff9a40);
   M.cloth.emissiveIntensity = 0.0; // set by night
@@ -652,7 +691,7 @@ export async function createChowpatty(scene, dusk) {
     kerb: KERB_X,
     sandY,
   });
-  root.add(tracks.prints);
+  root.add(tracks.prints, tracks.spray);
 
   // ------------------------------------------------------------ sand terrain
   {
@@ -703,8 +742,15 @@ export async function createChowpatty(scene, dusk) {
               // Keep noisy grains subordinate to the ripples and footfalls.
               diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.49,.32,.175),.52);
               diffuseColor.rgb*=vec3(.99,1.04,1.08)*(.96+.43*big*mid);
-              float berm=1.-smoothstep(.15,.45,abs(vWorld.x+21.23));
-              diffuseColor.rgb*=1.-.51*berm;
+              float berm=1.-smoothstep(.12,.52,abs(vWorld.x+21.23)+.14*(vn(p*11.)-.5));
+              diffuseColor.rgb*=1.-.62*berm;
+              // Soft contact under the bags, even without shadow maps.
+              if(abs(p.x-(${(KERB_X - 1.07).toFixed(2)}))<.45){
+                float bagDist=1.;
+                ${L.kerbSeats.map(([a, b]) => `bagDist=min(bagDist,abs(p.y-${((a.z + b.z) / 2).toFixed(3)}));`).join("\n")}
+                vec2 offset=vec2((p.x-(${(KERB_X - 1.09).toFixed(2)}))*1.85,bagDist);
+                diffuseColor.rgb*=.32+.68*smoothstep(.18,.48,length(offset));
+              }
               // trampled darker band near the promenade
               float trod=1.-smoothstep(1.,9.,(${KERB_X.toFixed(2)})-vWorld.x);
               float phase=p.x*29.+p.y*5.+7.*vn(p*.92)+3.*vn(p*2.);
@@ -815,7 +861,10 @@ export async function createChowpatty(scene, dusk) {
     mesh.name = "chowpatty-sand";
     root.add(mesh);
     const scatter = new T.Mesh(
-      kerbScatter(KERB_X, sandY, BOUNDS.z0, BOUNDS.z1),
+      mergeGeometries([
+        kerbScatter(KERB_X, sandY, BOUNDS.z0, BOUNDS.z1),
+        kerbShopping(L.kerbSeats, sandY),
+      ]),
       glowy(std({ vertexColors: true, side: T.DoubleSide, roughness: 0.93 })),
     );
     scatter.name = "chowpatty-windrows";
@@ -925,8 +974,7 @@ export async function createChowpatty(scene, dusk) {
       const len = Math.min(1.18, z1 - z),
         bottom =
           Math.min(sandY(KERB_X - 0.3, z + 0.6), plazaY(KERB_X) - 0.2) - 0.15,
-        top = plazaY(KERB_X) + 0.035,
-        jitter = Math.sin(z * 12.9898) * 0.012;
+        top = plazaY(KERB_X) + kerbLift(z + len / 2);
       const near = GAPS.some(([a, b]) => z > a - 7 && z < b + 6);
       const tone = near
         ? Math.floor(z / 1.2) % 2
@@ -935,7 +983,7 @@ export async function createChowpatty(scene, dusk) {
         : 0xcfc8bc;
       box(
         KERB_X + 0.02,
-        (top + bottom) / 2 + jitter,
+        (top + bottom) / 2,
         z + len / 2,
         0.34,
         top - bottom,
@@ -1049,7 +1097,8 @@ export async function createChowpatty(scene, dusk) {
     roughness: 0.08,
     metalness: 0,
     transparent: true,
-    depthWrite: false,
+    // Occlude the back of a crest when looking along the foreshore.
+    depthWrite: true,
     // The open sea tints its sky reflection down; match it so the surf
     // band doesn't read as a pale sheet laid over the water.
     envMapIntensity: 0.62,
@@ -1105,7 +1154,10 @@ export async function createChowpatty(scene, dusk) {
         ],
         [
           "#include <begin_vertex>",
-          `vec3 transformed=vec3(position.x,yC,position.z);
+          `// Keep the fading rim above the triangulated beach. Its coverage
+          // still comes from the physical water depth below.
+          float fringe=.032*(1.-smoothstep(.0,.07,yC-ground));
+          vec3 transformed=vec3(position.x,yC+fringe,position.z);
           vOff=off;vDepth=yC-ground;vCrest=swell(off,zz,time);vW=transformed;`,
         ],
       );
@@ -1125,7 +1177,8 @@ export async function createChowpatty(scene, dusk) {
         [
           "#include <color_fragment>",
           `#include <color_fragment>
-          float depth=vDepth+.063*(lace(vW.xz*1.38+time*.29)-.5); float cover=smoothstep(-.008,.024,depth);
+          float depth=vDepth+.055*(lace(vW.xz*1.38+time*.29)-.5);
+          float cover=smoothstep(-.008,.024,depth);
           vec2 fp=vW.xz*vec2(1.3,.55)+vec2(time*.06,0.);
           float l=lace(fp*2.2+lace(fp)*.8-vec2(.48*time,0.));
           // bubble lattice: foam is cells of air, not streaks
@@ -1133,13 +1186,18 @@ export async function createChowpatty(scene, dusk) {
           float span=length(fwidth(bp));
           float cells=mix(awCells(bp),.24,smoothstep(.12,.69,span));
           float fine=mix(awCells(bp*2.7+3.1),.24,smoothstep(.05,.26,span));
-          float edge=(1.-smoothstep(.012,.075,depth))*cover;
+          // A narrow broken rim catches the sky along the run-up. Leave a
+          // second, softer patch of bubbles where the water drains back.
+          float rim=1.-smoothstep(.008,.034,abs(depth-.026));
+          float scallop=smoothstep(.21,.61,l+.22*(fine-.5));
+          float edge=(1.-smoothstep(.019,.082,depth))*cover;
           float crest=smoothstep(.12,.74,vCrest)*smoothstep(.24,.57,l);
           float trail=smoothstep(.15,.55,vCrest)*smoothstep(.5,.74,l)*mix(.35,1.,cells);
           float sheet=crest*mix(.59,.94,fine);
           float foam=clamp(max(edge*smoothstep(.31,.63,l)*mix(.91,1.31,fine),max(sheet,trail)),0.,1.);
           // receding swash leaves a lace of bubbles on the shallows
           foam=max(foam,(1.-smoothstep(.0,.3,depth))*cover*cells*smoothstep(.45,.7,l)*.55);
+          foam=max(foam,rim*scallop*(.52+.48*cells)*cover);
           foam*=smoothstep(-21.,-14.,vOff);
           foam=max(foam,armourWash(vW.xz,time)*cover);
           vec3 wake=stepWaves(vW.xz,time);
@@ -1152,10 +1210,10 @@ export async function createChowpatty(scene, dusk) {
           diffuseColor.rgb=mix(diffuseColor.rgb,sandC,shallow*shallow);
           diffuseColor.rgb*=1.+.18*(l-.5);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
-          // Hide the straight edge of the underlying ocean. Only the
-          // advancing film over the sand should expose the bed below.
-          float veil=mix(.47,1.,1.-smoothstep(.1,1.6,vOff));
+          // Fade to the wet sand on the landward side of the sea plane.
+          float veil=mix(.53,1.,1.-smoothstep(.02,.92,vOff));
           diffuseColor.a=cover*mix(veil*smoothstep(-22.,-15.,vOff),1.,foam);
+          if(diffuseColor.a<.004)discard;
           `,
         ],
         [
@@ -2970,6 +3028,7 @@ export async function createChowpatty(scene, dusk) {
   function update(dt, time) {
     tracks.reflections.visitorCount.value = 0;
     uniforms.time.value = time;
+    tracks.updateSpray();
     const k = uniforms.night.value;
     far.update(scene.fog);
     skyGrade.visible = k > 0.3;
@@ -3068,12 +3127,15 @@ export async function createChowpatty(scene, dusk) {
     height: beachHeight,
     reflectVisitor: tracks.reflectVisitor,
     footfall: tracks.step,
+    waterLevel: tracks.waterLevel,
+    splash: tracks.splash,
     playerFootfalls: tracks.playerFootfalls,
     clear: beachClear,
     update,
     spawn: { ...SPAWN },
     people: L.people.map((p) => ({ ...p })),
     // Crowd spawn data: picnic mats to seat families on, balloon sellers' poles.
+    kerbSeats: L.kerbSeats,
     mats: L.mats.map((m) => ({ ...m })),
     sellers: L.sellers.map((s) => ({ ...s })),
     group: root,

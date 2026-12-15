@@ -28,6 +28,37 @@ test("undisturbed feeding grounds stay quiet past the old takeoff timers", () =>
   }
 });
 
+test("a handful draws nearby birds in to peck, but they still flee an approaching player", () => {
+  const { birds, update, feed } = flock();
+  const x = -88.5,
+    z = -95.4;
+  feed(x, z);
+  const group = birds.filter((b) => b.food);
+  assert.ok(group.length >= 3 && group.length <= 7);
+  for (const b of group) {
+    assert.ok(Math.hypot(b.x - x, b.z - z) < 2.35);
+    assert.ok(safe(b.food.x, b.food.z));
+  }
+  const distance = () =>
+    group.reduce((sum, b) => sum + Math.hypot(b.x - x, b.z - z), 0);
+  const before = distance();
+  const pecking = new Set();
+  for (let i = 0; i < 90; i++) {
+    update(1 / 30, SPAWN);
+    for (const b of group) {
+      assert.ok(!b.flight && safe(b.x, b.z));
+      if (b.pitch > 0.5 && Math.hypot(b.x - x, b.z - z) < 0.7) pecking.add(b);
+    }
+  }
+  assert.ok(distance() < before * 0.8 && pecking.size >= 2);
+  for (let i = 0; i < 32; i++) update(1 / 30, SPAWN);
+  assert.ok(birds.every((b) => !b.food));
+  feed(x, z);
+  const nearest = birds.find((b) => b.food && Math.hypot(b.x - x, b.z - z) < 1);
+  update(1 / 30, { x, z });
+  assert.ok(nearest.flight && !nearest.food);
+});
+
 test("a local disturbance spreads, birds escape outwards and settle around a lingering player", () => {
   const { birds, update } = flock();
   const player = { x: -62, z: -127 };

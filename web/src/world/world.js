@@ -12,7 +12,14 @@ import {
 } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { shopAwnings } from "./shop-fabric.js";
-import { awningAt, shopAt } from "./shop-layout.js";
+import { teaHouseShell, teaCounter } from "./tea-house.js";
+import {
+  AWNING_WALL,
+  awningAt,
+  shopAt,
+  teaAwning,
+  TEA_HOUSE,
+} from "./shop-layout.js";
 import { shops } from "./architecture.js";
 import { ironCover, roadWear } from "./road-wear.js";
 import { streetDress } from "./street-dress.js";
@@ -522,6 +529,32 @@ export async function world(
     for (let x = 10; x < 216; x += 5)
       if (x % 72 > 9 && x % 72 < 63) box(x, 0.012, z, 2.7, 0.015, 0.125, paint);
   const hangAwning = art && shopAwnings(put);
+  // Twin shades below the cinema hoarding. The iron stays pick up the
+  // roller just behind the free scalloped edge, clear of the cart umbrellas.
+  if (art) {
+    const pitch = 0.24,
+      depth = 1.61,
+      height = 3.16;
+    const lip = 54 + AWNING_WALL.offset + depth * Math.cos(pitch) - 0.035;
+    const y = height - depth * Math.sin(pitch) - 0.024;
+    for (const [z, dye, stripe] of [
+      [22, 0xb13d22, 0xeeb75b],
+      [18, 0xd98a20, 0xffdf94],
+    ]) {
+      const strips = Array.from({ length: 12 }, (_, i) => {
+        const fabric = i % 2 ? stripe : dye;
+        return { fabric, trim: fabric, drop: 0.21 };
+      });
+      box(60.21, height - 0.026, z, 0.38, 0.066, 3.93, 0x544741);
+      hangAwning(54, z, pi / 2, 0, { pitch, depth, height, strips });
+      beam(new V(lip, y, z - 1.95), new V(lip, y, z + 1.95), 0.048, 0x423631);
+      for (const side of [-1, 1]) {
+        const end = z + side * 1.86;
+        beam(new V(60.16, 3.53, end), new V(lip, y, end), 0.024, 0x423631);
+        box(lip, y, end, 0.084, 0.084, 0.086, 0xae8141);
+      }
+    }
+  }
   function faceAt(a, b, r) {
     return (u, v, t, w, h, d, c, m) =>
       put(
@@ -617,7 +650,12 @@ export async function world(
             height = levels * 9 + 3.65;
           const style = Math.floor(rand() * 4),
             color = [0xe8d1ae, 0xb8cacc, 0xe9ab87, 0xe8cc88][style];
-          box(a, height / 2, b, 11.97, height, 11.97, color);
+          const cornerCafe =
+            art && a === TEA_HOUSE.x + 6 && b === TEA_HOUSE.z + 3;
+          if (cornerCafe) {
+            teaHouseShell(box, height, color);
+            teaCounter(scene, box);
+          } else box(a, height / 2, b, 11.97, height, 11.97, color);
           box(a, height, b, 12.3, 0.31, 12.3, 0xd0c4b0);
           if (!imported)
             put(pole, base, 0x343334, a + 2, height + 1, b, 2.1, 2.2, 2.1);
@@ -720,11 +758,16 @@ export async function world(
             }
             for (let u of [-3, 3]) {
               const shop = shopAt(i, j, k, l, r, u);
+              const cafe = cornerCafe && r === -pi / 2 && u === -3;
               const arcade = heritage && r === pi / 2 && l < 2;
+              const junction =
+                i < 2 && ((j === -1 && r === 0) || (j === 0 && r === pi));
               const canvas =
                 art &&
                 !arcade &&
-                ((r === pi / 2 && i < 2) || (r === -pi / 2 && i > 0)) &&
+                (junction ||
+                  (r === pi / 2 && i < 2) ||
+                  (r === -pi / 2 && i > 0)) &&
                 (shop !== 2 || (i === 1 && j === 0 && r === -pi / 2));
               shopfront(
                 face,
@@ -733,6 +776,7 @@ export async function world(
                 (u > 0 ? 1 : 0) + 3 * l + 2 * k + 7 * i + 11 * j,
                 arcade,
                 canvas,
+                cafe ? TEA_HOUSE.depth : 0,
               );
               if (canvas)
                 hangAwning(
@@ -740,14 +784,16 @@ export async function world(
                   b,
                   r,
                   u,
-                  awningAt(
-                    (u > 0 ? 1 : 0) +
-                      3 * l +
-                      5 * k +
-                      7 * i +
-                      11 * j +
-                      13 * shop,
-                  ),
+                  cafe
+                    ? teaAwning()
+                    : awningAt(
+                        (u > 0 ? 1 : 0) +
+                          3 * l +
+                          5 * k +
+                          7 * i +
+                          11 * j +
+                          13 * shop,
+                      ),
                 );
               face(u, 0.174, 6.28, 5.72, 0.145, 0.58, 0xa6a099);
               if (shop === 1 || shop === 3) {

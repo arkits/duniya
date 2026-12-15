@@ -22,7 +22,7 @@ export function steamSource(model, kind) {
 
 // A single draw for all hot counters. Staggered wisps expand, then shear
 // towards the promenade on the sea breeze before they reach the awnings.
-export function cookingSteam(emitters, time) {
+export function cookingSteam(emitters, time, count = 7) {
   const material = new T.ShaderMaterial({
     uniforms: { time },
     transparent: true,
@@ -55,7 +55,6 @@ export function cookingSteam(emitters, time) {
         gl_FragColor=vec4(.82,.73,.61,.24*puff*fade*visibility);
       }`,
   });
-  const count = 7;
   const mesh = new T.InstancedMesh(
     new T.PlaneGeometry(1, 1),
     material,

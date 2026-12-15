@@ -49,6 +49,19 @@ test("foliage and its shadow bend together without losing leaf shading", async (
   assert.equal(view.vertexShader, compile(windDepth).vertexShader);
 });
 
+test("the city-wide ocean keeps short triangle spans through the shallows", () => {
+  const ocean = [-6048, 8632, -16312, 5048];
+  const { sea } = setupAtmosphere(new T.Scene(), { ocean }).userData;
+  const { width, height, widthSegments, heightSegments } =
+    sea.geometry.parameters;
+  assert.ok(width / widthSegments <= 200 && height / heightSegments <= 200);
+  const bounds = new T.Box3().setFromObject(sea);
+  assert.deepEqual(
+    [bounds.min.x, bounds.max.x, bounds.min.z, bounds.max.z],
+    ocean,
+  );
+});
+
 test("the shadow key crosses to the promenade while the sunset stays over water", () => {
   const sun = setupAtmosphere(new T.Scene());
   const { lightAt, offset, sky } = sun.userData;
@@ -108,12 +121,20 @@ test("Fort cloth hangs from fixed lines and the free awning hems meet their roof
           .applyMatrix4(m),
     });
   });
-  for (const yaw of [-Math.PI / 2, Math.PI / 2]) {
+  for (const yaw of [-Math.PI / 2, Math.PI / 2, 0, Math.PI]) {
     const sheet = awningAt(12);
     hang(90, 22, yaw, 3, sheet);
-    for (const { drop } of sheet.strips) {
+    for (const [i, { drop }] of sheet.strips.entries()) {
       const roof = parts.shift();
-      assert.ok(Math.abs(roof.at(0).y - AWNING_WALL.height) < 1e-6);
+      const wall = roof
+        .at(0)
+        .sub(new T.Vector3(90, 0, 22))
+        .applyAxisAngle(new T.Vector3(0, 1, 0), -yaw);
+      assert.ok(
+        Math.abs(wall.x - (3 + (i - sheet.strips.length / 2) * 0.32)) < 1e-6,
+      );
+      assert.ok(Math.abs(wall.z - AWNING_WALL.offset) < 1e-6);
+      assert.ok(Math.abs(wall.y - AWNING_WALL.height) < 1e-6);
       if (!drop) continue;
       const hem = parts.shift();
       const edge = roof.geo.attributes.position.count - 1;

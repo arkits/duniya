@@ -27,6 +27,159 @@ export function stallCrates(stall, ground, box) {
   }
 }
 
+// A soft striped shopper and a gusseted snack packet. Build them in the
+// same vertex format as the windrows so all the kerb detail draws together.
+export function kerbShopping(rows, sandY) {
+  const vertices = [],
+    colors = [],
+    tint = new T.Color(),
+    v = new T.Vector3();
+  const V = T.Vector3;
+  function place(x, z, angle) {
+    const base = sandY(x, z) - 0.006;
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    return (p) => {
+      vertices.push(x + p.x * c + p.z * s, base + p.y, z + p.z * c - p.x * s);
+      colors.push(tint.r, tint.g, tint.b);
+    };
+  }
+  function part(point, geo, color) {
+    tint.setHex(color);
+    const { position } = geo.attributes;
+    for (const i of geo.index.array) point(v.fromBufferAttribute(position, i));
+  }
+  function panels(point, a, b, color) {
+    for (let j = 0; j < a.length; j++) {
+      const k = (j + 1) % a.length;
+      tint.setHex(color).multiplyScalar(0.89 + 0.11 * Math.cos(j * 2.8));
+      point(a[j]);
+      point(b[j]);
+      point(b[k]);
+      point(a[j]);
+      point(b[k]);
+      point(a[k]);
+    }
+  }
+  for (const [i, [first, last]] of rows.entries()) {
+    const x = first.x - 1.09,
+      z = (first.z + last.z) / 2;
+    const side = i % 2 ? -1 : 1;
+    const tote = place(x, z - side * 0.145, 0.23 * side);
+    const dye = [0x983f53, 0xcd5825, 0x305a84, 0xb22e38][i % 4];
+    // The sides bulge around the contents and pull up under the handles.
+    function ring(t) {
+      return Array.from({ length: 20 }, (_, j) => {
+        const a = (j * Math.PI) / 10,
+          u = Math.cos(a),
+          w = Math.sin(a);
+        const fullness = 0.84 + 0.23 * Math.sin(Math.PI * t);
+        return new V(
+          0.099 * u * fullness * (1 + 0.11 * Math.sin(7 * a + t)),
+          t * (0.312 - 0.025 * t * t * Math.cos(4 * a)),
+          0.168 * w * fullness + 0.018 * t,
+        );
+      });
+    }
+    let a = ring(0);
+    for (const [h, color] of [
+      [0.11, 0x332e43],
+      [0.21, dye],
+      [0.26, 0xffdfaa],
+      [0.48, dye],
+      [0.52, 0x392e43],
+      [0.62, 0xffdfaa],
+      [0.83, dye],
+      [0.93, 0xffdfaa],
+      [1, dye],
+    ]) {
+      const b = ring(h);
+      panels(tote, a, b, color);
+      a = b;
+    }
+    for (const sign of [-1, 1]) {
+      const d = sign * 0.069;
+      const strap = new T.CatmullRomCurve3([
+        new V(d, 0.298, -0.057),
+        new V(d, 0.414, -0.035),
+        new V(d * 0.86, 0.44, 0.029),
+        new V(d, 0.409, 0.083),
+        new V(d, 0.291, 0.099),
+      ]);
+      part(tote, new T.TubeGeometry(strap, 10, 0.009, 5), 0xead3a6);
+    }
+    // Ribbed water bottle with a label and a blue screw cap.
+    function bottle(y, h, top, bottom, color) {
+      part(
+        tote,
+        new T.CylinderGeometry(top, bottom, h, 10, 1, true).translate(
+          0,
+          y,
+          0.068,
+        ),
+        color,
+      );
+    }
+    bottle(0.295, 0.1, 0.043, 0.043, 0x82b6ba);
+    bottle(0.336, 0.039, 0.044, 0.044, 0xe7f1ea);
+    bottle(0.367, 0.024, 0.021, 0.043, 0xbde3e5);
+    part(
+      tote,
+      new T.CylinderGeometry(0.023, 0.023, 0.029, 10).translate(
+        0,
+        0.393,
+        0.068,
+      ),
+      0x2857bf,
+    );
+    const pack = place(x - 0.042, z + side * 0.156, side * 0.49);
+    const ink = [0x098792, 0xb63426, 0xe89227, 0x0f757b][i % 4];
+    const fold = (y, w, d) =>
+      [
+        [-d, -w],
+        [-d, 0],
+        [-d, w],
+        [0, w * 0.79],
+        [d, w],
+        [d, 0],
+        [d, -w],
+        [0, -w * 0.79],
+      ].map(([u, v]) => new V(v === 0 ? u * 1.14 : u, y, v));
+    const foot = fold(0, 0.106, 0.062),
+      middle = fold(0.205, 0.112, 0.055),
+      rim = fold(0.275, 0.12, 0.008);
+    panels(pack, foot, middle, ink);
+    panels(pack, middle, rim, ink);
+    part(
+      pack,
+      new T.BoxGeometry(0.018, 0.017, 0.244).translate(0, 0.278, 0),
+      0xf9cd77,
+    );
+    part(
+      pack,
+      new T.BoxGeometry(0.012, 0.15, 0.124).translate(-0.069, 0.119, 0),
+      0xffe5ab,
+    );
+    part(
+      pack,
+      new T.CylinderGeometry(0.048, 0.048, 0.008, 12)
+        .rotateZ(Math.PI / 2)
+        .translate(-0.077, 0.133, 0),
+      0xd14c23,
+    );
+    part(
+      pack,
+      new T.BoxGeometry(0.009, 0.012, 0.089).translate(-0.078, 0.063, 0),
+      0x754433,
+    );
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 // Clumps collect where the wind catches the raised promenade edge. Bake
 // all the blades, folded paper and leaf litter into one vertex-coloured mesh.
 export function kerbScatter(kerb, sandY, z0, z1) {

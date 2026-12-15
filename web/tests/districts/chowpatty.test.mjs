@@ -4,6 +4,7 @@ import { Box3, Group, Matrix4, Vector3 } from "three";
 import { createCarouselHorses } from "../../src/districts/chowpatty-horses.js";
 import {
   kerbScatter,
+  kerbShopping,
   stallCrates,
 } from "../../src/districts/chowpatty-detail.js";
 import { createVendorModels } from "../../src/districts/chowpatty-vendors.js";
@@ -65,6 +66,33 @@ test("stall stock stays below wheeled counters and outside the through lane", ()
       parts++;
     });
     assert.equal(parts > 0, s.seed <= 0.5);
+  }
+});
+
+test("promenade shoppers sit above the sand with their bags clear of their feet", () => {
+  const shopping = kerbShopping(layout.kerbSeats, sandY);
+  const { position, color, normal } = shopping.attributes;
+  assert.equal(position.count, color.count);
+  assert.ok(position.count > 0 && position.count < 40000);
+  assert.ok(normal.array.every(Number.isFinite));
+  for (const row of layout.kerbSeats) {
+    const bounds = new Box3();
+    const z = (row[0].z + row[1].z) / 2;
+    for (let i = 0; i < position.count; i++) {
+      if (Math.abs(position.getZ(i) - z) > 0.5) continue;
+      const v = new Vector3().fromBufferAttribute(position, i);
+      v.y -= sandY(v.x, v.z);
+      bounds.expandByPoint(v);
+    }
+    assert.ok(bounds.min.y > -0.025 && bounds.min.y <= 0);
+    assert.ok(bounds.max.y > 0.4 && bounds.max.y < 0.5);
+    assert.ok(bounds.max.x < KERB_X - 0.8 && bounds.min.x > KERB_X - 1.4);
+    for (const seat of row) {
+      const drop =
+        beachHeight(seat.x, seat.z) + seat.lift - sandY(seat.x - 0.6, seat.z);
+      assert.ok(drop > 0.24 && drop < 0.39);
+      assert.ok(beachClear(seat.x - 1, seat.z, 0.25));
+    }
   }
 });
 

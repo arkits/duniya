@@ -9,7 +9,7 @@ import { bodyBuild, pickBodyType } from "./body-types.js";
 //   bottom  trousers, jeans, salwar or pyjama
 //   drape   sari, dupatta or cap colour
 //   mask    garment pieces and body bands (see PIECES)
-//   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds
+//   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds, 6 football kit
 //   sleeve  0 short sleeves (bare forearms), 1 full sleeves
 //   shoe    0 dark leather .. 1 light sandals
 //   skin    0 wheatish .. 1 deep brown
@@ -243,6 +243,10 @@ export function styleResident(
   if (role === "police") return build;
   if (child || roll() < 0.42) o.mask |= P.clean;
   if (o.kind === "western" && !o.sleeve) o.mask |= P.tee;
+  if (role === "football") {
+    o.pattern = 6;
+    return build;
+  }
   if (o.mask & P.tee) o.pattern = roll() < 0.56 ? 4 : 0;
   if (o.mask & (P.long | P.short)) {
     if (roll() < 0.34) o.pattern = 5;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { populate, POSE } from "../../src/crowd/crowd.js";
+import { marketGrip } from "../../src/crowd/shopping.js";
 import * as beach from "../../src/districts/chowpatty.js";
 import { fruitCarts } from "../../src/world/market.js";
 import * as plaza from "../../src/districts/gateway.js";
@@ -24,7 +25,9 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     clear: beach.beachClear,
     spawn: beach.SPAWN,
   };
+  const landings = [];
   const gateway = {
+    feedPigeons: (x, z) => landings.push({ x, z }),
     height: plaza.height,
     clear: plaza.clear,
     people: plaza.PEOPLE,
@@ -65,6 +68,48 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   }
   const street = new T.Vector3(76, 1, 31);
   update(1 / 30, street, street);
+  const bags = scene.getObjectByName("Resident market bags");
+  const carriers = update.agents.filter((a) => a.shopping);
+  assert.ok(carriers.length >= 8);
+  assert.ok(
+    carriers.every((a) => a.group?.members.length === 2 && a.slot === 1),
+  );
+  function checkHandles() {
+    const matrix = new T.Matrix4();
+    const handles = Array.from({ length: bags.count }, (_, i) => {
+      bags.getMatrixAt(i, matrix);
+      return new T.Vector3().setFromMatrixPosition(matrix);
+    });
+    assert.equal(handles.length, carriers.length);
+    const motion = [];
+    for (const mesh of scene.children) {
+      if (mesh.name !== "Residents" || !mesh.visible) continue;
+      const { oPose } = mesh.geometry.attributes;
+      for (let i = 0; i < mesh.count; i++) {
+        const w = oPose.getW(i);
+        if (w >= -2.5) continue;
+        const swing = w + 3;
+        motion.push(swing);
+        mesh.getMatrixAt(i, matrix);
+        const match = marketGrip.some((grip) => {
+          const hand = grip
+            .clone()
+            .add(new T.Vector3(0, swing * swing, swing))
+            .applyMatrix4(matrix);
+          return handles.some((handle) => handle.distanceTo(hand) < 0.0001);
+        });
+        assert.ok(match, "the loaded hand and the strap share a pivot");
+      }
+    }
+    assert.equal(motion.length, handles.length);
+    return motion;
+  }
+  const cook = update.agents.find((a) => a.role === "cook");
+  assert.equal(cook.pose, POSE.vend);
+  assert.equal(cook.guest.server, cook);
+  assert.ok(cook.guest.x < cook.x && cook.guest.yaw > 0);
+  const stir = cook.stir;
+  const firstSwing = checkHandles();
   const tea = update.agents.filter(
     (a) => a.role === "chai" && a.pose === POSE.phone,
   );
@@ -98,6 +143,10 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   assert.equal(held.length, tea.length);
   const first = stalls.map((a) => a.sort);
   for (let i = 0; i < 14; i++) update(1 / 30, street, street);
+  assert.notDeepEqual(checkHandles(), firstSwing);
+  assert.ok(cook.stir !== stir && cook.stir >= 0 && cook.stir <= 1);
+  assert.ok(cook.serve >= 0 && cook.serve <= 1);
+  assert.ok(Number.isFinite(cook.guest.pitch));
   assert.notDeepEqual(cups(), held);
   assert.ok(
     stalls.every(
@@ -140,24 +189,32 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   );
   const focus = new T.Vector3(v.x - 5, 0, v.z);
   const cam = focus.clone().add(new T.Vector3(-2, 2, 0));
-  const sample = () => {
-    update(1 / 30, focus, cam);
+  const sample = (resident = v, dt = 1 / 30) => {
+    update(dt, focus, cam);
     const matrix = new T.Matrix4();
     for (const mesh of scene.children) {
       if (mesh.name !== "Residents" || !mesh.visible) continue;
       for (let i = 0; i < mesh.count; i++) {
         mesh.getMatrixAt(i, matrix);
         if (
-          Math.hypot(matrix.elements[12] - v.x, matrix.elements[14] - v.z) >
-          0.01
+          Math.hypot(
+            matrix.elements[12] - resident.x,
+            matrix.elements[14] - resident.z,
+          ) > 0.01
         )
           continue;
-        const weights = { morphTargetInfluences: [0, 0] };
+        assert.equal(
+          mesh.geometry.attributes.oPose.getW(i),
+          resident === cook ? -1.5 : resident.feed || resident.kick ? -2 : 0,
+        );
+        const weights = {
+          morphTargetInfluences: resident.kick ? [0, 0, 0] : [0, 0],
+        };
         mesh.getMorphAt(i, weights);
         return weights.morphTargetInfluences;
       }
     }
-    assert.fail("vendor omitted from rendered pose batches");
+    assert.fail("resident omitted from rendered pose batches");
   };
   const start = sample();
   for (let i = 0; i < 15; i++) update(1 / 30, focus, cam);
@@ -227,4 +284,149 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   assert.ok(lowering > 2 && lowering < 2.3);
   for (let i = 0; i < 22; i++) update(1 / 30, focus, cam);
   assert.ok(reviewPose() > 2.98);
+
+  // Follow one full order through the actual vendor pose batch. The
+  // plate is steady at full extension before the customer nods.
+  focus.copy(street);
+  cam.set(cook.x - 3, 1.6, cook.z);
+  let offered = false,
+    working = false,
+    reply = false;
+  for (let i = 0; i < 80; i++) {
+    const [stir, serve] = sample(cook, 0.1);
+    assert.ok(stir >= 0 && serve >= 0 && stir + serve <= 1.000001);
+    if (serve === 1 && stir === 0) {
+      offered = true;
+      if (cook.guest.pitch > 0.12) reply = true;
+    }
+    if (serve === 0 && stir > 0.55) working = true;
+  }
+  assert.ok(offered && working && reply);
+
+  // Follow a toss through the actual body morphs and instanced kernels.
+  const adult = update.agents.find((a) => a.feed && a.z > -100);
+  const child = update.agents.find((a) => a.watching === adult);
+  assert.ok(adult && child);
+  focus.set(plaza.SPAWN.x, 0, plaza.SPAWN.z);
+  cam.copy(focus).add(new T.Vector3(0, 2, 0));
+  const seeds = scene.getObjectByName("Scattered grain");
+  const packets = scene.getObjectByName("Birdseed packets");
+  const kernel = new T.Matrix4();
+  landings.length = 0;
+  let swing = false,
+    release = false,
+    airborne = false,
+    landed = false,
+    lookedUp = false;
+  for (let tick = 0; tick < 60; tick++) {
+    const [back, forward] = sample(adult, 0.1);
+    assert.ok(back >= 0 && forward >= 0 && back + forward <= 1.000001);
+    assert.ok(packets.count > 0);
+    swing ||= back > 0.95;
+    release ||= forward > 0.95;
+    lookedUp ||= child.pitch < -0.15;
+    for (let i = 0; i < seeds.count; i++) {
+      seeds.getMatrixAt(i, kernel);
+      const [x, y, z] = kernel.elements.slice(12, 15);
+      assert.ok(Number.isFinite(x + y + z));
+      if (Math.hypot(x - adult.x, z - adult.z) > 4) continue;
+      assert.ok(y >= adult.y);
+      airborne ||= y > adult.y + 1;
+      landed ||=
+        y < adult.y + 0.02 &&
+        landings.some((p) => Math.hypot(x - p.x, z - p.z) < 0.7);
+    }
+  }
+  assert.ok(swing && release && airborne && landed && lookedUp);
+
+  // Turn the camera away between release and impact. The already airborne
+  // kernels should still reach the same patch, exactly once.
+  for (let i = 0; i < 60 && adult.feed.age > 0.1; i++) sample(adult, 0.1);
+  assert.ok(adult.feed.age <= 0.1);
+  const target = adult.feed.end.clone();
+  landings.length = 0;
+  focus.set(adult.x, 0, adult.z + 20);
+  cam.copy(focus).add(new T.Vector3(0, 2, 0));
+  view.position.copy(cam);
+  view.lookAt(focus.x, 1, focus.z + 20);
+  for (let i = 0; i < 8; i++) update(0.1, focus, cam, view);
+  assert.equal(packets.count, 0);
+  assert.equal(
+    landings.filter((p) => Math.hypot(p.x - target.x, p.z - target.z) < 0.01)
+      .length,
+    1,
+  );
+
+  const players = update.agents.filter((a) => a.kick);
+  assert.equal(players.length, 4);
+  assert.ok(players.every((a) => a.extra[0] && a.look3.c[1] === 6));
+  focus.set(-51, -1, 123);
+  cam.copy(focus).add(new T.Vector3(0, 1.5, 0));
+  const balls = scene.getObjectByName("Beach footballs");
+  const maxima = [0, 0, 0];
+  for (let i = 0; i < 90; i++) {
+    const weights = sample(players[0], 0.05);
+    assert.equal(balls.count, 2);
+    weights.forEach((w, j) => (maxima[j] = Math.max(maxima[j], w)));
+  }
+  assert.ok(maxima.every((w) => w > 0.88));
+
+  const seated = update.agents.filter((a) => a.role === "kerb");
+  assert.equal(seated.length, beach.layout.kerbSeats.flat().length);
+  const [a, b] = seated;
+  assert.equal(a.group, b.group);
+  assert.equal(a.group.kind, "talk");
+  focus.set(a.x - 3, 0, a.z);
+  cam.copy(focus).add(new T.Vector3(0, 1.5, 0));
+  let gesture = false,
+    glance = false;
+  const drinks = new Set();
+  for (let i = 0; i < 120; i++) {
+    update(0.1, focus, cam);
+    for (const friend of [a, b]) {
+      assert.equal(friend.pose, POSE.sit);
+      assert.ok(friend.kerbDrop > 0 && friend.kerbDrop < 1);
+      gesture ||= Math.abs(friend.handLift) * (1 - friend.sip) > 0.2;
+      glance ||= Math.abs(friend.extra[3]) > 0.34;
+      if (friend.sip > 0.99) {
+        assert.ok(Math.abs(friend.extra[3]) < 0.01);
+        assert.ok(cups().some((w) => w > 0.89));
+        drinks.add(friend);
+      }
+    }
+  }
+  assert.equal(drinks.size, 2);
+  assert.ok(gesture && glance);
+
+  // Sample the actual uploaded leg morphs. Both shoes should meet the
+  // sloping sand even though the friends differ in height and seat level.
+  const world = new T.Matrix4();
+  const foot = new T.Vector3();
+  let fitted = 0;
+  for (const batch of scene.children) {
+    if (batch.name !== "Residents" || !batch.visible) continue;
+    const { oPose, zone, patternPoint } = batch.geometry.attributes;
+    for (let i = 0; i < batch.count; i++) {
+      const sip = oPose.getW(i);
+      if (sip <= 0 || sip >= 1) continue;
+      batch.getMatrixAt(i, world);
+      if (Math.hypot(world.elements[12] - a.x, world.elements[14] - a.z) > 1.4)
+        continue;
+      const pose = new T.Mesh(batch.geometry, batch.material);
+      batch.getMorphAt(i, pose);
+      const soles = [Infinity, Infinity];
+      for (let j = 0; j < zone.count; j++) {
+        if (zone.getW(j) < 0.9) continue;
+        pose.getVertexPosition(j, foot).applyMatrix4(world);
+        const side = Number(patternPoint.getX(j) > 0);
+        soles[side] = Math.min(
+          soles[side],
+          foot.y - beach.sandY(foot.x, foot.z),
+        );
+      }
+      assert.ok(soles.every((height) => Math.abs(height) < 0.018));
+      fitted++;
+    }
+  }
+  assert.equal(fitted, 2);
 });

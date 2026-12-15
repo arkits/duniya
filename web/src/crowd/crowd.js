@@ -1,5 +1,10 @@
 import * as T from "three";
+import { kerbFrames, seatDrop, shoeCentre, sitOnKerb } from "./kerb-seat.js";
+import { beachFootball, footballFrames } from "./beach-football.js";
+import { feedingFrames, feedingProps } from "./feeding.js";
+import { TEA_HOUSE } from "../world/shop-layout.js";
 import { fruitCarts } from "../world/market.js";
+import { crowdBags, marketGrip } from "./shopping.js";
 import { shoeContacts } from "./contacts.js";
 import { seatBus, busQueue } from "./bus-passengers.js";
 import { WIND, windTime } from "../render/breeze.js";
@@ -244,6 +249,8 @@ const BODY_COLOR =
  float chroma=(tex.r-tex.b)/(tex.r+.03);
  float skinM=bare*smoothstep(.15,.4,chroma)*(1.-hairM);
  bool police=bit(mask,128.)>.5;
+ bool footballKit=vExtra.x>.5 && kind==6.;
+ if(footballKit)kind=0.;
  float shirtFold=bit(mask,131072.)>.5?1.:clamp(fold,.71,1.25);
  vec3 top=(police?vColor.rgb:weave(vColor.rgb,kind,garment,vExtra.z))*shirtFold*.95;
  vec3 bottom=vBottom.rgb*fold*.95;
@@ -328,6 +335,16 @@ const BODY_COLOR =
  if(bit(mask,2.)>.5)bottom=mix(bottom,vColor.rgb*mix(1.,fold,.3),hips);
  if(bit(mask,1.)>.5)bottom=mix(bottom,vDrape.rgb*mix(1.,fold,.3),hips);
  c=mix(c,bottom,smoothstep(.42,.58,vZone.z));
+ if(footballKit && legW>.5){
+   // Match the twin stripes on the shorts and the turnover of the socks.
+   float hem=smoothstep(.537,.544,garment.y);
+   float sock=1.-smoothstep(.24,.247,garment.y);
+   vec3 stripe=vec3(.86,.78,.61);
+   float band=abs(abs(garment.y-.578)-.017);
+   vec3 fabric=mix(bottom,stripe,1.-smoothstep(.006,.011,band));
+   vec3 shin=mix(handTone,mix(stripe,vColor.rgb,step(.207,garment.y)),sock);
+   c=mix(shin,fabric,hem);
+ }
  c=mix(c,shoe,footW);
  if(bit(mask,64.)>.5){
   // Wrapped waistband underneath the fitted pallu, over the trouser bow.
@@ -358,6 +375,14 @@ const GARMENT_HIDE = `
     transformed.y+=gAttr.z*.061-.012;
     transformed.z-=.032;
   }
+  // Build the pav from the same seven rings as the fruit. Widen the
+  // shoulders of the roll and keep the bottom against the plate.
+  if(piece==5. && servingPav() && gAttr.y>.5){
+    float h=gAttr.z;
+    float shoulder=smoothstep(.17,.43,abs(h-.5))*(1.-step(.49,abs(h-.5)));
+    transformed.xz+=normal.xz/max(.001,length(normal.xz))*(.001+.019*shoulder)*step(.01,h)*step(h,.99);
+    transformed.y+=.009+.051*h;
+  }
   if(piece==9.)on=drinking()?1.:0.;
   if(piece==4.&&drinking())on=0.;
   bool device=piece==4.||piece==8.||piece==9.;
@@ -370,7 +395,7 @@ const GARMENT_HIDE = `
    if(piece==7. && gAttr.y==${PIECES.sling}. && rest.y<1.10 && rest.z>.14)
      rest=vec3(-.083,1.065,.196);
    transformed=shape(transformed,rest,head?1.:0.,device||fruit?1.:0.);
-   if(piece<2.5 && oPose.w>=0.){
+   if(piece<2.5 && upright()){
      // Pin the tuck and shoulder. The free end of the pallu trails
      // behind the back, with finer ripples across its width.
      float t=gAttr.y,u=gAttr.z;
@@ -465,7 +490,16 @@ const GARMENT_COLOR =
  } else if(piece>5.5){
   ${LATHI_COLOUR}
  } else if(piece>4.5){
-  c=vG.w>.5?mix(vec3(.29,.145,.009),vec3(.92,.4,.026),u):
+  if(vG.w<-.5 && t>.5){
+    // Ragged edges of the fried filling. Filter the crumbs at street distance.
+    vec2 p=vec2(vG.w+2.,u);
+    float grain=sin(53.*p.x+8.*sin(19.*u))*cos(81.*u+13.*p.x)*printDetail(p*9.);
+    float h=u+.036*sin(16.*p.x)+.021*grain;
+    vec3 crust=mix(vec3(.93,.47,.154),vec3(.34,.084,.014),smoothstep(.69,.98,u));
+    vec3 fritter=mix(vec3(.26,.048,.006),vec3(.79,.245,.013),smoothstep(.29,.45,h));
+    c=h<.25?crust:h<.55?fritter:h<.61?vec3(.072,.19,.012):h<.68?vec3(.44,.044,.008):crust;
+    c*=.9+.22*grain-.32*(1.-smoothstep(.01,.08,abs(h-.68)));
+  } else c=vG.w>.5?mix(vec3(.29,.145,.009),vec3(.92,.4,.026),u):
     mix(vec3(.51,.53,.54),vec3(.65,.107,.018),t);
  } else {
   // Phone: a lit camera preview towards the holder, a coloured case outside.
@@ -704,7 +738,7 @@ export async function loadCrowd(id) {
         ],
         [
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5. && sellingFruit())vG.w=1.;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
+          "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5.)vG.w=servingPav()?-2.+normal.x+.25*normal.z:sellingFruit()?1.:0.;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
         ],
         [
           "#include <morphtarget_vertex>",
@@ -753,8 +787,9 @@ export function policeModel(scan) {
 
 // The same deformation runs for the body, garments and their shadows.
 // oPose packs face, pitch, twist and posture into the last attribute.
-// Posture is -2 for rigid poses, -1 seated, 0 upright, .1 to .9 sipping,
-// 1 reading, 1 to 2 reaching for fruit and 2 to 3 reviewing a photo.
+// Posture is near -3 for bags, -2 for rigid poses, -1.5 serving pav,
+// -1 seated, 0 upright, .1 to .9 sipping, 1 reading, 1 to 2 reaching
+// for fruit and 2 to 3 reviewing a photo.
 const SHAPE = `
 ${WIND}
 ${BODY_FIT}
@@ -767,14 +802,23 @@ float cameraArm(vec3 rest){
  return smoothstep(.14,.19,abs(rest.x))*smoothstep(.09,.26,position.z)*
     smoothstep(.59,.71,position.y/stand)*(1.-smoothstep(.65,.82,rest.y/stand));
 }
+bool servingPav(){return oPose.w== -1.5;}
 // The right hand dips to the produce, the left displays the fruit.
 bool sellingFruit(){return oPose.w>1. && oPose.w<2.;}
 // The interval below the reading pose is a one-handed cup lift.
 bool drinking(){return oPose.w>0. && oPose.w<1.;}
+// A carrier packs the wrist displacement around -3, below the rigid poses.
+bool carrying(){return oPose.w< -2.5;}
+bool upright(){return oPose.w>=0. || carrying() || servingPav();}
 float sip(){return (oPose.w-.1)*1.25;}
-float cupGrip(vec3 rest){
+float rightGrip(vec3 rest){
   float wrist=stand>1.8?.98:.91;
   return smoothstep(.15,.195,-rest.x)*(1.-smoothstep(wrist,wrist+.29,rest.y));
+}
+// Keep the inside of the elbow on the same arc as the outside.
+float cupGrip(vec3 rest){
+ if(stand<=1.8)return rightGrip(rest);
+ return smoothstep(.128,.157,-rest.x)*(1.-smoothstep(.975,1.22,rest.y));
 }
 float cupTilt(){return -.71*smoothstep(.64,1.,sip());}
 float sortingAngle(vec3 rest){
@@ -840,9 +884,13 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
    vec2 centre=vec2(stand>1.8?1.291:1.2,.297);
    float t=sip();
    p.yz=centre+tiltYZ(p.yz-centre,cupTilt()*held);
-   float elbow=(1.-held)*arm*smoothstep(.158,.21,-rest.x)*
-       (1.-smoothstep(.65,.8,rest.y/stand));
-   p.xyz+=elbow*t*vec3(-.035,.086,.105);
+   // In the taller scan the elbow touches the flank at rest.
+   // The phone pose separates them, so use its upper arm silhouette.
+   float sleeve=stand>1.8
+       ?mix(smoothstep(.126,.159,-rest.x),smoothstep(.158,.205,-p.x),smoothstep(1.1,1.19,rest.y))
+       :smoothstep(.158,.21,-rest.x);
+   float elbow=(1.-held)*arm*sleeve*(1.-smoothstep(.65,.8,rest.y/stand));
+   p.xyz+=elbow*t*(stand>1.8?vec3(-.015,.061,.113):vec3(-.035,.086,.105));
    p.yz+=held*vec2((stand>1.8?.315:.282)*t,.041*sin(3.14159*t)-(stand>1.8?.069:.084)*t);
  }
  if(sellingFruit()){
@@ -867,7 +915,7 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
     smoothstep(.68,.84,rest.y)*(1.-smoothstep(1.,1.39,rest.y));
  p.z-=sign(rest.x)*swing;
  p.xz+=turn*vec2(p.z,-p.x);
- if(walking<.5 && oPose.w> -1.5){
+ if(walking<.5 && (oPose.w> -1.5 || upright())){
    // Shift through the pelvis and counterbalance at the shoulders.
    // Support points stay planted, including hands propping up a sitter.
    float seed=oExtra.z;
@@ -875,7 +923,7 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
    float shift=sin(cycle)+.32*sin(cycle*2.63);
    float breath=sin(windTime*(1.39+.58*seed)+seed*44.);
    float chest=max(held,smoothstep(.48,.76,rest.y/stand));
-   if(oPose.w<0.){
+   if(!upright()){
      float supportWeight=smoothstep(.14,.48,p.y)*chest;
      p.x+=.021*shift*supportWeight;
      p.z+=.024*sin(cycle*1.38)*supportWeight;
@@ -886,6 +934,20 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
      p.y+=.006*breath*chest-.027*p.x*shift*(hip-chest);
      p.z+=.006*breath*chest;
    }
+ }
+ // Loaded hand. Form the grip in rest space and ease the
+ // forearm back into the walking clip towards the shoulder.
+ if(carrying()){
+   float travel=oPose.w+3.;
+   vec3 handle=stand>1.8?vec3(${marketGrip[0].toArray()}):vec3(${marketGrip[1].toArray()});
+   vec3 palm=stand>1.8?vec3(-.246,.87,.18):vec3(-.22,.815,.19);
+   vec3 grip=handle+vec3(0.,travel*travel,travel);
+   // Straighten the unloaded wrist, then curl the fingers under the strap.
+   vec3 hand=rest-palm;
+   hand.yz=tiltYZ(hand.yz,.34*(1.-smoothstep(.04,.22,hand.y)));
+   float curl=1.-smoothstep(-.071,.008,hand.y);
+   hand.xy+=vec2(.029,.048)*curl*curl;
+   p=mix(p,hand+grip,arm*rightGrip(rest));
  }
  return p;
 }
@@ -1006,7 +1068,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     a.build = styleResident(who.o, seed, {
       child: who.child,
       female: who.model === 1,
-      role: a.role,
+      role: a.role === "cook" ? "vendor" : a.role,
       seated: a.seated,
     });
     a.bodyType = who.o.bodyType;
@@ -1073,12 +1135,14 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     return ph;
   }
   // Two to four friends, sometimes a family with a child, strolling together.
-  function walkGroup(site, x, z, yaw, home) {
-    const n = 2 + Math.floor(rnd() * rnd() * 3);
+  function walkGroup(site, x, z, yaw, home, marketPair = false) {
+    const n = marketPair ? 2 : 2 + Math.floor(rnd() * rnd() * 3);
     const g = [];
     const fam = n > 2 && rnd() < 0.4;
     for (let i = 0; i < n; i++) {
-      const lx = (i - (n - 1) / 2) * 0.66;
+      // Start the bag carrier on the outside of the formation, with
+      // negative local X at slot 1. No crossing paths on the first stride.
+      const lx = marketPair ? (0.5 - i) * 0.66 : (i - (n - 1) / 2) * 0.66;
       const [ox, oz] = rot(yaw, lx, 0);
       const who = person({ role: "group", child: fam && i === n - 1 });
       const a = spawn(site, x + ox, z + oz, yaw, POSE.walk, who, {
@@ -1091,6 +1155,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     else
       for (const a of g)
         ((a.mode = "wander"), (a.home = home), (a.anchor = null));
+    return g;
   }
   function talkCircle(site, x, z, n, r, seated, opts = {}) {
     const g = [];
@@ -1409,7 +1474,224 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           gap: 0.73,
         });
     }
+
+    // Keep the market pairs on the four pavements around the junction.
+    // Their shoulder-to-shoulder slots narrow to single file past stalls.
+    for (const side of [-1, 1]) {
+      const x = 72 + side * 10;
+      const along = {
+        ...sites.fort,
+        clear: (u, v, r = 0.28) =>
+          Math.abs(u - x) < 2 - r && v < -8 - r && sites.fort.clear(u, v, r),
+      };
+      const home = { x0: x - 0.44, x1: x + 0.44, z0: -53, z1: -11 };
+      for (const [i, z] of [-14, -26, -38, -47].entries()) {
+        const pair = walkGroup(along, x, z, i % 2 ? 0 : Math.PI, home, true);
+        if (i % 2 === 0 && pair.length === 2) pair[1].shopping = true;
+      }
+      for (const row of [-1, 1]) {
+        const z = row * 9.58;
+        const across = {
+          ...sites.fort,
+          clear: (u, v, r = 0.28) =>
+            Math.abs(v - row * 10) < 2 - r &&
+            (u - 72) * side > 8 + r &&
+            sites.fort.clear(u, v, r),
+        };
+        const route = {
+          x0: side < 0 ? 26 : 86,
+          x1: side < 0 ? 59 : 118,
+          z0: z - 0.32,
+          z1: z + 0.32,
+        };
+        const stops = row < 0 ? [14, 24, 32, 41] : [17, 32];
+        for (const [i, offset] of stops.entries()) {
+          const yaw = ((i % 2 ? side : -side) * Math.PI) / 2;
+          const pair = walkGroup(
+            across,
+            72 + side * offset,
+            z,
+            yaw,
+            route,
+            true,
+          );
+          if (i !== 2 && pair.length === 2) pair[1].shopping = true;
+        }
+      }
+    }
+    // Work behind the recessed counter. The customer's line of sight
+    // passes between the kettle and the glass pav display.
+    const { x, z } = TEA_HOUSE;
+    const cook = spawn(
+      sites.fort,
+      x + 0.82,
+      z,
+      -Math.PI / 2,
+      POSE.vend,
+      person({ role: "vendor" }),
+      { role: "cook", free: true },
+    );
+    if (cook) {
+      const guest = spawn(
+        sites.fort,
+        x - 0.72,
+        z - 0.37,
+        Math.PI / 2 - 0.24,
+        POSE.talk,
+        null,
+        { role: "customer", gap: 0.57 },
+      );
+      const drinker = spawn(
+        sites.fort,
+        x - 0.93,
+        z - 1.35,
+        Math.PI / 2 - 0.44,
+        POSE.phone,
+        null,
+        { role: "chai", gap: 0.62 },
+      );
+      if (guest) {
+        cook.guest = guest;
+        guest.server = cook;
+        // Keep the plate handoff clear of the idle phone animation.
+        guest.canPhone = false;
+      }
+      if (drinker) drinker.server = cook;
+    }
   }
+  // At the edge of each flock a visitor scatters a handful of grain.
+  // Add them last so the photographic groups keep their original places.
+  const feeders = [];
+  if (jetty) {
+    for (const [x, z, tx, tz] of [
+      [-86.45, -93.18, -88.7, -95.4],
+      [-87, -113.58, -86, -118],
+      [-65, -131.58, -62, -127],
+    ]) {
+      const yaw = Math.atan2(tx - x, tz - z);
+      const adult = spawn(
+        jetty,
+        x,
+        z,
+        yaw,
+        POSE.talk,
+        person({ role: "feeder", female: false }),
+        { role: "feeder", gap: 0.72 },
+      );
+      if (!adult) continue;
+      adult.feed = {
+        time: feeders.length * 1.73,
+        age: Infinity,
+        shot: 0,
+        start: new T.Vector3(),
+        end: new T.Vector3(),
+      };
+      feeders.push(adult);
+      const [dx, dz] = rot(yaw, 0.82, 0.15);
+      const child = spawn(
+        jetty,
+        x + dx,
+        z + dz,
+        yaw - 0.19,
+        POSE.talk,
+        person({ role: "observer", child: true }),
+        { role: "observer", gap: 0.58 },
+      );
+      if (child) child.watching = adult;
+    }
+  }
+  const food = feeders.length ? feedingProps(scene, feeders) : null;
+  let feedingBatch, footballBatch;
+  const pairs = [];
+  if (beach) {
+    // One pass crosses the edge of the wash. A second game is visible
+    // on the open sand from the food stalls.
+    for (const [x, z, yaw, span] of [
+      [-56.25, 121.9, 0.25, 1.69],
+      [-30.72, 121.8, 1.38, 1.51],
+    ]) {
+      const [dx, dz] = rot(yaw, 0, span);
+      const spots = [
+        [x - dx, z - dz, yaw],
+        [x + dx, z + dz, yaw + Math.PI],
+      ];
+      if (
+        spots.some(
+          ([px, pz]) =>
+            !beach.clear(px, pz, 0.3) ||
+            agents.some((a) => (a.x - px) ** 2 + (a.z - pz) ** 2 < 0.72 ** 2),
+        )
+      )
+        continue;
+      const team = spots.map(([px, pz, face], i) => {
+        const who = person({ role: "football", child: true, female: false });
+        Object.assign(who.o, {
+          kind: "tee",
+          mask: PIECES.tee,
+          sleeve: 0,
+          top: i ? 0x2ba0bb : 0xffbe2e,
+          bottom: i ? 0xc53328 : 0x203553,
+        });
+        return spawn(beach, px, pz, face, POSE.talk, who, {
+          role: "football",
+          gap: 0.72,
+        });
+      });
+      if (team.every(Boolean)) pairs.push(team);
+    }
+    // Pairs on the tideline, interspersed with the existing solo walkers.
+    for (const [x, z] of [
+      [-54, 58],
+      [-58, 91],
+      [-56, 105],
+      [-55.6, 115],
+      [-56.5, 142],
+      [-52.9, 157],
+      [-51.5, 181],
+      [-53, 200],
+    ]) {
+      walkGroup(beach, x, z, z % 2 ? 0 : Math.PI, {
+        x0: x - 1.25,
+        x1: x + 1.55,
+        z0: z - 8,
+        z1: z + 8,
+      });
+    }
+  }
+  const football = pairs.length ? beachFootball(scene, beach, pairs) : null;
+  let seats = 0,
+    kerbBatch;
+  for (const row of beach?.kerbSeats ?? []) {
+    const friends = [];
+    for (const [i, seat] of row.entries()) {
+      const who = person({ role: "kerb", female: false });
+      Object.assign(who.o, {
+        kind: "shirt",
+        mask: 0,
+        sleeve: 0,
+      });
+      if (row === beach.kerbSeats[0]) {
+        who.o.pattern = i ? 1 : 0;
+        who.o.top = i ? 0xc69574 : 0x658077;
+        who.o.bottom = i ? 0x343238 : 0x4c5366;
+      }
+      const a = spawn(beach, seat.x, seat.z, seat.yaw, POSE.sit, who, {
+        role: "kerb",
+        lift: seat.lift,
+        gap: 0.63,
+      });
+      if (!a) continue;
+      a.kerbDrop = seatDrop(a);
+      seats++;
+      friends.push(a);
+    }
+    if (friends.length > 1) {
+      sim.talkGroup(friends);
+      friends[0].lookSide = 1;
+      friends[1].lookSide = -1;
+    }
+  }
+  const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
 
   // The streamed map shares one pool, placed as the player moves. Last, so
   // the hand-built places keep the people they had.
@@ -1531,8 +1813,13 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     if (!count) continue;
     const farFrames = updateDetail && distantFrames(frames);
     passengerFrames[model] = farFrames ?? frames;
-    const batch = (pose, body, garment, distantBatch = false) => {
-      const mesh = new T.InstancedMesh(body, mat, count);
+    const batch = (
+      pose,
+      body,
+      garment,
+      { capacity = count, distantBatch = false } = {},
+    ) => {
+      const mesh = new T.InstancedMesh(body, mat, capacity);
       // Allocate the morph texture before the first visibility pass reduces
       // mesh.count. A whole district can be offscreen on the first frame.
       const keys = body.morphAttributes.position?.length;
@@ -1546,9 +1833,9 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       mesh.name = "Residents";
       mesh.count = 0;
       mesh.visible = false;
-      const attrs = instanced(body, count);
+      const attrs = instanced(body, capacity);
       // The garments share the body's per-instance data.
-      const cloth = new T.InstancedMesh(garment, gMat, count);
+      const cloth = new T.InstancedMesh(garment, gMat, capacity);
       cloth.instanceMatrix = mesh.instanceMatrix;
       cloth.instanceColor = mesh.instanceColor;
       cloth.morphTexture = mesh.morphTexture;
@@ -1579,10 +1866,41 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       batches.push(b);
       return b;
     };
+    function gestureBatch(keys, capacity, clothing = garments[0]) {
+      weldNormals(keys);
+      const body = keys[0],
+        garment = sharedPanels(clothing);
+      garment.morphAttributes = {};
+      for (const attr of ["position", "normal"]) {
+        body.morphAttributes[attr] = keys
+          .slice(1)
+          .map((g) => g.attributes[attr]);
+        garment.morphAttributes[attr] = keys
+          .slice(1)
+          .map(() => garment.attributes[attr]);
+      }
+      const gesture = batch(POSE.talk, body, garment, { capacity });
+      // This one batch serves every distance, far shadows included.
+      for (const m of [gesture.mesh, gesture.cloth])
+        m.userData.nearOnly = false;
+      return gesture;
+    }
+    if (model === 0 && seats)
+      kerbBatch = gestureBatch(
+        kerbFrames(frames[0], frames[POSE.lounge], frames[POSE.phone]),
+        seats,
+        garments[POSE.phone],
+      );
+    if (model === 0 && food)
+      feedingBatch = gestureBatch(feedingFrames(frames[0]), feeders.length);
+    if (model === 0 && football)
+      footballBatch = gestureBatch(footballFrames(frames[0]), pairs.length * 2);
     for (const pose of SHOWN) {
       const far =
         farFrames &&
-        batch(pose, farFrames[pose], sharedPanels(garments[pose]), true);
+        batch(pose, farFrames[pose], sharedPanels(garments[pose]), {
+          distantBatch: true,
+        });
       const near = batch(pose, frames[pose], garments[pose]);
       batchOf[model][pose] = { near, far };
     }
@@ -1888,7 +2206,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const shade = new T.InstancedMesh(
     disc.geometry,
     disc.material,
-    (agents.length + THROWN) * 3,
+    (agents.length + THROWN) * 3 + pairs.length,
   );
   shade.name = "Resident contact shadows";
   shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -1948,7 +2266,10 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       w[1] = mix[k];
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.vend) {
-      if (a.site === sites.fort) {
+      if (a.role === "cook") {
+        pair.morphTargetInfluences[0] = a.stir * (1 - a.serve);
+        pair.morphTargetInfluences[1] = a.serve;
+      } else if (a.site === sites.fort) {
         // Sort the top layer in short reaches, then offer a selection.
         pair.morphTargetInfluences[0] = a.sort * (1 - a.offer);
         pair.morphTargetInfluences[1] = a.offer;
@@ -2042,7 +2363,9 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       );
     }
     for (const b of batches) b.n = 0;
-    let cnt = 0;
+    let cnt = football?.(dt, pos, shade) ?? 0;
+    bags?.reset();
+    food?.reset(dt);
     for (const a of active) {
       const x = a.x,
         z = a.z;
@@ -2068,8 +2391,19 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       const reviewing = a.role === "photographer" && a.pose === POSE.phone;
       const level = batchOf[a.model][reviewing ? POSE.photo : a.pose];
       a.distant = distant(lens, a.distant);
-      const b =
-        fall?.batch ?? (a.distant && level?.far ? level.far : level?.near);
+      const feeding =
+        !fall && a.feed && a.mode === "idle" && a.pose === POSE.talk;
+      const kicking =
+        !fall && a.kick && a.mode === "idle" && a.pose === POSE.talk;
+      const onKerb = !fall && a.kerbDrop != null && a.pose === POSE.sit;
+      const b = onKerb
+        ? kerbBatch
+        : kicking
+          ? footballBatch
+          : feeding
+            ? feedingBatch
+            : (fall?.batch ??
+              (a.distant && level?.far ? level.far : level?.near));
       if (!b) continue;
       const i = fall ? 0 : b.n++;
       a.dt = dt;
@@ -2084,10 +2418,15 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         tiltQ.setFromAxisAngle(tiltAxis, lean);
         dummy.quaternion.multiplyQuaternions(tiltQ, yawQ);
       } else dummy.quaternion.copy(yawQ);
+      if (onKerb) sitOnKerb(dummy, a);
       dummy.updateMatrix();
       b.mesh.setMatrixAt(i, dummy.matrix);
+      const companion =
+        a.mode === "slot" && a.group.members.length === 2
+          ? a.group.members[1 - a.slot]
+          : null;
       if (fall) a.extra[3] = 0;
-      else if (a.pose !== POSE.walk || a.glanceAt) {
+      else if (a.pose !== POSE.walk || a.glanceAt || companion) {
         // Head turns towards whoever they are watching, else idles about.
         const phase = elapsed * (0.5 + 0.04 * a.gesture) + a.gesture;
         let target = a.seated
@@ -2097,6 +2436,20 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         // Seated speakers pass their gaze around the circle. Listeners
         // follow the speaker, with occasional glances at a passer-by.
         let who = a.glanceAt?.who;
+        if (!who && a.server?.serve > 0.3) who = a.server;
+        if (!who && a.role === "cook") {
+          if (a.serve > 0.25) who = a.guest;
+          else target -= 0.23 + 0.15 * Math.sin(phase * 2);
+        }
+        if (!who && companion) {
+          const angle = Math.atan2(companion.x - x, companion.z - z) - a.yaw;
+          const glance = T.MathUtils.smoothstep(
+            Math.sin(phase * 1.34),
+            0.51,
+            0.94,
+          );
+          target += 0.46 * glance * Math.sin(angle);
+        }
         if (a.role === "waiting" && a.mode === "idle") {
           const look = T.MathUtils.smoothstep(Math.sin(phase), 0.2, 0.76);
           target += 0.37 * look * Math.sin(phase * 0.45 + a.gesture);
@@ -2136,7 +2489,8 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           : 0;
         a.handLift = T.MathUtils.damp(a.handLift ?? 0, lift, 7, dt);
       }
-      const chai = !fall && a.role === "chai" && a.pose === POSE.phone;
+      const chai =
+        onKerb || (!fall && a.role === "chai" && a.pose === POSE.phone);
       const focus = !chai && (a.pose === POSE.phone || a.pose === POSE.photo);
       const composing = !fall && (reviewing || a.pose === POSE.photo);
       if (composing)
@@ -2171,12 +2525,71 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           nod * (1 - a.sip);
         a.extra[3] *= Math.exp(-16 * dt * a.sip);
       }
-      if (a.pose === POSE.vend && a.site === sites.fort) {
+      if (
+        a.server?.orderTime != null &&
+        a.pose < 3 &&
+        a.server.pose === POSE.vend
+      ) {
+        // Follow the plate up, then dip the chin in acknowledgement.
+        const t = a.server.orderTime;
+        const answer =
+          T.MathUtils.smoothstep(t, 4.1, 4.42) *
+          (1 - T.MathUtils.smoothstep(t, 4.42, 4.85));
+        nod += 0.16 * (1 - a.server.serve) + 0.23 * answer;
+        turn += 0.08 * a.server.serve;
+      }
+      if (a.pose === POSE.vend && a.role === "cook") {
+        // Set the plate down between orders and look back to the stove.
+        const clock = elapsed + a.gesture;
+        const t = (a.orderTime = clock % 7.8);
+        a.serve =
+          T.MathUtils.smoothstep(t, 2.8, 3.85) *
+          (1 - T.MathUtils.smoothstep(t, 5.1, 6.25));
+        a.stir =
+          0.5 + 0.47 * Math.sin(3.9 * clock + 0.29 * Math.sin(clock * 6));
+        nod = 0.29 * (1 - a.serve) + 0.065 * Math.sin(clock * 4.1);
+        turn = -0.08 * (1 - a.serve) + 0.045 * Math.sin(3.9 * clock);
+      } else if (a.pose === POSE.vend && a.site === sites.fort) {
         const cycle = elapsed * (0.72 + 0.24 * a.extra[2]) + a.gesture;
         a.offer = Math.max(0, Math.sin(cycle)) ** 6;
         a.sort = 0.5 + 0.5 * Math.sin(3.4 * cycle + 0.62 * Math.sin(6 * cycle));
         nod = (0.32 + 0.09 * a.sort) * (1 - a.offer);
         turn = 0.24 * Math.sin(cycle * 1.7) * (1 - a.offer);
+      }
+      if (a.watching?.mode === "idle" && a.mode === "idle") {
+        const time = a.watching.feed.time;
+        const lift =
+          T.MathUtils.smoothstep(time, 0.52, 0.94) *
+          (1 - T.MathUtils.smoothstep(time, 1.1, 1.74));
+        const watch =
+          T.MathUtils.smoothstep(time, 3.49, 4.34) *
+          (1 - T.MathUtils.smoothstep(time, 5.13, 5.69));
+        a.extra[3] = -0.53 * watch - 0.36 * lift;
+        nod = 0.45 - 0.84 * watch - 0.44 * lift;
+        turn = -0.24 * watch;
+      }
+      if (onKerb) {
+        // Turn to a companion between sips, keeping the rim aligned at the lips.
+        const glance = Math.sin(a.gesture + elapsed * 0.93);
+        const side = a.lookSide ?? 0;
+        a.extra[3] = side * (0.24 + 0.26 * glance) * (1 - a.sip);
+        nod -= 0.135 + 0.12 * a.sip;
+        turn = side * 0.085 * (1 - a.sip);
+      }
+      if (kicking) {
+        nod = 0.14 + 0.48 * a.kick.attention;
+        turn =
+          -0.12 * a.kick.morphTargetInfluences[0] +
+          0.17 * a.kick.morphTargetInfluences[2];
+        a.extra[3] = -0.13 * a.kick.attention;
+      }
+      if (feeding) {
+        const time = a.feed.time;
+        const follow =
+          T.MathUtils.smoothstep(time, 0.67, 1.1) *
+          (1 - T.MathUtils.smoothstep(time, 1.14, 1.95));
+        nod = 0.46 - 0.4 * follow;
+        turn = 0;
       }
       a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
       a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
@@ -2188,9 +2601,17 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       if (chai) b.attrs.oPose.setW(i, 0.1 + 0.8 * a.sip);
       if (composing)
         b.attrs.oPose.setW(i, crowdPosture(POSE.photo, false, a.review));
-      if (!fall && a.pose === POSE.vend && a.site === sites.fort)
-        b.attrs.oPose.setW(i, 1.16 + 0.31 * (1 - a.sort) * (1 - a.offer));
+      if (!fall && a.pose === POSE.vend && a.site === sites.fort) {
+        b.attrs.oPose.setW(
+          i,
+          a.role === "cook" ? -1.5 : 1.16 + 0.31 * (1 - a.sort) * (1 - a.offer),
+        );
+      }
       if (rider) b.attrs.oPose.setW(i, -2);
+      if (a.shopping && !fall && (a.pose === POSE.walk || a.pose < 3)) {
+        const swing = bags.carry(a, dummy.matrix, a.pose === POSE.walk, dt);
+        b.attrs.oPose.setW(i, -3 + swing);
+      }
       if (a.pose !== POSE.phone && a.pose !== POSE.photo)
         b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
       else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
@@ -2200,6 +2621,18 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         b.mesh.instanceMatrix.needsUpdate =
           b.mesh.instanceColor.needsUpdate = true;
         flush(b.attrs, 1);
+      } else if (onKerb) {
+        pair.morphTargetInfluences[0] = a.kerbDrop;
+        pair.morphTargetInfluences[1] = Math.abs(a.handLift) * (1 - a.sip);
+        b.mesh.setMorphAt(i, pair);
+      } else if (kicking) {
+        b.attrs.oPose.setW(i, -2);
+        b.mesh.setMorphAt(i, a.kick);
+      } else if (feeding) {
+        // Keep the grip in scan coordinates and the packet on its palm.
+        b.attrs.oPose.setW(i, -2);
+        b.attrs.oBuild.setXYZW(i, 0, 0, 0, 0);
+        food.pose(a, dummy.matrix, b.mesh, i, dt);
       } else animate(b, i, a);
       if (rider) wearHelmet(a, fall, dummy.matrix);
       a.wasTalking = a.pose < 3;
@@ -2207,14 +2640,31 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
         const sat = a.seated,
           s = a.scale * 1.08;
         dummy.rotation.set(-Math.PI / 2, 0, a.yaw);
-        dummy.position.y += 0.014;
+        dummy.position.set(x, onKerb ? a.y + 0.005 : a.y + 0.02, z);
         dummy.scale.set(
           (sat ? 1.35 : 0.83) * s,
-          (a.pose === POSE.lounge ? 1.55 : sat ? 1.16 : 0.68) * s,
+          (onKerb ? 0.48 : a.pose === POSE.lounge ? 1.55 : sat ? 1.16 : 0.68) *
+            s,
           1,
         );
         dummy.updateMatrix();
         shade.setMatrixAt(cnt++, dummy.matrix);
+        if (onKerb && d < 22 ** 2) {
+          for (const side of [-1, 1]) {
+            foot
+              .set(side * 0.143, 0, shoeCentre)
+              .multiplyScalar(a.scale * a.girth)
+              .applyQuaternion(yawQ);
+            dummy.position.set(
+              x + foot.x,
+              a.site.height(x + foot.x, z + foot.z) + 0.016,
+              z + foot.z,
+            );
+            dummy.scale.set(0.285 * a.scale, 0.485 * a.scale, 1);
+            dummy.updateMatrix();
+            shade.setMatrixAt(cnt++, dummy.matrix);
+          }
+        }
         if (!sat && !fall && d < 22 ** 2) {
           a.site?.reflectVisitor?.(x, a.y, z, a.height);
           // Reuse the broad shadow batch for the two sharper contacts.
@@ -2222,6 +2672,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
           const width = a.scale * a.girth;
           const distance = 1 - T.MathUtils.smoothstep(d, 15 ** 2, 22 ** 2);
           for (let side = 0; side < 2; side++) {
+            if (kicking && side === 0) continue;
             contacts[a.model](
               foot,
               a.pose,
@@ -2261,6 +2712,8 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     }
     visor.count = helmet.count = helmets;
     if (helmets) helmet.instanceMatrix.needsUpdate = true;
+    food?.flush();
+    bags?.flush();
     shade.count = cnt;
     shade.instanceMatrix.clearUpdateRanges();
     if (cnt) {

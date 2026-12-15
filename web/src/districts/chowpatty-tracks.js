@@ -35,7 +35,7 @@ float silhouettes(vec3 p,vec3 ray,float chop){
 
 export const SWASH = `
 float washHeight(float z,float t){
-  return max(.014,.12+.115*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12));
+  return .05+max(0.,.087+.102*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12))+.012*sin(2.4*z+.57*t);
 }`;
 
 export const WAKES = `
@@ -73,6 +73,82 @@ export function beachTracks({ time, sea, kerb, sandY }) {
   const steps = {
     value: Array.from({ length: rings }, () => new T.Vector4(0, 0, 0, 0)),
   };
+  function waterLevel(z) {
+    const t = time.value;
+    return (
+      sea +
+      0.05 +
+      0.012 * Math.sin(2.4 * z + 0.57 * t) +
+      Math.max(
+        0,
+        0.087 +
+          0.102 * Math.sin(t * 0.91 + z * 0.13 + Math.sin(z * 0.259)) +
+          0.033 * Math.sin(t * 1.1 + z * 1.12),
+      )
+    );
+  }
+  // The same contacts drive the rings and the airborne spray. Keep the
+  // point of release at the waterline even while the swash is receding.
+  const levels = new Float32Array(rings);
+  const spray = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1),
+    new T.MeshBasicMaterial({
+      color: 0xc8d5e3,
+      transparent: true,
+      opacity: 0.69,
+      depthWrite: false,
+    }),
+    rings * 10,
+  );
+  spray.name = "Shore spray";
+  spray.count = 0;
+  spray.visible = false;
+  spray.frustumCulled = false;
+  spray.userData.always = true;
+  spray.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  spray.renderOrder = 3;
+  const drop = new T.Object3D(),
+    up = new T.Vector3(0, 1, 0),
+    velocity = new T.Vector3();
+  function splash(x, z, scale) {
+    const level = waterLevel(z);
+    if (sandY(x, z) >= level) return false;
+    levels[ring] = level;
+    steps.value[ring].set(x, z, time.value, scale);
+    ring = (ring + 1) % rings;
+    return true;
+  }
+  function updateSpray() {
+    spray.count = 0;
+    for (let i = 0; i < rings; i++) {
+      const contact = steps.value[i];
+      const age = time.value - contact.z;
+      if (!contact.w || age < 0 || age > 0.51) continue;
+      for (let j = 0; j < 10; j++) {
+        const angle = i * 4.72 + j * 2.4;
+        const speed = (0.61 + 0.24 * Math.sin(j * 7.7)) * contact.w;
+        const lift = (1.68 + 0.62 * Math.cos(angle * 3)) * Math.sqrt(contact.w);
+        const y = age * (lift - 4.905 * age);
+        if (y <= 0) continue;
+        const dx = Math.cos(angle),
+          dz = Math.sin(angle);
+        const reach = 0.052 + age * speed;
+        drop.position.set(
+          contact.x + dx * reach,
+          levels[i] + y,
+          contact.y + dz * reach,
+        );
+        const r = (0.009 + 0.004 * Math.sin(angle)) * contact.w;
+        drop.scale.set(r, r * (1 + Math.abs(lift - 9.81 * age) * 0.81), r);
+        velocity.set(dx * speed, lift - 9.81 * age, dz * speed).normalize();
+        drop.quaternion.setFromUnitVectors(up, velocity);
+        drop.updateMatrix();
+        spray.setMatrixAt(spray.count++, drop.matrix);
+      }
+    }
+    spray.visible = spray.count > 0;
+    if (spray.visible) spray.instanceMatrix.needsUpdate = true;
+  }
   const geometry = new T.PlaneGeometry(0.23, 0.405);
   const stamps = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 3),
@@ -151,19 +227,7 @@ export function beachTracks({ time, sea, kerb, sandY }) {
       return;
     prev.set(x, t, z);
     const y = sandY(x, z);
-    const wash =
-      sea +
-      Math.max(
-        0.014,
-        0.12 +
-          0.115 * Math.sin(t * 0.91 + z * 0.13 + Math.sin(z * 0.259)) +
-          0.033 * Math.sin(t * 1.1 + z * 1.12),
-      );
-    if (y < wash) {
-      steps.value[ring].set(x, z, t, scale);
-      ring = (ring + 1) % rings;
-      return;
-    }
+    if (splash(x, z, scale)) return;
     const c = Math.cos(yaw),
       s = Math.sin(yaw);
     // Fit the sole to the local slope. The thin lip clears the triangulated sand.
@@ -208,5 +272,16 @@ export function beachTracks({ time, sea, kerb, sandY }) {
       if (point.y - sandY(px, pz) < 0.083) step(root, side, px, pz, yaw, 1);
     }
   }
-  return { prints, steps, step, playerFootfalls, reflectVisitor, reflections };
+  return {
+    prints,
+    steps,
+    step,
+    spray,
+    splash,
+    waterLevel,
+    updateSpray,
+    playerFootfalls,
+    reflectVisitor,
+    reflections,
+  };
 }
