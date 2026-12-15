@@ -6,6 +6,10 @@
 //                                   clear, crowd, walkers, pedClear, footClear });
 //   speed = physics.step(dt, { active, speed, foot });   once per frame, after
 //                                    the player car and AI traffic have moved
+//   physics.furnish(breakables)      street furniture that loose vehicles can
+//                                    crash through (breakables.ts)
+//   physics.blast({ x, y, z, reach, power, source })
+//                                    an explosion, felt in the next step
 //
 // Who moves what
 //   * The player's car is driven by vehicles/physics.ts drive(), which sweeps
@@ -83,6 +87,7 @@ const KNOCK_SIDE = 1.1; // m/s lateral kick that throws an AI car off its lane
 const KNOCK_SPIN = 0.45; // rad/s
 const PED_COOLDOWN = 0.45; // s between reported hits on one person
 const PED_RANGE = 90; // m around the focus where people are simulated
+const THROW = 10; // m/s at most that an explosion gives a vehicle
 
 const _q = new Quaternion(),
   _level = new Quaternion(),
@@ -138,6 +143,8 @@ export function createPhysics(
     footPrev = null;
 
   const ends = [0, 0, 0, 0];
+  let furniture = null;
+  let blasts = [];
 
   function bodyFor(root, entry) {
     let b = bodies.get(root);
@@ -493,6 +500,157 @@ export function createPhysics(
 
   // -------------------------------------------------------------- contacts
 
+  // A loose vehicle on its way through street furniture breaks it, or is
+  // stopped by it as by any wall.
+  const ahead = { x: 0, y: 0, z: 0 },
+    pace = { x: 0, z: 0, w: 0 };
+  function plough(b, dt) {
+    if (!furniture || Math.hypot(b.vx, b.vz) < 1) return;
+    // A step further than it gets: the walls around it are built next.
+    const n = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vz) * dt) / 0.4));
+    for (let i = 0; i <= n; i++) {
+      const t = (i * 2 * dt) / n;
+      ahead.x = b.x + b.vx * t;
+      ahead.y = b.root.position.y;
+      ahead.z = b.z + b.vz * t;
+      pace.x = b.vx;
+      pace.z = b.vz;
+      pace.w = b.w;
+      const left = furniture.strike(b.root, ahead, pace);
+      if (!left) continue;
+      b.vx = left.x;
+      b.vz = left.z;
+      b.w = left.w;
+    }
+  }
+
+  // ------------------------------------------------------------ explosions
+
+  // How hard a blast hits something `gap` metres away, 0..1.
+  const felt = (gap, reach) => Math.max(0, 1 - Math.max(0, gap) / reach) ** 2;
+
+  // Returns the velocity change of a vehicle the solver doesn't move: the
+  // player's, unless it goes over.
+  function heave(b, { x, y, z, reach, power, source }) {
+    const own = b.root === source;
+    let dx = b.x - x,
+      dz = b.z - z;
+    const d = Math.hypot(dx, dz);
+    if (Math.abs(b.root.position.y - y) > reach) return null;
+    const k = own ? 1 : felt(d - b.radius - 0.4 * b.half, reach);
+    if (!k) return null;
+    if (d < 0.3) {
+      dx = Math.cos(b.yaw);
+      dz = -Math.sin(b.yaw);
+    } else {
+      dx /= d;
+      dz /= d;
+    }
+    // Its tank goes up under the car: that one leaves the ground.
+    const dv = Math.min(THROW, power * k * b.invMass) * (own ? 0.25 : 1),
+      lift = own
+        ? Math.min(6, 0.55 * power * b.invMass)
+        : Math.min(3.5, 0.3 * dv),
+      spin = (Math.random() - 0.5) * Math.min(3, 0.4 * dv + (own ? 1.5 : 0));
+    const was = { x: b.vx, z: b.vz };
+    const sideways = dv * (dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw));
+    if (!own)
+      damageVehicle(
+        b.root,
+        Math.min(14, 2.4 * dv + 10 * k),
+        dx,
+        dz,
+        b.x - dx * b.radius,
+        b.z - dz * b.radius,
+      );
+    b.vx += dx * dv;
+    b.vz += dz * dv;
+    b.w += spin;
+    if (b.mode === THROWN && b.hull) {
+      const { rb } = b.hull;
+      if (!rb.isEnabled()) rb.setEnabled(true);
+      rb.linvel(lin);
+      lin.x += dx * dv;
+      lin.y += lift;
+      lin.z += dz * dv;
+      rb.setLinvel(lin, true);
+      rb.angvel(ang);
+      ang.x += dz * dv * 0.5;
+      ang.y += spin;
+      ang.z -= dx * dv * 0.5;
+      rb.setAngvel(ang, true);
+      loosen(b);
+      sent(b);
+      return null;
+    }
+    if (b.root.userData.bike) {
+      if (b.kind === "player") return { x: b.vx - was.x, z: b.vz - was.z };
+      if (dv > 0.6) knockOver(b, sideways, dv, b.vx, b.vz);
+      return null;
+    }
+    if (own || lift > 1.4) {
+      const side = (own ? Math.random() - 0.5 : sideways) < 0 ? -1 : 1;
+      b.kick = {
+        side,
+        rate: own ? 1 + 1.6 * Math.random() : Math.abs(sideways) * 0.32,
+        lift,
+      };
+      loosen(b, 0.6 * G, 0.6 * G);
+      if (!b.root.userData.roll)
+        b.root.userData.roll = { side, angle: 0, done: false };
+      if (b.kind === "player") b.kind = "parked";
+      return null;
+    }
+    if (b.kind === "player") return { x: b.vx - was.x, z: b.vz - was.z };
+    if (dv > 0.15) loosen(b);
+    return null;
+  }
+
+  function scatterLoose({ x, y, z, reach, power }) {
+    for (const { body } of space.loose) {
+      space.at(body, tra);
+      const dx = tra.x - x,
+        dy = tra.y - y,
+        dz = tra.z - z,
+        d = Math.hypot(dx, dy, dz) || 1,
+        k = felt(d, reach);
+      if (!k) continue;
+      // Light things reach the speed of the air that carries them.
+      const mass = body.mass() || 1,
+        v = k * Math.min(16, power / (40 * mass + 300));
+      body.applyImpulse(
+        {
+          x: (dx / d) * v * mass,
+          y: ((dy / d) * 0.5 + 0.55) * v * mass,
+          z: (dz / d) * v * mass,
+        },
+        true,
+      );
+      const turn = 0.02 * v * mass;
+      body.applyTorqueImpulse(
+        {
+          x: (Math.random() - 0.5) * turn,
+          y: (Math.random() - 0.5) * turn,
+          z: (Math.random() - 0.5) * turn,
+        },
+        true,
+      );
+    }
+  }
+
+  function blowAway({ x, y, z, reach, power }, crowdApi) {
+    for (let i = 0; i < peopleUsed; i++) {
+      const p = people[i],
+        dx = p.x - x,
+        dz = p.z - z,
+        d = Math.hypot(dx, dz) || 1,
+        k = felt(d - 0.5, reach);
+      if (!k || Math.abs((p.y ?? y) - y) > reach) continue;
+      const speed = Math.min(9, (k * power) / 1000);
+      if (speed > 0.6) react(p, dx / d, dz / d, speed, crowdApi);
+    }
+  }
+
   const strikes = new Map(); // pair key -> impulse and where it landed
   const near = { x: 0, y: 0, z: 0 },
     dir = { x: 0, y: 0, z: 0 };
@@ -610,13 +768,12 @@ export function createPhysics(
         )
           return true;
       }
-      for (const { body } of space.loose) {
-        if (b.travel < STILL && body.isSleeping()) continue;
-        space.at(body, tra);
-        const lim = reach + b.travel;
-        if ((tra.x - b.x) ** 2 + (tra.z - b.z) ** 2 < lim * lim) return true;
-      }
-      return false;
+      const lim = reach + b.travel;
+      return space.eachLoose(
+        (x, z, moving) =>
+          (moving || b.travel >= STILL) &&
+          (x - b.x) ** 2 + (z - b.z) ** 2 < lim * lim,
+      );
     };
     for (const b of list) {
       b.dt = dt;
@@ -640,6 +797,7 @@ export function createPhysics(
     if (!on.length && !space.restless) return;
 
     for (const b of on) {
+      if (b.free || b.mode === THROWN) plough(b, dt);
       enter(b);
       b.was = { vx: b.vx, vz: b.vz, w: b.w };
       // Walls for whatever may be pushed into one.
@@ -1258,6 +1416,24 @@ export function createPhysics(
       }
     }
 
+    const booms = blasts;
+    blasts = [];
+    for (const boom of booms) {
+      scatterLoose(boom);
+      for (const b of list) {
+        const dv = heave(b, boom);
+        if (b.kind !== "player") {
+          if (b.root === active) out = 0;
+          continue;
+        }
+        if (!dv) continue;
+        out = setVelocity(b.root, b.vx, b.vz, 0);
+        const st = b.root.userData.physics;
+        st.impact = Math.max(st.impact ?? 0, Math.hypot(dv.x, dv.z));
+        st.shove = dv;
+      }
+    }
+
     // 4. Loose bodies: draw them where they got to, and let them rest.
     for (const b of on) {
       if (b.mode === THROWN && b.free) {
@@ -1288,6 +1464,7 @@ export function createPhysics(
     const me = list.find((b) => b.kind === "player"),
       had = me && { vx: me.vx, vz: me.vz, w: me.w };
     gatherPeople(focus.x, focus.z, foot, crowdApi);
+    for (const boom of booms) blowAway(boom, crowdApi);
     if (grid.size)
       for (const b of list) {
         if (b.kind === "ai" && !b.free && Math.hypot(b.vx, b.vz) < 0.3)
@@ -1332,6 +1509,12 @@ export function createPhysics(
     step,
     space,
     knocks,
+    furnish(breakables) {
+      furniture = breakables;
+    },
+    blast(boom) {
+      blasts.push(boom);
+    },
     // Knock a two-wheeler over (also one the player just came off).
     topple,
     bodies,
@@ -1349,6 +1532,7 @@ export function createPhysics(
         if (b.entry) b.entry.knocked = false;
       }
       knocks.reset();
+      blasts.length = 0;
       roadPeople.length = 0;
       lastActive = null;
       footPrev = null;

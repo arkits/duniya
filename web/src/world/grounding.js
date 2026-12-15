@@ -11,7 +11,7 @@ import { pavements, kerbs, cutStrips } from "./fort-perimeter.js";
 export const STEP = 0.3;
 
 const surfaces = []; // [x0, x1, z0, z1, top, kind]
-const solids = []; // { box: [x0, x1, z0, z1], y0, y1, kind } | { x, z, r, y0, y1, kind }
+const solids = []; // { box: [x0, x1, z0, z1], y0, y1, kind, prop } | { x, z, r, y0, y1, kind, prop }
 
 const rect = (x, z, w, d, top, kind) =>
   surfaces.push([x - w / 2, x + w / 2, z - d / 2, z + d / 2, top, kind]);
@@ -125,6 +125,18 @@ const grid = (list, bounds) => {
   });
   return cells;
 };
+/**
+ * Benches and signs break like the rest of the street's furniture: tie each
+ * to the prop that draws it, so neither blocks the way once it has.
+ */
+export function tieSolids(props) {
+  for (const s of solids) {
+    if (s.kind !== "bench" && s.kind !== "sign pole") continue;
+    const x = s.box ? (s.box[0] + s.box[1]) / 2 : s.x,
+      z = s.box ? (s.box[2] + s.box[3]) / 2 : s.z;
+    s.prop = props.find((p) => Math.hypot(p.x - x, p.z - z) < 0.2) ?? null;
+  }
+}
 const solidBounds = (s) =>
   s.box ?? [s.x - s.r, s.x + s.r, s.z - s.r, s.z + s.r];
 let surfaceGrid = grid(surfaces, (s) => s);
@@ -212,6 +224,7 @@ export function surfaceKind(x, z, radius = 0.19) {
 export function solidAt(x, z, radius = 0.19, y = 0, height = 1.75) {
   return near(solidGrid, x, z, radius, (index) => {
     const s = solids[index];
+    if (s.prop?.broken) return false;
     if (y >= s.y1 || y + height <= s.y0) return false;
     if (s.box) return overlaps(s.box, x, z, radius);
     return (x - s.x) ** 2 + (z - s.z) ** 2 < (radius + s.r) ** 2;
@@ -224,7 +237,13 @@ export function furnitureHeight(x, z, radius, feet) {
   let top = 0;
   near(solidGrid, x, z, radius, (index) => {
     const s = solids[index];
-    if (s.box && s.y1 <= feet && s.y1 > top && overlaps(s.box, x, z, radius))
+    if (
+      s.box &&
+      !s.prop?.broken &&
+      s.y1 <= feet &&
+      s.y1 > top &&
+      overlaps(s.box, x, z, radius)
+    )
       top = s.y1;
     return false;
   });
@@ -240,6 +259,7 @@ export function ledgeTop(x, z, radius = 0.3) {
   let top = 0;
   near(solidGrid, x, z, radius, (index) => {
     const s = solids[index];
+    if (s.prop?.broken) return false;
     const hit = s.box
       ? overlaps(s.box, x, z, radius)
       : (x - s.x) ** 2 + (z - s.z) ** 2 < (radius + s.r) ** 2;

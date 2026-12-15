@@ -44,6 +44,7 @@ export function tyres({ rb, wheels }, mass, h, roll, slide, ground, origin) {
     damp = 2 * DAMPING * Math.sqrt(k * share);
   let down = 0;
   for (const p of wheels) {
+    if (p.lost) continue;
     // The tyre's contact point: p.x along the body's X, p.z along its Z.
     at.x = t.x + (1 - 2 * (q.y * q.y + q.z * q.z)) * p.x;
     at.y = t.y + 2 * (q.x * q.y + q.w * q.z) * p.x;

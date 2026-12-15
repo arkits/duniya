@@ -294,8 +294,8 @@ export function createChaseCamera(
       cz = o.z + d.z * dist;
 
     // Slide sideways off posts/trunks; fall back to stopping before the post.
-    for (const [px, pz, radius, top = Infinity] of posts) {
-      if (cy > top + NEAR_R) continue;
+    for (const [px, pz, radius, top = Infinity, prop] of posts) {
+      if (cy > top + NEAR_R || prop?.broken) continue;
       const clearance = radius == null ? POST_R : radius + NEAR_R;
       const ex = cx - px,
         ez = cz - pz,

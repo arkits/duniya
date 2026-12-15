@@ -97,4 +97,13 @@ export interface RoadClear {
   solid?(car: Vehicle, next: Point): boolean;
   depths?(car: Vehicle, next: Point): Overlap;
   penetration?(car: Vehicle, next: Point): number;
+  /**
+   * Break whatever gives way at `next`, hit at velocity `v`. Returns the
+   * velocity left, or null when nothing gave (physics/breakables.ts).
+   */
+  smash?(
+    car: Vehicle,
+    next: Point,
+    v: { x: number; z: number; w: number },
+  ): { x: number; z: number; w: number; loss: number } | null;
 }

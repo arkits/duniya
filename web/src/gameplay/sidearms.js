@@ -22,6 +22,7 @@ export function createSidearms({
   walkers,
   crowd,
   physics,
+  breakables = null,
   wanted,
   hud,
   targets,
@@ -187,7 +188,9 @@ export function createSidearms({
     const power = shot.slot === "pistol" ? 4.4 : 3.4;
     if (kind === "wall" || kind === "ground") {
       fx.burst(point, spec.color);
-      matter.mark(point, normal, "hole", kind === "wall" ? 0.075 : 0.065);
+      // No hole in what may fall over and leave it hanging in the air.
+      if (kind === "ground" || !breakables?.hit(point, travel, power))
+        matter.mark(point, normal, "hole", kind === "wall" ? 0.075 : 0.065);
       matter.spray(point, normal.clone().lerp(travel, -0.25), "chips", {
         count: 7,
         speed: 3.2,
@@ -393,6 +396,8 @@ export function createSidearms({
     fx.finish(dt);
   }
   return {
+    spill: props.spill,
+    restock: props.restock,
     get equipped() {
       return !!gear.slot;
     },

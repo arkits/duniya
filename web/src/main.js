@@ -119,13 +119,15 @@ import {
   parkedBicycles,
   BIKE_KERB,
 } from "./world/street-layout.js";
-import { repair } from "./vehicles/damage.js";
+import { onImpact, repair, wreck } from "./vehicles/damage.js";
+import { ignite, onExplosion } from "./vehicles/fire.js";
 import { createImpactFx } from "./vehicles/impact-fx.js";
 import { createDamageHud } from "./vehicles/damage-hud.js";
 import { createInstruments } from "./vehicles/instruments.js";
 import { righten } from "./physics/tipping.js";
 import { drive, specFor } from "./vehicles/physics.ts";
 import { createPhysics } from "./physics/solver.js";
+import { createBreakables } from "./physics/breakables.ts";
 import { ready as rapierReady } from "./physics/rapier.js";
 import { stepsFor } from "./physics/timestep.ts";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.js";
@@ -143,6 +145,7 @@ import {
   shadow,
   posts,
   propHeight,
+  yard,
 } from "./world/world.js";
 
 // Includes dynamically selected models, textures and late-loaded arenas.
@@ -264,6 +267,7 @@ const updateLights = /** @type {(seconds: number) => void} */ (
     (width, height) =>
       Object.assign(document.createElement("canvas"), { width, height }),
     true,
+    yard,
   )
 );
 updateLights(0);
@@ -832,6 +836,36 @@ function crashBike(impact, shove = null) {
     Math.min(12, 4.8 + 0.6 * impact + 0.3 * ahead),
   );
 }
+// Out of a car as its tank goes up, whichever side has room.
+function blownClear() {
+  const car = active,
+    side = (car.userData.halfWidth ?? 0.85) + 1.1,
+    end = (car.userData.half ?? 1.19) + 2;
+  const spot =
+    [
+      [side, 0],
+      [-side, 0],
+      [0, end],
+      [0, -end],
+    ]
+      .map(([x, z]) =>
+        new V(x, 0, z)
+          .applyAxisAngle(new V(0, 1, 0), car.rotation.y)
+          .add(car.position),
+      )
+      .find((q) => clearOnFoot(q)) ?? car.position.clone();
+  dismount();
+  active = null;
+  speed = 0;
+  p.set(spot.x, coast.height(spot.x, spot.z), spot.z);
+  resetMotion();
+  player.root.visible = true;
+  // The blast does the rest (physics.blast).
+  player.root.rotation.y = Math.atan2(
+    car.position.x - p.x,
+    car.position.z - p.z,
+  );
+}
 function dismount() {
   for (const rider of riders.values()) rider.removeFromParent();
   if (active?.userData.bike) active.rotation.z = 0;
@@ -1188,6 +1222,8 @@ const roadClear = makeRoadClear({
   traffic: movers,
   canMove: (q, r) => coast.clear(q, r, true),
   canStand: (q, r) => coast.clear(q, r),
+  // Lamp posts, stalls and bins give way to a hard enough hit.
+  smash: (car, next, v) => breakables.strike(car, next, v),
 });
 const pursuit = createPursuit(cops, {
   drive,
@@ -1773,6 +1809,58 @@ const physics = createPhysics({
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
 // Fallen bumpers and doors tumble in the same world as the cars.
 const crashFx = createImpactFx(scene, physics.space);
+// Where a sound is relative to the camera: [pan, gain], with the gain halved
+// `reach` metres away.
+const earAt = new V();
+function earshot({ x, y, z }, reach) {
+  earAt.set(x, y, z).sub(camera.position);
+  const d = earAt.length() || 1,
+    e = camera.matrixWorld.elements;
+  return [
+    (0.8 * (earAt.x * e[0] + earAt.y * e[1] + earAt.z * e[2])) / d,
+    1 / (1 + (d / reach) ** 2),
+  ];
+}
+// Street furniture that breaks, in the Fort and on the streamed map.
+const breakables = createBreakables({
+  space: physics.space,
+  yards: [yard, open.yard],
+  scene,
+  onSmash(smash) {
+    const { prop, spec, nx, nz, speed } = smash;
+    crashFx.smash(smash);
+    audio.smash(
+      spec.stuff,
+      0.25 + spec.mass / 400 + speed / 30,
+      earshot(smash, 14),
+    );
+    sidearms.spill(prop, { x: nx * speed, z: nz * speed });
+  },
+  onMend: (prop) => sidearms.restock(prop),
+});
+physics.furnish(breakables);
+let crunch = 0; // ms, when the last crash was heard
+onImpact((e) => {
+  if (e.loss < 2.5 || performance.now() - crunch < 90) return;
+  crunch = performance.now();
+  audio.smash("metal", e.loss / 14, earshot(e, 14));
+});
+// A burning tank goes up and takes what is around it along.
+const BLAST = { reach: 9, power: 9000 }; // m, N·s on a square metre close by
+onExplosion((root) => {
+  const { x, y, z } = root.position;
+  if (root === active) blownClear();
+  wreck(root);
+  crashFx.explode(x, y, z);
+  audio.boom(earshot(root.position, 45));
+  physics.blast({ x, y: y + 0.4, z, ...BLAST, source: root });
+  breakables.blast(x, y, z, BLAST.reach, 0.5 * BLAST.power);
+  // Burning petrol: the vehicle next to it may well catch fire too.
+  for (const other of cars.concat(movers.map((m) => m.root))) {
+    const d = other.position.distanceTo(root.position);
+    if (other !== root && d < 4.5 && Math.random() < 0.4) ignite(other);
+  }
+});
 const drawDamage = createDamageHud($("damage"));
 const drawInstruments = createInstruments($("speed"));
 stage("Waking the commuters");
@@ -1836,6 +1924,7 @@ const sidearms = createSidearms({
   walkers: people,
   crowd: updateCrowd,
   physics,
+  breakables,
   wanted,
   hud: $("hud"),
   targets: () => chowpatty.targets(),
@@ -2094,6 +2183,7 @@ function restart(full) {
   player.root.visible = true;
 
   physics.reset();
+  breakables.reset();
   p.set(76.74, 0, 31);
   resetMotion();
   chase.reset();
@@ -2444,6 +2534,7 @@ const render = createFilm(renderer, scene, camera, {
   mirror: puddles,
 });
 splitBatches([scene, ...Object.values(sites).map((s) => s.group ?? s.root)]);
+yard.gather(scene);
 await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();
@@ -2604,7 +2695,8 @@ function findVehicle() {
   let best = 4.7 ** 2;
   for (const car of cars) {
     const d = car.position.distanceToSquared(p);
-    if (!car.userData.parkedBus && !car.userData.roll && d < best) {
+    const { parkedBus, roll, fire } = car.userData;
+    if (!parkedBus && !roll && !fire?.blown && d < best) {
       nearest = car;
       best = d;
     }
@@ -2837,6 +2929,7 @@ function present(dt, now, input) {
     );
   }
   crashFx.update(dt, { camera, active, speed });
+  breakables.update(dt, pos);
   patrolLights.update(pos, camera.position);
   crashFx.shakeCamera(camera);
   $("damage").hidden = !active;
@@ -2845,7 +2938,7 @@ function present(dt, now, input) {
   const fire = active?.userData.fire;
   if (fire && !fire.warned) {
     fire.warned = true;
-    alertBanner("Engine fire", "fire");
+    alertBanner("Engine fire: get out", "fire");
   }
   fares.update(dt, forHire(), speed);
   hud(pos);

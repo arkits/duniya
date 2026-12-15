@@ -10,6 +10,9 @@
 //                             { point, normal, ref, kind: "fruit" } or null
 //   props.shoot(ref, point, velocity)
 //                             burst the piece hit, knock its neighbours loose
+//   props.spill(prop, push)   the cart under a pile is broken: some of it
+//                             flies off along push {x, z}, the rest is lost
+//   props.restock(prop)       the cart stands again, fully laden
 //   props.update(dt)          draw them where physics.step() moved them
 
 import * as T from "three";
@@ -26,6 +29,7 @@ import RAPIER, {
 
 const CELL = 2;
 const MAX_LOOSE = 160;
+const SPILLED = 60; // pieces of a broken cart's pile that roll away
 const key = (x, z) => Math.floor(x / CELL) * 8192 + Math.floor(z / CELL);
 
 // The carts stand inside the walls that keep people and cars off them, so a
@@ -96,12 +100,28 @@ export function createProps(scene, { space, onBurst = null }) {
         for (const it of cells.get(i * 8192 + j) ?? []) if (it.alive) fn(it);
   }
   // Once a pile is disturbed its cart and every piece on it turn solid.
+  const lies = (it, bed) =>
+    Math.abs(it.x - bed.x) < bed.hx + 0.1 &&
+    Math.abs(it.z - bed.z) < bed.hz + 0.1;
+  // Every piece on a bed, taken or not.
+  function* stock(bed) {
+    const r = Math.max(bed.hx, bed.hz) + 0.1;
+    for (
+      let i = Math.floor((bed.x - r) / CELL);
+      i <= Math.floor((bed.x + r) / CELL);
+      i++
+    )
+      for (
+        let j = Math.floor((bed.z - r) / CELL);
+        j <= Math.floor((bed.z + r) / CELL);
+        j++
+      )
+        for (const it of cells.get(i * 8192 + j) ?? [])
+          if (lies(it, bed)) yield it;
+  }
   function solidify(it) {
-    const bed = beds.find(
-      (b) =>
-        Math.abs(it.x - b.x) < b.hx + 0.1 && Math.abs(it.z - b.z) < b.hz + 0.1,
-    );
-    if (!bed || carts.has(bed)) return;
+    const bed = beds.find((b) => lies(it, b));
+    if (!bed || bed.prop?.broken || carts.has(bed)) return;
     const body = space.add(RAPIER.RigidBodyDesc.fixed(), bed.x, 0, bed.z);
     carts.set(bed, body);
     const fix = (desc) =>
@@ -158,13 +178,17 @@ export function createProps(scene, { space, onBurst = null }) {
     bodies.push(b);
     space.loose.add(b);
   }
+  function hide(it) {
+    it.alive = false;
+    it.mesh.getMatrixAt(it.index, (it.was = new T.Matrix4()));
+    it.mesh.setMatrixAt(it.index, hidden);
+    it.mesh.instanceMatrix.needsUpdate = true;
+  }
   // Leave the static pile and become a loose body.
   function release(it, vx, vy, vz, scale = 1) {
     if (!it.alive) return;
     solidify(it);
-    it.alive = false;
-    it.mesh.setMatrixAt(it.index, hidden);
-    it.mesh.instanceMatrix.needsUpdate = true;
+    hide(it);
     const fixed = piled.get(it);
     if (fixed) {
       space.world.removeCollider(fixed, true);
@@ -264,6 +288,38 @@ export function createProps(scene, { space, onBurst = null }) {
         unsettle(n.x, n.y, n.z, n.r);
       });
       unsettle(it.x, it.y, it.z, it.r);
+    },
+    spill(prop, push) {
+      const bed = beds.find((b) => b.prop === prop);
+      if (!bed) return;
+      const body = carts.get(bed);
+      if (body) {
+        space.world.removeRigidBody(body);
+        carts.delete(bed);
+      }
+      const pile = [...stock(bed)].filter((it) => it.alive);
+      for (const it of pile) piled.delete(it);
+      const share = SPILLED / Math.max(1, pile.length);
+      for (const it of pile)
+        if (Math.random() < share) {
+          const k = 0.3 + 0.7 * Math.random();
+          release(
+            it,
+            push.x * k + (Math.random() - 0.5) * 2.5,
+            0.8 + Math.random() * 2.6,
+            push.z * k + (Math.random() - 0.5) * 2.5,
+          );
+        } else hide(it);
+    },
+    restock(prop) {
+      const bed = beds.find((b) => b.prop === prop);
+      if (!bed) return;
+      for (const it of stock(bed)) {
+        if (it.alive) continue;
+        it.alive = true;
+        it.mesh.setMatrixAt(it.index, it.was);
+        it.mesh.instanceMatrix.needsUpdate = true;
+      }
     },
     update(dt) {
       if (!bodies.length || !(dt > 0)) return;

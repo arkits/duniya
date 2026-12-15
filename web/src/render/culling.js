@@ -14,6 +14,7 @@
 // can see is hidden for the length of the frame and keeps its old matrices,
 // so hundreds of parked bikes cost one sphere test each.
 import * as T from "three";
+import { ownInstances, ownersOf } from "../physics/props.ts";
 import { createOcclusion, hideBehind } from "./occlusion.js";
 import { drawReduced, reduceIndex } from "./reduced.js";
 
@@ -532,6 +533,12 @@ function chunk(mesh, items) {
         part.instanceColor.array[k * color.itemSize + j] =
           color.array[i * color.itemSize + j];
   });
+  const owners = ownersOf(mesh);
+  if (owners)
+    ownInstances(
+      part,
+      items.map(({ i }) => owners[i]),
+    );
   inherit(part, mesh);
   still(part);
   return part;

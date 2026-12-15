@@ -12,6 +12,8 @@
 //              lets an overlapping car move only where it digs no deeper into
 //              solid geometry, squeezing slowly past other cars if it must;
 //              without either a trapped car gets a short escape distance.
+//              Optional roadClear.smash(car, pos, v) breaks street furniture
+//              in the way: the car goes on with the velocity that is left.
 //
 // After each call car.userData.physics.impact holds the largest speed (m/s)
 // into an obstacle this frame: the full speed for a head-on stop, the normal
@@ -290,6 +292,7 @@ export function drive(
     return (st.trapTravel ?? 0) < budget ? depth : null;
   };
 
+  let shock = 0; // m/s lost to things that broke
   const n = Math.min(16, Math.max(1, Math.ceil((Math.abs(speed) * dt) / 0.2)));
   const h = dt / n;
   let v = speed;
@@ -383,6 +386,28 @@ export function drive(
       st.contact = false;
       if (Math.abs(fwd) > 0.5) st.pinned = false;
       continue;
+    }
+    // Something that breaks when hit hard enough: carry on through it, with
+    // the momentum it leaves.
+    if (roadClear.smash) {
+      car.rotation.y = yaw1;
+      const next = pos.clone();
+      next.x += dx;
+      next.z += dz;
+      const left = roadClear.smash(car, next, { x: vx, z: vz, w: yawRate });
+      car.rotation.y = yaw0;
+      if (left) {
+        shock = Math.max(shock, left.loss);
+        st.spin = (st.spin ?? 0) + Math.max(-3, Math.min(3, left.w - yawRate));
+        st.contact = false;
+        v = -Math.sin(yaw1) * left.x - Math.cos(yaw1) * left.z;
+        st.lat = Math.cos(yaw1) * left.x - Math.sin(yaw1) * left.z;
+        const was = Math.hypot(vx, vz),
+          kept = was ? Math.min(1, Math.hypot(left.x, left.z) / was) : 0;
+        // With something firmer behind it, the next step finds out.
+        attempt(yaw1, dx * kept, dz * kept);
+        continue;
+      }
     }
     // Stopped by another vehicle rather than the world: remember how we
     // arrived, for the contact solver's momentum exchange.
@@ -495,6 +520,9 @@ export function drive(
       sign * Math.cos(car.rotation.y),
     );
   }
+  // What broke has charged its own damage (breakables.ts). A rider still
+  // feels it, and may come off.
+  st.impact = Math.max(st.impact, shock);
   st.speed = v;
   return v;
 }

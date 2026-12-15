@@ -771,3 +771,36 @@ test("the station leaves clearance for buses and the sea walks have solid outsid
     }
   }
 });
+
+test("furniture on the streamed map breaks, and its tile remembers", async (t) => {
+  const open = await loadMap(t);
+  const p = open.arrival(SIGHTS[0]);
+  await open.prime(p.x, p.z);
+  for (let k = 0; k < 4; k++) open.update(p.x, p.z);
+  const props = [];
+  open.yard.near(p.x - 300, p.z - 300, p.x + 300, p.z + 300, (q) =>
+    props.push(q),
+  );
+  assert.equal(new Set(props).size, props.length);
+  const near = (kind) =>
+    props
+      .filter((q) => q.kind === kind)
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z),
+      )[0];
+  const lamp = near("lamp");
+  assert.ok(lamp);
+  assert.ok(!open.clear({ x: lamp.x, z: lamp.z }, 0.3));
+  const parts = open.yard.take(lamp);
+  lamp.broken = true;
+  assert.ok(parts.length >= 1, "its post, and its plate if it has one");
+  const e = parts[0].matrix.elements;
+  assert.ok(Math.hypot(e[12] - lamp.x, e[14] - lamp.z) < 3);
+  assert.ok(open.clear({ x: lamp.x, z: lamp.z }, 0.3), "no longer in the way");
+  assert.equal(open.yard.take(lamp).length, 0);
+  open.yard.mend(lamp);
+  lamp.broken = false;
+  assert.equal(open.yard.take(lamp).length, parts.length);
+  open.yard.mend(lamp);
+});

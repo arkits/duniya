@@ -2,7 +2,7 @@ import { Matrix4, Vector3 } from "three";
 import { unroll } from "../physics/rollover.js";
 import { righten } from "../physics/tipping.js";
 import { restoreGlass } from "./glass.js";
-import { clearPanels, wearPanels } from "./panels.js";
+import { blowPanels, clearPanels, shedWheel, wearPanels } from "./panels.js";
 import { checkIgnition, clearFire } from "./fire.js";
 
 // Vehicle damage: dented geometry plus a per-part condition model.
@@ -16,12 +16,16 @@ import { checkIgnition, clearFire } from "./fire.js";
 //   roof                       crushed when a car lands on it
 //   engine                     under the bonnet (behind the cab on an auto,
 //                              mid-frame on a two-wheeler)
-//   wheels                     [{ key, x, z, damage }] in body space; key is
-//                              F/R + L/R ("FL", "RR", or "F"/"R" on a
-//                              centre-line wheel)
+//   wheels                     [{ key, x, z, damage, lost }] in body space; key
+//                              is F/R + L/R ("FL", "RR", or "F"/"R" on a
+//                              centre-line wheel). A bent wheel that keeps
+//                              being hit comes off its hub: lost
 //
 // condition(root) turns parts into handling: engine power and top speed,
 // steering pull and wobble from bent wheels, and grip.
+//
+// wreck(root) is what is left when the tank goes up (fire.js): every panel
+// off, the body burst outward, a wheel or two gone.
 //
 // onImpact(fn) reports every noticeable hit (sparks, debris, camera shake):
 //   fn({ root, x, y, z, nx, nz, loss, amount, kind })
@@ -55,6 +59,7 @@ export function repair(root) {
   delete root.userData.parts;
 }
 
+const SHEAR = 1.7; // wear, of 1 for a ruined wheel, at which it comes off
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const sizeOf = (data) => {
   const half = data.half ?? 1.19;
@@ -156,8 +161,49 @@ function wearParts(root, amount, x, z) {
   if (engine > 1) parts.overkill = (parts.overkill ?? 0) + engine - 1;
   for (const wheel of parts.wheels) {
     const d = ((x - wheel.x) ** 2 + (z - wheel.z) ** 2) / 0.95 ** 2;
-    if (d < 1) wheel.damage = clamp01(wheel.damage + 2.6 * amount * (1 - d));
+    if (d >= 1 || wheel.lost) continue;
+    wheel.wear = (wheel.wear ?? wheel.damage) + 2.6 * amount * (1 - d);
+    wheel.damage = clamp01(wheel.wear);
+    // Never the last two: something has to hold the car up.
+    if (
+      wheel.wear > SHEAR &&
+      !data.bike &&
+      parts.wheels.filter((w) => !w.lost).length > 2
+    )
+      shedWheel(root, wheel, sideways(root, wheel.x, 1.5 + Math.random()));
   }
+}
+
+// Off the side of the body it was on, in the world.
+function sideways(root, x, speed) {
+  const s = Math.sign(x) * speed,
+    yaw = root.rotation?.y ?? 0;
+  return {
+    x: Math.cos(yaw) * s,
+    y: 0.8 + Math.random() * speed,
+    z: -Math.sin(yaw) * s,
+  };
+}
+
+export function wreck(root) {
+  const data = root.userData,
+    parts = partsOf(root);
+  data.damage = 1;
+  for (const k of ["front", "rear", "left", "right", "roof", "engine"])
+    parts[k] = 1;
+  const saved = (mesh) => keep(root, mesh);
+  if (data.bike || !root.traverse) return;
+  blowPanels(root, saved);
+  const on = parts.wheels.filter((w) => !w.lost);
+  for (const wheel of on) wheel.damage = 1;
+  for (let n = on.length > 3 ? 2 : 1; n > 0 && on.length; n--) {
+    const [wheel] = on.splice(Math.floor(Math.random() * on.length), 1);
+    shedWheel(root, wheel, sideways(root, wheel.x, 3 + Math.random() * 3));
+  }
+  // The bonnet and roof bulge where the blast went through.
+  const { nose } = sizeOf(data);
+  dentBody(root, 0.55, 0, -nose * 0.6, 0, -0.4, { y: 1 });
+  dentBody(root, 0.5, 0, nose * 0.35, 0, 0.3, { y: 1.1 });
 }
 
 // Scuffs that bypass the impulse model (a bike falling over).
@@ -188,19 +234,23 @@ export function condition(root) {
   const e = parts.engine;
   let pull = 0,
     worst = 0,
-    sum = 0;
+    sum = 0,
+    lost = 0;
   for (const w of parts.wheels) {
     // A bent wheel drags: the car pulls toward that side (+ is left).
     const lever = w.key[0] === "F" ? 1 : 0.45;
     if (w.x) pull += Math.sign(-w.x) * w.damage ** 1.5 * lever;
     worst = Math.max(worst, w.damage);
     sum += w.damage;
+    if (w.lost) lost++;
   }
   const mean = parts.wheels.length ? sum / parts.wheels.length : 0;
+  // A bare hub drags along the road: it still moves, but not far or straight.
   return {
-    power: Math.max(0.12, 1 - 0.8 * e ** 1.2) * (1 - 0.25 * mean),
-    top: Math.max(0.25, 1 - 0.6 * e) * (1 - 0.3 * worst),
-    pull: 0.09 * pull,
+    power:
+      Math.max(0.12, 1 - 0.8 * e ** 1.2) * (1 - 0.25 * mean) * 0.75 ** lost,
+    top: Math.max(0.25, 1 - 0.6 * e) * (1 - 0.3 * worst) * 0.6 ** lost,
+    pull: 0.09 * pull * (1 + 0.5 * lost),
     wobble: worst > 0.25 ? (worst - 0.25) / 0.75 : 0,
     grip: 1 - (data.bike ? 0.4 : 0.28) * mean,
   };

@@ -15,6 +15,7 @@ import {
   layoutFrontage,
   parkedBikes,
 } from "./street-layout.js";
+import { unbreakable } from "../physics/props.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // Builds the Fort street dressing laid out by street-layout.js through the
@@ -297,6 +298,7 @@ export function streetDress({
   frontage,
   staticBikes = true,
   cables = [],
+  declare = unbreakable,
 }) {
   const { blades, boards, hoardings, clutter } = layoutFrontage(frontage);
   const signs = signMaterials();
@@ -467,7 +469,26 @@ export function streetDress({
     brightwork = finish(0.31, 0.55),
     upholstery = finish(0.78, 0.02);
   if (scooter) upholstery.map = scooterMap();
+  // Footprints of what gives way when a car ploughs into it; parked
+  // two-wheelers stay put.
+  const loose = {
+    crates: { w: 1.08, d: 0.4, h: 1.4 },
+    sacks: { w: 1.5, d: 0.6, h: 0.75 },
+    drum: { w: 0.58, d: 0.58, h: 0.98 },
+    stools: { w: 0.86, d: 0.36, h: 0.75 },
+    cylinders: { w: 1.04, d: 0.32, h: 0.95 },
+    bin: { w: 0.64, d: 0.64, h: 0.93 },
+    aboard: { w: 0.56, d: 0.6, h: 0.98 },
+  };
   for (const c of clutter) {
+    const shape = loose[c.kind];
+    if (!shape) clutterItem(c);
+    else
+      declare(c.kind, c.x, c.z, { ...shape, yaw: c.yaw, y: 0.11 }, () =>
+        clutterItem(c),
+      );
+  }
+  function clutterItem(c) {
     const s = Math.sin(c.yaw),
       k = Math.cos(c.yaw);
     // u along the wall, t away from it.

@@ -14,6 +14,8 @@ import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.js";
 import { KERB } from "./streets.js";
 import { patchShader } from "../../render/patch-shader.ts";
+import { ownInstances } from "../../physics/props.ts";
+import { hideBroken } from "../../render/owned.ts";
 
 const SUNK = 3; // buildings continue below ground on slopes
 const PLAIN = 6; // roof structures: one past the last STYLE
@@ -822,7 +824,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
     UP = new T.Vector3(0, 1, 0),
     tone = new T.Color();
 
-  function instances(geometry, material, count, fill, cast) {
+  function instances(geometry, material, count, fill, cast, owners = null) {
     if (!count) return null;
     const mesh = new T.InstancedMesh(geometry, material, count);
     for (let k = 0; k < count; k++) fill(mesh, k);
@@ -830,6 +832,10 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
     if (material === mats.palmLeaves) mesh.customDepthMaterial = windDepth;
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
+    if (owners) {
+      ownInstances(mesh, owners);
+      hideBroken(mesh);
+    }
     return mesh;
   }
   const put = (mesh, k, x, y, z, yaw, sx, sy, sz) =>
@@ -1343,6 +1349,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
               put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
             },
             true,
+            tile.posts,
           ),
         );
       }

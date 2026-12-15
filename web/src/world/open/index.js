@@ -37,6 +37,8 @@ import {
   prepareLandmarks,
 } from "./landmarks.js";
 import { LAMPS, scatter } from "./scatter.js";
+import { ownersOf } from "../../physics/props.ts";
+import { lift, lower } from "../../render/owned.ts";
 
 const HASH = 24; // m, building and post buckets
 const bucket = (x, z) =>
@@ -153,7 +155,14 @@ export async function createOpenWorld(
     );
     tile.furniture.forEach(addBox);
     for (const p of tile.posts) {
-      const item = { x: p.x, z: p.z, y: p.y, r: 0.11, h: 7.6, tile };
+      const item = Object.assign(p, {
+        kind: "lamp",
+        r: 0.11,
+        w: 0.22,
+        d: 0.22,
+        h: 7.6,
+        tile,
+      });
       add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
     }
     for (const t of tile.trees) {
@@ -185,6 +194,7 @@ export async function createOpenWorld(
       if (hit) return;
       for (const s of solids.get(k) ?? [])
         if (
+          !s.broken &&
           (s.r ? Math.hypot(x - s.x, z - s.z) - s.r : gap(s, x, z)) < r &&
           test(s)
         ) {
@@ -194,6 +204,37 @@ export async function createOpenWorld(
     });
     return hit;
   }
+  // Street furniture that breaks: the Yard of physics/props.ts. Its props
+  // are the scattered items themselves and last as long as their tile does.
+  const drawn = new Map(); // tile -> the group that draws it
+  function instancesOf(prop, fn) {
+    for (const mesh of drawn.get(prop.tile)?.children ?? [])
+      ownersOf(mesh)?.forEach((owner, i) => {
+        if (owner === prop) fn(mesh, i);
+      });
+  }
+  /** @type {import("../../physics/props.ts").Yard} */
+  const yard = {
+    near(x0, z0, x1, z1, fn) {
+      const met = new Set();
+      spread(x0, x1, z0, z1, (k) => {
+        for (const s of solids.get(k) ?? [])
+          if (s.kind && s.style == null && !met.has(s)) {
+            met.add(s);
+            fn(s);
+          }
+      });
+    },
+    take(prop) {
+      const parts = [];
+      instancesOf(prop, (mesh, i) => {
+        const part = lift(mesh, i);
+        if (part) parts.push(part);
+      });
+      return parts;
+    },
+    mend: (prop) => instancesOf(prop, lower),
+  };
   const building = (x, z, r) => solid(x, z, r, (s) => s.style != null);
 
   const streamer = createStreamer({
@@ -210,12 +251,14 @@ export async function createOpenWorld(
       const key = tileKey(tile.tx, tile.tz),
         group = kit.build(tile, level, key);
       root.add(group);
+      drawn.set(tile, group);
       far.meshes.get(key).visible = false;
       return group;
     },
     drop(group, tile, replaced) {
       kit.retire(group);
       if (replaced) return;
+      drawn.delete(tile);
       far.meshes.get(tileKey(tile.tx, tile.tz)).visible = true;
       unregister(tile);
     },
@@ -307,7 +350,7 @@ export async function createOpenWorld(
       Math.max(o.z, ez) + pad,
       (k) => {
         for (const b of solids.get(k) ?? []) {
-          if (b.r || seen.has(b)) continue;
+          if (b.r || b.broken || seen.has(b)) continue;
           seen.add(b);
           const dx = o.x - b.x,
             dz = o.z - b.z;
@@ -439,6 +482,7 @@ export async function createOpenWorld(
     streets,
     streamer,
     root,
+    yard,
     covers: isOpen,
     height,
     clear,

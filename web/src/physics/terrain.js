@@ -3,6 +3,9 @@
 //
 //   const terrain = createTerrain(world, { ground, clear, origin });
 //   terrain.cover(x, z, reach)   have the patches around a point ready
+//   terrain.hold(x, z, reach)    keep those there already, if any
+//   terrain.drop(x, z, reach)    something there broke or was put back:
+//                                build them afresh
 //   terrain.expire(dt)           forget patches nobody covered lately
 //   terrain.clear()              drop them all (the origin moved)
 //
@@ -326,19 +329,34 @@ export function createTerrain(world, { ground, clear, origin }) {
     return { body, idle: 0 };
   }
 
+  function over(x, z, reach, fn) {
+    for (let i = Math.floor((x - reach) / PATCH); i * PATCH <= x + reach; i++)
+      for (let j = Math.floor((z - reach) / PATCH); j * PATCH <= z + reach; j++)
+        fn(i * 65536 + j, i, j);
+  }
+
   return {
     cover(x, z, reach) {
-      for (let i = Math.floor((x - reach) / PATCH); i * PATCH <= x + reach; i++)
-        for (
-          let j = Math.floor((z - reach) / PATCH);
-          j * PATCH <= z + reach;
-          j++
-        ) {
-          const key = i * 65536 + j;
-          let patch = patches.get(key);
-          if (!patch) patches.set(key, (patch = build(i, j)));
-          patch.idle = 0;
-        }
+      over(x, z, reach, (key, i, j) => {
+        let patch = patches.get(key);
+        if (!patch) patches.set(key, (patch = build(i, j)));
+        patch.idle = 0;
+      });
+    },
+    hold(x, z, reach) {
+      over(x, z, reach, (key) => {
+        const patch = patches.get(key);
+        if (patch) patch.idle = 0;
+      });
+    },
+    drop(x, z, reach) {
+      over(x, z, reach, (key, i, j) => {
+        const patch = patches.get(key);
+        if (!patch) return;
+        // Swap it in place: whatever rests there must not fall through.
+        patches.set(key, build(i, j));
+        world.removeRigidBody(patch.body);
+      });
     },
     expire(dt) {
       for (const [key, patch] of patches)

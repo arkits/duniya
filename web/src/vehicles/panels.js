@@ -22,7 +22,12 @@
 //                                  space (physics/space.js) is where fallen
 //                                  parts tumble, off walls and vehicles;
 //                                  physics.step() moves them
-//   clearPanels(root)              drop hanging panels and recesses (repair)
+//   blowPanels(root, save)         an explosion takes the doors and bumpers
+//                                  off all at once
+//   shedWheel(root, wheel, push)   a wheel comes off its hub and rolls away;
+//                                  wheel is one of damage.js's parts.wheels
+//   clearPanels(root)              drop hanging panels and recesses, put the
+//                                  wheels back (repair)
 
 import * as T from "three";
 import RAPIER, {
@@ -326,7 +331,7 @@ function hang(root, p, nx) {
   hanging.add(p);
 }
 
-function tearOff(root, p, nx, nz) {
+function tearOff(root, p, nx, nz, blast = 0) {
   hanging.delete(p);
   const piece = p.piece;
   if (!piece) return;
@@ -349,9 +354,9 @@ function tearOff(root, p, nx, nz) {
   debris.push({
     group: piece,
     velocity: {
-      x: ox * (1 + Math.random() * 2) - Math.sin(yaw) * fwd * 0.6,
-      y: 1.2 + Math.random() * 2,
-      z: oz * (1 + Math.random() * 2) - Math.cos(yaw) * fwd * 0.6,
+      x: ox * (1 + Math.random() * 2 + blast) - Math.sin(yaw) * fwd * 0.6,
+      y: 1.2 + Math.random() * 2 + 0.6 * blast,
+      z: oz * (1 + Math.random() * 2 + blast) - Math.cos(yaw) * fwd * 0.6,
     },
     spin: {
       x: (Math.random() - 0.5) * 8,
@@ -402,7 +407,117 @@ export function wearPanels(root, amount, x, z, nx, nz, save) {
   }
 }
 
+export function blowPanels(root, save) {
+  if (!root.traverse || !root.parent) return;
+  const c = Math.cos(root.rotation.y),
+    s = Math.sin(root.rotation.y);
+  for (const p of Object.values(panelsOf(root))) {
+    if (p.state === "off") continue;
+    if (p.state === "on") {
+      const cut = carve(root, p.region, save);
+      if (cut) Object.assign(p, cut);
+    }
+    p.state = "off";
+    p.wear = 1;
+    if (!p.piece) continue;
+    // Turn about its own middle, not the body's.
+    if (!hanging.has(p)) pivot(p.piece, [p.centre[0], 0.6, p.centre[1]]);
+    // Outward: sideways for a door, fore or aft for a bumper.
+    const x = p.kind === "door" ? p.side : 0,
+      z = p.kind === "door" ? 0 : p.key === "bumperF" ? -1 : 1;
+    tearOff(
+      root,
+      p,
+      -(c * x + s * z),
+      -(-s * x + c * z),
+      3 + Math.random() * 4,
+    );
+  }
+}
+
+const lost = new WeakMap(); // root -> wheel nodes that came off
+
+// The topmost Wheel nodes at a corner of the body.
+function wheelNodes(root, wheel) {
+  const nodes = [],
+    toBody = frameOf(root).matrixWorld.clone().invert(),
+    p = new T.Vector3();
+  (function walk(o) {
+    if (o !== root && o.name?.startsWith("Wheel")) {
+      p.setFromMatrixPosition(o.matrixWorld).applyMatrix4(toBody);
+      if (Math.hypot(p.x - wheel.x, p.z - wheel.z) < 0.35) nodes.push(o);
+      return;
+    }
+    for (const child of o.children) walk(child);
+  })(root);
+  return nodes;
+}
+
+export function shedWheel(root, wheel, push = { x: 0, y: 2, z: 0 }) {
+  if (wheel.lost || !root.traverse) return false;
+  wheel.lost = true;
+  wheel.damage = 1;
+  const scene = root.parent;
+  if (!scene) return false;
+  root.updateWorldMatrix(true, true);
+  const nodes = wheelNodes(root, wheel).filter((o) => o.visible);
+  if (!nodes.length) return false;
+  // The originals stay on the car, unseen, for repair().
+  const group = new T.Group();
+  box.makeEmpty();
+  for (const node of nodes) {
+    const copy = node.clone();
+    node.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale);
+    group.add(copy);
+    box.expandByObject(node, true);
+    node.visible = false;
+  }
+  lost.set(root, (lost.get(root) ?? []).concat(nodes));
+  // Turn it about its middle, with the axle along the group's own X.
+  box.getCenter(centre);
+  box.getSize(size);
+  group.position.copy(centre);
+  group.quaternion.setFromRotationMatrix(root.matrixWorld);
+  scene.add(group);
+  group.updateMatrixWorld(true);
+  const back = group.matrixWorld.clone().invert(),
+    m = new T.Matrix4();
+  for (const copy of group.children) {
+    copy.updateMatrix();
+    m.multiplyMatrices(back, copy.matrix);
+    m.decompose(copy.position, copy.quaternion, copy.scale);
+  }
+  const radius = Math.max(0.15, size.y / 2);
+  const yaw = root.rotation.y,
+    st = root.userData.physics,
+    fwd = Number.isFinite(st?.speed) ? st.speed : 0;
+  const vx = -Math.sin(yaw) * fwd,
+    vz = -Math.cos(yaw) * fwd;
+  debris.push({
+    group,
+    velocity: { x: vx + push.x, y: push.y, z: vz + push.z },
+    // Still turning as it did on the road.
+    spin: {
+      x: (-fwd / radius) * Math.cos(yaw) + Math.random() * 2,
+      y: (Math.random() - 0.5) * 2,
+      z: (fwd / radius) * Math.sin(yaw) + Math.random() * 2,
+    },
+    life: DEBRIS_LIFE,
+    age: 0,
+    scale: group.scale.clone(),
+    space: null,
+    collider: null,
+    body: null,
+    reach: 1,
+    wheel: { radius, width: Math.min(0.16, radius * 0.5) },
+  });
+  while (debris.length > MAX_DEBRIS) drop(debris.shift());
+  return true;
+}
+
 export function clearPanels(root) {
+  for (const node of lost.get(root) ?? []) node.visible = true;
+  lost.delete(root);
   const panels = root.userData?.panels;
   if (!panels) return;
   for (const p of Object.values(panels)) {
@@ -432,24 +547,35 @@ function enter(d, space) {
   box.getSize(size).multiply(d.scale);
   const half = size.toArray().map((v) => Math.max(0.02, Math.abs(v) / 2));
   d.space = space;
-  d.reach = Math.hypot(...half) + centre.length();
+  const { wheel } = d;
+  if (wheel) centre.set(0, 0, 0);
+  d.reach = wheel ? wheel.radius + 0.1 : Math.hypot(...half) + centre.length();
   d.body = space.add(
     RAPIER.RigidBodyDesc.dynamic()
       .setRotation(g.quaternion)
       .setLinvel(d.velocity.x, d.velocity.y, d.velocity.z)
       .setAngvel(d.spin)
-      .setAngularDamping(0.8)
+      .setAngularDamping(wheel ? 0.25 : 0.8)
       .setCcdEnabled(true),
     g.position.x,
     g.position.y,
     g.position.z,
   );
+  // A wheel is a cylinder lying along its axle; rubber grips and bounces.
+  const shape = wheel
+    ? RAPIER.ColliderDesc.cylinder(wheel.width / 2, wheel.radius).setRotation({
+        x: 0,
+        y: 0,
+        z: Math.SQRT1_2,
+        w: Math.SQRT1_2,
+      })
+    : RAPIER.ColliderDesc.cuboid(...half);
   d.collider = space.world.createCollider(
-    RAPIER.ColliderDesc.cuboid(...half)
+    shape
       .setTranslation(centre.x, centre.y, centre.z)
-      .setMass(4 + 6 * size.length())
-      .setFriction(0.5)
-      .setRestitution(0.2)
+      .setMass(wheel ? 16 : 4 + 6 * size.length())
+      .setFriction(wheel ? 0.9 : 0.5)
+      .setRestitution(wheel ? 0.45 : 0.2)
       .setCollisionGroups(groups(PART, STILL)),
     d.body,
   );

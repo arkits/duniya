@@ -1,4 +1,5 @@
 import * as T from "three";
+import { ownInstances, unbreakable } from "../physics/props.ts";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 // Reuse the exact curb placements from world.js. A small chamfer along
@@ -117,7 +118,15 @@ export function greenLight(x, z, direction, seconds) {
 
 // The Unreal exporter supplies its own canvas and bakes all three lens
 // colours. In the browser only update instance colours on phase changes.
-export function fitJunctions(scene, posts, createCanvas, animate = false) {
+// `yard` (yard.ts) makes the signals breakable.
+export function fitJunctions(
+  scene,
+  posts,
+  createCanvas,
+  animate = false,
+  /** @type {import("./yard.ts").SceneYard | null} */ yard = null,
+) {
+  const declare = yard?.declare ?? unbreakable;
   const kerbs = castKerbs(scene);
   const groups = new Map();
   const frame = new T.Object3D(),
@@ -180,6 +189,7 @@ export function fitJunctions(scene, posts, createCanvas, animate = false) {
       .items.push([
         new T.Matrix4().multiplyMatrices(base, frame.matrix),
         new T.Color(tint),
+        yard?.owner,
       ]);
   }
   function head(x, y, axis) {
@@ -203,69 +213,75 @@ export function fitJunctions(scene, posts, createCanvas, animate = false) {
           .applyMatrix4(base)
           .add(new T.Vector3(x, 0, z));
         base.setPosition(origin);
-        posts.push([origin.x, origin.z]);
-        const axis = turn % 2;
-        put(pole, iron, 0x54554f, 0, 3.21, 0, 0.098, 6.3, 0.098);
-        put(pole, iron, 0x333432, 0, 0.38, 0, 0.17, 0.54, 0.17);
-        for (let i = 0; i < 7; i++)
-          put(
-            pole,
-            enamel,
-            i % 2 ? 0xeeb63b : 0x242526,
-            0,
-            0.786 + i * 0.267,
-            0,
-            0.11,
-            0.264,
-            0.11,
-          );
-        put(
-          pole,
-          iron,
-          0x595956,
-          1.91,
-          6.13,
-          0,
-          0.088,
-          4.05,
-          0.088,
-          0,
-          Math.PI / 2,
-        );
-        put(
-          pole,
-          iron,
-          0x555858,
-          0.79,
-          5.68,
-          0,
-          0.047,
-          1.815,
-          0.047,
-          0,
-          -1.059,
-        );
-        put(pole, iron, 0x4f575a, 3.6, 5.76, 0, 0.059, 0.87, 0.059);
-        head(3.6, 5.363, axis);
-        head(0, 3.16, axis);
-        for (const dy of [2.49, 3.813, 5.17, 6.23])
-          put(pole, iron, 0x878781, 0, dy, 0, 0.119, 0.054, 0.119);
-        const label = axis ? labels[x === 72 ? 0 : 1] : labels[z === 0 ? 2 : 3];
-        put(box, iron, 0x3c403f, 0.57, 4.45, 0.09, 1.98, 0.56, 0.104);
-        put(plane, label, 0xffffff, 0.57, 4.45, 0.148, 1.94, 0.528, 1);
-        for (const side of [-1, 1])
+        // It falls where its turn of the crossing points it.
+        const shape = { w: 0.34, d: 0.34, h: 6.6, yaw: angle };
+        declare("signal", origin.x, origin.z, shape, () => {
+          posts.push([origin.x, origin.z]);
+          const axis = turn % 2;
+          put(pole, iron, 0x54554f, 0, 3.21, 0, 0.098, 6.3, 0.098);
+          put(pole, iron, 0x333432, 0, 0.38, 0, 0.17, 0.54, 0.17);
+          for (let i = 0; i < 7; i++)
+            put(
+              pole,
+              enamel,
+              i % 2 ? 0xeeb63b : 0x242526,
+              0,
+              0.786 + i * 0.267,
+              0,
+              0.11,
+              0.264,
+              0.11,
+            );
           put(
             pole,
             iron,
-            0xbdbdb2,
-            0.57 + side * 0.915,
-            4.45,
-            0.158,
-            0.022,
-            0.02,
-            0.022,
+            0x595956,
+            1.91,
+            6.13,
+            0,
+            0.088,
+            4.05,
+            0.088,
+            0,
             Math.PI / 2,
           );
+          put(
+            pole,
+            iron,
+            0x555858,
+            0.79,
+            5.68,
+            0,
+            0.047,
+            1.815,
+            0.047,
+            0,
+            -1.059,
+          );
+          put(pole, iron, 0x4f575a, 3.6, 5.76, 0, 0.059, 0.87, 0.059);
+          head(3.6, 5.363, axis);
+          head(0, 3.16, axis);
+          for (const dy of [2.49, 3.813, 5.17, 6.23])
+            put(pole, iron, 0x878781, 0, dy, 0, 0.119, 0.054, 0.119);
+          const label = axis
+            ? labels[x === 72 ? 0 : 1]
+            : labels[z === 0 ? 2 : 3];
+          put(box, iron, 0x3c403f, 0.57, 4.45, 0.09, 1.98, 0.56, 0.104);
+          put(plane, label, 0xffffff, 0.57, 4.45, 0.148, 1.94, 0.528, 1);
+          for (const side of [-1, 1])
+            put(
+              pole,
+              iron,
+              0xbdbdb2,
+              0.57 + side * 0.915,
+              4.45,
+              0.158,
+              0.022,
+              0.02,
+              0.022,
+              Math.PI / 2,
+            );
+        });
         // As with the original markings the exporter flattens this in Y.
         put(box, bands, 0xe2d9bd, 4.49, 0.012, 0.05, 6.92, 0.015, 0.232);
       }
@@ -277,6 +293,10 @@ export function fitJunctions(scene, posts, createCanvas, animate = false) {
       mesh.setMatrixAt(i, mat);
       mesh.setColorAt(i, c);
     });
+    ownInstances(
+      mesh,
+      items.map((item) => item[2]),
+    );
     mesh.castShadow = material !== bands && geo !== lamp && geo !== plane;
     if (geo === lamp) heads.push({ mesh, axis: lenses.indexOf(material) });
     mesh.receiveShadow = geo !== lamp;

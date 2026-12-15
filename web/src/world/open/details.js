@@ -2,7 +2,9 @@
 // the street, +X runs along the frontage, y=0 is the foot of the building.
 import * as T from "three";
 import { cartCanopy } from "../cart-canopy.js";
+import { ownInstances } from "../../physics/props.ts";
 import { windDepth } from "../../render/breeze.js";
+import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.js";
 import { marketStall } from "./market.ts";
 import { hash } from "./scatter.js";
@@ -619,8 +621,9 @@ export function createDetails(material, range, groundCover, plantRange) {
     const batches = [];
     function batch(geometry, surface = material) {
       const transforms = [],
-        colours = [];
-      batches.push({ geometry, transforms, colours, surface });
+        colours = [],
+        owners = [];
+      batches.push({ geometry, transforms, colours, owners, surface });
       return (
         u,
         y,
@@ -646,6 +649,7 @@ export function createDetails(material, range, groundCover, plantRange) {
           .toArray(transforms, transforms.length);
         tone.setHex(colour);
         colours.push(tone.r + 2 * finish, tone.g, tone.b);
+        owners.push(host.prop ?? (host.kind ? host : null));
       };
     }
     const box = batch(block),
@@ -663,7 +667,7 @@ export function createDetails(material, range, groundCover, plantRange) {
     }
     return batches
       .filter((b) => b.colours.length)
-      .map(({ geometry, transforms, colours, surface }) => {
+      .map(({ geometry, transforms, colours, owners, surface }) => {
         const mesh = new T.InstancedMesh(geometry, surface, colours.length / 3);
         mesh.instanceMatrix.array.set(transforms);
         mesh.instanceColor = new T.InstancedBufferAttribute(
@@ -675,6 +679,8 @@ export function createDetails(material, range, groundCover, plantRange) {
         if (surface === fabric) mesh.customDepthMaterial = windDepth;
         else mesh.userData.still = true;
         mesh.computeBoundingSphere();
+        ownInstances(mesh, owners);
+        hideBroken(mesh);
         return mesh;
       });
   }
@@ -707,6 +713,7 @@ export function createDetails(material, range, groundCover, plantRange) {
           insert({
             ...p,
             kind: "plate",
+            prop: p, // it comes down with its lamp
             sin: Math.sin(p.yaw),
             cos: Math.cos(p.yaw),
           });

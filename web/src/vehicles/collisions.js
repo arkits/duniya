@@ -17,6 +17,10 @@
 //   roadClear.solid(car, next)        boolean: static geometry only (no
 //                                     vehicles). physics.js and the contact
 //                                     solver use it to tell a wall from a car.
+//   roadClear.smash(car, next, v)     break the furniture a car moving at v
+//                                     is about to hit; the velocity it has
+//                                     left, or null when nothing gave. The
+//                                     `smash` option, as given.
 //
 // The car is a capsule: a centre segment of +-userData.half along its local
 // Z axis with a radius. Static geometry (buildings, posts, map edges) comes
@@ -87,7 +91,7 @@ export function segmentDistance(a0x, a0z, a1x, a1z, b0x, b0z, b1x, b1z) {
   );
 }
 
-/** @import { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts" */
+/** @import { Point, RoadClear, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts" */
 /**
  * @typedef {{
  *   cars?: Vehicle[],
@@ -96,6 +100,7 @@ export function segmentDistance(a0x, a0z, a1x, a1z, b0x, b0z, b1x, b1z) {
  *   canStand?: any,
  *   radius?: number,
  *   carRadius?: number,
+ *   smash?: RoadClear["smash"],
  * }} RoadOptions
  */
 
@@ -107,6 +112,7 @@ export function makeRoadClear(
     canStand = null,
     radius = 0.96,
     carRadius = 0.935,
+    smash = undefined,
   },
 ) {
   const ax = { x: 0, z: 0 },
@@ -211,5 +217,6 @@ export function makeRoadClear(
     return d.solid + d.vehicles;
   };
 
+  roadClear.smash = smash;
   return roadClear;
 }

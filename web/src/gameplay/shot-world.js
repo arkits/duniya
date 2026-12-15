@@ -1,6 +1,7 @@
 import { Box3, Matrix4, Ray, Raycaster, Sphere, Vector3 } from "three";
 import { SEA_LEVEL } from "../render/atmosphere.js";
 import { glassAt, holeAt } from "../vehicles/glass.js";
+import { ownersOf } from "../physics/props.ts";
 
 // Index solid scenery once. Query the swept envelope of a bolt instead
 // of raycasting every instance in the city's render batches each frame.
@@ -12,6 +13,8 @@ function scenery(objects) {
   for (const root of objects)
     root.traverseVisible((mesh) => {
       if (!mesh.isMesh || mesh.material.transparent) return;
+      if (mesh.userData.always) return; // posed every frame
+      const owners = ownersOf(mesh);
       const geo = mesh.geometry;
       if (
         !["BoxGeometry", "RoundedBoxGeometry", "CylinderGeometry"].includes(
@@ -46,7 +49,7 @@ function scenery(objects) {
           for (let z = cell(min.z); z <= cell(max.z); z++) {
             const k = key(x, z);
             if (!cells.has(k)) cells.set(k, []);
-            cells.get(k).push(box);
+            cells.get(k).push({ box, prop: owners?.[i] });
           }
       }
     });
@@ -117,7 +120,8 @@ export function createCityCast({
       z1 = Math.max(from.z, to.z);
     for (let x = cell(x0); x <= cell(x1); x++)
       for (let z = cell(z0); z <= cell(z1); z++)
-        for (const box of cells.get(key(x, z)) ?? []) {
+        for (const { box, prop } of cells.get(key(x, z)) ?? []) {
+          if (prop?.broken) continue;
           if (box.containsPoint(from))
             accept(from, "wall", undefined, ray.direction.clone().negate());
           else if (ray.intersectBox(box, point))

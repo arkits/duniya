@@ -7,6 +7,7 @@
 //   space.place(body, x, y, z), space.at(body, out) world-space position
 //   space.loose.add(thing)    something light lying about: { body, reach }.
 //                             Vehicles near one are simulated with it.
+//   space.eachLoose(fn)       fn(x, z, moving) for each, as of the last step
 //   space.remove(thing)
 //   space.step(dt, { before, after })   advance in steps of about 1/120 s
 //
@@ -29,6 +30,25 @@ export function createSpace(
   const terrain = createTerrain(world, { ground, clear, origin });
   const loose = new Set();
   const p = { x: 0, y: 0, z: 0 };
+  let steps = 0;
+
+  // Asking the engine where each thing is crosses into WebAssembly. Dozens of
+  // vehicles ask about dozens of things every step, so remember the answers.
+  function whereabouts(thing) {
+    const a = (thing.seen ??= { x: 0, z: 0, moving: true, step: -1 });
+    if (a.step === steps) return a;
+    a.step = steps;
+    const moving = !thing.body.isSleeping();
+    // Asleep since it was last looked at: it hasn't gone anywhere.
+    if (moving || a.moving) {
+      space.at(thing.body, p);
+      a.x = p.x;
+      a.z = p.z;
+      a.y = p.y;
+    }
+    a.moving = moving;
+    return a;
+  }
 
   const space = {
     world,
@@ -71,6 +91,13 @@ export function createSpace(
       origin.x = nx;
       origin.z = nz;
     },
+    eachLoose(fn) {
+      for (const thing of loose) {
+        const a = whereabouts(thing);
+        if (fn(a.x, a.z, a.moving)) return true;
+      }
+      return false;
+    },
     remove(thing) {
       if (loose.delete(thing)) world.removeRigidBody(thing.body);
     },
@@ -84,12 +111,18 @@ export function createSpace(
       /** @type {{ before?: (h: number) => void, after?: (h: number) => void }} */
       { before, after } = {},
     ) {
+      steps++;
       for (const thing of loose) {
-        if (thing.body.isSleeping()) continue;
-        space.at(thing.body, p);
-        terrain.cover(p.x, p.z, thing.reach + 0.5);
+        const { x, y, z, moving } = whereabouts(thing);
+        // Taking the ground from under something wakes it, only for the ground
+        // to be built again: keep it for whatever lies there.
+        if (!moving) {
+          terrain.hold(x, z, thing.reach + 0.5);
+          continue;
+        }
+        terrain.cover(x, z, thing.reach + 0.5);
         // Off the edge of the world: leave it there.
-        if (p.y < DROWNED + Math.max(-30, ground(p.x, p.z))) thing.body.sleep();
+        if (y < DROWNED + Math.max(-30, ground(x, z))) thing.body.sleep();
       }
       const n = Math.max(1, Math.round(dt * RATE)),
         h = dt / n;

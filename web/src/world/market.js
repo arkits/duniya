@@ -2,6 +2,7 @@ import * as T from "three";
 import { crate, cratePlastic } from "./produce-crate.js";
 import { cartCanopy, canvasDye } from "./cart-canopy.js";
 import { treeGeometry, treeMaterials } from "./trees.js";
+import { unbreakable } from "../physics/props.ts";
 const V = T.Vector3,
   pi = Math.PI;
 
@@ -139,6 +140,7 @@ export function marketStreet({
   shade,
   posts,
   art,
+  declare = unbreakable,
 }) {
   const flat = new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), -pi / 2);
   const trees = [];
@@ -153,51 +155,67 @@ export function marketStreet({
   fruit.userData.prop = "fruit";
   fruit.userData.beds = [];
   function cart(x, z, index) {
-    put(plane, shade, 0xffffff, x, 0.114, z, 1.85, 3.12, 1, flat);
-    fruit.userData.beds.push({ x, z, hx: 0.47, hz: 0.93, top: 0.883 });
-    const ink = 0x282829,
-      wood = 0xb18251,
-      accent = [0x396b69, 0x80372c, 0x445c71][index % 3];
-    for (let i = -2; i <= 2; i++)
-      for (const s of [-1, 1]) posts.push([x + s * 0.29, z + i * 0.4]);
-    box(x, 0.83, z, 1, 0.106, 1.94, accent);
-    // Slatted undercarriage with a ventilated produce crate on the shelf.
-    for (const u of [-0.23, 0, 0.23])
-      box(x + u, 0.424, z, 0.196, 0.045, 1.42, wood);
-    for (const v of [-0.63, 0.63])
-      box(x, 0.431, z + v, 0.89, 0.049, 0.055, ink);
-    const plastic = [0x32574b, 0x904030, 0x2c4a61][index];
-    put(crate, cratePlastic, plastic, x, 0.584, z, 0.6, 0.275, 0.59, 0);
-    for (const v of [-0.305, 0.305])
-      box(x, 0.937, z + v, 0.96, 0.112, 0.019, wood);
-    for (const s of [-1, 1]) {
-      box(x + s * 0.49, 0.915, z, 0.045, 0.13, 1.97, wood);
-      box(x, 0.918, z + s * 0.951, 1, 0.14, 0.053, wood);
-      box(x + s * 0.49, 0.971, z, 0.052, 0.019, 1.971, 0xc19765);
-      box(x, 0.918, z + s * 0.981, 0.98, 0.065, 0.012, accent);
-      for (const v of [-0.93, -0.305, 0.305, 0.93]) {
-        box(x + s * 0.517, 0.89, z + v, 0.017, 0.177, 0.046, ink);
-        box(x + s * 0.529, 0.933, z + v, 0.008, 0.014, 0.016, 0xc5bba1);
-      }
-      for (const j of [-1, 1]) {
-        // oxlint-disable-next-line oxc/approx-constant -- a wheel offset in metres
-        const a = x + s * 0.434,
-          b = z + j * 0.622;
-        put(plane, shade, 0xffffff, a, 0.115, b, 0.32, 0.56, 1, flat);
-        put(wheel, base, ink, a, 0.431, b, 1, 1, 1, pi / 2);
-        for (let k = 0; k < 8; k++) {
-          const dy = 0.29 * Math.cos((k * pi) / 8),
-            dz = 0.29 * Math.sin((k * pi) / 8);
-          beam(
-            new V(a, 0.431 - dy, b - dz),
-            new V(a, 0.431 + dy, b + dz),
-            0.009,
-            0x918982,
-          );
+    const shape = { w: 1.1, d: 1.98, h: 2.7, y: 0.11 };
+    const prop = declare("cart", x, z, shape, () => {
+      put(plane, shade, 0xffffff, x, 0.114, z, 1.85, 3.12, 1, flat);
+      const ink = 0x282829,
+        wood = 0xb18251,
+        accent = [0x396b69, 0x80372c, 0x445c71][index % 3];
+      for (let i = -2; i <= 2; i++)
+        for (const s of [-1, 1]) posts.push([x + s * 0.29, z + i * 0.4]);
+      box(x, 0.83, z, 1, 0.106, 1.94, accent);
+      // Slatted undercarriage with a ventilated produce crate on the shelf.
+      for (const u of [-0.23, 0, 0.23])
+        box(x + u, 0.424, z, 0.196, 0.045, 1.42, wood);
+      for (const v of [-0.63, 0.63])
+        box(x, 0.431, z + v, 0.89, 0.049, 0.055, ink);
+      const plastic = [0x32574b, 0x904030, 0x2c4a61][index];
+      put(crate, cratePlastic, plastic, x, 0.584, z, 0.6, 0.275, 0.59, 0);
+      for (const v of [-0.305, 0.305])
+        box(x, 0.937, z + v, 0.96, 0.112, 0.019, wood);
+      for (const s of [-1, 1]) {
+        box(x + s * 0.49, 0.915, z, 0.045, 0.13, 1.97, wood);
+        box(x, 0.918, z + s * 0.951, 1, 0.14, 0.053, wood);
+        box(x + s * 0.49, 0.971, z, 0.052, 0.019, 1.971, 0xc19765);
+        box(x, 0.918, z + s * 0.981, 0.98, 0.065, 0.012, accent);
+        for (const v of [-0.93, -0.305, 0.305, 0.93]) {
+          box(x + s * 0.517, 0.89, z + v, 0.017, 0.177, 0.046, ink);
+          box(x + s * 0.529, 0.933, z + v, 0.008, 0.014, 0.016, 0xc5bba1);
         }
-        beam(new V(a, 0.431, b), new V(x, 0.82, b), 0.04, ink);
+        for (const j of [-1, 1]) {
+          // oxlint-disable-next-line oxc/approx-constant -- a wheel offset in metres
+          const a = x + s * 0.434,
+            b = z + j * 0.622;
+          put(plane, shade, 0xffffff, a, 0.115, b, 0.32, 0.56, 1, flat);
+          put(wheel, base, ink, a, 0.431, b, 1, 1, 1, pi / 2);
+          for (let k = 0; k < 8; k++) {
+            const dy = 0.29 * Math.cos((k * pi) / 8),
+              dz = 0.29 * Math.sin((k * pi) / 8);
+            beam(
+              new V(a, 0.431 - dy, b - dz),
+              new V(a, 0.431 + dy, b + dz),
+              0.009,
+              0x918982,
+            );
+          }
+          beam(new V(a, 0.431, b), new V(x, 0.82, b), 0.04, ink);
+        }
       }
-    }
+      beam(new V(x, 0.12, z), new V(x, 2.74, z), 0.043, ink);
+      for (let k = 0; k < 12; k++) {
+        const angle = (k * pi) / 6,
+          c = canvasDye(index, k);
+        put(panel, fabric, c, x, 2.26, z, 1.27, 1, 1.27, angle);
+        const tip = new V(
+          x + Math.sin(angle) * 1.27,
+          2.26,
+          z + Math.cos(angle) * 1.27,
+        );
+        beam(new V(x, 2.638, z), tip, 0.018, ink);
+      }
+    });
+    // The fruit rolls off on its own: props.js looks after it.
+    fruit.userData.beds.push({ x, z, hx: 0.47, hz: 0.93, top: 0.883, prop });
     for (let it = 0; it < 3; it++)
       for (let r = 0; r < 3; r++)
         for (let i = 0; i < 7 - r; i++)
@@ -220,18 +238,6 @@ export function marketStreet({
               ),
             );
           }
-    beam(new V(x, 0.12, z), new V(x, 2.74, z), 0.043, ink);
-    for (let k = 0; k < 12; k++) {
-      const angle = (k * pi) / 6,
-        c = canvasDye(index, k);
-      put(panel, fabric, c, x, 2.26, z, 1.27, 1, 1.27, angle);
-      const tip = new V(
-        x + Math.sin(angle) * 1.27,
-        2.26,
-        z + Math.cos(angle) * 1.27,
-      );
-      beam(new V(x, 2.638, z), tip, 0.018, ink);
-    }
   }
   for (let j = -2; j <= 1; j++)
     for (const s of [-1, 1]) {

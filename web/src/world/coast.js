@@ -9,6 +9,9 @@ export const walls = [
   [88, 164],
   [172, 269.5],
 ];
+// A car can bump up a kerb (0.2), so it can reach the lamps, carts and benches
+// that break. The steps of the shops (0.25) keep it out of the shopfronts.
+const KERB = 0.21;
 export const bridgeEntry = (x, z) => x <= -7 && Math.abs(z) <= 9;
 export function locationAt(x, z) {
   if (x >= -13 || isOpen(x, z)) return null;
@@ -39,7 +42,7 @@ export function waterfront(sites, city, open = null) {
       return site.clear(x, z, r);
     }
     if (bridgeEntry(x, z) && Math.abs(z) < 9 - r && sites.sealink) return true;
-    return city.clear(q, r) && (!drive || city.height(x, z, r) === 0);
+    return city.clear(q, r) && (!drive || city.height(x, z, r) <= KERB);
   }
   return { height, clear };
 }

@@ -1,6 +1,9 @@
 import { palmFrond } from "./trees.js";
 import { windDepth, windMaterial } from "../render/breeze.js";
 import { createGrid } from "../physics/grid.ts";
+import { ownInstances } from "../physics/props.ts";
+import { createYard } from "./yard.ts";
+import { tieSolids } from "./grounding.js";
 import { walls } from "./coast.js";
 import {
   pavements,
@@ -34,8 +37,11 @@ const rand = () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 export const blocks = [],
   roads = [0, 72, 144, 216];
-// [x, z, optional radius, optional top]. Most poles extend above head height.
+// [x, z, optional radius, optional top, optional prop]. Most poles extend
+// above head height. Posts of a prop that broke no longer stand (props.ts).
+/** @type {import("../physics/props.ts").Post[]} */
 export const posts = [];
+export const yard = createYard(posts);
 // One entry per street-facing lot wall, for the signage and clutter layout.
 export const frontage = [];
 // Kerb stones alternate black and yellow; the paint is chipped and faded
@@ -70,8 +76,9 @@ export function propHeight(x, z, r, feet) {
     z - reach,
     x + reach,
     z + reach,
-    ([a, b, radius, top]) => {
+    ([a, b, radius, top, prop]) => {
       if (
+        !prop?.broken &&
         top <= feet &&
         top > support &&
         (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2
@@ -91,8 +98,12 @@ function clearOfPosts(x, z, r, y) {
     z - reach,
     x + reach,
     z + reach,
-    ([a, b, radius = 0.15, top = Infinity]) => {
-      if (y < top && (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2) {
+    ([a, b, radius = 0.15, top = Infinity, prop]) => {
+      if (
+        y < top &&
+        !prop?.broken &&
+        (x - a) ** 2 + (z - b) ** 2 < (r + radius) ** 2
+      ) {
         clear = false;
         return false;
       }
@@ -203,7 +214,9 @@ export async function world(
     if (typeof rot === "number") dummy.rotation.y = rot;
     else dummy.quaternion.copy(rot);
     dummy.updateMatrix();
-    groups.get(key).items.push([dummy.matrix.clone(), new T.Color(c)]);
+    groups
+      .get(key)
+      .items.push([dummy.matrix.clone(), new T.Color(c), yard.owner]);
   }
   // Project weathering in metres so elongated structures keep the same grain.
   for (const texture of [concrete, grain])
@@ -1004,11 +1017,13 @@ export async function world(
     for (let z = -238; z < 251; z += 28) {
       const s = (z + 238) % 56 === 0 ? 1 : -1,
         a = x + s * 8.32;
-      posts.push([a, z]);
-      beam(new V(a, 0, z), new V(a, 7, z), 0.132, 0x464747);
-      beam(new V(a, 6.98, z), new V(a - s * 2, 7.76, z), 0.1, 0x555453);
-      box(a - s * 2, 7.73, z, 1, 0.16, 0.39, 0x31363a);
-      box(a - s * 2, 7.63, z, 0.83, 0.04, 0.32, 0xffedbc);
+      yard.declare("fortLamp", a, z, { w: 0.26, d: 0.26, h: 7.8 }, () => {
+        posts.push([a, z]);
+        beam(new V(a, 0, z), new V(a, 7, z), 0.132, 0x464747);
+        beam(new V(a, 6.98, z), new V(a - s * 2, 7.76, z), 0.1, 0x555453);
+        box(a - s * 2, 7.73, z, 1, 0.16, 0.39, 0x31363a);
+        box(a - s * 2, 7.63, z, 0.83, 0.04, 0.32, 0xffedbc);
+      });
     }
   // Direction boards and suspended cables on the market side
   function sign(lines) {
@@ -1047,20 +1062,22 @@ export async function world(
   ];
   for (let i = -3; i < 3; i++) {
     const z = i * 84 + 11;
-    beam(new V(8.3, 0, z), new V(8.3, 6, z), 0.18, 0x343b40);
-    beam(new V(8.3, 5.65, z), new V(4.37, 5.65, z), 0.12, 0x333b40);
-    box(6.24, 5.33, z, 3.72, 1.64, 0.12, 0x484d4b);
-    put(
-      plane,
-      signs[(i + 3) % 3],
-      0xffffff,
-      6.24,
-      5.33,
-      z + 0.068,
-      3.7,
-      1.63,
-      1,
-    );
+    yard.declare("gantry", 8.3, z, { w: 0.2, d: 0.2, h: 6.2 }, () => {
+      beam(new V(8.3, 0, z), new V(8.3, 6, z), 0.18, 0x343b40);
+      beam(new V(8.3, 5.65, z), new V(4.37, 5.65, z), 0.12, 0x333b40);
+      box(6.24, 5.33, z, 3.72, 1.64, 0.12, 0x484d4b);
+      put(
+        plane,
+        signs[(i + 3) % 3],
+        0xffffff,
+        6.24,
+        5.33,
+        z + 0.068,
+        3.7,
+        1.63,
+        1,
+      );
+    });
     for (let n = 0; n < 3; n++) {
       const b = z + 5 + n * 21;
       beam(new V(8.22, 0, b), new V(8.22, 7.25, b), 0.126, 0x4a4846);
@@ -1075,16 +1092,20 @@ export async function world(
     }
     for (let k = 0; k < 3; k++) {
       const b = z + k * 18 + 6;
-      for (let s of [-1, 1]) {
-        box(-11.8, 0.315, b + s * 0.79, 0.51, 0.43, 0.11, 0x383933);
-        box(-12, 0.66, b + s * 0.79, 0.07, 0.9, 0.08, 0x353939);
-      }
-      for (let u = 0; u < 4; u++)
-        box(-12 + u * 0.14, 0.56, b, 0.117, 0.087, 2, 0x874625);
-      for (let u = 0; u < 3; u++)
-        box(-12, 0.77 + u * 0.14, b, 0.065, 0.112, 2, 0x834529);
+      const shape = { w: 0.54, d: 2, h: 0.98, y: 0.131 };
+      yard.declare("bench", -11.789, b, shape, () => {
+        for (let s of [-1, 1]) {
+          box(-11.8, 0.315, b + s * 0.79, 0.51, 0.43, 0.11, 0x383933);
+          box(-12, 0.66, b + s * 0.79, 0.07, 0.9, 0.08, 0x353939);
+        }
+        for (let u = 0; u < 4; u++)
+          box(-12 + u * 0.14, 0.56, b, 0.117, 0.087, 2, 0x874625);
+        for (let u = 0; u < 3; u++)
+          box(-12, 0.77 + u * 0.14, b, 0.065, 0.112, 2, 0x834529);
+      });
     }
   }
+  tieSolids(yard.props);
   if (art) {
     const trees = marketStreet({
       box,
@@ -1095,6 +1116,7 @@ export async function world(
       shade,
       posts,
       art,
+      declare: yard.declare,
     });
     await plantTrees(trees.concat(gardenTrees), put);
     streetDress({
@@ -1108,6 +1130,7 @@ export async function world(
       frontage,
       staticBikes,
       cables,
+      declare: yard.declare,
     });
   }
   for (const { geo, mat, items } of groups.values()) {
@@ -1131,6 +1154,10 @@ export async function world(
         mesh.setMatrixAt(i, m);
         mesh.setColorAt(i, c);
       });
+      ownInstances(
+        mesh,
+        cell.map((item) => item[2]),
+      );
       if (geo.userData.prop) mesh.userData.prop = geo.userData.prop;
       if (geo.attributes.flex) mesh.customDepthMaterial = windDepth;
       mesh.castShadow = geo !== plane;

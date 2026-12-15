@@ -5,6 +5,9 @@
 //   const fx = createImpactFx(scene, space?);   space: where fallen parts
 //                                              tumble (physics/space.js)
 //   fx.update(dt, { camera, active, speed });   once per frame, after physics
+//   fx.smash(smash)                            street furniture coming apart
+//                                              (physics/breakables.ts)
+//   fx.explode(x, y, z)                        a fuel tank going up
 //   fx.shake                                   0..1 camera shake for the
 //                                              player's vehicle
 //
@@ -189,10 +192,11 @@ function debrisLayer(scene) {
   let next = 0;
   const TINTS = [0xcfe4ec, 0xdde9ee, 0xa9c4cf, 0x1d2022, 0x2b2d2f, 0xb8bcbf];
   return {
-    spawn(x, y, z, vx, vy, vz, floor, paint) {
+    // `size` makes them splinters of `paint` and nothing else.
+    spawn(x, y, z, vx, vy, vz, floor, paint, size = 0) {
       const d = pool[next];
       next = (next + 1) % DEBRIS;
-      const glass = Math.random() < 0.55;
+      const glass = !size && Math.random() < 0.55;
       Object.assign(d, {
         life: rand(5, 9),
         x,
@@ -216,6 +220,11 @@ function debrisLayer(scene) {
             ? paint
             : TINTS[glass ? Math.floor(rand(0, 3)) : Math.floor(rand(3, 6))],
       });
+      if (size) {
+        d.sx = size * rand(0.5, 1.6);
+        d.sz = size * rand(0.15, 0.4);
+        d.color = paint;
+      }
     },
     update(dt) {
       let n = 0;
@@ -324,7 +333,8 @@ function smokeLayer(scene) {
   }));
   let next = 0;
   return {
-    spawn(x, y, z, vx, vz, dark) {
+    // `burst` throws a puff instead of letting it rise: { vy, size, life }.
+    spawn(x, y, z, vx, vz, dark, burst = null) {
       const d = pool[next];
       next = (next + 1) % SMOKE;
       Object.assign(d, {
@@ -339,6 +349,13 @@ function smokeLayer(scene) {
         dark,
       });
       d.max = d.life = rand(1.6, 2.6);
+      if (burst) {
+        d.vx = vx;
+        d.vy = burst.vy;
+        d.vz = vz;
+        d.size = burst.size;
+        d.max = d.life = burst.life;
+      }
     },
     update(dt) {
       let n = 0;
@@ -444,7 +461,8 @@ function flameLayer(scene) {
   }));
   let next = 0;
   return {
-    spawn(x, y, z, size, glow = 1) {
+    // `burst` throws a flame: { vx, vy, vz, life }.
+    spawn(x, y, z, size, glow = 1, burst = null) {
       const d = pool[next];
       next = (next + 1) % FLAMES;
       Object.assign(d, {
@@ -459,6 +477,7 @@ function flameLayer(scene) {
         glow,
       });
       d.max = d.life = rand(0.45, 0.85);
+      if (burst) Object.assign(d, burst, { max: burst.life });
     },
     update(dt) {
       let n = 0;
@@ -524,8 +543,10 @@ export function createImpactFx(scene, space = null) {
   // whatever else poses the body, plus flat-tyre sag.
   const bodies = new Map();
   const local = new T.Vector3();
-  let activeRoot = null;
+  let activeRoot = null,
+    eyeAt = null;
   const fx = { shake: 0 };
+  const flash = { x: 0, y: 0, z: 0, life: 0 };
 
   function bodyOf(root) {
     let b = bodies.get(root);
@@ -642,6 +663,114 @@ export function createImpactFx(scene, space = null) {
       fx.shake = Math.max(fx.shake, Math.min(1, hard / 12));
   });
 
+  const CHIPS = { wood: 0x8a6239, plastic: 0x4c6f86, metal: 0x8d9193 };
+  fx.smash = ({ prop, spec, x, y, z, nx, nz, speed }) => {
+    const size = Math.sqrt(Math.max(prop.w, 0.3) * Math.min(2.5, prop.h)),
+      floor = prop.y + 0.02;
+    if (spec.stuff === "metal")
+      burst(
+        x,
+        y,
+        z,
+        -nx,
+        -nz,
+        Math.round(14 + 12 * size),
+        2 + 0.3 * speed,
+        floor,
+      );
+    const chips = Math.round((spec.stuff === "metal" ? 5 : 16) * size);
+    for (let i = 0; i < chips; i++)
+      debris.spawn(
+        x + rand(-0.5, 0.5) * size,
+        prop.y + rand(0.1, 0.9) * Math.min(2, prop.h),
+        z + rand(-0.5, 0.5) * size,
+        nx * speed * rand(0.2, 0.9) + rand(-2, 2),
+        rand(0.8, 3.5),
+        nz * speed * rand(0.2, 0.9) + rand(-2, 2),
+        floor,
+        CHIPS[spec.stuff],
+        0.09,
+      );
+    // Dust off whatever it stood on.
+    for (let i = 0; i < 4 + 4 * size; i++)
+      smoke.spawn(
+        x + rand(-0.6, 0.6) * size,
+        prop.y + rand(0.1, 0.5),
+        z + rand(-0.6, 0.6) * size,
+        nx * speed * 0.15 + rand(-0.5, 0.5),
+        nz * speed * 0.15 + rand(-0.5, 0.5),
+        -0.4,
+        { vy: rand(0.2, 0.6), size: rand(0.2, 0.4), life: rand(0.6, 1.3) },
+      );
+  };
+
+  fx.explode = (x, y, z) => {
+    Object.assign(flash, { x, y: y + 1.6, z, life: 1 });
+    // A ball of burning petrol that rolls up into black smoke.
+    for (let i = 0; i < 150; i++) {
+      const a = rand(0, 2 * Math.PI),
+        up = Math.random() ** 0.7,
+        out = Math.sqrt(1 - up * up) * rand(1, 7);
+      flames.spawn(
+        x + Math.cos(a) * 0.5,
+        y + rand(0.3, 1.2),
+        z + Math.sin(a) * 0.5,
+        rand(0.7, 1.9),
+        rand(0.5, 1),
+        {
+          vx: Math.cos(a) * out,
+          vy: up * rand(2, 8),
+          vz: Math.sin(a) * out,
+          life: rand(0.3, 0.75),
+        },
+      );
+    }
+    for (let i = 0; i < 70; i++) {
+      const a = rand(0, 2 * Math.PI),
+        out = rand(0.5, 5);
+      smoke.spawn(
+        x + Math.cos(a) * rand(0, 1.4),
+        y + rand(0.4, 2.2),
+        z + Math.sin(a) * rand(0, 1.4),
+        Math.cos(a) * out,
+        Math.sin(a) * out,
+        1,
+        { vy: rand(1.5, 5), size: rand(0.7, 1.5), life: rand(1.8, 3.8) },
+      );
+    }
+    for (let i = 0; i < 110; i++) {
+      const a = rand(0, 2 * Math.PI),
+        out = rand(3, 15);
+      sparks.spawn(
+        x,
+        y + 0.8,
+        z,
+        Math.cos(a) * out,
+        rand(2, 12),
+        Math.sin(a) * out,
+        y + 0.02,
+        2.2,
+      );
+    }
+    for (let i = 0; i < 40; i++) {
+      const a = rand(0, 2 * Math.PI),
+        out = rand(2, 10);
+      debris.spawn(
+        x,
+        y + 0.8,
+        z,
+        Math.cos(a) * out,
+        rand(3, 9),
+        Math.sin(a) * out,
+        y + 0.02,
+        0x1b1a19,
+        rand(0.08, 0.2),
+      );
+    }
+    const gap = eyeAt ? Math.hypot(eyeAt.x - x, eyeAt.z - z) : 0;
+    fx.shake = Math.max(fx.shake, 1.6 * Math.max(0, 1 - gap / 55) ** 1.5);
+  };
+
   // Sag of each corner from flat tyres, as (pitch, roll) offsets.
   function sag(root) {
     const parts = root.userData.parts;
@@ -650,7 +779,8 @@ export function createImpactFx(scene, space = null) {
     if (!parts) return [0, 0];
     for (const w of parts.wheels) {
       if (w.damage < 0.7) continue;
-      const drop = ((w.damage - 0.7) / 0.3) * 0.06;
+      // With the wheel gone the hub is down on the road.
+      const drop = w.lost ? 0.17 : ((w.damage - 0.7) / 0.3) * 0.06;
       if (w.z) pitch += (Math.sign(w.z) * drop) / 1.3;
       if (w.x && !root.userData.bike) roll += (Math.sign(-w.x) * drop) / 0.75;
     }
@@ -677,6 +807,7 @@ export function createImpactFx(scene, space = null) {
     activeRoot = active;
     if (!(dt > 0)) return;
     const eye = camera?.position;
+    eyeAt = eye ?? eyeAt;
     for (const [root, b] of bodies) {
       if (!root.parent || root.position.y < -100) {
         bodies.delete(root);
@@ -896,6 +1027,15 @@ export function createImpactFx(scene, space = null) {
       l.intensity = 38 * f.heat * flicker;
     });
     burning.length = 0;
+    // An explosion borrows the first of the lights for its flash.
+    if (flash.life > 0) {
+      const l = fireLights[0];
+      l.position.set(flash.x, flash.y, flash.z);
+      l.intensity = Math.max(l.intensity, 900 * flash.life ** 2);
+      l.distance = 14 + 26 * flash.life;
+      flash.life -= dt * 2.4;
+      if (flash.life <= 0) l.distance = 14;
+    }
     flames.update(dt);
     sparks.update(dt);
     debris.update(dt);

@@ -4,17 +4,22 @@
 // fully wrecked engine, reaching IGNITE; see damage.js) smokes hard
 // for a few seconds, then catches. The fire grows, burns for a while and
 // dies back to a smoulder, and the body chars black as it goes. A burning
-// vehicle's engine is dead (condition() in damage.js gives no power).
+// vehicle's engine is dead (condition() in damage.js gives no power). Once
+// the flames have had time to reach the tank it blows up, once.
 //
-// root.userData.fire = { t, heat, char }
+// root.userData.fire = { t, heat, char, fuse, blown }
 //   t      seconds since the engine was wrecked
 //   heat   0..1 flame size now (0 while it is only smoking)
 //   char   0..1 how blackened the bodywork is
+//   fuse   t at which the tank goes; Infinity with nothing in it to burn
+//   blown  it has gone
 //
 //   checkIgnition(root)    after damage: start the countdown if wrecked
+//   ignite(root)           set it alight whatever state the engine is in
 //   stepFire(root, dt)     advance one vehicle's fire; returns its state
 //   clearFire(root)        put it out and restore the paint (repair)
 //   engineAt(root, out)    body-space engine position (Vector3-like)
+//   onExplosion(fn)        fn(root) when a tank goes up
 
 import * as T from "three";
 
@@ -25,7 +30,14 @@ const SMOULDER_IN = 3; // s of thick smoke before flames
 const GROW = 4, // s to full blaze
   BLAZE = 28, // s at full blaze
   DIE = 14; // s burning down to a smoulder
+const FUSE = [10, 17]; // s from a wrecked engine to the tank going up
 const CHARRED = new T.Color(0x16130f);
+
+const listeners = new Set();
+export function onExplosion(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 export function engineAt(root, out) {
   const data = root.userData,
@@ -38,10 +50,22 @@ export function engineAt(root, out) {
 }
 
 export function checkIgnition(root) {
+  if ((root.userData.parts?.overkill ?? 0) < IGNITE) return false;
+  return ignite(root);
+}
+
+export function ignite(root) {
   const data = root.userData;
   if (data.fire || data.parkedBus) return false;
-  if ((data.parts?.overkill ?? 0) < IGNITE) return false;
-  data.fire = { t: 0, heat: 0, char: 0 };
+  data.fire = {
+    t: 0,
+    heat: 0,
+    char: 0,
+    fuse: data.bicycle
+      ? Infinity
+      : FUSE[0] + Math.random() * (FUSE[1] - FUSE[0]),
+    blown: false,
+  };
   return true;
 }
 
@@ -89,8 +113,14 @@ export function stepFire(root, dt) {
   if (!f) return null;
   f.t += dt;
   f.heat = heatAt(f.t);
-  // The paint blisters and chars while it burns hot.
-  const char = Math.min(1, Math.max(0, (f.t - SMOULDER_IN - 2) / 20));
+  if (!f.blown && f.t >= f.fuse) {
+    f.blown = true;
+    for (const fn of listeners) fn(root);
+  }
+  // The paint blisters and chars while it burns hot, at once in a blast.
+  const char = f.blown
+    ? 1
+    : Math.min(1, Math.max(0, (f.t - SMOULDER_IN - 2) / 20));
   if (char - f.char > 0.02 || (char === 1 && f.char < 1)) {
     f.char = char;
     if (root.traverse) scorch(root, char);

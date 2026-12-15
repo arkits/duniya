@@ -2,6 +2,7 @@
 // loose objects. It is WebAssembly and as big as a car model, so the game
 // fetches it along with the models: main.js waits for `ready` before it makes
 // anything physical. Outside the browser, importing this module waits for it.
+/** @type {any} */
 let RAPIER = null;
 
 export const ready = import("@dimforge/rapier3d-compat").then(async (m) => {
