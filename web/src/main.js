@@ -54,7 +54,8 @@ import { makeRoadClear } from "./vehicles/collisions.js";
 import { dressFort } from "./world/fort-frontages.js";
 import { fitJunctions, greenLight } from "./world/fort-junctions.js";
 import { architecture } from "./world/architecture.js";
-import { createFares, district } from "./gameplay/fares.js";
+import { createFareMap } from "./gameplay/fare-map.js";
+import { createFares, district, route as gridRoute } from "./gameplay/fares.js";
 import {
   pickJack,
   doorSpot,
@@ -1191,7 +1192,19 @@ for (const seg of trafficLanes)
 const pursuitRoute = createPursuitRoute(open);
 const wanted = createWanted();
 let copNear = Infinity;
-const fares = createFares(scene);
+const fares = createFares(scene, {
+  // Passengers on the streets of the streamed map as well as in the Fort.
+  city: createFareMap({
+    streets: open.streets,
+    covers: open.covers,
+    places: open.map.places,
+    grid: gridRoute,
+    // A tile that has not arrived yet has nothing to say against a stop.
+    free: ({ x, z }) =>
+      !open.streamer.tileAt(x, z)?.ready || open.clear({ x, z }, 1.1, true),
+    dry: open.dry,
+  }),
+});
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(gateway.blocks ?? []),
   ground: coast.height,
@@ -2596,7 +2609,7 @@ function paintBlips(c, unit) {
       );
       c.fill();
     }
-  fares.drawMap(c);
+  fares.drawMap(c, unit);
 }
 const render = createFilm(renderer, scene, camera, { mirror: puddles });
 splitBatches([scene, ...Object.values(sites).map((s) => s.group ?? s.root)]);

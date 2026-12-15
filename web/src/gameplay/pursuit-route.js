@@ -6,6 +6,7 @@
 //   route.aim(car, target, dt)   -> { x, z, final, speed } for steerKeys()
 //   route.spawns(pos, ready)     -> [{ x, z, yaw }] on the streets around
 import { EXITS, FORT, TILE, tileKey } from "../world/open/geo.js";
+import { createStreetGraph } from "../world/open/street-graph.js";
 import { GRID, waypoint } from "./police.js";
 
 const PACE = [18, 24, 30]; // m/s by street class
@@ -31,72 +32,7 @@ export const GATES = EXITS.map(([x0, x1, z0, z1]) => {
 });
 
 export function createPursuitRoute({ streets, covers }) {
-  const links = streets.nodes.map((_, node) =>
-    streets.at(node).map((street) => ({
-      street,
-      to: street.a === node ? street.b : street.a,
-    })),
-  );
-
-  function locate(q) {
-    let best = null;
-    streets.query(q.x, q.z, (street, d, _y, s) => {
-      if (!best || d - street.half < best.d - best.street.half)
-        best = { street, s, d };
-    });
-    if (best) return best;
-    const far = streets.nearest(q.x, q.z, 600);
-    return far && { street: far.street, s: far.s, d: far.distance };
-  }
-
-  /** Shortest way between two points on streets: [{ street, from, to }]. */
-  function search(a, b) {
-    const n = streets.nodes.length,
-      cost = new Float64Array(n).fill(Infinity),
-      via = Array.from({ length: n }, () => null),
-      done = new Uint8Array(n);
-    cost[a.street.a] = a.s;
-    cost[a.street.b] = Math.min(cost[a.street.b], a.street.length - a.s);
-    let total = a.street === b.street ? Math.abs(a.s - b.s) : Infinity,
-      last = -1;
-    for (;;) {
-      let at = -1;
-      for (let k = 0; k < n; k++)
-        if (!done[k] && cost[k] < total && (at < 0 || cost[k] < cost[at]))
-          at = k;
-      if (at < 0) break;
-      done[at] = 1;
-      for (const [end, rest] of [
-        [b.street.a, b.s],
-        [b.street.b, b.street.length - b.s],
-      ])
-        if (end === at && cost[at] + rest < total)
-          [total, last] = [cost[at] + rest, at];
-      for (const { street, to } of links[at])
-        if (cost[at] + street.length < cost[to]) {
-          cost[to] = cost[at] + street.length;
-          via[to] = { street, from: at };
-        }
-    }
-    if (total === Infinity) return null;
-    if (last < 0) return [{ street: a.street, from: a.s, to: b.s }];
-    const legs = [];
-    // Which end of the last street the search arrived at.
-    const ends = (street, node, s) =>
-      street.a === node && (street.b !== node || s < street.length / 2)
-        ? 0
-        : street.length;
-    legs.push({ street: b.street, from: ends(b.street, last, b.s), to: b.s });
-    let node = last;
-    while (via[node]) {
-      const { street, from } = via[node],
-        start = street.a === from ? 0 : street.length;
-      legs.push({ street, from: start, to: street.length - start });
-      node = from;
-    }
-    legs.push({ street: a.street, from: a.s, to: ends(a.street, node, a.s) });
-    return legs.reverse();
-  }
+  const { locate, search } = createStreetGraph(streets);
 
   /** Points along a route with the speed each can be taken at. */
   function plan(from, to) {

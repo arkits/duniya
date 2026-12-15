@@ -1,6 +1,6 @@
 # Duniya (web)
 
-Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares in Fort, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
+Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares across the city, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
 
 ## Run locally
 
@@ -72,6 +72,8 @@ Every theft adds a wanted star, up to three, and each star puts one patrol SUV o
 
 Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jpg) and stop in the marker until the passenger boards. Follow the teal route to the destination and stop again to collect the fare. Smooth driving helps preserve your tip. Getting out, fast travel or resetting cancels an unfinished ride. Earnings last for the session.
 
+Passengers in Fort go to another Fort stop about half the time and out into the city otherwise. On the Mumbai map they wait along the streets near you, and the marker names the street and neighbourhood. Trips run from 300 m to about 6 km by road and can cross back into Fort. Autos get the shorter ones. The pickup is usually within 230 m, but can be up to 900 m away where streets are sparse. Nobody waits on the expressways or flyovers.
+
 ## Code layout
 
 The game code lives in `src/`, grouped by area. The tests in `tests/` follow the same folders.
@@ -106,7 +108,7 @@ The map covers 7.7 by 15.4 km of game world at a third of the real distances and
 - `src/world/open/footpaths.js` gives walkers routes that follow the kerb round each corner, so they never cross traffic. `src/crowd/street-crowd.js` keeps 84 residents on the footpaths within about 100 m of the player, or 40 at low quality.
 - `src/gameplay/pursuit-route.js` plans the shortest way along the streets for police SUVs, with a speed for each bend, and takes them through the gaps between Fort and the map. Other traffic pulls over for them.
 
-Fares stay in Fort.
+Taxi and auto fares work here too. `src/gameplay/fare-map.js` places the stops and finds the routes, and joins them to the Fort grid through the five exits.
 
 Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 7 seconds. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
 

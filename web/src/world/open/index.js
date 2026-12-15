@@ -348,6 +348,8 @@ export async function createOpenWorld(
     clear,
     ray,
     place,
+    /** Land rather than sea, anywhere on the map, to within a block. */
+    dry: (x, z) => far.height(x, z) > -1,
     /** COVER of the nearest grid corner, or null where nothing is loaded. */
     coverAt(x, z) {
       const tile = streamer.tileAt(x, z);

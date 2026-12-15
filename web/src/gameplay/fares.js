@@ -10,6 +10,9 @@
 // and stop, then drive to the destination and stop again to get paid. F
 // during a job cancels it; leaving the vehicle cancels it too. Nothing is
 // shown on foot.
+//
+// With options.city (fare-map.js) passengers also wait along the streets of
+// the streamed map, and some trips cross between it and the Fort.
 import * as T from "three";
 import { roads, canMove } from "../world/world.js";
 
@@ -19,6 +22,7 @@ const BLOCK_X = [36, 108, 180];
 const COLOR = { pickup: "#ffa94d", ride: "#5ad8c6" };
 const RADIUS = 5.6; // stopping distance from a marker centre
 const STOPPED = 0.8; // m/s
+const REPLAN = 3; // m driven before the route is worked out again
 const HOLD = { pickup: 1.3, ride: 1 }; // seconds stopped to board / alight
 const RATES = {
   taxi: { label: "KAALI-PEELI", base: 32, perM: 0.12 },
@@ -149,12 +153,26 @@ export function route(a, b) {
   return { pts, len };
 }
 
+// Vehicles resting out of play are hidden, and traffic will move along.
 const vehiclesIn = (scene) =>
-  scene.children.filter((o) => o.userData?.half !== undefined);
+  scene.children.filter(
+    (o) =>
+      o.userData?.half !== undefined && o.visible && !o.userData.streetMover,
+  );
 
 // A stop is free when no other vehicle is parked across it. Traffic in the
 // inner lanes passes 2.8 m away and does not count.
 export function stopFree(stop, vehicles, except) {
+  if (stop.open)
+    return !vehicles.some((o) => {
+      if (o === except) return false;
+      const x = o.position.x - stop.x,
+        z = o.position.z - stop.z;
+      return (
+        Math.abs(x * stop.dz - z * stop.dx) < 2.6 &&
+        Math.abs(x * stop.dx + z * stop.dz) < 8
+      );
+    });
   if (!canMove(stop, 1.3)) return false;
   return !vehicles.some((o) => {
     if (o === except) return false;
@@ -190,6 +208,44 @@ export function chooseStop(
   const far = options.filter((o) => o.d >= Math.min(min, 25));
   far.sort((a, b) => Math.abs(a.d - min) - Math.abs(b.d - min));
   return far[0]?.s ?? null;
+}
+
+// Road distances trips are drawn from, with how often each is picked. An
+// auto-rickshaw is slow, so it is not asked to cross the city.
+const TRIPS = [
+  { min: 300, max: 900, share: 0.5 },
+  { min: 900, max: 2400, share: 0.35 },
+  { min: 2400, max: 6000, share: 0.15, taxi: true },
+];
+const LOCAL = 0.5; // share of Fort passengers who stay in the Fort
+const FARTHEST = 900; // m to the furthest pickup worth offering
+
+/**
+ * A stop anywhere in the city between min and max metres by road, or the
+ * closest fit up to `limit`.
+ */
+export function chooseCityStop(
+  city,
+  from,
+  { min, max, limit = max, vehicles = [], except, avoid },
+) {
+  const reach = city.from(from),
+    fit = [],
+    other = [];
+  for (const s of city.stops.concat(STOPS)) {
+    if (s === avoid) continue;
+    const d = reach(s);
+    if (d >= min && d <= max) fit.push(s);
+    else if (d >= min && d <= limit) other.push({ s, d });
+  }
+  const free = (s) =>
+    stopFree(s, vehicles, except) && (!s.open || city.free(s));
+  while (fit.length) {
+    const [s] = fit.splice(Math.floor(Math.random() * fit.length), 1);
+    if (free(s)) return s;
+  }
+  other.sort((a, b) => a.d - b.d);
+  return other.find(({ s }) => free(s))?.s ?? null;
 }
 
 function texture(draw) {
@@ -235,6 +291,9 @@ function makeMarker() {
     new T.RingGeometry(3.05, 3.3, 64),
     mat({ opacity: 0.85 }),
   );
+  // Both lie on the road, tilted with it on a hill.
+  const flat = new T.Group();
+  flat.add(disc, ring);
   for (const m of [disc, ring]) {
     m.rotation.x = -Math.PI / 2;
     m.position.y = 0.06;
@@ -250,12 +309,17 @@ function makeMarker() {
     mat({ opacity: 0.95, fog: false }),
   );
   pin.scale.y = 1.5;
-  group.add(disc, ring, beam, pin);
+  group.add(flat, beam, pin);
+  const up = new T.Vector3(0, 1, 0),
+    normal = new T.Vector3();
   let time = 0;
   return {
     group,
     show(stop, kind) {
-      group.position.set(stop.x, 0, stop.z);
+      group.position.set(stop.x, stop.y ?? 0, stop.z);
+      const slope = stop.slope ?? 0;
+      normal.set(-slope * (stop.dx ?? 0), 1, -slope * (stop.dz ?? 0));
+      flat.quaternion.setFromUnitVectors(up, normal.normalize());
       for (const m of [disc, ring, beam, pin])
         m.material.color.set(COLOR[kind]);
       group.visible = true;
@@ -346,6 +410,8 @@ function makeHud(parent) {
 
 export function createFares(scene, options = {}) {
   const target = options.target ?? globalThis.window;
+  const city = options.city ?? null;
+  const wayTo = city ? city.route : route;
   const marker = makeMarker();
   scene.add(marker.group);
   const ui = makeHud(options.hud);
@@ -353,6 +419,7 @@ export function createFares(scene, options = {}) {
     kind = "taxi",
     job = null,
     path = null,
+    planned = null, // where and when `path` was worked out
     earned = 0,
     rides = 0,
     bumpCool = 0,
@@ -366,12 +433,18 @@ export function createFares(scene, options = {}) {
 
   function request() {
     if (!vehicle || job) return false;
-    const pickup = chooseStop(vehicle.position, {
+    const near = {
       min: 40,
       max: 230,
+      limit: FARTHEST,
       vehicles: vehiclesIn(scene),
       except: vehicle,
-    });
+    };
+    const { position } = vehicle;
+    // In the Fort and on the bay the passengers are the Fort's own.
+    const pickup = city?.covers(position.x, position.z)
+      ? chooseCityStop(city, position, near)
+      : chooseStop(position, near);
     if (!pickup) {
       say("<span>No passengers nearby</span>", 2);
       return false;
@@ -394,16 +467,34 @@ export function createFares(scene, options = {}) {
     if (message) say("<span>" + message + "</span>", 2);
   }
 
-  function board() {
-    const dest = chooseStop(job.pickup, {
-      min: 170,
-      max: 520,
+  function destination() {
+    const want = {
       vehicles: vehiclesIn(scene),
       except: vehicle,
       avoid: job.pickup,
-    });
+    };
+    if (city && (job.pickup.open || Math.random() > LOCAL)) {
+      const trips = TRIPS.filter((t) => kind === "taxi" || !t.taxi);
+      let roll = Math.random() * trips.reduce((sum, t) => sum + t.share, 0);
+      const { min, max } = trips.find((t) => (roll -= t.share) < 0) ?? trips[0];
+      const dest = chooseCityStop(city, job.pickup, {
+        ...want,
+        min,
+        max,
+        limit: max * 2,
+      });
+      if (dest) return dest;
+    }
+    return job.pickup.open
+      ? null
+      : chooseStop(job.pickup, { ...want, min: 170, max: 520 });
+  }
+
+  function board() {
+    const dest = destination();
     if (!dest) return cancel("Passenger changed their mind");
-    const len = route(job.pickup, dest).len;
+    planned = null;
+    const len = wayTo(job.pickup, dest).len;
     Object.assign(job, {
       stage: "ride",
       dest,
@@ -415,7 +506,15 @@ export function createFares(scene, options = {}) {
       hold: 0,
     });
     marker.show(dest, "ride");
-    say("<span>" + job.passenger + " is in · to " + dest.name + "</span>", 2.2);
+    say(
+      "<span>" +
+        job.passenger +
+        " is in · to " +
+        dest.name +
+        (dest.open ? ", " + dest.area : "") +
+        "</span>",
+      2.2,
+    );
   }
 
   function fareNow() {
@@ -537,10 +636,21 @@ export function createFares(scene, options = {}) {
       }
       if (job) {
         const stop = job.stage === "pickup" ? job.pickup : job.dest;
-        path = route(vehicle.position, stop);
+        const at = vehicle.position;
+        // Searching the whole city every frame would be waste.
+        if (
+          !city ||
+          planned?.stop !== stop ||
+          Math.hypot(at.x - planned.x, at.z - planned.z) > REPLAN
+        ) {
+          path = wayTo(at, stop);
+          planned = { stop, x: at.x, z: at.z };
+        }
         const near = Math.hypot(
-          vehicle.position.x - stop.x,
-          vehicle.position.z - stop.z,
+          at.x - stop.x,
+          at.z - stop.z,
+          // Under or over the stop on a flyover is not there yet.
+          Math.max(0, Math.abs(at.y - (stop.y ?? at.y)) - 2) * 4,
         );
         if (near < RADIUS && Math.abs(speed) < STOPPED) job.hold += dt;
         else job.hold = 0;
@@ -569,7 +679,9 @@ export function createFares(scene, options = {}) {
       marker.hide();
       ui?.card("");
     },
-    drawMap(ctx) {
+    // `unit` is world units per screen pixel on the full map, so the route
+    // stays readable with the whole city in view.
+    drawMap(ctx, unit = 0) {
       if (!vehicle || !job || !path) return;
       const color = COLOR[job.stage],
         pts = path.pts,
@@ -577,8 +689,8 @@ export function createFares(scene, options = {}) {
       ctx.save();
       ctx.lineJoin = ctx.lineCap = "round";
       for (const [w, c] of [
-        [3.2, "#10181cbb"],
-        [1.6, color],
+        [Math.max(3.2, 6 * unit), "#10181cbb"],
+        [Math.max(1.6, 3 * unit), color],
       ]) {
         ctx.strokeStyle = c;
         ctx.lineWidth = w;
@@ -588,14 +700,14 @@ export function createFares(scene, options = {}) {
       }
       ctx.fillStyle = color;
       ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = Math.max(1.1, 1.5 * unit);
       ctx.beginPath();
-      ctx.arc(tx, tz, 3.4, 0, Math.PI * 2);
+      ctx.arc(tx, tz, Math.max(3.4, 6 * unit), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       // Pin the target to the rim when it is beyond the visible disc.
       const m = ctx.getTransform?.();
-      if (m && ctx.canvas) {
+      if (m && ctx.canvas && !unit) {
         const half = ctx.canvas.width / 2,
           sx = m.a * tx + m.c * tz + m.e - half,
           sy = m.b * tx + m.d * tz + m.f - half,
