@@ -5,6 +5,10 @@ const colours = {
   Maruti800: [0xb7382e, 0xe2d7b6],
   Nano: [0x84a94e, 0xbacecd],
   Swift: [0xb0bbc0, 0x24446b],
+  WagonR: [0xe3e3df, 0x59565f],
+  Esteem: [0x702a37, 0xe9e7d9],
+  Thar: [0x242528, 0x51594c],
+  Scorpio: [0x23242b, 0x626972],
   Bolero: [0x625d46, 0x414449],
 };
 
@@ -38,11 +42,15 @@ export function regionalFleet(scene) {
   const rotation = [
     "Swift",
     "Maruti800",
+    "WagonR",
     "Punjab",
+    "Esteem",
     "Bolero",
     "Nano",
     "Ambassador",
+    "Thar",
     "Konkan",
+    "Scorpio",
     "tempo",
   ];
   let next = 0;

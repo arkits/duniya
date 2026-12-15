@@ -53,6 +53,7 @@ export interface VehicleData {
   height?: number;
   wheelbase?: number;
   mass?: number; // kg
+  doorCuts?: number[]; // longitudinal boundaries of the side doors
   model?: string; // name of a modelled body; plain taxis have none
   bike?: boolean; // any two-wheeler; narrowed by the next two
   bicycle?: boolean;

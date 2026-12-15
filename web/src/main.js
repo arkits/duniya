@@ -707,6 +707,10 @@ const cars = [
   vehicle(65.62, -25, 0, false, regional.parked.Nano),
   vehicle(78.45, -66, pi, false, regional.parked.Swift),
   vehicle(65.62, -46, 0, false, regional.parked.Bolero),
+  vehicle(65.62, -56, 0, false, regional.parked.WagonR),
+  vehicle(65.62, -65, 0, false, regional.parked.Esteem),
+  vehicle(78.45, 66, pi, false, regional.parked.Thar),
+  vehicle(65.62, 54, 0, false, regional.parked.Scorpio),
   vehicle(65.9, 66, 0, false, regional.parked.Punjab),
   vehicle(137.9, -42, 0, false, regional.parked.Konkan),
 ];
@@ -1134,12 +1138,16 @@ const fareMap = createFareMap({
 const fares = createFares(scene, { city: fareMap });
 const parkedModels = [
   regional.parked.Swift,
+  regional.parked.WagonR,
   premier,
   regional.parked.Nano,
   regional.parked.Ambassador,
+  regional.parked.Thar,
   auto,
   regional.parked.Bolero,
+  regional.parked.Esteem,
   omni,
+  regional.parked.Scorpio,
   regional.parked.Maruti800,
   bike,
   taxi,

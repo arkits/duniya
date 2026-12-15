@@ -64,51 +64,6 @@ const cars = [
     ],
   },
   {
-    name: "Nano",
-    color: 0xf0ab1c,
-    style: "steel",
-    mass: 645,
-    r: 0.263,
-    axles: [-1.105, 1.125],
-    roof: 1.65,
-    inset: 0.152,
-    cabin: [-1.177, -0.315, 0.665, 1.35],
-    posts: [0.184],
-    profile: [
-      [-1.475, 0.62, 0.557],
-      [-1.38, 0.785, 0.68],
-      [-1.177, 0.951, 0.73],
-      [-0.67, 0.989, 0.744],
-      [0.29, 1.034, 0.74],
-      [0.99, 1.102, 0.753],
-      [1.35, 1.117, 0.701],
-      [1.475, 1.024, 0.621],
-    ],
-  },
-  {
-    name: "Swift",
-    color: 0xb61426,
-    style: "alloy",
-    mass: 935,
-    r: 0.305,
-    axles: [-1.208, 1.233],
-    roof: 1.523,
-    inset: 0.15,
-    cabin: [-1.136, -0.391, 1.021, 1.694],
-    posts: [0.165, 1.005],
-    profile: [
-      [-1.835, 0.73, 0.646],
-      [-1.73, 0.813, 0.777],
-      [-1.48, 0.901, 0.855],
-      [-1.136, 0.977, 0.861],
-      [-0.42, 1.003, 0.84],
-      [0.24, 1.029, 0.84],
-      [1.09, 1.109, 0.865],
-      [1.694, 1.098, 0.791],
-      [1.835, 1.025, 0.68],
-    ],
-  },
-  {
     name: "Bolero",
     color: 0xddd8c9,
     style: "alloy",
@@ -135,9 +90,7 @@ function passengerCar(spec, i) {
   const [a, b, c, d] = spec.cabin;
   const ambassador = i === 0,
     maruti = i === 1,
-    nano = i === 2,
-    swift = i === 3,
-    bolero = i === 4;
+    bolero = i === 2;
   const length = profile.at(-1)[0],
     width = Math.max(...profile.map((p) => p[2]));
   const kit = body(name, color, {
@@ -257,18 +210,7 @@ function passengerCar(spec, i) {
       for (const z of [-0.43, 1.526])
         box(vinyl, s * 0.753, 1.875, z, 0.084, 0.12, 0.138, 0.025);
     }
-    if (nano)
-      for (let j = 0; j < 4; j++)
-        box(
-          vinyl,
-          s * 0.752,
-          0.45 + j * 0.038,
-          0.63,
-          0.024,
-          0.024,
-          0.18 - j * 0.016,
-        );
-    const mz = a + (nano ? 0.432 : 0.238),
+    const mz = a + 0.238,
       my = section(mz)[0] + 0.089;
     rod(
       seam,
@@ -411,11 +353,6 @@ function passengerCar(spec, i) {
     },
     true,
   );
-  if (swift || nano) {
-    const [, y, z] = screen(1, 0.5, 0.92);
-    box(vinyl, 0, y, z - 0.028, 0.326, 0.062, 0.074, 0.014);
-    box("brake", 0, y, z + 0.012, 0.281, 0.034, 0.031);
-  }
   const seat = posts[0] - 0.09;
   cabin(
     width * 0.45,
@@ -432,13 +369,11 @@ function passengerCar(spec, i) {
   return kit.finish();
 }
 
-function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
+function fascia({ box, disc, ring, sign, rod, add }, i, l, fw, rw) {
   const ambassador = i === 0,
     maruti = i === 1,
-    nano = i === 2,
-    swift = i === 3,
-    bolero = i === 4;
-  const bumperY = [0.403, 0.364, 0.32, 0.377, 0.527][i];
+    bolero = i === 2;
+  const bumperY = [0.403, 0.364, 0.527][i];
   for (const s of sides) {
     const w = s < 0 ? fw : rw;
     box(
@@ -477,11 +412,19 @@ function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
     const px = bolero && s > 0 ? -0.4 : 0;
     const z = s * (l + (py === bumperY || bolero ? 0.128 : 0.038));
     box(rubber, px, py, z - s * 0.014, 0.463, 0.127, 0.026, 0.009);
-    sign("plate" + i, px, py, z + s * 0.002, 0.443, 0.108, s < 0 ? pi : 0);
+    sign(
+      "plate" + (bolero ? 4 : i),
+      px,
+      py,
+      z + s * 0.002,
+      0.443,
+      0.108,
+      s < 0 ? pi : 0,
+    );
   }
-  const gy = [0.666, 0.598, 0.458, 0.578, 0.834][i],
-    gw = [0.728, 0.711, 0.626, 0.815, 0.852][i],
-    gh = [0.335, 0.166, 0.096, 0.317, 0.319][i];
+  const gy = [0.666, 0.598, 0.834][i],
+    gw = [0.728, 0.711, 0.852][i],
+    gh = [0.335, 0.166, 0.319][i];
   box(
     ambassador || bolero ? chrome : vinyl,
     0,
@@ -493,7 +436,7 @@ function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
     0.036,
   );
   box(rubber, 0, gy, -l - 0.051, gw - 0.038, gh - 0.038, 0.025, 0.012);
-  const n = bolero ? 7 : ambassador ? 8 : nano ? 2 : 4;
+  const n = bolero ? 7 : ambassador ? 8 : 4;
   for (let j = 0; j < n; j++) {
     const k = (j + 0.5) / n - 0.5;
     if (bolero)
@@ -518,16 +461,14 @@ function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
         0.017,
       );
   }
-  if (!nano) {
-    disc(chrome, 0, gy, -l - 0.091, 0.049, 0.022);
-    disc(vinyl, 0, gy, -l - 0.105, 0.036, 0.012);
-    rod(
-      chrome,
-      [-0.027, gy - 0.012, -l - 0.117],
-      [0.027, gy + 0.012, -l - 0.117],
-      0.007,
-    );
-  }
+  disc(chrome, 0, gy, -l - 0.091, 0.049, 0.022);
+  disc(vinyl, 0, gy, -l - 0.105, 0.036, 0.012);
+  rod(
+    chrome,
+    [-0.027, gy - 0.012, -l - 0.117],
+    [0.027, gy + 0.012, -l - 0.117],
+    0.007,
+  );
   for (const s of sides) {
     if (ambassador) {
       disc("paint", s * 0.559, 0.75, -l + 0.032, 0.163, 0.203);
@@ -541,45 +482,6 @@ function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
           0.002,
         );
       disc(amber, s * 0.561, 0.535, -l - 0.024, 0.046, 0.049);
-    } else if (swift || nano) {
-      // Swept teardrop headlamps follow the rake of the front wings.
-      const start = nano ? 0.36 : 0.432;
-      const at = (u, v) => {
-        const angle = u * pi * 0.5;
-        const x = start + (nano ? 0.33 : 0.353) * Math.sin(angle);
-        const z = -l - 0.029 + (nano ? 0.207 : 0.198) * (1 - Math.cos(angle));
-        const h = (nano ? 0.101 : 0.147) * (1 - 0.67 * u * u);
-        const y =
-          (nano ? 0.513 : 0.598) + (nano ? 0.304 : 0.165) * u ** 1.7 + v * h;
-        return [s * x, y, z + v * 0.012];
-      };
-      const segments = [
-        [0, 0.43, steel],
-        [0.43, 0.46, vinyl],
-        [0.46, 0.785, lens],
-        [0.785, 1, amber],
-      ];
-      for (const [left, right, mat] of segments)
-        surface(mat, 6, 2, (u, v) => at(mix(left, right, u), v), s > 0);
-      for (const end of [0, 1]) {
-        for (const horizontal of [true, false]) {
-          const edge = (t) => (horizontal ? at(t, end) : at(end, t));
-          const steps = horizontal ? 18 : 1;
-          // Return the lens perimeter into the wing to form the bezel.
-          surface(vinyl, steps, 1, (t, v) => {
-            const [x, y, z] = edge(t);
-            return [x - s * v * 0.105, y, z + v * 0.103];
-          });
-          for (let j = 0; j < steps; j++)
-            rod(chrome, edge(j / steps), edge((j + 1) / steps), 0.008);
-        }
-      }
-      const [x, y, z] = at(0.2, 0.5);
-      const radius = nano ? 0.039 : 0.053;
-      disc(lens, x, y, z - 0.018, radius, 0.038);
-      ring(steel, x, y, z - 0.039, radius, 0.009);
-      disc(vinyl, s * (fw - 0.11), bumperY, -l - 0.113, 0.061, 0.03);
-      disc(lens, s * (fw - 0.11), bumperY, -l - 0.131, 0.04, 0.01);
     } else {
       const x = bolero ? 0.61 : 0.51;
       box(
@@ -617,10 +519,10 @@ function fascia({ box, disc, ring, sign, rod, add, surface }, i, l, fw, rw) {
     }
 
     // Different lamp stacks matter most when following a vehicle.
-    const h = [0.29, 0.135, 0.442, 0.285, 0.347][i],
-      w = [0.115, 0.326, 0.107, 0.212, 0.145][i];
+    const h = [0.29, 0.135, 0.347][i],
+      w = [0.115, 0.326, 0.145][i];
     const x = s * (rw - w / 2 - 0.027),
-      y = [0.694, 0.626, 0.823, 0.857, 0.871][i];
+      y = [0.694, 0.626, 0.871][i];
     box(
       ambassador ? chrome : rubber,
       x,

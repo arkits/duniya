@@ -141,6 +141,10 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Maruti800",
     "Nano",
     "Swift",
+    "WagonR",
+    "Esteem",
+    "Thar",
+    "Scorpio",
     "Bolero",
     "Omni",
     "Tempo",
@@ -173,8 +177,28 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
       2,
       name,
     );
-    assert.ok(cabin.root.getObjectByName("km/h"), name);
-    assert.equal(!!cabin.root.getObjectByName("RPM"), name === "Swift", name);
+    const speedometer = cabin.root.getObjectByName("km/h");
+    assert.ok(speedometer, name);
+    if (
+      ["Nano", "Swift", "WagonR", "Esteem", "Thar", "Scorpio"].includes(name)
+    ) {
+      const speedX = active.worldToLocal(
+        speedometer.getWorldPosition(new T.Vector3()),
+      ).x;
+      assert.equal(
+        Math.abs(speedX) < 0.05,
+        name === "Nano",
+        name + " central instrument",
+      );
+      const reading = speedometer.rotation.z;
+      cabin.update(active, frame.dt, 0, { stage: "off" }, "Mira");
+      assert.ok(speedometer.rotation.z > reading, name + " speed needle");
+    }
+    assert.equal(
+      !!cabin.root.getObjectByName("RPM"),
+      ["Swift", "Thar", "Scorpio", "Esteem"].includes(name),
+      name,
+    );
     const meter = cabin.root.getObjectByName("Fare meter");
     assert.equal(!!meter, name === "Omni" || name === "Taxi", name);
     if (name === "Omni") {
@@ -190,5 +214,5 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     fp.toggle(active);
     assert.equal(fp.update({ ...frame, dt: 0.5 }), 0, name);
   }
-  assert.equal(eyes.size, 10);
+  assert.equal(eyes.size, 14);
 });

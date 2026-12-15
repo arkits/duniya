@@ -1,3 +1,5 @@
+import { carDashboard } from "./car-dashboard.ts";
+import { carLayouts } from "./car-layouts.ts";
 import { instruments } from "./instruments.js";
 import {
   batch,
@@ -336,18 +338,29 @@ function marutiCluster(cluster, mat) {
 function clusterFace(root, mat, p) {
   const nano = p.wheel === "round",
     sport = p.wheel === "sport",
+    twin = sport || ["Thar", "Scorpio", "Esteem"].includes(p.model),
     classic = p.wheel === "classic";
   const cluster = group(
     root,
     nano ? 0 : p.eye[0],
-    nano ? 1.018 : p.truck ? 0.985 : 0.955,
-    nano ? -0.733 : -0.582,
+    nano ? 1.044 : p.truck ? 0.985 : 0.955,
+    nano ? -0.614 : -0.582,
   );
   cluster.rotation.x = -0.28;
   if (nano) cluster.rotation.y = 0.21;
   const b = batch(cluster, mat);
-  const width = nano ? 0.279 : p.truck ? 0.482 : sport ? 0.35 : 0.372;
-  const radius = sport || nano ? 0.058 : p.wheel === "bar" ? 0.011 : 0.032;
+  const width = p.truck ? 0.482 : sport ? 0.35 : 0.372;
+  const radius = sport ? 0.058 : p.wheel === "bar" ? 0.011 : 0.032;
+  if (nano) {
+    b.rod([0, 0, -0.128], [0, 0, 0.008], 0.109, p.trim, 0.108, 48);
+    b.rod([0, 0, 0.008], [0, 0, 0.015], 0.091, seam, 0.09, 48);
+    b.ring(0, 0, 0.014, 0.09, 0.004, chrome);
+    const speed = gauge(cluster, 0, "km/h", p.badge, 0.165, 0.018);
+    b.build();
+    return (v) => {
+      speed.rotation.z = -sweep(Math.min(1, (Math.abs(v) * 3.6) / 160));
+    };
+  }
   b.box(0, 0.002, -0.05, width + 0.022, 0.18, 0.123, p.dash, radius);
   b.box(0, 0, 0.002, width, 0.159, 0.019, classic ? brass : steel, 0.009);
   b.box(0, 0, 0.006, width - 0.012, 0.149, 0.016, seam, 0.008);
@@ -370,27 +383,22 @@ function clusterFace(root, mat, p) {
     );
     return gauge(cluster, x, label, p.badge, size, 0.016);
   }
-  const speed = digital ? null : instrument(sport ? 0.081 : 0, "km/h", 0.131);
-  const rpm = sport ? instrument(-0.081, "RPM", 0.131) : null;
-  if (!sport && !digital) {
+  const speed = digital ? null : instrument(twin ? 0.081 : 0, "km/h", 0.131);
+  const rpm = twin ? instrument(-0.081, "RPM", 0.131) : null;
+  if (!twin && !digital) {
     for (const s of sides) {
-      const x = s * (p.truck ? 0.147 : nano ? 0.096 : 0.121);
-      instrument(
+      const x = s * (p.truck ? 0.147 : 0.121);
+      instrument(x, s < 0 ? "FUEL" : "TEMP", p.truck ? 0.111 : 0.081);
+      b.box(
         x,
-        s < 0 ? "FUEL" : "TEMP",
-        nano ? 0.048 : p.truck ? 0.111 : 0.081,
+        -0.058,
+        0.021,
+        0.025,
+        0.007,
+        0.005,
+        s < 0 ? 0x6c2816 : 0x205c4a,
+        0.002,
       );
-      if (!nano)
-        b.box(
-          x,
-          -0.058,
-          0.021,
-          0.025,
-          0.007,
-          0.005,
-          s < 0 ? 0x6c2816 : 0x205c4a,
-          0.002,
-        );
     }
   }
   b.build();
@@ -408,8 +416,11 @@ function clusterFace(root, mat, p) {
 }
 
 export function fitDashboard(root, mat, shell, p) {
-  controls(shell, p);
-  consolePanel(root, shell, p);
+  if (Object.hasOwn(carLayouts, p.model)) carDashboard(root, shell, p);
+  else {
+    controls(shell, p);
+    consolePanel(root, shell, p);
+  }
   const update = clusterFace(root, mat, p);
   let meter, read;
   if (p.van) {

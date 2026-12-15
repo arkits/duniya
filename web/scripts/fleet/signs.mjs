@@ -72,17 +72,22 @@ const numbers = [
   "MH 01 CT 9431",
   "MH 12 QG 1210",
   "MH 43 AR 6805",
+  "MH 02 BV 5971",
+  "MH 01 MA 1300",
+  "MH 04 GX 4021",
+  "MH 03 KA 2730",
 ];
 numbers.forEach((number, i) => {
   tile(
     "plate" + i,
-    (i % 4) * 512,
-    Math.floor(i / 4) * 128,
-    512,
+    (i % 6) * 340,
+    Math.floor(i / 6) * 128,
+    340,
     128,
-    i >= 5 ? gold : "#edece3",
+    i === 5 || i === 6 ? gold : "#edece3",
     (w, h) => {
-      border(w, h, "#141416", 6, 5);
+      c.scale(w / 512, 1);
+      border(512, h, "#141416", 6, 5);
       text(number, 269, 67, 83, 438, "#151414");
       c.fillStyle = "#243875";
       c.fillRect(12, 12, 33, 104);
@@ -91,9 +96,9 @@ numbers.forEach((number, i) => {
     },
   );
 });
-tile("distance", 1536, 128, 512, 128, ink, (w, h) => {
+tile("distance", 1700, 128, 340, 128, ink, (w, h) => {
   border(w, h, gold);
-  text("KEEP  DISTANCE", 256, 68, 72, 477, ivory);
+  text("KEEP  DISTANCE", 170, 68, 72, 312, ivory);
 });
 for (const i of [0, 1]) {
   const bg = i ? red : blue,
@@ -218,6 +223,27 @@ tile("goods", 1536, 768, 512, 128, red, (w, h) => {
 tile("stop", 1536, 896, 512, 128, red, (w, h) => {
   border(w, h, ivory);
   text("S T O P", 256, 67, 96, 443, ivory, true);
+});
+["Nano", "Swift", "WagonR", "Esteem", "Thar", "Scorpio"].forEach((name, i) => {
+  tile(
+    name,
+    1024 + (i % 2) * 128,
+    896 + Math.floor(i / 2) * 42,
+    128,
+    42,
+    "#242729",
+    (w, h) => {
+      border(w, h, "#c0c4c8", 2, 2);
+      text(
+        name === "Nano" ? "nano" : name.toUpperCase(),
+        64,
+        22,
+        30,
+        109,
+        "#edf1ee",
+      );
+    },
+  );
 });
 export const atlas = new T.DataTexture(
   c.getImageData(0, 0, width, height).data,

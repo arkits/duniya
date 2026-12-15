@@ -85,9 +85,18 @@ function seating({ box, rod }, p) {
     box(0, 0.949, end - 0.064, 2 * w, 0.087, 0.046, seat, 0.019);
     return;
   }
-  for (const z of van ? [1.047, 1.937] : [Math.min(end - 0.305, 1.146)]) {
-    box(0, 0.568, z - 0.169, 2 * w - 0.156, 0.169, 0.53, seat, 0.077);
-    box(0, 0.826, z, 2 * w - 0.156, 0.52, 0.169, seat, 0.071, -0.196);
+  const rearRows = van
+    ? [1.047, 1.937]
+    : p.model === "Scorpio"
+      ? [1.075, 1.911]
+      : [Math.min(end - 0.305, 1.146)];
+  for (const z of rearRows) {
+    const split = p.model === "Thar";
+    for (const cx of split ? [-x, x] : [0]) {
+      const span = split ? width : 2 * w - 0.156;
+      box(cx, 0.568, z - 0.169, span, 0.169, 0.53, seat, 0.077);
+      box(cx, 0.826, z, span, 0.52, 0.169, seat, 0.071, -0.196);
+    }
     for (const s of sides) {
       box(s * x, 1.119, z + 0.055, 0.273, 0.164, 0.136, seat, 0.056);
       for (let i = -3; i <= 3; i++)
@@ -102,6 +111,16 @@ function seating({ box, rod }, p) {
           0.025,
           -0.196,
         );
+      if (p.back) {
+        const mount = s * (w - p.taper);
+        rod(
+          [mount, 0.96, z + 0.042],
+          [mount, p.ceiling, z + 0.042],
+          0.034,
+          dash,
+        );
+        box(mount, 1.268, z + 0.042, 0.063, 0.073, 0.063, steel, 0.012);
+      }
       rod(
         [s * (w - 0.086), 1.268, z + 0.042],
         [s * x, 0.658, z - 0.192],
@@ -131,7 +150,9 @@ function doors(b, p) {
     ? [front, end]
     : van
       ? [front, 0.352, 1.346, end]
-      : [front, 0.207, end];
+      : p.model === "Thar"
+        ? [front, 0.533, end]
+        : [front, 0.207, end];
   const roofWidth = w - p.taper;
   for (const s of sides) {
     for (let i = 1; i < starts.length; i++) {
@@ -142,6 +163,7 @@ function doors(b, p) {
       box(s * w, 0.678, z, 0.095, 0.571, span, dash, 0.027);
       box(s * (w - 0.048), 0.727, z, 0.037, 0.312, span - 0.043, trim, 0.018);
       box(s * (w - 0.065), 0.743, z, 0.03, 0.135, span * 0.73, seat, 0.014);
+      if (p.model === "Thar" && i === 2) continue;
       box(s * (w - 0.092), 0.694, z, 0.09, 0.063, span * 0.48, dash, 0.021);
       box(s * (w - 0.109), 0.727, z - 0.099, 0.042, 0.006, 0.111, seam, 0.003);
       for (const k of sides)
@@ -216,7 +238,7 @@ function glass(b, p, paint) {
     van,
   } = p;
   const rw = w - taper,
-    back = wall || van ? end : end - Math.min(0.39, end * 0.28);
+    back = p.back ?? (wall || van ? end : end - Math.min(0.39, end * 0.28));
   const top = ceiling - 0.032;
   box(0, 0.333, (end + front) / 2, w * 2, 0.15, end - front + 0.123, rubber);
   box(
@@ -296,7 +318,8 @@ function glass(b, p, paint) {
         steel,
       );
     // Wiper blade and linkage clear of the crash pad.
-    const pivot = s * w * 0.46;
+    if (p.model === "Nano" && s < 0) continue;
+    const pivot = p.model === "Nano" ? 0 : s * w * 0.46;
     rod(
       [pivot + 0.13, 0.95, front - 0.023],
       [pivot + 0.13, 0.987, front - 0.023],
@@ -349,7 +372,13 @@ function glass(b, p, paint) {
     const length = front - p.nose;
     const radius = truck ? w * 0.615 : w + 0.027;
     const slope =
-      p.wheel === "classic" ? -0.047 : p.model === "Bolero" ? -0.061 : -0.14;
+      p.wheel === "classic"
+        ? -0.047
+        : p.wheel === "utility"
+          ? -0.061
+          : p.model === "Nano"
+            ? -0.69
+            : -0.14;
     box(
       0,
       0.871 + (length * slope) / 2,
@@ -380,6 +409,9 @@ function glass(b, p, paint) {
           0.075,
           -0.042,
         );
+    }
+    if (p.model === "Scorpio") {
+      box(0, 0.967, front - 0.552, 0.648, 0.077, 0.391, paint, 0.035, -0.062);
     }
     if (p.wheel === "classic") {
       rod([0, 0.973, front], [0, 0.939, p.nose + 0.113], 0.008, chrome);
@@ -552,7 +584,8 @@ export function buildInterior(root, rim, mat, shell, pane, layout, color) {
     header: localZ(layout.header),
     end: localZ(layout.wall ?? layout.rear),
     nose: layout.nose && localZ(layout.nose),
-    taper: layout.wall ? 0.025 : layout.model === "Bolero" ? 0.05 : 0.09,
+    back: layout.back && localZ(layout.back),
+    taper: layout.wall ? 0.025 : layout.wheel === "utility" ? 0.05 : 0.09,
     truck: layout.wheel === "truck",
     van: layout.model === "Omni",
   };

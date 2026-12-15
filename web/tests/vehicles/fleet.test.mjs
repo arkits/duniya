@@ -36,6 +36,10 @@ const names = [
   "Maruti800",
   "Nano",
   "Swift",
+  "WagonR",
+  "Esteem",
+  "Thar",
+  "Scorpio",
   "Bolero",
   "Punjab",
   "Konkan",
@@ -46,7 +50,7 @@ function clone(name) {
   return root;
 }
 
-test("fleet GLB has five distinct cars and two freight bodies with usable axle pivots", () => {
+test("fleet GLB has nine distinct cars and two freight bodies with usable axle pivots", () => {
   assert.deepEqual(Object.keys(parked).sort(), names.toSorted());
   const shells = new Set();
   for (const name of names) {
@@ -65,6 +69,10 @@ test("fleet GLB has five distinct cars and two freight bodies with usable axle p
     );
     assert.ok(u.truck ? length > 6.5 : length < 4.6);
     assert.equal(Boolean(u.truck), name === "Punjab" || name === "Konkan");
+    if (!u.truck) {
+      assert.ok(panelsOf(root).doorFR, name);
+      assert.equal(!!panelsOf(root).doorRR, name !== "Thar", name);
+    }
     shells.add(root.getObjectByName(name + "_paint").geometry);
     assert.ok(root.getObjectByName(name + "_print").material.map);
     assert.ok(root.getObjectByName(name + "_glass").material.transparent);
@@ -90,15 +98,15 @@ test("fleet GLB has five distinct cars and two freight bodies with usable axle p
       assert.equal(o.rotation.y > 0, o.position.z < 0);
     }
   }
-  assert.equal(shells.size, 7);
+  assert.equal(shells.size, names.length);
 });
 
 test("the mixed rotation preserves legacy vehicles and shares geometry across paint variants", async () => {
   const { trafficModel } = await load();
   const tempo = {};
-  const pool = Array.from({ length: 48 }, () => trafficModel(tempo));
+  const pool = Array.from({ length: 72 }, () => trafficModel(tempo));
   assert.equal(pool.filter((o) => o === tempo).length, 3);
-  assert.equal(pool.filter((o) => !o).length, 24);
+  assert.equal(pool.filter((o) => !o).length, 36);
   for (const name of names) {
     const copies = pool.filter((o) => o?.scene?.name === name);
     assert.equal(copies.length, 3);

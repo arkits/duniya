@@ -1,3 +1,5 @@
+import { carLayouts } from "./car-layouts.ts";
+
 // Right-hand eye points in body space. Glass stations follow the exterior
 // builders in scripts/fleet, omni.mjs and tempo.py, measured in metres.
 // "front" and "header" are the bottom and top of the windscreen along Z.
@@ -34,36 +36,7 @@ const layouts = {
     wheel: "bar",
     badge: "MARUTI",
   },
-  Nano: {
-    eye: [0.323, 1.335, -0.035],
-    front: -1.177,
-    header: -0.315,
-    roof: 1.65,
-    width: 0.702,
-    rear: 1.35,
-    nose: -1.475,
-    seat: 0xa59171,
-    dash: 0x514d48,
-    trim: 0xc6b797,
-    accent: 0xd1a348,
-    wheel: "round",
-    badge: "NANO",
-  },
-  Swift: {
-    eye: [0.38, 1.266, -0.061],
-    front: -1.136,
-    header: -0.391,
-    roof: 1.523,
-    width: 0.79,
-    rear: 1.694,
-    nose: -1.835,
-    seat: 0x28292c,
-    dash: 0x25272c,
-    trim: 0x423f42,
-    accent: 0xad1a20,
-    wheel: "sport",
-    badge: "SWIFT",
-  },
+  ...carLayouts,
   Bolero: {
     eye: [0.38, 1.5, -0.091],
     front: -1.025,
@@ -141,7 +114,8 @@ const layouts = {
   },
 };
 
-for (const [model, layout] of Object.entries(layouts)) layout.model = model;
+for (const [model, layout] of Object.entries(layouts))
+  Object.assign(layout, { model });
 
 export function cabinFor(car) {
   const data = car?.userData;

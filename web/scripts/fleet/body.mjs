@@ -195,7 +195,8 @@ export function body(name, color, dimensions) {
 // Revolved cross sections form the tyre shoulder, rim lip and dished centre.
 // The lorries have a second tyre inboard of each rear hub.
 const rims = new Map();
-function wheel(style, dual) {
+const graphite = [0x767779, 0.61, 0.284];
+export function wheel(style, dual) {
   const key = style + dual;
   if (rims.has(key)) return rims.get(key);
   const pieces = [];
@@ -226,6 +227,26 @@ function wheel(style, dual) {
       ].map(([r, z]) => [r, z + offset]),
     );
   }
+  if (style === "trail") {
+    // Shoulder blocks are part of the shared tyre, including the tailgate spare.
+    for (let j = 0; j < 40; j++)
+      for (const s of sides)
+        pieces.push(
+          tinted(
+            new T.BoxGeometry(0.161, 0.063, 0.097)
+              .rotateY(s * 0.36)
+              .translate(s * 0.139, 0.971, 0)
+              .rotateX(((j + (s > 0 ? 0.5 : 0)) * pi) / 20),
+            [0x222324, 0.03, 0.89],
+          ),
+        );
+    spin(rubber, [
+      [0.835, 0.299],
+      [0.824, 0.313],
+      [0.796, 0.313],
+      [0.783, 0.298],
+    ]);
+  }
   spin(steel, [
     [0.68, 0.27],
     [0.67, 0.32],
@@ -235,21 +256,37 @@ function wheel(style, dual) {
     [0.34, 0.29],
     [0, 0.29],
   ]);
-  if (style === "alloy") {
+  const split = style === "split" || style === "trail";
+  if (style === "alloy" || split) {
     spin(rubber, [
       [0.58, 0.255],
       [0, 0.255],
     ]);
-    for (let k = 0; k < 6; k++) {
-      pieces.push(
-        tinted(
-          new T.BoxGeometry(0.064, 0.49, 0.107)
-            .translate(0.294, 0.35, 0)
-            .rotateX((k * pi) / 3),
-          chrome,
-        ),
-      );
-    }
+    if (split) {
+      const heavy = style === "trail";
+      for (let k = 0; k < 5; k++)
+        for (const s of sides) {
+          pieces.push(
+            tinted(
+              new T.BoxGeometry(0.072, 0.46, heavy ? 0.122 : 0.064)
+                .rotateX(s * (heavy ? 0.157 : 0.274))
+                .translate(0.307, 0.377, s * 0.084)
+                .rotateX((k * 2 * pi) / 5),
+              heavy ? graphite : chrome,
+            ),
+          );
+        }
+    } else
+      for (let k = 0; k < 6; k++) {
+        pieces.push(
+          tinted(
+            new T.BoxGeometry(0.064, 0.49, 0.107)
+              .translate(0.294, 0.35, 0)
+              .rotateX((k * pi) / 3),
+            chrome,
+          ),
+        );
+      }
   } else {
     for (let k = 0; k < 10; k++) {
       pieces.push(
@@ -279,7 +316,8 @@ function wheel(style, dual) {
       [0.17, 0.39],
       [0, 0.39],
     ]);
-    const n = style === "truck" ? 8 : 4;
+    const n =
+      style === "truck" ? 8 : style === "nano" ? 3 : style === "trail" ? 5 : 4;
     for (let i = 0; i < n; i++)
       pieces.push(
         tinted(
