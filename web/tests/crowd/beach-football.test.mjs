@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { beachFootball } from "../../src/crowd/beach-football.js";
+import { beachFootball } from "../../src/crowd/beach-football.ts";
 import { beachTracks } from "../../src/districts/chowpatty-tracks.js";
 import { sandY, KERB_X, SEA_Y } from "../../src/districts/chowpatty.js";
 

@@ -110,6 +110,7 @@ export function createSim({ rnd = Math.random } = {}) {
       ground: o.ground ?? o.site?.height ?? (() => 0.11),
       lift: o.lift ?? 0,
       scale: o.scale ?? 1,
+      girth: o.girth ?? 1,
       strideScale: o.strideScale ?? 1,
       speed: o.speed ?? 1.15 + rnd() * 0.25,
       rest: o.pose ?? POSE.talk,

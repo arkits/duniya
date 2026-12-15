@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { teaHouseShell, teaCounter } from "../../src/world/tea-house.js";
+import { teaHouseShell, teaCounter } from "../../src/world/tea-house.ts";
 import {
   TEA_HOUSE,
   teaAwning,

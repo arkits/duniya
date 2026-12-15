@@ -1,6 +1,7 @@
 import * as T from "three";
 import { sharedPanels } from "./detail.js";
-import { reach } from "./feeding.js";
+import { reach } from "./feeding.ts";
+import type { Resident } from "../types/crowd.ts";
 
 const V = T.Vector3;
 const smooth = T.MathUtils.smoothstep;
@@ -14,7 +15,7 @@ const minDrop = 0.24,
 // The legs come from the bent-knee lounge scan. Move the shoe down to
 // the sand, keeping it flat. Solve the new knee on the intersection of
 // the thigh and shin arcs in the sagittal plane.
-function bend(drop) {
+function bend(drop: number) {
   const hipY = 0.1,
     hipZ = -0.065,
     kneeY = 0.418,
@@ -36,7 +37,7 @@ function bend(drop) {
     Math.atan2(z - ankleZ - 0.015, y - ankleY + drop) -
     Math.atan2(kneeZ - ankleZ, kneeY - ankleY);
   const shoe = new V();
-  return (p, h) => {
+  return (p: T.Vector3, h: number) => {
     shoe.copy(p);
     shoe.y -= drop;
     shoe.z += 0.015;
@@ -51,12 +52,16 @@ function bend(drop) {
 
 // Keep the cup and the drinking arm in their original coordinate system.
 // The seated pelvis is the pivot for the forward lean of the torso.
-export function kerbFrames(rest, lounge, tea) {
+export function kerbFrames(
+  rest: T.BufferGeometry,
+  lounge: T.BufferGeometry,
+  tea: T.BufferGeometry,
+) {
   const { position, zone } = rest.attributes;
   const p = new V(),
     leg = new V(),
     hand = new V();
-  function key(drop, target) {
+  function key(drop: number, target: T.Vector3) {
     const lower = bend(drop);
     const left = reach(1, target);
     const frame = sharedPanels(tea);
@@ -99,12 +104,13 @@ export function kerbFrames(rest, lounge, tea) {
   ];
 }
 
-export function sitOnKerb(dummy, a) {
+export function sitOnKerb(dummy: T.Object3D, a: Pick<Resident, "scale">) {
   dummy.rotateX(forwardLean);
   dummy.translateY(-seatHeight * a.scale);
 }
 
-export function seatDrop(a) {
+/** Where the sand lies between the lowest and highest seat poses, 0 to 1. */
+export function seatDrop(a: Resident) {
   const x = a.x + shoeCentre * a.scale * a.girth * Math.sin(a.yaw),
     z = a.z + shoeCentre * a.scale * a.girth * Math.cos(a.yaw);
   const drop = (a.y + 0.006 - a.site.height(x, z)) / a.scale;

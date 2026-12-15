@@ -1,18 +1,26 @@
 import * as T from "three";
 import { sharedPanels } from "./detail.js";
+import type { MorphWeights, Resident, Site } from "../types/crowd.ts";
+import type { XZ } from "../types/vehicles.ts";
+
+type Child = Omit<Resident, "gesture" | "site">;
+type Player = Child & {
+  /** Weights of the last three footballFrames, and how closely they watch the ball. */
+  kick: MorphWeights & { attention: number };
+};
 
 const V = T.Vector3,
   smooth = T.MathUtils.smoothstep;
 const radius = 0.112;
-const passPeriod = (n) => 1.76 + 0.16 * Math.sin(n * 2.29);
-const travelAt = (t) => t * (1.32 - 0.32 * t);
+const passPeriod = (n: number) => 1.76 + 0.16 * Math.sin(n * 2.29);
+const travelAt = (t: number) => t * (1.32 - 0.32 * t);
 
 // Right-footed pass. Swing the thigh about the hip and the shin about
 // the moving knee. Leave the opposite sole planted through the follow-through.
-export function footballFrames(rest) {
+export function footballFrames(rest: T.BufferGeometry) {
   const { position, zone } = rest.attributes;
   const v = new V();
-  function frame(thigh, shin, lean, spread) {
+  function frame(thigh: number, shin: number, lean: number, spread: number) {
     const g = sharedPanels(rest);
     const p = position.clone();
     const kneeY = 0.924 - 0.435 * Math.cos(thigh),
@@ -61,13 +69,14 @@ export function footballFrames(rest) {
 function footballGeometry() {
   const ico = new T.IcosahedronGeometry(1);
   const p = ico.attributes.position,
-    faces = [],
-    corners = new Map();
+    faces: T.Vector3[][] = [],
+    // Directed edges of the pentagon around each original vertex.
+    corners = new Map<string, [from: T.Vector3, to: T.Vector3][]>();
   for (let i = 0; i < p.count; i += 3) {
     const triangle = [0, 1, 2].map((j) =>
       new V().fromBufferAttribute(p, i + j),
     );
-    const face = [];
+    const face: T.Vector3[] = [];
     for (let j = 0; j < 3; j++) {
       const a = triangle[j],
         b = triangle[(j + 1) % 3];
@@ -81,8 +90,9 @@ function footballGeometry() {
           .normalize();
       face.push(left, right);
       const key = a.toArray().join(",");
-      if (!corners.has(key)) corners.set(key, []);
-      corners.get(key).push([
+      let edges = corners.get(key);
+      if (!edges) corners.set(key, (edges = []));
+      edges.push([
         left,
         a
           .clone()
@@ -92,13 +102,13 @@ function footballGeometry() {
     }
     faces.push(face);
   }
-  const positions = [],
-    colors = [],
+  const positions: number[] = [],
+    colors: number[] = [],
     colour = new T.Color();
-  function panel(points, tint) {
+  function panel(points: T.Vector3[], tint: number) {
     const center = points.reduce((v, q) => v.add(q), new V()).normalize();
     colour.set(tint);
-    function push(q, shade) {
+    function push(q: T.Vector3, shade: number) {
       positions.push(q.x * radius, q.y * radius, q.z * radius);
       colors.push(colour.r * shade, colour.g * shade, colour.b * shade);
     }
@@ -121,9 +131,9 @@ function footballGeometry() {
   for (const edges of corners.values()) {
     const ring = [edges[0][1]];
     while (ring.length < 5) {
-      const next = edges.find(
-        ([from]) => from.distanceToSquared(ring.at(-1)) < 1e-8,
-      );
+      const last = ring[ring.length - 1];
+      const next = edges.find(([from]) => from.distanceToSquared(last) < 1e-8);
+      if (!next) throw new Error("Football panel does not close");
       ring.push(next[1]);
     }
     panel(ring, 0x162336);
@@ -135,7 +145,7 @@ function footballGeometry() {
   return geo;
 }
 
-function footTarget(a) {
+function footTarget(a: Child) {
   const forward = 0.42 * a.scale + radius;
   const across = -0.14 * a.scale * a.girth;
   return new V(
@@ -145,7 +155,7 @@ function footTarget(a) {
   );
 }
 
-function ready(a) {
+function ready(a: Child) {
   return (
     a.mode === "idle" &&
     Math.hypot(a.x - a.anchor.x, a.z - a.anchor.z) < 0.23 &&
@@ -155,7 +165,13 @@ function ready(a) {
 
 // Each pass starts at the striking toe. The receiver cushions the ball,
 // winds up, then sends it back. Both poses use the ball's clock.
-function pose(a, back, meet, through, attention) {
+function pose(
+  a: Player,
+  back: number,
+  meet: number,
+  through: number,
+  attention: number,
+) {
   const k = a.kick;
   k.morphTargetInfluences[0] = back;
   k.morphTargetInfluences[1] = meet;
@@ -163,7 +179,21 @@ function pose(a, back, meet, through, attention) {
   k.attention = attention;
 }
 
-export function beachFootball(scene, site, pairs) {
+function join(child: Child): Player {
+  return Object.assign(child, {
+    kick: { morphTargetInfluences: [0, 0, 0], attention: 0 },
+  });
+}
+
+/**
+ * One ball per pair of children. The returned update() also writes each
+ * ball's contact shadow into the start of `shadows`, and returns how many.
+ */
+export function beachFootball(
+  scene: T.Object3D,
+  site: Site,
+  pairs: [Child, Child][],
+) {
   const balls = new T.InstancedMesh(
     footballGeometry(),
     new T.MeshStandardMaterial({
@@ -179,9 +209,9 @@ export function beachFootball(scene, site, pairs) {
   balls.frustumCulled = false;
   balls.userData.always = true;
   scene.add(balls);
-  const games = pairs.map(([a, b], index) => {
-    for (const child of [a, b])
-      child.kick = { morphTargetInfluences: [0, 0, 0], attention: 0 };
+  const games = pairs.map((pair, index) => {
+    const a = join(pair[0]),
+      b = join(pair[1]);
     const start = footTarget(a),
       end = footTarget(b);
     const axis = new V(end.z - start.z, 0, start.x - end.x).normalize();
@@ -202,7 +232,7 @@ export function beachFootball(scene, site, pairs) {
   const point = new V(),
     scale = new V(),
     matrix = new T.Matrix4();
-  return function update(dt, pos, shadows) {
+  return function update(dt: number, pos: XZ, shadows: T.InstancedMesh) {
     let count = 0;
     balls.count = 0;
     for (const game of games) {

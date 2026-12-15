@@ -1,6 +1,20 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { sharedPanels } from "./detail.js";
+import type { MorphWeights, Resident } from "../types/crowd.ts";
+
+export interface Feeder extends Resident {
+  feed: {
+    /** Seconds into the scoop, throw and rest. */
+    time: number;
+    /** Seconds since the last handful left the hand. */
+    age: number;
+    /** Handfuls thrown, which varies where they land. */
+    shot: number;
+    start: T.Vector3;
+    end: T.Vector3;
+  };
+}
 
 const V = T.Vector3,
   smooth = T.MathUtils.smoothstep;
@@ -10,7 +24,7 @@ const targets = [new V(0.09, 1.216, 0.41), new V(-0.29, 0.947, 0.29), release];
 
 // Solve the elbow on the circle shared by the upper arm and forearm.
 // Bias the bend down and out so the wrist can reach across to the paper bag.
-export function reach(side, target) {
+export function reach(side: number, target: T.Vector3) {
   const shoulder = new V(side * 0.186, 1.514, 0);
   const elbow = new V(side * 0.22, 1.19, 0.018);
   const hand = new V(side * 0.244, 0.871, 0.175);
@@ -25,7 +39,7 @@ export function reach(side, target) {
     .setLength(Math.sqrt(Math.max(0, upper * upper - along * along)))
     .addScaledVector(axis, along)
     .add(shoulder);
-  const bone = (a, b, c, d) =>
+  const bone = (a: T.Vector3, b: T.Vector3, c: T.Vector3, d: T.Vector3) =>
     new T.Quaternion().setFromUnitVectors(
       b.clone().sub(a).normalize(),
       d.clone().sub(c).normalize(),
@@ -33,7 +47,7 @@ export function reach(side, target) {
   const arm = bone(shoulder, elbow, shoulder, joint);
   const wrist = bone(elbow, hand, joint, target);
   const p = new V();
-  return (v, weight) => {
+  return (v: T.Vector3, weight: number) => {
     p.copy(v).sub(elbow).applyQuaternion(wrist).add(joint);
     return v.sub(shoulder).applyQuaternion(arm).add(shoulder).lerp(p, weight);
   };
@@ -41,7 +55,7 @@ export function reach(side, target) {
 
 // The same three poses share the scan's UVs and topology. The left hand
 // holds the packet steady through the scoop, backswing and release.
-export function feedingFrames(rest) {
+export function feedingFrames(rest: T.BufferGeometry) {
   const { position, zone } = rest.attributes;
   const left = reach(1, pocket);
   const v = new V(),
@@ -70,10 +84,10 @@ export function feedingFrames(rest) {
 }
 
 function packet() {
-  const pieces = [];
-  function part(geo, tint) {
+  const pieces: T.BufferGeometry[] = [];
+  function part(geo: T.BufferGeometry, tint: number) {
     const c = new T.Color(tint),
-      rgb = [];
+      rgb: number[] = [];
     for (let i = 0; i < geo.attributes.position.count; i++)
       rgb.push(c.r, c.g, c.b);
     geo.setAttribute("color", new T.Float32BufferAttribute(rgb, 3));
@@ -113,7 +127,7 @@ function packet() {
   return mergeGeometries(pieces);
 }
 
-export function feedingProps(scene, feeders) {
+export function feedingProps(scene: T.Object3D, feeders: Feeder[]) {
   const count = feeders.length;
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -141,9 +155,9 @@ export function feedingProps(scene, feeders) {
   const local = new T.Matrix4(),
     point = new V();
   const grip = pocket.clone().add(new V(-0.044, 0.012, 0.017));
-  const weights = { morphTargetInfluences: [0, 0] };
+  const weights: MorphWeights = { morphTargetInfluences: [0, 0] };
   // One ballistic arc per kernel, with a short bounce on the paving.
-  function scatter(a, age) {
+  function scatter(a: Feeder, age: number) {
     const { start, end } = a.feed;
     for (let j = 0; j < grains; j++) {
       const angle = j * 2.4 + a.gesture;
@@ -169,7 +183,7 @@ export function feedingProps(scene, feeders) {
     }
   }
   return {
-    reset(dt) {
+    reset(dt: number) {
       bags.count = seeds.count = 0;
       // Once released, a handful lands even if its owner turns away
       // or moves out of the camera frustum during the throw.
@@ -183,7 +197,13 @@ export function feedingProps(scene, feeders) {
         scatter(a, food.age);
       }
     },
-    pose(a, matrix, mesh, i, dt) {
+    pose(
+      a: Feeder,
+      matrix: T.Matrix4,
+      mesh: T.InstancedMesh,
+      i: number,
+      dt: number,
+    ) {
       const food = a.feed;
       const previous = food.time;
       const t = (food.time = (previous + Math.min(0.1, dt)) % 5.7);
@@ -192,7 +212,8 @@ export function feedingProps(scene, feeders) {
       weights.morphTargetInfluences[0] =
         smooth(t, 0.13, 0.68) * (1 - up) + back * (1 - smooth(t, 3.76, 4.72));
       weights.morphTargetInfluences[1] = up * (1 - back);
-      mesh.setMorphAt(i, weights);
+      // It only reads the weights, though its type asks for a whole mesh.
+      mesh.setMorphAt(i, weights as T.Mesh);
       bags.setMatrixAt(
         bags.count++,
         local.makeTranslation(grip).premultiply(matrix),

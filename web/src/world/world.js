@@ -12,7 +12,7 @@ import {
 } from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { shopAwnings } from "./shop-fabric.js";
-import { teaHouseShell, teaCounter } from "./tea-house.js";
+import { teaHouseShell, teaCounter } from "./tea-house.ts";
 import {
   AWNING_WALL,
   awningAt,

@@ -1,7 +1,7 @@
 import * as T from "three";
-import { kerbFrames, seatDrop, shoeCentre, sitOnKerb } from "./kerb-seat.js";
-import { beachFootball, footballFrames } from "./beach-football.js";
-import { feedingFrames, feedingProps } from "./feeding.js";
+import { kerbFrames, seatDrop, shoeCentre, sitOnKerb } from "./kerb-seat.ts";
+import { beachFootball, footballFrames } from "./beach-football.ts";
+import { feedingFrames, feedingProps } from "./feeding.ts";
 import { TEA_HOUSE } from "../world/shop-layout.js";
 import { fruitCarts } from "../world/market.js";
 import { crowdBags, marketGrip } from "./shopping.js";
@@ -1054,6 +1054,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       home,
       lift,
       scale: who.scale,
+      girth: who.girth,
       strideScale: who.o.mask & PIECES.long ? 0.74 : 1,
       height: who.height,
       speed: (1.05 + rnd() * 0.3) * who.scale * (who.child ? 0.85 : 1),
@@ -1062,7 +1063,6 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       canPhone: !who.child,
     });
     a.model = who.o.kind === "police" ? officer : who.model;
-    a.girth = who.girth;
     const seed = rnd();
     a.portraitId = chooseFace(who.model === 1, who.child, seed, faces);
     a.build = styleResident(who.o, seed, {

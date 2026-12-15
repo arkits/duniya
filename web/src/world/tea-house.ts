@@ -4,9 +4,20 @@ import { cookingSteam, steamSource } from "../districts/chowpatty-steam.js";
 import { windTime, windMaterial, windDepth } from "../render/breeze.js";
 import { TEA_HOUSE } from "./shop-layout.js";
 
+/** world()'s box: centre, size and colour. */
+type Box = (
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  colour: number,
+) => void;
+
 // Cut a serving window into the rendered shell. The counter, stove and
 // shopkeeper all fit behind the existing step and building boundary.
-export function teaHouseShell(box, height, colour) {
+export function teaHouseShell(box: Box, height: number, colour: number) {
   const { x, z, depth } = TEA_HOUSE;
   const side = 11.97;
   const wall = x + 0.015 + depth / 2;
@@ -20,7 +31,7 @@ export function teaHouseShell(box, height, colour) {
   }
 }
 
-export function teaCounter(scene, box) {
+export function teaCounter(scene: T.Object3D, box: Box) {
   const { x, z, depth } = TEA_HOUSE;
   const scale = 0.69;
   // Match the kettle's floor-standing milk cans to the raised threshold.
@@ -28,8 +39,16 @@ export function teaCounter(scene, box) {
   const timber = 0x583625,
     enamel = 0x215348,
     brass = 0xc99648;
-  const at = (u, y, v, w, h, d, colour) =>
-    box(x - v, y, z + u, d, h, w, colour);
+  // Along the front, up, and out towards the street.
+  const at = (
+    u: number,
+    y: number,
+    v: number,
+    w: number,
+    h: number,
+    d: number,
+    colour: number,
+  ) => box(x - v, y, z + u, d, h, w, colour);
   at(0, 0.177, -depth / 2, 5.52, 0.139, depth, 0x55493c);
   at(0, 0.61, -0.36, 5.43, 0.73, 0.74, timber);
   // Painted recessed panels, brass rails and the stone serving ledge.
@@ -72,10 +91,10 @@ export function teaCounter(scene, box) {
   scene.add(tubes, snackStrips());
   const food = createVendorModels();
   const hot = [];
-  for (const [kind, offset, size] of /** @type {const} */ ([
+  for (const [kind, offset, size] of [
     ["vada", -1.52, 0.8],
     ["chai", 1.54, scale],
-  ])) {
+  ] as const) {
     const model = food(kind);
     model.name = "fort-" + kind;
     model.rotation.y = -Math.PI / 2;
@@ -94,8 +113,8 @@ export function teaCounter(scene, box) {
 function snackStrips() {
   const strip = new T.PlaneGeometry(0.146, 0.76, 8, 48);
   const { position, uv } = strip.attributes;
-  const colour = [],
-    flex = [];
+  const colour: number[] = [],
+    flex: number[] = [];
   for (let i = 0; i < position.count; i++) {
     const u = uv.getX(i),
       t = 1 - uv.getY(i);
