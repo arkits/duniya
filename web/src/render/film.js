@@ -82,6 +82,8 @@ export function createFilm(renderer, scene, camera, options = {}) {
   if (off.has("bloom")) u.bloomMix.value = 0;
   const size = new T.Vector2(),
     sunDir = new T.Vector3();
+  // The world's share of the canvas resolution; the lens pass scales it up.
+  let scale = 1;
   let width = 0,
     height = 0;
 
@@ -120,7 +122,9 @@ export function createFilm(renderer, scene, camera, options = {}) {
 
   function render(dusk = 0) {
     renderer.getDrawingBufferSize(size);
-    if (size.x !== width || size.y !== height) resize(size.x, size.y);
+    const w = Math.max(1, Math.round(size.x * scale)),
+      h = Math.max(1, Math.round(size.y * scale));
+    if (w !== width || h !== height) resize(w, h);
     if (!off.has("fit")) shadows?.update();
     grade(dusk);
     culling.begin(height);
@@ -208,6 +212,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
   // Resolves when everything within `reach` metres can draw without stalling.
   render.prepare = (reach = 2000) =>
     precompile(renderer, scene, camera, frame, reach);
+  render.setScale = (share) => (scale = share);
   render.resetHistory = (reason) => taa?.reset(reason);
   return render;
 }

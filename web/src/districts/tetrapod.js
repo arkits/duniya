@@ -1,5 +1,6 @@
 // Concrete tetrapods for the sea link's rock armour, the whitewater they
 // break the swell into, and the spray thrown up when a surge hits them.
+import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -283,7 +284,7 @@ void main(){
   points.name = "armour-spray";
   points.onBeforeRender = (r, scene, cam) => {
     mat.uniforms.scale.value =
-      (r.getDrawingBufferSize(_v).y * cam.projectionMatrix.elements[5]) / 2;
+      (bufferSize(r, _v).y * cam.projectionMatrix.elements[5]) / 2;
     // Follow the daylight: the environment dims from 0.6 by day towards dusk.
     mat.uniforms.light.value = Math.min(
       Math.max((scene.environmentIntensity ?? 0.6) / 0.6, 0.35),

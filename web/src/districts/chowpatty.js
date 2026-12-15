@@ -9,6 +9,7 @@
 // The pure half of this module (heights, layout, collision) has no DOM or GPU
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
+import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
 import {
   beachTracks,
@@ -614,8 +615,7 @@ export async function createChowpatty(scene, dusk) {
     p.frustumCulled = false;
     p.onBeforeRender = (r, _s, cam) => {
       glowMat.uniforms.scale.value =
-        r.getDrawingBufferSize(tmp2).y /
-        (2 * Math.tan(((cam.fov || 50) * pi) / 360));
+        bufferSize(r, tmp2).y / (2 * Math.tan(((cam.fov || 50) * pi) / 360));
     };
     p.renderOrder = 5;
     return p;

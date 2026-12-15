@@ -7,6 +7,10 @@ import { createCityMap } from "./gameplay/city-map.js";
 import { createPauseMenu } from "./gameplay/pause-menu.js";
 import { createTouchControls } from "./gameplay/touch.js";
 import { createFilm } from "./render/film.js";
+import {
+  createAdaptiveResolution,
+  fixedScale,
+} from "./render/adaptive-resolution.js";
 import { resolveQuality } from "./render/post/pass.js";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.js";
 import { fitTextures, keepFullSize } from "./render/texture-budget.js";
@@ -2600,17 +2604,26 @@ await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();
 const countFrame = frameRate($("fps"));
-document.addEventListener("visibilitychange", () => countFrame(null));
+// ?scale=0.7 pins the resolution; otherwise it follows the frame rate.
+const pinned = fixedScale(),
+  adapt = pinned ? () => pinned : createAdaptiveResolution();
+render.setScale(pinned ?? 1);
+document.addEventListener("visibilitychange", () => {
+  countFrame(null);
+  adapt(null);
+});
 let last = performance.now();
 let preparing = false; // shaders for a new set of lights are compiling
 let relit = false; // an arena swapped the lights this frame
 function frame(now) {
   if (preparing) {
+    adapt(null);
     last = now;
     requestAnimationFrame(frame);
     return;
   }
   if (bust && holdBusted(now)) {
+    adapt(null);
     last = now;
     requestAnimationFrame(frame);
     return;
@@ -2619,6 +2632,7 @@ function frame(now) {
   // The city holds still under the map and the pause menu.
   if (paused()) {
     if (cityMap.open) cityMap.draw(now);
+    adapt(null);
     last = now;
     requestAnimationFrame(frame);
     return;
@@ -2989,6 +3003,8 @@ function frame(now) {
     render.prepare().finally(() => (preparing = false));
   } else render(evening);
   countFrame(now);
+  const { width, height } = renderer.domElement;
+  render.setScale(adapt(now, width, height));
   finishLoading();
   requestAnimationFrame(frame);
 }

@@ -4,6 +4,7 @@
 // their stretched reflections on the water). Everything is unlit and does its
 // own thin haze, so the lights read through the coastal fog like they do in
 // the concept art, and the whole group is hidden away from Chowpatty.
+import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
 import {
   QUAY,
@@ -266,7 +267,7 @@ export function createFarShore(uniforms, seaY) {
     const tmp = new T.Vector2();
     pts.onBeforeRender = (r, _s, cam) => {
       scale.value =
-        r.getDrawingBufferSize(tmp).y /
+        bufferSize(r, tmp).y /
         (2 * Math.tan(((cam.fov || 50) * Math.PI) / 360));
     };
     group.add(pts);

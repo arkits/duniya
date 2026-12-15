@@ -9,6 +9,7 @@
 //   cables: [{ a: [x, y, z], b: [x, y, z], r, sag }]  (metres, world space)
 //   material: MeshStandardMaterial (onBeforeCompile is chained)
 // Also used for Fort's overhead street wires (world.js).
+import { bufferSize } from "../render/buffer-size.js";
 import * as T from "three";
 
 const SEGMENTS = 8;
@@ -145,11 +146,6 @@ void main() {`,
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
-  const size = new T.Vector2();
-  mesh.onBeforeRender = (renderer) => {
-    const rt = renderer.getRenderTarget();
-    if (rt) res.value.set(rt.width, rt.height);
-    else res.value.copy(renderer.getDrawingBufferSize(size));
-  };
+  mesh.onBeforeRender = (renderer) => bufferSize(renderer, res.value);
   return mesh;
 }
