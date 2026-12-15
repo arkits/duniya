@@ -67,6 +67,7 @@ export function texelSize({ size, half }) {
  * @returns {{ near: object, far: object | null }}
  */
 export function cascadeLayout(quality, { cascade = true } = {}) {
+  if (quality === "off") return { near: null, far: null };
   const q = SHADOW_SETTINGS[quality] ?? SHADOW_SETTINGS.high;
   if (q.far && cascade) return { near: q.near, far: q.far };
   return { near: q.single ?? q.near, far: null };
@@ -217,33 +218,9 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
   const off = /[?&]off=[\w,]*\bcascade\b/.test(
     globalThis.location?.search ?? "",
   );
-  const layout = cascadeLayout(quality, {
-    cascade: !off && installSunCascade() && !!sun.parent,
-  });
-  const cascades = [
-    {
-      light: sun,
-      c: layout.near,
-      distance: 140,
-      texel: configure(sun.shadow, layout.near, 320),
-    },
-  ];
-  if (layout.far) {
-    const light = farCascadeLight(sun);
-    cascades.push({
-      light,
-      c: layout.far,
-      distance: 420,
-      texel: configure(light.shadow, layout.far, 900),
-    });
-  }
-
-  for (const cascade of cascades)
-    cascade.box = {
-      center: new T.Vector3(),
-      right: new T.Vector3(),
-      up: new T.Vector3(),
-    };
+  const cascade = !off && installSunCascade() && !!sun.parent;
+  const cascades = [];
+  let farLight = null;
   const dir = new T.Vector3(),
     fwd = new T.Vector3(),
     anchor = new T.Vector3(),
@@ -254,6 +231,44 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
   const lastCenter = new T.Vector3(),
     lastDir = new T.Vector3();
   let idle = Infinity;
+
+  function add(light, c, distance, depth) {
+    cascades.push({
+      light,
+      c,
+      distance,
+      texel: configure(light.shadow, c, depth),
+      box: {
+        center: new T.Vector3(),
+        right: new T.Vector3(),
+        up: new T.Vector3(),
+      },
+    });
+  }
+  function release({ shadow }) {
+    shadow.map?.dispose();
+    shadow.map = null;
+  }
+  /**
+   * "high" | "low" | "off". Changes the number of lights, so materials need
+   * new programs afterwards (film.js prepare).
+   */
+  function setQuality(level) {
+    const { near, far } = cascadeLayout(level, { cascade });
+    cascades.length = 0;
+    sun.castShadow = !!near;
+    if (near) add(sun, near, 140, 320);
+    else release(sun);
+    if (far) {
+      farLight ??= farCascadeLight(sun);
+      add(farLight, far, 420, 900);
+    } else if (farLight) release(farLight);
+    // Layers, not `visible`: the arenas save and restore that one.
+    if (far) farLight.layers.enable(0);
+    else farLight?.layers.disableAll();
+    idle = Infinity;
+  }
+  setQuality(quality);
 
   /** Texel-snapped box centre for a cascade, into `center`. */
   function fit({ c, texel }) {
@@ -282,6 +297,7 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
 
   /** Call after the game has placed sun / sun.target for this frame. */
   function update() {
+    if (!cascades.length) return;
     dir.copy(sun.position).sub(sun.target.position);
     if (dir.lengthSq() < 1e-6) return;
     dir.normalize();
@@ -329,9 +345,13 @@ export function createSunShadows(sun, camera, { quality = "high" } = {}) {
   return {
     update,
     casts,
+    setQuality,
     maps: cascades,
-    texel: cascades[0].texel,
-    cascades: cascades.length,
-    farLight: cascades[1]?.light ?? null,
+    get cascades() {
+      return cascades.length;
+    },
+    get farLight() {
+      return cascades[1]?.light ?? null;
+    },
   };
 }

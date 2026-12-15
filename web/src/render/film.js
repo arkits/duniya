@@ -40,24 +40,15 @@ export function createFilm(renderer, scene, camera, options = {}) {
     minFilter: T.LinearFilter,
     magFilter: T.LinearFilter,
   });
-  const aaMode = resolveAAMode(options.aa, quality);
-  const taa = aaMode === "taa" ? createTAA(renderer, { quality }) : null;
-  const graded =
-    aaMode === "fxaa"
-      ? new T.WebGLRenderTarget(1, 1, {
-          depthBuffer: false,
-          minFilter: T.LinearFilter,
-          magFilter: T.LinearFilter,
-        })
-      : null;
+  // Both anti-aliasing passes are built when first chosen.
+  let aaMode,
+    taa = null,
+    aa = null,
+    graded = null;
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
   const composite = createComposite(renderer);
-  const aa = graded ? createAA(renderer, { quality }) : null;
-  const lens = createLens(renderer, {
-    quality,
-    lens: taa ? { ...LENS, sharpen: 0.38 } : LENS,
-  });
+  const lens = createLens(renderer, { quality, lens: LENS });
   const timer = createGpuTimer(renderer);
   if (/[?&]debug=ao/.test(globalThis.location?.search ?? ""))
     composite.uniforms.debugView.value = 1;
@@ -66,7 +57,9 @@ export function createFilm(renderer, scene, camera, options = {}) {
   scene.traverse((o) => {
     if (!sun && o.isDirectionalLight && o.castShadow) sun = o;
   });
-  const shadows = sun ? createSunShadows(sun, camera, { quality }) : null;
+  const shadows = sun
+    ? createSunShadows(sun, camera, { quality: options.shadows ?? quality })
+    : null;
   const culling = createCulling(camera, shadows);
   // The wet road (monsoon.js), drawn ahead of the main pass.
   const { mirror = null } = options;
@@ -78,8 +71,8 @@ export function createFilm(renderer, scene, camera, options = {}) {
     ).split(","),
   );
   const u = composite.uniforms;
-  if (off.has("ao")) u.aoStrength.value = 0;
-  if (off.has("bloom")) u.bloomMix.value = 0;
+  let aoOn = true,
+    bloomOn = true;
   const size = new T.Vector2(),
     sunDir = new T.Vector3();
   // The world's share of the canvas resolution; the lens pass scales it up.
@@ -92,12 +85,45 @@ export function createFilm(renderer, scene, camera, options = {}) {
     height = h;
     frame.setSize(w, h);
     display.setSize(w, h);
-    graded?.setSize(w, h);
-    taa?.setSize(w, h);
-    ao.setSize(w, h);
-    bloom.setSize(w, h);
+    // Passes that are switched off give their memory back.
+    const share = (on) => (on ? [w, h] : [1, 1]);
+    graded?.setSize(...share(aaMode === "fxaa"));
+    taa?.setSize(...share(aaMode === "taa"));
+    ao.setSize(...share(aoOn));
+    bloom.setSize(...share(bloomOn));
     u.aoPixel.value.set(1 / Math.ceil(w / 2), 1 / Math.ceil(h / 2));
     u.aspect.value = w / h;
+  }
+
+  /**
+   * Change the picture while playing.
+   * @param {{ aa?: string, shadows?: string, ao?: boolean, bloom?: boolean }}
+   *   next options to change; after `shadows`, prepare() avoids a stall
+   */
+  function configure(next) {
+    if (next.aa) {
+      aaMode = next.aa;
+      if (aaMode === "taa") taa ??= createTAA(renderer, { quality });
+      if (aaMode === "fxaa") {
+        aa ??= createAA(renderer, { quality });
+        graded ??= new T.WebGLRenderTarget(1, 1, {
+          depthBuffer: false,
+          minFilter: T.LinearFilter,
+          magFilter: T.LinearFilter,
+        });
+      }
+      lens.sharpen = aaMode === "taa" ? 0.38 : LENS.sharpen;
+      render.aa = aaMode;
+    }
+    if (next.shadows && shadows) {
+      shadows.setQuality(next.shadows);
+      culling.readShadows();
+    }
+    aoOn = (next.ao ?? aoOn) && !off.has("ao");
+    bloomOn = (next.bloom ?? bloomOn) && !off.has("bloom");
+    u.aoStrength.value = aoOn ? 1 : 0;
+    if (!bloomOn) u.bloomMix.value = 0;
+    width = height = 0; // size the passes again
   }
 
   function grade(dusk) {
@@ -116,7 +142,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
     u.hazeSun.value.fromArray(g.hazeSun);
     u.haze.value.set(g.density, g.falloff, g.start, g.sunPower);
     u.hazeOpacity.value = g.opacity;
-    if (!off.has("bloom")) u.bloomMix.value = g.bloom;
+    if (bloomOn) u.bloomMix.value = g.bloom;
     u.vignette.value = LENS.vignette;
   }
 
@@ -147,7 +173,7 @@ export function createFilm(renderer, scene, camera, options = {}) {
         culling.drawMirror(() => mirror.reflect(renderer, scene, camera, now));
         timer.end();
       } else if (wet) mirror.reproject(camera);
-      if (!taa) return draw();
+      if (aaMode !== "taa") return draw();
       // Jitter only after the shadow fit, which reads the camera frustum.
       taa.begin(camera, width, height);
       try {
@@ -168,10 +194,10 @@ export function createFilm(renderer, scene, camera, options = {}) {
     timer.end();
 
     timer.begin("ao");
-    if (!off.has("ao")) ao.render(frame.depthTexture, camera);
+    if (aoOn) ao.render(frame.depthTexture, camera);
     timer.end();
     timer.begin("bloom");
-    if (!off.has("bloom")) bloom.render(frame.texture);
+    if (bloomOn) bloom.render(frame.texture);
     timer.end();
     timer.begin("composite");
     u.source.value = frame.texture;
@@ -192,8 +218,9 @@ export function createFilm(renderer, scene, camera, options = {}) {
 
     timer.begin("aa+lens");
     let out = display.texture;
-    if (taa) out = taa.resolve(display.texture, frame.depthTexture, camera);
-    else if (graded) {
+    if (aaMode === "taa")
+      out = taa.resolve(display.texture, frame.depthTexture, camera);
+    else if (aaMode === "fxaa") {
       renderer.setRenderTarget(graded);
       aa.render(display.texture, width, height);
       out = graded.texture;
@@ -204,7 +231,12 @@ export function createFilm(renderer, scene, camera, options = {}) {
     timer.end();
   }
 
-  render.aa = aaMode;
+  render.configure = configure;
+  configure({
+    ...options,
+    shadows: undefined,
+    aa: resolveAAMode(options.aa, quality),
+  });
   render.busted = (seconds) => {
     bustedPass ??= createBustedPass(renderer);
     bustedPass(resolved, seconds);

@@ -11,7 +11,9 @@ import {
   createAdaptiveResolution,
   fixedScale,
 } from "./render/adaptive-resolution.js";
-import { resolveQuality } from "./render/post/pass.js";
+import { resolveQuality, deviceQuality } from "./render/post/pass.js";
+import { resolveAAMode } from "./render/post/aa.js";
+import { createGraphics } from "./render/graphics.js";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.js";
 import { fitTextures, keepFullSize } from "./render/texture-budget.js";
 import { cullGroup, splitBatches } from "./render/culling.js";
@@ -168,8 +170,21 @@ function resize() {
 resize();
 onresize = resize;
 watchRenderer(renderer, resolveQuality());
-// Phones run out of memory on full-size textures. ?quality=high skips this.
-const smallTextures = isHandheld() && resolveQuality() === "low";
+// Phones run out of memory on full-size textures, also at high detail chosen
+// in the menu. Only ?quality=high skips this.
+const smallTextures =
+  isHandheld() && !/[?&]quality=high\b/.test(location.search);
+// What the player picked under Settings. URL switches win for this visit.
+const pinnedScale = fixedScale(),
+  pinnedAA = /[?&]aa=/.test(location.search);
+const graphics = createGraphics({
+  quality: resolveQuality(),
+  device: deviceQuality(),
+  forced: {
+    ...(pinnedScale && { scale: pinnedScale }),
+    ...(pinnedAA && { aa: resolveAAMode(undefined, resolveQuality()) }),
+  },
+});
 const fitImages = (root) =>
   smallTextures ? fitTextures(root, HANDHELD_TEXTURE) : null;
 renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -1987,6 +2002,14 @@ const cityMap = createCityMap({
 });
 const pause = createPauseMenu({
   hud: $("hud"),
+  graphics,
+  onReload() {
+    // A ?quality= in the address would overrule the choice just made.
+    const url = new URL(location.href);
+    url.searchParams.delete("quality");
+    if (url.href === location.href) location.reload();
+    else location.replace(url);
+  },
   where: () => $("place").querySelector("strong")?.textContent,
   earned: () => "₹" + fares.state.earned.toLocaleString("en-IN"),
   canRestart: () => !currentArena,
@@ -2612,23 +2635,38 @@ function paintBlips(c, unit) {
     }
   fares.drawMap(c, unit);
 }
-const render = createFilm(renderer, scene, camera, { mirror: puddles });
+const render = createFilm(renderer, scene, camera, {
+  ...graphics.values,
+  mirror: puddles,
+});
 splitBatches([scene, ...Object.values(sites).map((s) => s.group ?? s.root)]);
 await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();
 const countFrame = frameRate($("fps"));
-// ?scale=0.7 pins the resolution; otherwise it follows the frame rate.
-const pinned = fixedScale(),
-  adapt = pinned ? () => pinned : createAdaptiveResolution();
-render.setScale(pinned ?? 1);
+const adapt = createAdaptiveResolution();
 document.addEventListener("visibilitychange", () => {
   countFrame(null);
   adapt(null);
 });
 let last = performance.now();
 let preparing = false; // shaders for a new set of lights are compiling
-let relit = false; // an arena swapped the lights this frame
+let relit = false; // an arena or a setting swapped the lights this frame
+function pinScale() {
+  const { scale } = graphics.values;
+  adapt(null);
+  render.setScale(scale === "auto" ? 1 : scale);
+}
+pinScale();
+graphics.onChange((values, keys) => {
+  const picture = keys.filter((k) =>
+    ["aa", "shadows", "ao", "bloom"].includes(k),
+  );
+  if (picture.length)
+    render.configure(Object.fromEntries(picture.map((k) => [k, values[k]])));
+  if (keys.includes("shadows")) relit = true;
+  if (keys.includes("scale")) pinScale();
+});
 function frame(now) {
   if (preparing) {
     adapt(null);
@@ -2831,7 +2869,8 @@ function frame(now) {
   }
   // How far out of the hand-built city the player is.
   const out = arena ? 0 : distanceOut(pos.x, pos.z);
-  puddles.visible = !arena && pos.x > -62 && out < 60;
+  puddles.visible =
+    graphics.values.puddles && !arena && pos.x > -62 && out < 60;
   open.root.visible = !arena;
   if (!arena) {
     const pace = active ? speed : 0,
@@ -3001,7 +3040,12 @@ function frame(now) {
   fares.update(dt, forHire(), speed);
   hud(pos);
   const evening = currentArena?.instance.evening ?? sun.userData.evening.value;
-  if (!currentArena && firstPerson.inCabin(active)) {
+  if (relit) {
+    // Hold the last picture while the shaders for the new lights compile.
+    relit = false;
+    preparing = true;
+    render.prepare().finally(() => (preparing = false));
+  } else if (!currentArena && firstPerson.inCabin(active)) {
     // One shared interior, outside the deformable body and traffic pools.
     cabin ??= createCabin(scene, reflection, grip.scene);
     cabin.update(active, dt, speed, fares.state, player.root.name);
@@ -3014,15 +3058,13 @@ function frame(now) {
       cabin.root.visible = false;
       active.visible = true;
     }
-  } else if (relit) {
-    // Hold the last picture while the shaders for the new lights compile.
-    relit = false;
-    preparing = true;
-    render.prepare().finally(() => (preparing = false));
   } else render(evening);
   countFrame(now);
-  const { width, height } = renderer.domElement;
-  render.setScale(adapt(now, width, height));
+  const { scale } = graphics.values;
+  if (scale === "auto") {
+    const { width, height } = renderer.domElement;
+    render.setScale(adapt(now, width, height));
+  }
   finishLoading();
   requestAnimationFrame(frame);
 }

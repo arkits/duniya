@@ -41,6 +41,10 @@ void main(){
 }`,
   );
   return {
+    /** Temporal anti-aliasing softens the picture more than FXAA does. */
+    set sharpen(amount) {
+      u.sharpen.value = quality === "high" ? amount : 0;
+    },
     render(input, width, height) {
       u.source.value = input;
       u.pixel.value.set(1 / width, 1 / height);

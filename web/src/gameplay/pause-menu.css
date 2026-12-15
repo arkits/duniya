@@ -226,15 +226,18 @@
   opacity: 0;
   translate: 40px -50%;
   pointer-events: none;
+  visibility: hidden; /* and out of the tab order */
   transition:
     opacity 0.15s,
-    translate 0.2s ease-in;
+    translate 0.2s ease-in,
+    visibility 0s 0.2s;
 }
 #pause[data-panel="controls"] [data-panel="controls"],
 #pause[data-panel="settings"] [data-panel="settings"] {
   opacity: 1;
   translate: 0 -50%;
   pointer-events: auto;
+  visibility: visible;
   transition:
     opacity 0.28s,
     translate 0.5s var(--ease-out);
@@ -360,6 +363,110 @@
   outline: 2px solid var(--paper);
   outline-offset: 2px;
 }
+#pause [data-panel="settings"] h4 {
+  margin: 26px 0 4px;
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#pause .row small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #fbf3e199;
+}
+/* A short list of choices, drawn by the <b> after each hidden radio. */
+#pause .choice {
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  cursor: default;
+}
+#pause .choice > span {
+  flex: 1 1 170px;
+}
+#pause .segments {
+  display: flex;
+  padding: 3px;
+  background: #ffffff14;
+}
+#pause .segments label {
+  position: relative;
+  cursor: pointer;
+}
+#pause .segments input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#pause .segments b {
+  display: block;
+  padding: 7px 11px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: #fbf3e1cc;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+#pause .segments label:hover b {
+  color: var(--paper);
+}
+#pause .segments input:checked + b {
+  background: var(--gold);
+  color: var(--ink);
+  text-shadow: none;
+}
+#pause .segments input:focus-visible + b {
+  outline: 2px solid var(--paper);
+  outline-offset: 1px;
+}
+#pause .reload:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: #ffd23f1f;
+  font-size: 14px;
+}
+#pause .reload button {
+  flex: none;
+  padding: 9px 14px;
+  border: 0;
+  background: var(--gold);
+  color: var(--ink);
+  font: 700 13px var(--ui-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#pause .reload button:is(:hover, :focus-visible) {
+  background: var(--paper);
+  outline: none;
+}
+/* On narrow screens the panel covers the menu, so it needs its own way out. */
+#pause .close {
+  display: none;
+  position: sticky;
+  float: right;
+  top: -18px; /* into the padding, clear of the switches */
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  margin: -10px -12px 0 0;
+  border: 0;
+  background: #0c1113;
+  color: var(--paper);
+  font: 400 30px/1 var(--ui-font);
+  cursor: pointer;
+}
+#pause .close:focus-visible {
+  outline: 2px solid var(--gold);
+}
 #pause .reset {
   margin-top: 20px;
   padding: 9px 16px;
@@ -383,6 +490,12 @@
 }
 
 @media (max-width: 900px) {
+  #pause .close {
+    display: block;
+  }
+  #pause:is([data-panel="controls"], [data-panel="settings"]) .menu {
+    visibility: hidden;
+  }
   #pause .panel {
     left: 24px;
     right: 24px;

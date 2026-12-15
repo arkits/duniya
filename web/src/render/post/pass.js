@@ -2,6 +2,7 @@
 import * as T from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { isHandheld } from "../device.js";
+import { loadGraphics } from "../graphics.js";
 
 const VERTEX =
   "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}";
@@ -31,9 +32,16 @@ export function target(options = {}) {
   });
 }
 
+/** What this device gets unless the player or the URL says otherwise. */
+export const deviceQuality = () => (isHandheld() ? "low" : "high");
+
+// Read once: a choice made in the menu applies from the next page load, and
+// everything built before then has to agree.
+let chosen;
+
 /**
- * Resolve "low" | "high" from an option or ?quality= in the page URL. Phones
- * and tablets default to low.
+ * Resolve "low" | "high" from an option, ?quality= in the page URL or the
+ * settings menu. Phones and tablets default to low.
  */
 export function resolveQuality(q) {
   if (q === "low" || q === "high") return q;
@@ -41,7 +49,8 @@ export function resolveQuality(q) {
     const p = new URLSearchParams(globalThis.location?.search ?? "");
     const asked = p.get("quality");
     if (asked === "low" || asked === "high") return asked;
-    if (isHandheld()) return "low";
+    chosen ??= loadGraphics().detail ?? deviceQuality();
+    return chosen;
   } catch {
     // not in a browser
   }

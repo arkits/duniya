@@ -72,6 +72,69 @@ const CONTROLS = [
   ],
 ];
 
+// Rows of the graphics section: option key, label, and either the choices as
+// [value, label] pairs or nothing for an on / off switch.
+const GRAPHICS = [
+  [
+    "detail",
+    "World detail",
+    [
+      ["low", "Low"],
+      ["high", "High"],
+    ],
+    "Traffic, crowds, textures and how far the city is drawn",
+  ],
+  [
+    "scale",
+    "Resolution",
+    [
+      ["auto", "Auto"],
+      [1, "100%"],
+      [0.85, "85%"],
+      [0.7, "70%"],
+      [0.5, "50%"],
+    ],
+    "Auto softens the picture only when the frame rate drops",
+  ],
+  [
+    "aa",
+    "Anti-aliasing",
+    [
+      ["taa", "Temporal"],
+      ["fxaa", "FXAA"],
+      ["off", "Off"],
+    ],
+  ],
+  [
+    "shadows",
+    "Shadows",
+    [
+      ["high", "High"],
+      ["low", "Low"],
+      ["off", "Off"],
+    ],
+  ],
+  ["puddles", "Puddle reflections"],
+  ["ao", "Ambient occlusion"],
+  ["bloom", "Bloom"],
+];
+const graphicsRow = ([key, label, choices, note]) =>
+  choices
+    ? `<div class="row choice" role="radiogroup" aria-label="${label}">
+        <span>${label}${note ? `<small>${note}</small>` : ""}</span>
+        <div class="segments">${choices
+          .map(
+            ([value, text]) =>
+              `<label><input type="radio" name="${key}" value="${value}" /><b>${text}</b></label>`,
+          )
+          .join("")}</div>
+      </div>`
+    : `<label class="row toggle">
+        <span>${label}</span>
+        <input type="checkbox" name="${key}" />
+        <i></i>
+      </label>`;
+
 const ITEMS = [
   ["resume", "Resume"],
   ["map", "City map"],
@@ -89,6 +152,8 @@ export function createPauseMenu({
   onMap,
   onRestart,
   onSettings,
+  graphics,
+  onReload,
 }) {
   const settings = loadSettings();
   const root = document.createElement("div");
@@ -112,6 +177,7 @@ export function createPauseMenu({
       <p class="hint"><kbd>Esc</kbd>Resume<kbd>↑↓</kbd>Choose<kbd>Enter</kbd>Select</p>
     </section>
     <section class="panel" data-panel="controls" aria-label="Controls">
+      <button type="button" class="close" aria-label="Back">×</button>
       <h3>Controls</h3>
       <div class="groups">
         ${CONTROLS.map(
@@ -123,6 +189,7 @@ export function createPauseMenu({
       </div>
     </section>
     <section class="panel" data-panel="settings" aria-label="Settings">
+      <button type="button" class="close" aria-label="Back">×</button>
       <h3>Settings</h3>
       <label class="row">
         <span>Look sensitivity <output></output></span>
@@ -138,6 +205,12 @@ export function createPauseMenu({
         <input type="checkbox" name="showFps" />
         <i></i>
       </label>
+      <h4>Graphics</h4>
+      ${GRAPHICS.map(graphicsRow).join("")}
+      <div class="reload" role="status" hidden>
+        <span>World detail changes when the game reloads. You start again at Fort.</span>
+        <button type="button">Reload now</button>
+      </div>
       <button type="button" class="reset">Reset to defaults</button>
     </section>`;
   hud.append(root);
@@ -147,7 +220,8 @@ export function createPauseMenu({
     slider = root.querySelector('[name="sensitivity"]'),
     sliderOut = root.querySelector("output"),
     invert = root.querySelector('[name="invertY"]'),
-    fps = root.querySelector('[name="showFps"]');
+    fps = root.querySelector('[name="showFps"]'),
+    reload = root.querySelector(".reload");
   let open = false,
     panel = null,
     armed = 0; // restart confirmation deadline (ms)
@@ -161,6 +235,12 @@ export function createPauseMenu({
     sliderOut.textContent = settings.sensitivity.toFixed(2) + "×";
     invert.checked = settings.invertY;
     fps.checked = settings.showFps;
+    for (const [key, , choices] of GRAPHICS)
+      for (const input of root.querySelectorAll(`[name="${key}"]`))
+        input.checked = choices
+          ? input.value === String(graphics.values[key])
+          : graphics.values[key];
+    reload.hidden = !graphics.needsReload;
   }
   function changed() {
     syncInputs();
@@ -179,8 +259,23 @@ export function createPauseMenu({
     settings.showFps = fps.checked;
     changed();
   });
+  for (const [key, , choices] of GRAPHICS)
+    for (const input of root.querySelectorAll(`[name="${key}"]`))
+      input.addEventListener("change", () => {
+        graphics.set(
+          key,
+          choices
+            ? choices.find(([value]) => String(value) === input.value)[0]
+            : input.checked,
+        );
+        syncInputs();
+      });
+  reload.querySelector("button").addEventListener("click", () => onReload());
+  for (const b of root.querySelectorAll(".close"))
+    b.addEventListener("click", closePanel);
   root.querySelector(".reset").addEventListener("click", () => {
     Object.assign(settings, defaults);
+    graphics.reset();
     changed();
   });
 
@@ -192,7 +287,14 @@ export function createPauseMenu({
   function setPanel(next) {
     panel = next;
     root.dataset.panel = next ?? "";
+    const shown = root.querySelector(`.panel[data-panel="${next}"]`);
+    if (shown) shown.scrollTop = 0;
     for (const b of buttons) b.classList.toggle("on", b.dataset.id === next);
+  }
+  function closePanel() {
+    const from = panel;
+    setPanel(null);
+    root.querySelector(`[data-id="${from}"]`)?.focus();
   }
   function pick(id) {
     if (id !== "restart") disarm();
@@ -255,11 +357,8 @@ export function createPauseMenu({
     key(e) {
       if (e.code === "Escape") {
         e.preventDefault();
-        if (panel) {
-          const from = panel;
-          setPanel(null);
-          root.querySelector(`[data-id="${from}"]`)?.focus();
-        } else hide(true);
+        if (panel) closePanel();
+        else hide(true);
         return;
       }
       if (e.repeat) return;

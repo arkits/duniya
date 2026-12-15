@@ -235,13 +235,17 @@ export function createCulling(camera, shadows) {
     mirror: 0,
     slope: 0,
   };
-  shadows?.maps.forEach(({ light, texel }, i) =>
-    shadowViews.set(light.shadow.getFrustum(), {
-      shadow: true,
-      coarse: i > 0,
-      smallest: texel * (i ? 2.5 : 1),
-    }),
-  );
+  /** Call again whenever the shadow maps have been set up anew. */
+  function readShadows() {
+    shadows?.maps.forEach(({ light, texel }, i) =>
+      shadowViews.set(light.shadow.getFrustum(), {
+        shadow: true,
+        coarse: i > 0,
+        smallest: texel * (i ? 2.5 : 1),
+      }),
+    );
+  }
+  readShadows();
   const frustum = new T.Frustum(),
     projection = new T.Matrix4(),
     at = new T.Vector3();
@@ -317,6 +321,7 @@ export function createCulling(camera, shadows) {
     }
   }
   return {
+    readShadows,
     begin,
     prepareMirror,
     drawMirror: (draw) => pass(mirror, "mirrored", draw),
