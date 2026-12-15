@@ -1,0 +1,394 @@
+// Near-tile details. Everything is in its host's frame: +Z looks out at
+// the street, +X runs along the frontage, y=0 is the foot of the building.
+import * as T from "three";
+import { STYLE } from "./geo.js";
+import { hash } from "./scatter.js";
+
+const STRIPES = 1,
+  IRON = 2,
+  TILES = 3,
+  TANK = 4,
+  VENTS = 5,
+  CLOTH = 6,
+  SIGN = 7;
+const STEEL = 0x464849,
+  STONE = 0xb7aa94,
+  CREAM = 0xe1d8bd;
+const CANVAS = [0x135876, 0x287061, 0xa03929, 0xd69734, 0x384e7c, 0x863855];
+const FABRIC = [...CANVAS, 0xf0d08f, 0xdda7b2, 0xeee6cf];
+const pick = (colours, t) => colours[Math.floor(t * colours.length)];
+
+// The integer part above the RGB range selects a finish. This keeps one
+// shared geometry per shape, including for panels that use the shop atlas.
+export const detailShader = {
+  pars: "varying vec3 vPaint, vAt, vFace; varying vec2 vPanel; varying float vFinish;",
+  vertex: `
+    vFinish=floor(instanceColor.r*.5);
+    vPaint=instanceColor-vec3(2.*vFinish,0.,0.);
+    vPanel=uv; vFace=normal;
+    vAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;`,
+  color: `
+    float finish=floor(vFinish+.5);
+    vec3 paint=vPaint;
+    vec2 dx=dFdx(vPanel),dy=dFdy(vPanel);
+    float a=fwidth(vPanel.x),b=fwidth(vPanel.y);
+    float wear=oNoise(vAt.xz*1.9+vAt.y*.7);
+    if(finish==${STRIPES}.){
+      float stripe=step(.55,fract(vPanel.x*9.));
+      paint=mix(paint,vec3(.84,.75,.59),mix(stripe,.45,smoothstep(.025,.13,a))*.85);
+      paint*=.75+.25*sin(3.14159*vPanel.y);
+    }else if(finish==${IRON}.){
+      paint*=.82+.16*cos(201.*vPanel.x)*(1.-smoothstep(.006,.035,a));
+    }else if(finish==${TILES}.){
+      vec2 q=vAt.xz*3.;
+      float rib=cos(dot(q,vec2(6.28,6.28)));
+      float row=fract(vAt.y*8.);
+      paint*=.82+(.14*rib+.3*(row-.5))*(1.-smoothstep(.12,.9,fwidth(q.x)+fwidth(q.y)));
+    }else if(finish==${TANK}.){
+      if(abs(vFace.y)<.5)paint*=.8+.2*sin(50.*vPanel.y);
+    }else if(finish==${VENTS}.&&vFace.z>.5){
+      vec2 p=abs(vPanel-.5);
+      if(p.x<.39&&p.y<.33) paint*=.35+.25*cos(vPanel.y*80.);
+    }else if(finish==${CLOTH}.){
+      float folds=sin(22.*vPanel.x+1.6*sin(vPanel.y*3.));
+      paint*=.8+.2*folds;
+      if(abs(vPanel.y-.12)<.04)paint=mix(paint,vec3(.79,.58,.3),.58);
+    }else if(finish>=${SIGN}.&&vFace.z>.5){
+      paint=oFront(finish-${SIGN}.,vPanel,dx,dy);
+    }
+    diffuseColor.rgb=paint*(.76+.42*wear);`,
+};
+
+function streetProp(p, box, drum, fruit) {
+  const { kind, w, variant: t } = p;
+  const colour = pick(CANVAS, t);
+  if (kind === "shelter" || kind === "bench") {
+    const shelter = kind === "shelter";
+    for (const side of [-1, 1]) {
+      box(side * 0.71, 0.2, 0, 0.13, 0.54, 0.5, STEEL);
+      box(side * 0.84, 0.61, -0.23, 0.06, 0.56, 0.06, STEEL);
+      if (shelter) box(side * 1.7, 1.22, -0.31, 0.1, 2.62, 0.1, STEEL);
+    }
+    for (const z of [-0.14, 0, 0.14])
+      box(0, 0.46, z, 1.95, 0.07, 0.125, colour);
+    for (const y of [0.66, 0.81]) box(0, y, -0.19, 1.95, 0.12, 0.055, colour);
+    if (shelter) {
+      box(0, 2.56, 0.31, w + 0.15, 0.14, 1.62, 0xb4261a);
+      box(0, 2.46, 1.08, w + 0.15, 0.09, 0.07, CREAM);
+      box(0, 1.45, -0.31, w - 0.2, 0.06, 0.06, STEEL);
+      box(-1.24, 1.59, -0.26, 0.72, 1.14, 0.09, CREAM, SIGN + 15);
+    }
+  } else if (kind === "kiosk") {
+    // Counter, raised sill, canvas rain cover and a framed shop display.
+    box(0, 1.06, 0, w, 2.32, 1.04, colour);
+    box(
+      0,
+      1.32,
+      0.525,
+      w - 0.14,
+      1.76,
+      0.04,
+      colour,
+      t < 0.5 ? SIGN : SIGN + 1,
+    );
+    box(0, 0.72, 0.59, w + 0.08, 0.09, 0.34, STONE);
+    for (const side of [-1, 1])
+      box(side * 0.99, 1.5, 0.56, 0.055, 1.62, 0.06, STEEL);
+    if (t < 0.5) {
+      // Steel tea urn, lid and a stack of cups.
+      drum(-0.69, 0.99, 0.66, 0.25, 0.46, 0.25, 0xb5aaa1);
+      drum(-0.69, 1.24, 0.66, 0.27, 0.05, 0.27, STEEL);
+      drum(-0.69, 1.29, 0.66, 0.07, 0.06, 0.07, STEEL);
+      drum(-0.43, 0.89, 0.66, 0.1, 0.25, 0.1, CREAM, TANK);
+    } else {
+      // Slatted crates with a row of oranges and limes.
+      for (const side of [-1, 1]) {
+        for (const y of [0.81, 0.88])
+          box(side * 0.47, y, 0.67, 0.81, 0.055, 0.24, 0x865830);
+        for (let row = 0; row < 2; row++)
+          for (let j = 0; j < 6 - row; j++) {
+            const r = hash(j, row + side, 18),
+              size = 0.115 + 0.016 * r;
+            fruit(
+              side * 0.47 + (j - 2.5 + 0.5 * row) * 0.124,
+              0.952 + row * 0.098,
+              0.67 + 0.024 * r,
+              size,
+              size,
+              size,
+              side < 0
+                ? r < 0.5
+                  ? 0xff9d0d
+                  : 0xe6740d
+                : r < 0.5
+                  ? 0xb8bf31
+                  : 0x87a128,
+            );
+          }
+      }
+    }
+    box(0, 2.34, 0.16, w + 0.22, 0.09, 1.56, colour, STRIPES, 0.1);
+    box(0, 2.17, 0.94, w + 0.22, 0.21, 0.04, colour, STRIPES);
+  } else if (kind === "bins") {
+    for (const side of [-1, 1]) {
+      const paint = side < 0 ? 0x236d50 : 0x285a89;
+      box(0.3 * side, 0.45, 0, 0.49, 1.02, 0.5, paint);
+      box(0.3 * side, 1, 0, 0.53, 0.13, 0.54, paint);
+      box(0.3 * side, 0.83, 0.257, 0.36, 0.13, 0.03, 0x191e21);
+      box(0.3 * side, 0.59, 0.256, 0.2, 0.14, 0.02, CREAM);
+    }
+  } else {
+    box(0, 0.07, 0, w, 0.34, 0.56, STONE);
+    box(0, 0.85, 0, w - 0.1, 1.22, 0.51, 0x48524e);
+    for (const side of [-1, 1])
+      box(side * 0.3, 0.85, 0.262, 0.58, 1.1, 0.05, 0x879186, VENTS);
+    box(0, 1.47, 0, w, 0.08, 0.57, 0x535957);
+    box(0.3, 1.29, 0.298, 0.32, 0.13, 0.018, 0xf2b532);
+  }
+}
+
+function building(b, box, drum, roof) {
+  const { w, d, h, style, tint } = b,
+    front = d / 2,
+    side = tint % 2 ? 1 : -1;
+  const roll = (k) => hash(Math.round(b.x * 10), Math.round(b.z * 10), k);
+  const paint = pick(CANVAS, roll(1));
+  if (style === STYLE.bungalow) {
+    roof(
+      0,
+      h + 0.83,
+      0,
+      w + 0.92,
+      1.78,
+      d + 0.92,
+      roll(2) < 0.5 ? 0x9e5036 : 0xc76c42,
+      TILES,
+    );
+    box(0, h - 0.03, 0, w + 1, 0.19, d + 1, 0x674431);
+    box(0, 2.72, front + 0.46, w * 0.42, 0.11, 1.14, paint, IRON, 0.17);
+    box(0, 1.28, front + 0.04, 1.54, 2.56, 0.11, 0x55372c);
+    box(0, 1.3, front + 0.11, 1.32, 2.33, 0.06, 0x845033, VENTS);
+    return;
+  }
+  if (style === STYLE.shed) {
+    box(0, h, 0, w + 0.8, 0.28, d + 0.85, 0x5a717b);
+    for (const s of [-1, 1])
+      box(s * w * 0.25, h + 0.42, 0, w * 0.12, 0.62, d * 0.86, 0x829398, IRON);
+    box(0, 4.1, front + 0.49, w + 0.2, 0.17, 1.14, paint, IRON, 0.1);
+    for (const s of [-1, 1])
+      box(s * (w / 2 - 0.33), h / 2, front, 0.34, h, 0.38, STEEL);
+    return;
+  }
+  if (style === STYLE.shanty) {
+    // Overlapping tarps and galvanised sheets held down by battens.
+    box(0, h, 0, w + 0.55, 0.15, d + 0.68, 0x81776c, IRON);
+    box(
+      side * w * 0.19,
+      h + 0.16,
+      0.12,
+      w * 0.66,
+      0.09,
+      d + 0.66,
+      roll(3) < 0.64 ? 0x1961a5 : 0xa75538,
+      IRON,
+    );
+    for (const s of [-1, 1])
+      box(
+        side * w * 0.19,
+        h + 0.24,
+        s * d * 0.36,
+        w * 0.62,
+        0.09,
+        0.12,
+        0x66513a,
+      );
+    box(
+      0,
+      Math.min(h - 0.18, 3.61),
+      front + 0.44,
+      w * 0.96,
+      0.1,
+      1.06,
+      paint,
+      IRON,
+      0.18,
+    );
+    if (h > 5) box(0, h * 0.59, front + 0.16, w, 0.11, 0.48, STEEL);
+    if (roll(4) > 0.48) return;
+  } else {
+    // Raised cornice and alternating shop awnings. Use the same full bays
+    // as the facade shader so the canvas ends meet the piers.
+    const count = Math.round(w / 4.8),
+      bay = w / count;
+    box(0, 3.64, front + 0.14, w, 0.21, 0.46, STONE);
+    if (style === STYLE.tower) {
+      box(0, 4.05, front + 0.5, w + 0.42, 0.35, 1.23, STEEL);
+      for (const s of [-1, 1])
+        box(s * (w / 2 - 0.24), h / 2, front, 0.52, h, 0.58, STONE);
+      for (let y = 13; y < h; y += 16)
+        box(0, y, 0, w + 0.54, 0.44, d + 0.54, CREAM);
+      return;
+    }
+    for (let i = 0; i < count; i++) {
+      if (roll(11 + i) > 0.62) continue;
+      const u = (i + 0.5) * bay - w / 2;
+      box(u, 3.6, front + 0.48, bay - 0.18, 0.065, 1.12, paint, STRIPES, 0.22);
+      box(u, 3.39, front + 1.02, bay - 0.18, 0.19, 0.05, paint, STRIPES);
+    }
+    box(0, h, 0, w + 0.55, 0.32, d + 0.55, CREAM);
+    box(-side * (w / 2 - 0.27), h * 0.5, front + 0.09, 0.13, h, 0.15, STEEL);
+    for (let y = 6.65, k = 0; y < h - 1.5 && k < 4; y += 3, k++) {
+      const u = side * w * 0.19;
+      if (roll(30 + k) < 0.37) {
+        box(-u, y + 0.53, front + 0.23, 0.96, 0.69, 0.5, CREAM, VENTS);
+        continue;
+      }
+      // A projecting gallery, with a parapet and laundry hung over it.
+      const span = w * 0.38;
+      box(u, y, front + 0.35, span, 0.19, 0.86, STONE);
+      box(
+        u,
+        y + 0.41,
+        front + 0.72,
+        span,
+        0.8,
+        0.13,
+        style === STYLE.heritage ? 0xcba779 : 0x897f73,
+      );
+      box(u, y + 0.87, front + 0.72, span, 0.08, 0.19, STEEL);
+      for (const s of [-1, 1])
+        box(
+          u + s * (span / 2 - 0.05),
+          y + 0.45,
+          front + 0.36,
+          0.1,
+          0.87,
+          0.74,
+          STONE,
+        );
+      if (roll(40 + k) < 0.53)
+        for (let j = 0; j < 3; j++) {
+          const t = roll(50 + k * 3 + j);
+          box(
+            u + (j - 1) * 0.84,
+            y + 0.57,
+            front + 0.85,
+            0.59 + t * 0.2,
+            0.68 + t * 0.22,
+            0.045,
+            pick(FABRIC, t),
+            CLOTH,
+          );
+        }
+    }
+  }
+  // Ribbed rooftop water tanks, clear of the stair headroom.
+  const x = style === STYLE.shanty ? 0 : -side * w * 0.22,
+    z = d * 0.22;
+  const base = h + (style === STYLE.shanty ? 0.24 : 0);
+  box(x, base + 0.13, z, 1.93, 0.29, 1.93, STONE);
+  const colour = roll(5) < 0.8 ? 0x262d32 : 0x285987;
+  drum(x, base + 1.01, z, 1.67, 1.53, 1.67, colour, TANK);
+  drum(x, base + 1.82, z, 0.85, 0.13, 0.85, colour);
+}
+
+export function createDetails(material, range) {
+  const block = new T.BoxGeometry(),
+    tank = new T.CylinderGeometry(0.5, 0.5, 1, 12);
+  const orange = new T.SphereGeometry(0.5, 7, 5);
+  const hip = new T.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4);
+  const matrix = new T.Matrix4(),
+    turn = new T.Quaternion(),
+    angle = new T.Euler(),
+    position = new T.Vector3(),
+    scale = new T.Vector3(),
+    tone = new T.Color();
+  function build(tile, hosts) {
+    // Accumulate transforms, then allocate exactly one instance buffer per shape.
+    let host;
+    const batches = [];
+    function batch(geometry) {
+      const transforms = [],
+        colours = [];
+      batches.push({ geometry, transforms, colours });
+      return (u, y, v, w, h, d, colour, finish = 0, pitch = 0) => {
+        const { cos, sin, yaw } = host;
+        position.set(
+          host.x - tile.ox + u * cos + v * sin,
+          host.y + y,
+          host.z - tile.oz - u * sin + v * cos,
+        );
+        turn.setFromEuler(angle.set(pitch, yaw, 0, "YXZ"));
+        matrix
+          .compose(position, turn, scale.set(w, h, d))
+          .toArray(transforms, transforms.length);
+        tone.setHex(colour);
+        colours.push(tone.r + 2 * finish, tone.g, tone.b);
+      };
+    }
+    const box = batch(block),
+      drum = batch(tank),
+      roof = batch(hip),
+      fruit = batch(orange);
+    for (host of hosts) {
+      if (host.kind) streetProp(host, box, drum, fruit);
+      else building(host, box, drum, roof);
+    }
+    return batches
+      .filter((b) => b.colours.length)
+      .map(({ geometry, transforms, colours }) => {
+        const mesh = new T.InstancedMesh(
+          geometry,
+          material,
+          colours.length / 3,
+        );
+        mesh.instanceMatrix.array.set(transforms);
+        mesh.instanceColor = new T.InstancedBufferAttribute(
+          new Float32Array(colours),
+          3,
+        );
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.userData.still = true;
+        mesh.computeBoundingSphere();
+        return mesh;
+      });
+  }
+
+  // A tile contains up to 600 buildings. Only assemble the fittings on
+  // nearby blocks and keep their buffers until the tile itself retires.
+  const span = 128,
+    blocks = new Map();
+  return {
+    add(group, tile) {
+      const cells = new Map();
+      const insert = (b) => {
+        const x = Math.floor(b.x / span) * span,
+          z = Math.floor(b.z / span) * span;
+        const key = x + "_" + z;
+        if (!cells.has(key)) cells.set(key, { x, z, hosts: [], tile });
+        cells.get(key).hosts.push(b);
+      };
+      tile.buildings.forEach(insert);
+      tile.furniture.forEach(insert);
+      blocks.set(group, cells);
+    },
+    remove(group) {
+      blocks.delete(group);
+    },
+    update(x, z) {
+      for (const [group, cells] of blocks) {
+        for (const cell of cells.values()) {
+          const dx = Math.max(cell.x - x, 0, x - cell.x - span);
+          const dz = Math.max(cell.z - z, 0, z - cell.z - span);
+          const near = dx * dx + dz * dz < range * range;
+          if (near && !cell.meshes) {
+            cell.meshes = build(cell.tile, cell.hosts);
+            group.add(...cell.meshes);
+          }
+          if (cell.meshes) for (const mesh of cell.meshes) mesh.visible = near;
+        }
+      }
+    },
+  };
+}

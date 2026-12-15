@@ -1,8 +1,9 @@
-// Trees and street lamps for a tile, derived from the land cover and the
+// Vegetation and street furniture derived from the land cover and the
 // streets so they cost nothing in the download. Plain data, no three.js; the
 // same tile always gives the same trees.
-import { CELL, CELLS, COVER, isOpen } from "./geo.js";
+import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
+import { KERB } from "./streets.js";
 
 export const LAMPS = 36; // metres between street lamps, on alternate sides
 
@@ -19,14 +20,92 @@ const DENSITY = {
   [COVER.mangrove]: 0.22,
 };
 
+// Width along the street, depth into the footpath, height. The shelter's
+// footprint covers the seat and backboard, leaving room beneath the canopy.
+const FURNITURE = {
+  shelter: [3.6, 0.76, 2.65],
+  kiosk: [2.15, 1.04, 2.42],
+  bench: [1.95, 0.62, 0.88],
+  bins: [1.14, 0.54, 1.08],
+  cabinet: [1.34, 0.56, 1.48],
+};
+
+// Opposite a tree or lamp, on the outer edge of the pavement. Check the
+// whole footprint so a long bench won't hang over a bend or face a junction.
+function furnitureAt(tile, streets, street, n, p, side, blocked) {
+  const s = (n * LAMPS) / 2;
+  if (s < 12 || street.length - s < 12) return null;
+  const sin = p.dz * side,
+    cos = -p.dx * side;
+  const verge = street.half + FOOTPATH;
+  const i = Math.round((p.x - sin * (verge + 5) - tile.ox) / CELL);
+  const j = Math.round((p.z - cos * (verge + 5) - tile.oz) / CELL);
+  if (i < 0 || i > CELLS || j < 0 || j > CELLS) return null;
+  const urban = tile.cover[coverAt(i, j)] === COVER.urban;
+  const chance = hash(street.id, n, 20);
+  if (chance > (urban ? 0.72 : 0.42)) return null;
+  const roll = hash(street.id, n, 21);
+  const kind =
+    roll < 0.13 && street.class !== 2
+      ? "shelter"
+      : roll < 0.43 && urban && street.class !== 2
+        ? "kiosk"
+        : roll < 0.64
+          ? "bench"
+          : roll < 0.81
+            ? "bins"
+            : "cabinet";
+  const [w, d, h] = FURNITURE[kind],
+    off = verge - 0.18 - d / 2;
+  const x = p.x - sin * off,
+    z = p.z - cos * off,
+    y = p.y + KERB;
+  if (
+    !isOpen(x, z) ||
+    streets.paved(x, z, street, FOOTPATH + w / 2) ||
+    blocked(x, z, d / 2)
+  )
+    return null;
+  for (const u of [-w / 2, w / 2]) {
+    for (const v of [-d / 2, d / 2]) {
+      const a = x + cos * u + sin * v,
+        b = z - sin * u + cos * v;
+      const on = streets.surfaceAt(a, b);
+      if (
+        !on?.kerb ||
+        on.street !== street ||
+        Math.abs(on.y - y) > 0.09 ||
+        on.edge > FOOTPATH - 1.55 ||
+        Math.abs(y - groundAt(tile, a, b)) > 1.4 ||
+        blocked(a, b, 0.1)
+      )
+        return null;
+    }
+  }
+  return {
+    kind,
+    x,
+    y,
+    z,
+    sin,
+    cos,
+    yaw: Math.atan2(sin, cos),
+    w,
+    d,
+    h,
+    variant: hash(street.id, n, 22),
+  };
+}
+
 /**
  * @param {(x, z, margin) => boolean} blocked true inside a building
- * @returns {{ trees: object[], posts: object[] }} trees have { x, y, z, size,
+ * @returns {{ trees: object[], posts: object[], furniture: object[] }} trees have { x, y, z, size,
  *   tone, wild }; posts have { x, y, z, yaw }, facing the carriageway
  */
 export function scatter(tile, streets, key, blocked) {
   const trees = [],
-    posts = [];
+    posts = [],
+    furniture = [];
   for (let j = 0; j < CELLS; j++)
     for (let i = 0; i < CELLS; i++) {
       const cover = tile.cover[coverAt(i, j)],
@@ -63,6 +142,8 @@ export function scatter(tile, streets, key, blocked) {
         off = (street.half + (lamp ? 0.6 : 1.9)) * side,
         x = p.x - p.dz * off,
         z = p.z + p.dx * off;
+      const prop = furnitureAt(tile, streets, street, n, p, -side, blocked);
+      if (prop) furniture.push(prop);
       if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
       const bridge = p.y - groundAt(tile, x, z) > 1.5;
       if (lamp)
@@ -83,5 +164,5 @@ export function scatter(tile, streets, key, blocked) {
         });
     }
   }
-  return { trees, posts };
+  return { trees, posts, furniture };
 }

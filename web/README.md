@@ -100,7 +100,8 @@ The map covers 7.7 by 15.4 km of game world at a third of the real distances and
 
 - `src/world/open/geo.js` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive.
 - `streamer.js` picks the tiles to load. Each one is 512 m square and about 15 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
-- `tile.js` is the file format, `streets.js` answers which road is under a point, `scatter.js` places trees and lamps, and `mesh.js` builds the geometry. `index.js` joins them and handles collisions.
+- `tile.js` is the file format, `streets.js` answers which road is under a point, `scatter.js` places trees, lamps and street furniture, and `mesh.js` builds the geometry. `index.js` joins them and handles collisions.
+- `details.js` adds kiosks, bus shelters, benches, bins, utility cabinets, balconies, awnings and rooftop fittings in 128 m blocks near the player. The bilingual shopfronts, shutters, bus stop board and apartment windows share `public/shops/frontages.webp`. To rebuild the atlas, run `node scripts/mumbai/frontages.mjs` from `web/` with Noto Sans Devanagari and DejaVu Sans installed.
 - `src/vehicles/street-traffic.js` keeps 26 vehicles on the streets around the player.
 - `src/world/open/footpaths.js` gives walkers routes that follow the kerb round each corner, so they never cross traffic. `src/crowd/street-crowd.js` keeps 84 residents on the footpaths within about 100 m of the player, or 40 at low quality.
 - `src/gameplay/pursuit-route.js` plans the shortest way along the streets for police SUVs, with a speed for each bend, and takes them through the gaps between Fort and the map. Other traffic pulls over for them.

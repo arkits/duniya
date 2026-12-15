@@ -1,8 +1,10 @@
 // Meshes for the streamed map. One kit holds the shared materials and
 // geometry; build() turns a decoded tile into a group, retire() frees it.
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
 import { coverAt, groundAt, heightAt } from "./tile.js";
+import { createDetails, detailShader } from "./details.js";
 import { KERB } from "./streets.js";
 
 const SUNK = 3; // buildings continue below ground on slopes
@@ -149,11 +151,21 @@ float oHash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract
 float oNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(oHash(i),oHash(i+vec2(1,0)),f.x),mix(oHash(i+vec2(0,1)),oHash(i+1.),f.x),f.y);}`;
 
-function materials({ asphalt, facade, tower, sprays }) {
+// One cell per shop. Use derivatives from before wrapping, so mipmaps do
+// not blur at a bay boundary or sample the sign in the next cell.
+const FRONTAGES = `
+uniform sampler2D fronts;
+vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
+  vec2 cell=vec2(mod(id,4.),3.-floor(id*.25));
+  return textureGrad(fronts,(cell+.012+.976*uv)*.25,dx*.244,dy*.244).rgb;
+}`;
+
+function materials({ asphalt, facade, tower, sprays, frontages }) {
   const maps = {
     asphaltMap: { value: asphalt },
     facadeMap: { value: facade },
     towerMap: { value: tower },
+    fronts: { value: frontages },
   };
   const world = `vAt=(modelMatrix*vec4(transformed,1.)).xyz;`;
   const ground = shade(
@@ -170,16 +182,20 @@ function materials({ asphalt, facade, tower, sprays }) {
         float green=smoothstep(.005,.05,base.g-base.r);
         base*=mix(.72+1.5*grain,.55+.9*patches+.9*grain,green);
         // Dry grass between the trees, trodden earth between the buildings.
-        base=mix(base,base*vec3(1.5,1.22,.8),green*smoothstep(.45,.8,patches));
+        float litter=oNoise(vAt.xz*1.45);
+        base=mix(base,base*vec3(1.9,1.27,.7),green*smoothstep(.4,.8,patches+.18*litter));
+        base*=mix(1.,.46+.55*litter+1.85*grain,green);
         // Open plots: cracked paving, dust, and weeds where nobody walks.
-        float plot=(1.-green)*step(.16,base.r)*step(base.r,.3);
+        float plot=(1.-green)*step(.16,vColor.r)*step(vColor.r,.3);
         float tread=oNoise(vAt.xz*.083+41.),fp=fwidth(vAt.x)+fwidth(vAt.z);
         vec2 slab=abs(fract(vAt.xz/1.9)-.5);
         float joint=smoothstep(.475,.495,max(slab.x,slab.y))*(1.-smoothstep(.05,.3,fp));
         vec3 paved=vec3(.27,.245,.21)*(.8+.5*grain)*(1.-.35*joint)*(.86+.28*oHash(floor(vAt.xz/1.9)));
         vec3 weeds=vec3(.13,.16,.06)*(.55+1.4*grain);
         vec3 dust=vec3(.31,.235,.155)*(.7+.8*grain);
-        vec3 yard=mix(dust,weeds,smoothstep(.5,.66,patches+.25*grain));
+        vec3 yard=mix(dust,weeds,smoothstep(.43,.69,patches+.45*grain));
+        yard*=.59+1.6*grain+.41*litter;
+        paved*=.69+1.55*grain;
         yard=mix(yard,paved,smoothstep(.46,.54,tread));
         base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
         diffuseColor.rgb=base;`,
@@ -213,13 +229,22 @@ function materials({ asphalt, facade, tower, sprays }) {
         float keep=(1.-clamp(vLane.w*1.6,0.,1.))*(.45+.5*smoothstep(.2,.6,worn+fine*.6));
         base=mix(base,vec3(.68,.65,.57),paint*keep);
         base=mix(base,vec3(.74,.47,.1),middle*keep);
-        base=mix(base,vec3(.2,.17,.13),.5*smoothstep(1.3,.1,half_-a)*step(a,half_));
+        base=mix(base,vec3(.2,.17,.13),.5*(1.-smoothstep(.1,1.3,half_-a))*step(a,half_));
+        // Slotted storm drains in the gutter, away from junctions.
+        float drain=abs(mod(s+4.,18.)-9.);
+        float grate=oLine(a-half_+.32,.46)*(1.-smoothstep(.44,.49,drain));
+        float slot=oLine(mod(s,.095)-.0475,.052);
+        base=mix(base,vec3(.105,.10,.087)*(1.-.86*slot),grate*keep);
         // Painted kerb, then paving slabs.
         float stone=mix(step(.5,fract(s*.5)),.5,smoothstep(.4,1.4,fp));
         vec3 kerb=mix(vec3(.045),vec3(.63,.4,.08),stone)*(.7+.5*fine+.3*worn);
-        vec2 slab=abs(fract(vec2(a-half_,s)/.62)-.5);
+        vec2 block=vec2((a-half_-.3)/.45,s/.66);
+        block.y+=.5*mod(floor(block.x),2.);
+        vec2 slab=abs(fract(block)-.5);
         float joint=smoothstep(.465,.49,max(slab.x,slab.y))*(1.-smoothstep(.1,.5,fp));
-        vec3 paving=vec3(.36,.32,.27)*(.72+.35*worn+.5*fine)*(1.-.4*joint);
+        float brick=oHash(floor(block));
+        vec3 paving=mix(vec3(.32,.285,.24),vec3(.32,.15,.095),step(7.,half_)*step(.3,brick));
+        paving*=(.6+.28*worn+1.4*fine)*(.72+.44*brick)*(1.-.55*joint);
         base=a>half_+.3?paving:a>half_+.004?kerb:base;
         diffuseColor.rgb=base;`,
     },
@@ -234,19 +259,30 @@ function materials({ asphalt, facade, tower, sprays }) {
       vertex: `
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
-      head: `uniform sampler2D facadeMap,towerMap;
+      head: `uniform sampler2D facadeMap,towerMap;${FRONTAGES}
         varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}
         vec3 oTint(float t){
           vec3 c=.5+.5*cos(6.2832*(t*vec3(1.,1.3,1.7)+vec3(.02,.12,.28)));
           return mix(vec3(.95,.9,.8),vec3(.55)+.5*c,.55);}`,
       color: `
-        float style=floor(vLook.x+.5),seed=vLook.y,tint=vLook.z;
+        float style=floor(vLook.x+.5),seed=floor(vLook.y*255.+.5)/255.,tint=vLook.z;
         bool roof=abs(vSide.y)>.5;
-        float u=abs(vSide.x)>.5?vIn.z:vIn.x;u+=seed*61.;
+        float across=dot(vIn.xz,vec2(vSide.z,-vSide.x));
+        float u=across+seed*61.;
         float v=vIn.y;
-        float wide=abs(vSide.x)>.5?vSize.z:vSize.x;
+        float wide=floor((abs(vSide.x)>.5?vSize.z:vSize.x)*2.+.5)*.5;
         vec3 paint=oTint(tint),base=paint*.5;
-        float fp=fwidth(u)+fwidth(v);
+        float fp=fwidth(u)+fwidth(v),height=floor(vSize.y+.5)-${SUNK.toFixed(1)};
+        float bayCount=max(1.,floor(wide/4.8+.5));
+        float bay=(across/wide+.5)*bayCount;
+        float storey=min(3.5,height-.15);
+        vec2 shop=vec2(bay,v/storey);
+        vec2 sx=dFdx(shop),sy=dFdy(shop);
+        // Coprime steps vary the shop order without repeats on a frontage.
+        float stride=seed<.25?1.:seed<.5?3.:seed<.75?7.:9.;
+        float lot=floor(seed*255.+.5)+floor(min(bay,bayCount-.001))*stride;
+        vec2 room=vec2((across/wide+.5)*floor(wide/2.9+.5),v/height*max(1.,floor(height/2.8+.5)));
+        vec2 rx=dFdx(room)*.5,ry=dFdy(room)*.5;
         if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.
           vec2 q=vec2(u/12.,(v-3.65)/9.);
@@ -255,48 +291,66 @@ function materials({ asphalt, facade, tower, sprays }) {
           vec2 gx=dFdx(q)*.496,gy=dFdy(q)*.496;
           base=textureGrad(facadeMap,uv,gx,gy).rgb;
           float grey=dot(base,vec3(.3,.59,.11));
-          base=mix(base,grey*paint*1.55,.62)*.92;
+          base=mix(base,grey*paint*1.55,.46)*.98;
+          if(style>.5&&style<1.5&&seed>.65)
+            base=oFront(12.+floor(fract(seed*31.)*3.),fract(vec2(u/6.6,(v-3.65)/6.)),dFdx(q)*vec2(1.82,1.5),dFdy(q)*vec2(1.82,1.5))*paint*1.25;
         }else if(style<2.5){
           vec2 q=vec2(u,v)/34.;
           base=textureGrad(towerMap,fract(q),dFdx(q),dFdy(q)).rgb;
           base*=mix(vec3(1.),paint*1.25,.75);
           base=mix(base,base*vec3(.75,.95,1.15),step(.7,seed));
         }else if(style<3.5){
-          // Corrugated sheet and painted block, patched at each storey.
-          float bay=floor(u/2.7)+37.*floor(v/2.6);
-          vec3 sheet=mix(vec3(.2,.3,.42),vec3(.42,.3,.2),oHash(vec2(bay,seed*91.)));
-          sheet=mix(sheet,paint*.5,step(.45,oHash(vec2(bay+5.,seed*37.))));
-          float rib=1.-.22*smoothstep(.5,0.,fp*4.)*(.5+.5*sin(u*42.));
-          vec2 door=abs(vec2(fract(u/2.7)-.5,fract(v/2.6)-.46))-vec2(.17,.27);
-          base=mix(sheet*rib,vec3(.035),.85*step(max(door.x,door.y),0.));
+          // Patchwork of weathered plaster, railings, sheet metal and laundry.
+          vec2 cell=floor(room);
+          float pick=oHash(cell+seed*91.);
+          vec2 panel=.5*(fract(room)+mod(cell,2.));
+          vec3 wall=oFront(12.+floor(3.*pick),panel,rx,ry);
+          vec3 sheet=mix(vec3(.11,.23,.34),vec3(.41,.19,.09),pick);
+          float rib=(1.-smoothstep(.02,.16,fp))*(.5+.5*sin(u*42.));
+          float trim=step(fract(room.y),.15)+step(fract(room.x),.06);
+          base=mix(wall*(.8+sheet),sheet*(.8-.32*rib),min(1.,trim)*.8);
         }else if(style<4.5){
-          float rib=1.-.18*smoothstep(.5,0.,fp*2.)*(.5+.5*sin(u*21.));
+          float rib=1.-.24*(1.-smoothstep(.02,.24,fp))*(.5+.5*sin(u*21.));
           base=mix(vec3(.3,.33,.35),paint*.42,.5)*rib;
           base=mix(base,vec3(.07,.09,.1),step(abs(v-vSize.y+${SUNK.toFixed(1)}+1.5),.5)*step(.14,fract(u/3.2)));
         }else base=vec3(.34,.32,.29);
-        if(!roof&&style<2.5){
-          // Shopfronts along the ground floor: shutters under a board.
-          float bay=floor(u/3.6),r=oHash(vec2(bay,seed*53.));
-          float x=abs(fract(u/3.6)-.5);
-          vec3 shut=mix(vec3(.16,.19,.2),oTint(r)*.42,.6)*(1.-.25*step(.5,fract(v*5.))*step(fp,.25));
-          shut=mix(shut,vec3(.03,.028,.025),step(.42,r));
-          vec3 board=.55*oTint(fract(r*9.1))*mix(vec3(1.,.5,.3),vec3(.4,.6,1.),step(.5,fract(r*5.7)));
-          vec3 shop=v>2.75?board:shut;
-          shop=mix(shop,paint*.4,step(.46,x));
-          base=mix(base,shop,step(v,3.5));
-          base=mix(base,vec3(.4,.37,.32),step(abs(v-3.58),.1));
+        // The bake points local +Z at the street. Shops occupy whole bays
+        // here. Tower podiums wrap in glass; workshops get a loading door.
+        if(!roof&&v<storey+.13&&style<4.5){
+          bool front=vSide.z>.5;
+          float id=mod(lot,10.);
+          bool show=front;
+          if(style<1.5){
+            if(!front) id=11.;
+            show=front||vSide.z<-.5;
+          }else if(style<2.5){
+            if(!front||mod(lot,4.)<3.) id=10.;
+            show=true;
+          }else if(style<3.5){
+            show=front&&mod(floor(bay)+floor(seed*255.+.5),3.)<2.;
+          }else{
+            show=front&&mod(lot,2.)<1.;
+            id=11.;
+          }
+          if(show){
+            vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
+            vec3 retail=oFront(id,uv,sx,sy);
+            if(id>=8.)retail*=paint*1.15;
+            base=mix(retail,paint*.41,step(.47,abs(uv.x-.5)));
+            if(v<0.||v>storey)base=paint*.32;
+          }
         }
         if(!roof){
           // Monsoon streaks, and grime where the wall meets the ground.
           float damp=oNoise(vec2(u*.9,v*.07+seed*40.));
           base*=.78+.34*damp;
           base*=.62+.38*smoothstep(0.,2.2,v);
-          base*=1.-.3*smoothstep(1.6,0.,vSize.y-${SUNK.toFixed(1)}-v);
+          base*=.7+.3*smoothstep(0.,1.6,height-v);
         }else{
           float n=oNoise(vIn.xz*.6+seed*80.),e=min(vSize.x*.5-abs(vIn.x),vSize.z*.5-abs(vIn.z));
           vec3 slab=mix(vec3(.3,.285,.26),vec3(.42,.39,.34),seed);
           if(style>2.5&&style<3.5)slab=seed<.36?vec3(.05,.17,.42):seed<.7?vec3(.27,.17,.11):vec3(.32,.33,.34);
-          if(style>3.5&&style<4.5)slab=mix(vec3(.36,.37,.37),vec3(.14,.25,.33),step(.6,seed))*(1.-.16*smoothstep(.5,0.,fp)*step(.5,fract(vIn.x*.9)));
+          if(style>3.5&&style<4.5)slab=mix(vec3(.36,.37,.37),vec3(.14,.25,.33),step(.6,seed))*(1.-.16*(1.-smoothstep(.05,.5,fp))*step(.5,fract(vIn.x*.9)));
           if(style>4.5&&style<5.5)slab=vec3(.4,.16,.085)*(1.-.2*step(.5,fract(vIn.z*2.2))*step(fp,.4));
           base=slab*(.68+.5*n);
           if(style<2.5)base=mix(base,vec3(.46,.42,.36),step(e,.3));
@@ -339,7 +393,10 @@ function materials({ asphalt, facade, tower, sprays }) {
       head: `varying vec3 vAt,vLeaf;varying float vUp;${NOISE}`,
       color: `${LEAF}
         float leaf=dot(diffuseColor.rgb,vec3(.3,.59,.11));
-        diffuseColor.rgb=vLeaf*(.5+2.1*leaf)*(.6+.7*n)*(.45+.75*smoothstep(.42,1.,vUp));`,
+        vec3 pigment=vLeaf;
+        if(vMapUv.y<.5&&vLeaf.r>.129)
+          pigment=vLeaf.r>.138?vec3(.95,.125,.028):vec3(.94,.6,.045);
+        diffuseColor.rgb=pigment*(.5+2.1*leaf)*(.6+.7*n)*(.5+.75*smoothstep(.42,1.,vUp));`,
     },
     {},
   );
@@ -348,13 +405,35 @@ function materials({ asphalt, facade, tower, sprays }) {
     roughness: 0.6,
     metalness: 0.3,
   });
-  const bark = new T.MeshStandardMaterial({ color: 0x5b4a38, roughness: 1 });
+  const bark = shade(
+    new T.MeshStandardMaterial({ roughness: 1 }),
+    "bark",
+    {
+      pars: "varying vec3 vAt;",
+      vertex: "vAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;",
+      head: `varying vec3 vAt;${NOISE}`,
+      color: `
+      float rings=oNoise(vAt.xz*28.+vAt.y*1.4);
+      float moss=oNoise(vAt.xz*4.+vAt.y*.9);
+      diffuseColor.rgb=mix(vec3(.073,.042,.026),vec3(.14,.126,.073),moss)*(.45+1.2*rings);`,
+    },
+    {},
+  );
   const concrete = new T.MeshStandardMaterial({
     color: 0xa9a294,
     roughness: 0.92,
     side: T.DoubleSide,
   });
-  return { ground, road, city, leaves, sprigs, metal, bark, concrete };
+  const detail = shade(
+    new T.MeshStandardMaterial({ roughness: 0.82 }),
+    "detail",
+    {
+      ...detailShader,
+      head: detailShader.pars + NOISE + FRONTAGES,
+    },
+    maps,
+  );
+  return { ground, road, city, leaves, sprigs, metal, bark, concrete, detail };
 }
 
 /** Grows typed vertex data for one merged mesh. */
@@ -402,7 +481,7 @@ function across(street, k) {
  * Fort's sheet, set in tufts around a low dome. Normals point away from the
  * middle, so the crown is lit as one soft mass.
  */
-function canopy() {
+function canopy(sprays) {
   const position = [],
     normal = [],
     uv = [],
@@ -416,10 +495,9 @@ function canopy() {
     side = new T.Vector3(),
     point = new T.Vector3(),
     n = new T.Vector3();
-  const SPRAYS = 46;
-  for (let k = 0; k < SPRAYS; k++) {
+  for (let k = 0; k < sprays; k++) {
     const turn = k * 2.39996,
-      rise = -0.45 + 1.4 * ((k + 0.5) / SPRAYS),
+      rise = -0.45 + 1.4 * ((k + 0.5) / sprays),
       flat = Math.sqrt(Math.max(0.04, 1 - Math.min(1, rise * rise)));
     out.set(Math.cos(turn) * flat, rise, Math.sin(turn) * flat).normalize();
     side
@@ -429,7 +507,8 @@ function canopy() {
     const from = 0.05 + 0.13 * random(k + 70),
       length = 0.27 + 0.1 * random(k + 140),
       wide = length * 0.62,
-      tile = k % 3 ? 0 : 1,
+      flower = sprays > 20 && k > 12 && k % 4 === 0,
+      tile = flower ? 1 : k % 3 ? 0 : 1,
       base = position.length / 3;
     for (const v of [0, 1])
       for (const u of [0, 1]) {
@@ -443,7 +522,7 @@ function canopy() {
         n.normalize();
         position.push(...point);
         normal.push(...n);
-        uv.push((tile + u) / 2, (1 + v) / 2);
+        uv.push((tile + u) / 2, ((flower ? 0 : 1) + v) / 2);
       }
     index.push(base, base + 1, base + 3, base, base + 3, base + 2);
   }
@@ -458,16 +537,22 @@ function canopy() {
 /** Height of a tree from its canopy radius. */
 const tall = (t) => t.size * 2.1;
 
-export function createKit({ textures, streets, seaMaterial }) {
+export function createKit({ textures, streets, seaMaterial, low = false }) {
   const mats = materials(textures);
+  const details = createDetails(mats.detail, low ? 95 : 155);
   const block = new T.BoxGeometry().translate(0, 0.5, 0);
-  const crown = canopy();
+  const crown = canopy(low ? 28 : 40);
   const bush = new T.IcosahedronGeometry(1, 1);
-  const trunk = new T.CylinderGeometry(0.05, 0.085, 1, 6, 1, true).translate(
-    0,
-    0.5,
-    0,
-  );
+  const shrub = canopy(12);
+  const trunk = mergeGeometries([
+    new T.CylinderGeometry(0.042, 0.078, 1, 6, 1, true).translate(0, 0.5, 0),
+    ...[-1, 1].map((s) =>
+      new T.CylinderGeometry(0.016, 0.044, 0.59, 4, 1, true)
+        .translate(0, 0.295, 0)
+        .rotateZ(s * 0.91)
+        .translate(0, s > 0 ? 0.6 : 0.49, 0),
+    ),
+  ]);
   const lamp = (() => {
     const parts = [
       new T.CylinderGeometry(0.06, 0.1, 7.6, 6).translate(0, 3.8, 0),
@@ -755,31 +840,18 @@ export function createKit({ textures, streets, seaMaterial }) {
           seed,
         ]);
       else if (fine && b.style < STYLE.tower) {
-        const s = seed > 0.5 ? 1 : -1;
-        list.push(
-          [
-            b,
-            b.w * 0.24 * s,
-            -b.d * 0.2,
-            3.4,
-            SUNK + 2.7,
-            4,
-            b.y + b.h - SUNK,
-            PLAIN,
-            seed,
-          ],
-          [
-            b,
-            -b.w * 0.22 * s,
-            b.d * 0.22,
-            2.1,
-            SUNK + 1.5,
-            1.8,
-            b.y + b.h - SUNK,
-            PLAIN,
-            seed,
-          ],
-        );
+        const s = b.tint % 2 ? 1 : -1;
+        list.push([
+          b,
+          b.w * 0.24 * s,
+          -b.d * 0.2,
+          3.4,
+          SUNK + 2.7,
+          4,
+          b.y + b.h - SUNK,
+          PLAIN,
+          seed,
+        ]);
       }
     }
     return instances(
@@ -817,8 +889,35 @@ export function createKit({ textures, streets, seaMaterial }) {
     );
   }
   function trees(tile, fine) {
-    if (fine)
+    if (fine) {
+      const scrub = tile.trees.filter(
+        (t) => t.wild && t.tone < (low ? 0.26 : 0.68),
+      );
       return [
+        instances(
+          shrub,
+          mats.sprigs,
+          scrub.length,
+          (m, k) => {
+            const t = scrub[k];
+            const x = t.x + Math.sin(t.tone * 23) * 1.2,
+              z = t.z + Math.cos(t.tone * 23) * 1.2;
+            const size = 1.5 + t.size * 0.44;
+            put(
+              m,
+              k,
+              x - tile.ox,
+              groundAt(tile, x, z) - 0.48,
+              z - tile.oz,
+              t.tone * 12,
+              size,
+              1.25 + t.tone * 1.25,
+              size * 0.91,
+            );
+            leafy(m, k, t);
+          },
+          false,
+        ),
         instances(
           crown,
           mats.sprigs,
@@ -832,7 +931,7 @@ export function createKit({ textures, streets, seaMaterial }) {
               t.y,
               t.z - tile.oz,
               t.tone * 6.28,
-              tall(t),
+              tall(t) * (0.84 + 0.36 * t.tone),
               tall(t),
               tall(t) * (0.85 + 0.3 * t.tone),
             );
@@ -852,7 +951,7 @@ export function createKit({ textures, streets, seaMaterial }) {
               t.x - tile.ox,
               t.y - 0.4,
               t.z - tile.oz,
-              0,
+              t.tone * 6.28,
               tall(t) * 0.45,
               tall(t) * 0.64 + 0.4,
               tall(t) * 0.45,
@@ -861,6 +960,7 @@ export function createKit({ textures, streets, seaMaterial }) {
           true,
         ),
       ];
+    }
     // From afar a third of the forest, grown to cover the rest.
     const some = tile.trees.filter((t, k) => !t.wild || k % 3 === 0);
     return [
@@ -892,6 +992,7 @@ export function createKit({ textures, streets, seaMaterial }) {
 
   return {
     materials: mats,
+    focus: details.update,
     /** @returns {T.Group} level 2 in full detail, level 1 for the distance */
     build(tile, level, key) {
       const fine = level === 2,
@@ -904,7 +1005,8 @@ export function createKit({ textures, streets, seaMaterial }) {
         houses(tile, fine),
         ...trees(tile, fine),
       ];
-      if (fine)
+      if (fine) {
+        details.add(group, tile);
         parts.push(
           instances(
             lamp,
@@ -917,6 +1019,7 @@ export function createKit({ textures, streets, seaMaterial }) {
             true,
           ),
         );
+      }
       for (const l of tile.lakes) {
         const pond = new T.Mesh(
           new T.PlaneGeometry(l.x1 - l.x0, l.z1 - l.z0).rotateX(-Math.PI / 2),
@@ -941,13 +1044,15 @@ export function createKit({ textures, streets, seaMaterial }) {
       return group;
     },
     retire(group) {
+      details.remove(group);
       group.removeFromParent();
       for (const o of group.children) {
         if (o.isInstancedMesh) {
           o.dispose(); // its geometry is shared
           continue;
         }
-        o.geometry.setIndex(null); // so is the ground's index
+        // Only the patch index is shared. Release private road and lake indices.
+        if (o.material === mats.ground) o.geometry.setIndex(null);
         o.geometry.dispose();
       }
     },

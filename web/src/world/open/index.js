@@ -55,7 +55,7 @@ export async function createOpenWorld(
     t.anisotropy = 8;
     return t;
   };
-  const [map, overview, asphalt, facade, tower, sprays, chart] =
+  const [map, overview, asphalt, facade, tower, sprays, frontages, chart] =
     await Promise.all([
       get("map.json").then((r) => r.json()),
       get("overview.bin").then((r) => r.arrayBuffer()),
@@ -63,12 +63,14 @@ export async function createOpenWorld(
       texture("/b7d3.jpg"),
       texture("/tower.jpg"),
       texture("/sprays.png"),
+      texture("/shops/frontages.webp"),
       new T.ImageLoader().loadAsync(base + "chart.webp"),
     ]);
   const streets = createStreets(map);
   const kit = createKit({
-    textures: { asphalt, facade, tower, sprays },
+    textures: { asphalt, facade, tower, sprays, frontages },
     streets,
+    low: quality === "low",
     seaMaterial,
   });
   const root = new T.Group();
@@ -93,17 +95,19 @@ export async function createOpenWorld(
         list.push(item);
         tile.buckets.add(k);
       });
-    for (const b of tile.buildings) {
+    const addBox = (b) => {
       const ex = (Math.abs(b.cos) * b.w + Math.abs(b.sin) * b.d) / 2,
         ez = (Math.abs(b.sin) * b.w + Math.abs(b.cos) * b.d) / 2;
       b.tile = tile;
       add(b, b.x - ex, b.x + ex, b.z - ez, b.z + ez);
-    }
+    };
+    tile.buildings.forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     Object.assign(
       tile,
       scatter(tile, streets, key, (x, z, r) => !!building(x, z, r)),
     );
+    tile.furniture.forEach(addBox);
     for (const p of tile.posts) {
       const item = { x: p.x, z: p.z, y: p.y, r: 0.11, h: 7.6, tile };
       add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
@@ -121,7 +125,7 @@ export async function createOpenWorld(
       if (left.length) solids.set(k, left);
       else solids.delete(k);
     }
-    tile.trees = tile.posts = tile.buckets = null;
+    tile.trees = tile.posts = tile.furniture = tile.buckets = null;
   }
   /** Distance from a point to a rotated footprint; 0 inside. */
   function gap(b, x, z) {
@@ -146,7 +150,7 @@ export async function createOpenWorld(
     });
     return hit;
   }
-  const building = (x, z, r) => solid(x, z, r, (s) => !s.r);
+  const building = (x, z, r) => solid(x, z, r, (s) => s.style != null);
 
   const streamer = createStreamer({
     keys: map.tiles,
@@ -216,7 +220,7 @@ export async function createOpenWorld(
       if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) return false;
     }
     const feet = y ?? -Infinity;
-    return !solid(x, z, r, (s) => !s.r || feet < s.y + s.h);
+    return !solid(x, z, r, (s) => s.style != null || feet < s.y + s.h);
   }
 
   const seen = new Set();
@@ -324,7 +328,7 @@ export async function createOpenWorld(
     c.fillStyle = "#59666d";
     spread(x0, x1, z0, z1, (k) => {
       for (const s of solids.get(k) ?? []) {
-        if (s.r) continue;
+        if (s.style == null) continue;
         c.save();
         c.translate(s.x, s.z);
         c.rotate(-s.yaw);
@@ -358,7 +362,11 @@ export async function createOpenWorld(
     },
     street: (x, z) => streets.surfaceAt(x, z)?.street?.name ?? "",
     paint,
-    update: streamer.update,
+    update(x, z, vx, vz) {
+      const jobs = streamer.update(x, z, vx, vz);
+      kit.focus(x, z);
+      return jobs;
+    },
     prime: (x, z) => streamer.prime(x, z),
     /** A spot on the footpath nearest to a point, facing along the street. */
     kerbside(x, z) {
