@@ -1,7 +1,7 @@
 // The grip sits in the right palm. Resolve the arm after the gait mixer
 // for both player rigs and restore the fingers on exit or character swap.
 import * as T from "three";
-import { aim, at, limb, rotate } from "../../player/limb.js";
+import { aim, at, curl, limb, rotate } from "../../player/limb.js";
 import { ball, batch, mesh, metalwork, patch, ring } from "./sculpt.js";
 
 const V = T.Vector3,
@@ -151,48 +151,6 @@ function slashTrail(weapon, { base, tip, tint }) {
     positions.needsUpdate = true;
   }
   return { trail, update };
-}
-
-// Close one finger around the grip axis. Every joint lands on a circle about
-// the axis, so the chain hugs a handle of any radius, turning towards `toward`
-// from the knuckle and drifting `lift` along the axis at each joint.
-function curl([a, b, c], tip, center, along, radius, toward, lift) {
-  const base = at(a);
-  const hub = center
-    .clone()
-    .addScaledVector(along, base.clone().sub(center).dot(along));
-  const out = base.clone().sub(hub);
-  const d = out.length();
-  out.normalize();
-  const side = along.clone().cross(out);
-  if (side.dot(toward) < 0) side.negate();
-  const lengths = [at(b).distanceTo(base), at(c).distanceTo(at(b))];
-  lengths.push(0.85 * lengths[1]);
-  let angle = Math.acos(
-    T.MathUtils.clamp(
-      (d * d + radius * radius - lengths[0] ** 2) / (2 * d * radius),
-      -1,
-      1,
-    ),
-  );
-  const point = (k) =>
-    hub
-      .clone()
-      .addScaledVector(out, radius * Math.cos(angle))
-      .addScaledVector(side, radius * Math.sin(angle))
-      .addScaledVector(along, lift * k);
-  const chord = (l) => 2 * Math.asin(Math.min(1, l / (2 * radius)));
-  aim(a, b, point(1));
-  angle += chord(lengths[1]);
-  aim(b, c, point(2));
-  angle += chord(lengths[2]);
-  rotate(
-    c,
-    new Q().setFromUnitVectors(
-      tip.clone().applyQuaternion(c.getWorldQuaternion(new Q())),
-      point(3).sub(at(c)).normalize(),
-    ),
-  );
 }
 
 export function createWielder({

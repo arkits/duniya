@@ -215,9 +215,11 @@ export function steerKeys(state, car, aim, final, dt) {
  * Drives the police vans. cops are traffic-style entries
  * { root, v, live, knocked, rejoin, half } shared with the contact solver,
  * which may knock a van off course (knocked) and hand it back (rejoin).
+ * A van with `parked` set has let its crew out (arrest.js) and stays put.
  *   drive(root, speed, dt, keys, roadClear) -> speed   (vehicles/physics.js)
  *   settle(root)                                       ramps and decks
  */
+const HALT = new Set(["Space"]);
 export function createPursuit(cops, { drive, roadClear, settle = () => {} }) {
   for (const c of cops)
     Object.assign(c, { speed: 0, stuck: 0, back: 0, lastSpeed: 0 });
@@ -228,6 +230,13 @@ export function createPursuit(cops, { drive, roadClear, settle = () => {} }) {
       // Knocked about, or overturned for good.
       if (c.knocked || c.root.userData.roll || c.root.userData.fire) {
         c.v = c.speed = 0;
+        continue;
+      }
+      // Stopped with the crew out on foot: hold the brakes.
+      if (c.parked) {
+        c.speed = drive(c.root, c.speed, dt, HALT, roadClear);
+        settle(c.root);
+        c.v = Math.abs(c.speed);
         continue;
       }
       if (c.rejoin) {

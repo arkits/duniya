@@ -62,8 +62,14 @@ function markings() {
   return new T.MeshStandardMaterial({ map, alphaTest: 0.45, roughness: 0.48 });
 }
 
-/** Bolero-style patrol SUV, origin at ground centre, bonnet towards -z. */
-export function policeJeep(tx = {}) {
+/**
+ * Bolero-style patrol SUV, origin at ground centre, bonnet towards -z.
+ * wheels: build each wheel as its own group (WheelFL, WheelFR, WheelRL,
+ * WheelRR) centred on its hub, so a driven copy can spin and steer them.
+ * beacons: give the light bar its own red and blue materials, listed in
+ * userData.beacons, so a driven copy can flash them.
+ */
+export function policeJeep(tx = {}, { wheels = false, beacons = false } = {}) {
   const g = new T.Group();
   g.name = "Police SUV";
   const surface = (roughness, metalness = 0) =>
@@ -80,8 +86,9 @@ export function policeJeep(tx = {}) {
     red = 0xce1825,
     blue = 0x1353ad;
   const parts = new Map();
+  let bucket = parts;
   function add(geo, mat, hex) {
-    if (!parts.has(mat)) parts.set(mat, []);
+    if (!bucket.has(mat)) bucket.set(mat, []);
     if (geo.index) geo = geo.toNonIndexed();
     if (hex !== undefined) {
       const colors = new T.BufferAttribute(
@@ -98,7 +105,7 @@ export function policeJeep(tx = {}) {
       }
       geo.setAttribute("color", colors);
     }
-    parts.get(mat).push(geo);
+    bucket.get(mat).push(geo);
   }
   function block(mat, color, w, h, d, x, y, z, r = 0, tilt = 0) {
     const geo = r
@@ -522,8 +529,28 @@ export function policeJeep(tx = {}) {
         Z(arch.at(-1)[0]),
       );
     }
-    wheel(s, 146);
-    wheel(s, 799);
+    for (const u of [146, 799]) {
+      if (!wheels) {
+        wheel(s, u);
+        continue;
+      }
+      // Build the wheel in its own bucket, then recentre it on the hub.
+      bucket = new Map();
+      wheel(s, u);
+      const hub = new T.Group();
+      hub.name = "Wheel" + (u < 502 ? "F" : "R") + (s < 0 ? "L" : "R");
+      hub.position.set(0.725 * s, 0.356, Z(u));
+      for (const [mat, list] of bucket) {
+        const mesh = new T.Mesh(
+          mergeGeometries(list).translate(-0.725 * s, -0.356, -Z(u)),
+          mat,
+        );
+        mesh.castShadow = mesh.receiveShadow = true;
+        hub.add(mesh);
+      }
+      g.add(hub);
+      bucket = parts;
+    }
     for (const u of [295, 489, 657])
       block(steel, 0x4e5051, 0.211, 0.085, 0.07, 0.746 * s, 0.314, Z(u));
     block(
@@ -835,10 +862,21 @@ export function policeJeep(tx = {}) {
   bar([-0.59, 1.907, 1.46], [-0.59, 2.374, 1.548], 0.004);
 
   // Low-profile segmented light bar with a central grille.
+  const lamp = (color, emissive) =>
+    new T.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity: 0.08,
+      roughness: 0.28,
+    });
+  const flash = beacons
+    ? [lamp(0x5c0b0b, 0xff2414), lamp(0x0b1a5c, 0x2456ff)]
+    : null;
+  if (flash) g.userData.beacons = flash;
   for (const s of [-1, 1]) {
     block(rubber, black, 0.12, 0.078, 0.217, s * 0.48, 1.858, -0.207);
     block(
-      enamel,
+      flash ? flash[s < 0 ? 0 : 1] : enamel,
       s < 0 ? red : blue,
       0.473,
       0.099,
@@ -851,7 +889,7 @@ export function policeJeep(tx = {}) {
     for (let i = 0; i < 5; i++) {
       for (const z of [-0.323, -0.091])
         block(
-          glass,
+          flash ? flash[s < 0 ? 0 : 1] : glass,
           s < 0 ? 0xff7670 : 0x559bff,
           0.065,
           0.043,
@@ -870,6 +908,8 @@ export function policeJeep(tx = {}) {
   for (const [mat, list] of parts) {
     const mesh = new T.Mesh(mergeGeometries(list), mat);
     mesh.castShadow = mat !== signs && mat !== windows;
+    if (flash?.includes(mat))
+      mesh.name = mat === flash[0] ? "BeaconRed" : "BeaconBlue";
     mesh.receiveShadow = true;
     g.add(mesh);
   }

@@ -53,12 +53,24 @@ import {
   pickSpawn,
   COPS_FOR,
   MAX_STARS,
-  BUST_RANGE,
   SEEN,
   LOSE_TIME,
   FINE,
 } from "./gameplay/police.js";
-import { dressPatrol } from "./vehicles/bridge-livery.js";
+import {
+  ARREST,
+  COOLDOWN,
+  createOfficer,
+  grabbed,
+  shouldDeploy,
+  shouldRecall,
+  stepOfficer,
+} from "./gameplay/arrest.js";
+import { createCombo, pickTarget, LOCK, CONE } from "./gameplay/melee.js";
+import { streetAudio } from "./gameplay/street-audio.js";
+import { createArmRig } from "./player/arm-rig.js";
+import { dressOfficer } from "./crowd/officer.js";
+import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.js";
 import { regionalFleet } from "./vehicles/fleet.js";
 import { createTraffic } from "./vehicles/traffic.js";
 import { createBridgeTraffic } from "./vehicles/bridge-traffic.js";
@@ -752,21 +764,162 @@ const bridge = sites.sealink
   : { traffic: [], update() {}, takeover() {} };
 // Everything that drives itself: city grid traffic plus sea link traffic.
 const movers = traffic.concat(bridge.traffic);
-// Police vans that hunt the player after a carjacking (gameplay/police.js).
+// Patrol SUVs that hunt the player after a crime (gameplay/police.js): the
+// Bolero from Apollo Bunder with spinning wheels and a flashing light bar.
 // They join the movers so the contact solver, collisions, the camera and
-// the crowd treat them like any other moving vehicle.
+// the crowd treat them like any other moving vehicle. Each carries a crew
+// of two constables who get out to make the arrest (gameplay/arrest.js).
+const patrol = await track(patrolTemplate());
 const cops = Array.from({ length: COPS_FOR[MAX_STARS] }, () => {
-  const root = vehicle(0, 0, 0, false, omni);
+  const root = vehicle(0, 0, 0, false, patrol);
   return {
     root,
-    livery: dressPatrol(root),
+    livery: dressBeacons(root),
     police: true,
     live: false,
     v: 0,
     half: root.userData.half,
+    crew: [],
   };
 });
 movers.push(...cops);
+// Two constables per SUV, driver on the right. Hidden until they get out.
+const officers = cops.flatMap((cop, i) =>
+  [1, -1].map((side, k) => {
+    const h = human(0, -1000);
+    dressOfficer(h.root, 2 * i + k + 1, faceAtlas);
+    h.root.visible = false;
+    h.officer = true;
+    const m = { h, cop, side, o: null };
+    cop.crew.push(m);
+    return m;
+  }),
+);
+// Everyone drawn as their own skinned figure that can be knocked about.
+const people = walkers.concat(officers.map((m) => m.h));
+// Procedural arms (player/arm-rig.js) for the player and the constables.
+const rigs = new Map();
+function rigFor(root) {
+  if (!rigs.has(root)) rigs.set(root, createArmRig(root));
+  return rigs.get(root);
+}
+// Fists on LMB (gameplay/melee.js).
+const combo = createCombo();
+const audio = streetAudio();
+let guard = 0,
+  sinceFight = Infinity,
+  heatCool = 0,
+  lastPunch = null,
+  punchAim = null;
+// People within a few metres who can be punched: skinned walkers and
+// constables, and crowd residents. Officers' punches bring the heat.
+function fightTargets() {
+  const out = [];
+  for (const h of people) {
+    const q = h.root.position;
+    if (!h.root.visible || Math.abs(q.x - p.x) > 4 || Math.abs(q.z - p.z) > 4)
+      continue;
+    if (Math.abs(q.y - p.y) > 1 || physics.knocks.state(h.root)?.down) continue;
+    out.push({ x: q.x, z: q.z, root: h.root, officer: !!h.officer });
+  }
+  for (const a of updateCrowd.agents ?? []) {
+    if (Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue;
+    if (a.mode === "fallen" || (a.y != null && Math.abs(a.y - p.y) > 1))
+      continue;
+    out.push({ x: a.x, z: a.z, agent: a, officer: a.role === "police" });
+  }
+  return out;
+}
+// Hitting someone in front of the police, or hitting the police, is a crime.
+function assault(target) {
+  if (heatCool > 0) return;
+  const pos = p;
+  const watched =
+    target.officer ||
+    cops.some(
+      (c) => c.live && c.root.position.distanceToSquared(pos) < 60 ** 2,
+    ) ||
+    (updateCrowd.agents ?? []).some(
+      (a) =>
+        a.role === "police" &&
+        (a.x - pos.x) ** 2 + (a.z - pos.z) ** 2 < 35 ** 2,
+    );
+  if (!watched) return;
+  wanted.raise();
+  heatCool = 4;
+}
+// Guard up while fighting; land each punch at its moment of contact.
+function fists(dt) {
+  heatCool = Math.max(0, heatCool - dt);
+  const hit = combo.step(dt);
+  if (hit) {
+    const target = pickTarget(
+      { x: p.x, z: p.z, yaw: player.root.rotation.y },
+      fightTargets(),
+      hit.reach + 0.3,
+      CONE,
+    );
+    if (!target) audio.whiff();
+    else {
+      const dx = target.x - p.x,
+        dz = target.z - p.z,
+        l = Math.hypot(dx, dz) || 1;
+      if (target.agent)
+        updateCrowd.impact?.(target.agent, dx / l, dz / l, hit.force);
+      else physics.knocks.hit(target.root, dx / l, dz / l, hit.force, true);
+      audio.punch(hit.force / 5.6);
+      assault(target);
+    }
+  }
+  sinceFight = combo.busy ? 0 : sinceFight + dt;
+  guard = T.MathUtils.damp(
+    guard,
+    sinceFight < 0.8 && !sidearms.equipped ? 1 : 0,
+    combo.busy ? 22 : 7,
+    dt,
+  );
+  if (guard < 0.01) return;
+  const rig = rigFor(player.root);
+  rig.begin();
+  const punch = combo.current,
+    t = combo.progress,
+    k = punch ? punch.strike / punch.time : 0;
+  // Out to full reach at contact, then back to the guard.
+  const e = punch
+    ? T.MathUtils.smoothstep(t, 0, k) *
+      (1 - T.MathUtils.smoothstep(t, k + 0.08, 1))
+    : 0;
+  if (punch)
+    rig.twist(
+      (punch.hand === "Right" ? 1 : -1) *
+        (punch.name === "hook" ? 0.5 : 0.3) *
+        e,
+    );
+  for (const side of ["Right", "Left"]) {
+    const s = side === "Right" ? 1 : -1,
+      shoulder = rig.shoulder(side),
+      guardAt = shoulder.clone().add(rig.local(-s * 0.12, 0.05, 0.22));
+    let target = guardAt,
+      bend = rig.local(s * 0.55, -1, -0.15),
+      palm = rig.local(-s, -0.4, 0);
+    if (punch?.hand === side) {
+      const hook = punch.name === "hook",
+        reach = rig.length(side);
+      target = guardAt.lerp(
+        shoulder.add(
+          hook
+            ? rig.local(-s * 0.3, 0.06, 0.62 * reach)
+            : rig.local(-s * 0.06, 0.05, 0.98 * reach),
+        ),
+        e,
+      );
+      if (hook) bend.lerp(rig.local(s, -0.2, -0.25), e);
+      palm.lerp(rig.local(0, -1, 0), e);
+    }
+    rig.reach(side, target, bend, { fist: true, palm });
+  }
+  rig.end(guard);
+}
 // Road points the vans can appear at, every 8 m along the city's lanes.
 const copSpawns = [];
 for (const seg of trafficLanes)
@@ -818,6 +971,7 @@ function clearOnFoot(next) {
   );
 }
 function interact() {
+  if (arrest) return;
   if (active) {
     const door = active.userData.doorZ ?? 0;
     const end = active.userData.half + 1.73;
@@ -966,11 +1120,18 @@ function stepFugitives(dt, pos) {
 }
 function hideCop(c) {
   c.live = false;
-  c.knocked = c.rejoin = false;
-  c.v = c.speed = 0;
+  c.knocked = c.rejoin = c.parked = false;
+  c.v = c.speed = c.cool = 0;
   delete c.root.userData.physics;
   c.root.visible = false;
   c.root.position.set(0, -1000, 0);
+  for (const m of c.crew) stowOfficer(m);
+}
+// Back in the SUV, out of sight.
+function stowOfficer(m) {
+  m.o = null;
+  m.h.root.visible = false;
+  m.h.root.position.set(0, -1000, 0);
 }
 const copView = { x: 0, z: 0 };
 function spawnCop(c, pos) {
@@ -998,12 +1159,123 @@ function spawnCop(c, pos) {
   c.root.position.set(at.x, 0.015, at.z);
   c.root.rotation.set(0, at.yaw, 0);
   settle(c.root);
-  Object.assign(c, { live: true, v: 0, speed: 0, stuck: 0, back: 0 });
+  Object.assign(c, {
+    live: true,
+    parked: false,
+    v: 0,
+    speed: 0,
+    stuck: 0,
+    back: 0,
+    cool: 0,
+  });
   c.root.visible = true;
 }
 function clearWanted() {
   wanted.clear();
   for (const c of cops) hideCop(c);
+}
+const onFootAt = (x, z) => clearOnFoot({ x, y: groundAt(x, z), z });
+// Half width at the driver's side, and where a constable stands to open
+// the door (or take hold of a rider).
+const doorSide = (u) =>
+  u.bike ? 0.6 : u.model ? u.halfWidth : (u.half ?? 1.19) < 1 ? 0.69 : 0.935;
+const pullSpot = (car, out = 0.42) =>
+  local(car, doorSide(car.userData) + out, car.userData.doorZ ?? 0);
+// The SUV has stopped by a slow or walking player: both constables get out.
+function deploy(c, pos) {
+  c.parked = true;
+  const { doorZ, half, halfWidth } = c.root.userData;
+  for (const m of c.crew) {
+    let at = local(c.root, m.side * (halfWidth + 0.42), doorZ);
+    if (!onFootAt(at.x, at.z))
+      at = local(c.root, -m.side * (halfWidth + 0.42), doorZ);
+    if (!onFootAt(at.x, at.z))
+      at = local(c.root, m.side * 0.5, half + halfWidth + 0.5);
+    const face = Math.atan2(pos.x - at.x, pos.z - at.z);
+    m.o = createOfficer(at.x, at.z, face);
+    physics.knocks.reset(m.h.root);
+    m.h.root.position.set(at.x, groundAt(at.x, at.z), at.z);
+    m.h.root.rotation.set(0, face, 0);
+    m.h.root.visible = true;
+  }
+}
+// Bearings round the player, from their facing, for constables standing by.
+const GUARD = [0.75, -0.75, 1.7, -1.7, 2.5, -2.5];
+const footSpeed = () =>
+  Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+// The crew on foot: chase, grab, or run back to the SUV and drive on.
+function crewStep(c, dt, pos) {
+  const fromSuv = Math.hypot(
+    c.root.position.x - pos.x,
+    c.root.position.z - pos.z,
+  );
+  const running = active ? Math.abs(speed) : footSpeed();
+  const recall =
+    !arrest && shouldRecall({ inCar: !!active, targetSpeed: running, fromSuv });
+  const goal = active ? pullSpot(active) : pos;
+  let aboard = 0;
+  // While one constable cuffs the player, the others stand round them.
+  const cover = (m) => {
+    const a =
+      player.root.rotation.y + GUARD[officers.indexOf(m) % GUARD.length];
+    return { x: pos.x + Math.sin(a) * 1.9, z: pos.z + Math.cos(a) * 1.9 };
+  };
+  for (const m of c.crew) {
+    const o = m.o,
+      root = m.h.root;
+    if (!o || o.state === "aboard") {
+      aboard++;
+      continue;
+    }
+    if (o.state === "hold") continue;
+    o.x = root.position.x;
+    o.z = root.position.z;
+    // Floored by a punch or a bumper: lie there until the knockdown is done.
+    if (physics.busy(root)) {
+      o.speed = 0;
+      if (!physics.knocks.state(root)?.rig) m.h.update(dt, 0);
+      continue;
+    }
+    const guarding = arrest && arrest.m !== m;
+    stepOfficer(o, dt, {
+      goal: guarding ? cover(m) : goal,
+      door: local(
+        c.root,
+        m.side * (c.root.userData.halfWidth + 0.42),
+        c.root.userData.doorZ,
+      ),
+      recall,
+      clear: onFootAt,
+    });
+    if (o.state === "aboard") {
+      stowOfficer(m);
+      m.o = o;
+      aboard++;
+      continue;
+    }
+    if (guarding && o.speed < 0.3) {
+      const turn = Math.atan2(pos.x - o.x, pos.z - o.z) - o.yaw;
+      o.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, 6 * dt);
+    }
+    root.position.set(o.x, groundAt(o.x, o.z), o.z);
+    root.rotation.y = o.yaw;
+    m.h.update(dt, o.gait, Math.max(1, o.speed) / root.scale.y);
+    const reach = active ? goal : pos;
+    if (
+      !arrest &&
+      grabbed(o, dt, {
+        distance: Math.hypot(o.x - reach.x, o.z - reach.z),
+        onFoot: !active,
+        speed: running,
+      })
+    )
+      startArrest(m);
+  }
+  if (aboard === c.crew.length) {
+    c.parked = false;
+    c.cool = COOLDOWN;
+    for (const m of c.crew) stowOfficer(m);
+  }
 }
 // Spawn, drive and judge the chase; returns what happened this frame.
 function policeStep(dt, pos, now) {
@@ -1016,29 +1288,125 @@ function policeStep(dt, pos, now) {
   for (const c of cops) {
     if (!c.live) continue;
     // Left far behind: bring it round again closer in.
-    if (c.root.position.distanceToSquared(pos) > 260 ** 2) hideCop(c);
+    if (!c.parked && c.root.position.distanceToSquared(pos) > 260 ** 2)
+      hideCop(c);
     else live++;
   }
   const spare = cops.find((c) => !c.live);
   if (live < COPS_FOR[wanted.level] && spare) spawnCop(spare, pos);
   pursuit.update(dt, pos);
   copNear = Infinity;
-  let close = false;
   for (const c of cops) {
     if (!c.live) continue;
     c.livery?.update(now);
     const d = Math.hypot(c.root.position.x - pos.x, c.root.position.z - pos.z);
     copNear = Math.min(copNear, d);
-    if (d < BUST_RANGE && c.v < 3) close = true;
+    c.cool = Math.max(0, (c.cool ?? 0) - dt);
+    if (
+      !c.parked &&
+      !c.cool &&
+      !arrest &&
+      !c.knocked &&
+      !c.root.userData.roll &&
+      !c.root.userData.fire &&
+      shouldDeploy({
+        distance: d,
+        copSpeed: c.v,
+        onFoot: !active,
+        targetSpeed: Math.abs(speed),
+      })
+    )
+      deploy(c, pos);
+    if (!c.parked) continue;
+    crewStep(c, dt, pos);
+    for (const m of c.crew)
+      if (m.o && m.o.state !== "aboard")
+        copNear = Math.min(copNear, Math.hypot(m.o.x - pos.x, m.o.z - pos.z));
   }
-  const event = wanted.update(dt, {
-    near: copNear,
-    close,
-    still: active ? Math.abs(speed) < 1.5 : true,
-    onFoot: !active,
-  });
+  const event = wanted.update(dt, { near: copNear });
   if (event) for (const c of cops) hideCop(c);
   return event;
+}
+// GTA-style arrest: the constable who reaches the player turns them round,
+// hands go up, then behind the back for the cuffs; then "Busted".
+let arrest = null;
+function startArrest(m) {
+  if (active) {
+    // Pulled out of the driver's seat onto the road by the door, with the
+    // constable stepping back to make room.
+    const car = active,
+      out = pullSpot(car, 0.36),
+      back = pullSpot(car, 1.05);
+    p.set(out.x, groundAt(out.x, out.z), out.z);
+    m.o.x = back.x;
+    m.o.z = back.z;
+    player.root.visible = true;
+    dismount();
+    delete car.userData.physics;
+    active = null;
+    speed = 0;
+  }
+  resetMotion();
+  sidearms.holster();
+  combo.cancel();
+  m.o.state = "hold";
+  m.o.speed = 0;
+  player.root.rotation.y = Math.atan2(p.x - m.o.x, p.z - m.o.z);
+  arrest = { m, t: 0 };
+  alertBanner("Under arrest", "busted");
+}
+function arrestStep(dt) {
+  const { m } = arrest,
+    o = m.o,
+    root = m.h.root;
+  arrest.t += dt;
+  const t = arrest.t,
+    facing = player.root.rotation.y;
+  // Step in behind the player.
+  const bx = p.x - Math.sin(facing) * 0.5,
+    bz = p.z - Math.cos(facing) * 0.5;
+  const k = 1 - Math.exp(-6 * dt);
+  o.x += (bx - o.x) * k;
+  o.z += (bz - o.z) * k;
+  o.yaw = facing;
+  root.position.set(o.x, groundAt(o.x, o.z), o.z);
+  root.rotation.set(0, facing, 0);
+  m.h.update(dt, Math.hypot(bx - o.x, bz - o.z) > 0.08 ? 1 : 0, 1.2);
+  // Player: hands up, then behind the back.
+  const rig = rigFor(player.root);
+  rig.begin();
+  const back = T.MathUtils.smoothstep(t, 0.9, 1.5);
+  for (const side of ["Right", "Left"]) {
+    const s = side === "Right" ? 1 : -1,
+      shoulder = rig.shoulder(side);
+    const up = shoulder.clone().add(rig.local(s * 0.24, 0.4, 0.06)),
+      behind = shoulder.clone().add(rig.local(-s * 0.09, -0.46, -0.2));
+    rig.reach(
+      side,
+      up.lerp(behind, back),
+      rig.local(s, -0.5, -0.2).lerp(rig.local(s * 0.6, -0.2, -1), back),
+    );
+  }
+  rig.end(T.MathUtils.smoothstep(t, 0, 0.35));
+  // Officer: a hand on the shoulder, then both on the wrists.
+  const cop = rigFor(root);
+  cop.begin();
+  const wrists = T.MathUtils.smoothstep(t, 1.1, 1.6);
+  for (const side of ["Right", "Left"]) {
+    const s = side === "Right" ? 1 : -1,
+      wrist = player.root
+        .getObjectByName(side + "Hand")
+        .getWorldPosition(new V());
+    const start =
+      side === "Right"
+        ? rig.shoulder("Right")
+        : cop.shoulder(side).add(cop.local(-s * 0.05, -0.2, 0.42));
+    cop.reach(side, start.lerp(wrist, wrists), cop.local(s * 0.5, -1, -0.3));
+  }
+  cop.end(T.MathUtils.smoothstep(t, 0.2, 0.7));
+  if (t < ARREST) return null;
+  arrest = null;
+  return "busted";
 }
 let alertTimer = 0;
 function alertBanner(text, kind) {
@@ -1072,7 +1440,7 @@ const physics = createPhysics({
   roadClear,
   settle,
   crowd: () => updateCrowd, // .agents / .impact from crowd.js populate()
-  walkers: () => walkers,
+  walkers: () => people,
   pedClear: (x, z) => coast.clear({ x, z }, 0.25),
   footClear: clearOnFoot,
 });
@@ -1105,7 +1473,7 @@ const sidearms = createSidearms({
   ground: coast.height,
   cars,
   movers,
-  walkers,
+  walkers: people,
   crowd: updateCrowd,
   physics,
   wanted,
@@ -1212,6 +1580,7 @@ function teleport(code) {
         : sites[place.key]?.spawn;
   if (!s) return;
   clearWanted();
+  arrest = null;
   dismount();
   fares.reset();
   lookTime = 0;
@@ -1274,6 +1643,9 @@ onkeydown = (e) => {
     if (!e.repeat && wheelReady()) wheel.show();
     return;
   }
+  audio.unlock();
+  // In cuffs: nothing but the menus until the arrest plays out.
+  if (arrest) return;
   if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
   if (e.repeat) return;
@@ -1317,6 +1689,9 @@ onkeydown = (e) => {
 function restart(full) {
   render.resetHistory("restart");
   sidearms.reset();
+  arrest = null;
+  combo.cancel();
+  guard = 0;
   clearWanted();
   lookTime = 0;
   fares.reset();
@@ -1385,9 +1760,22 @@ canvas.addEventListener("mousedown", (e) => {
     captureMouse();
     return;
   }
+  audio.unlock();
   if (e.button === 2) sidearms.focus(true);
-  if (e.button === 0) sidearms.press();
+  if (e.button === 0) {
+    if (canPunch()) combo.press();
+    else sidearms.press();
+  }
 });
+// Bare fists: on foot in the city with no gun drawn.
+const canPunch = () =>
+  !active &&
+  !currentArena &&
+  !arrest &&
+  !sidearms.equipped &&
+  !jump.airborne &&
+  !jump.vaulting &&
+  !physics.busy(player.root);
 addEventListener("mouseup", (e) => {
   if (e.button === 2) sidearms.focus(false);
   if (e.button === 0) sidearms.release();
@@ -1498,7 +1886,12 @@ function hud(pos) {
                   ["Space", "Jump"],
                   ["C", "Character"],
                   ...(!currentArena ? [["M", "Map"]] : []),
-                  ...(!currentArena ? [["Tab", "Weapons"]] : [["J", "Attack"]]),
+                  ...(!currentArena
+                    ? [
+                        ["LMB", "Punch"],
+                        ["Tab", "Weapons"],
+                      ]
+                    : [["J", "Attack"]]),
                 ]
               : []),
             [mouseLocked() ? "Mouse" : "Click", "Look"],
@@ -1535,6 +1928,7 @@ function hud(pos) {
       sealink: "Cross the Sea Link to Bandra",
     }[locationAt(pos.x, pos.z)] ??
     currentArena?.instance.objective ??
+    (arrest ? "Under arrest" : null) ??
     (wanted.level
       ? copNear < SEEN || wanted.lost < 0
         ? "Lose the police"
@@ -1697,10 +2091,14 @@ function frame(now) {
     return;
   }
   sidearms.restore();
+  for (const rig of rigs.values()) rig.restore();
   const real = Math.min(0.05, (now - last) / 1000);
   const dt = real * wheel.timeScale(real);
   last = now;
   if (wheel.open && !wheelReady()) wheel.hide(false);
+  let busted = false;
+  // Fists only on foot in the city.
+  if (active || currentArena) combo.cancel();
   const a = axis("A", "D"),
     f = axis("W", "S"),
     pos = active?.position ?? p;
@@ -1736,11 +2134,16 @@ function frame(now) {
       (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) *
       1.9 *
       dt;
-    const run = keys.has("ShiftLeft") || keys.has("ShiftRight");
-    const v = new V(-a, 0, -f).normalize().applyAxisAngle(new V(0, 1, 0), yaw);
+    // Throwing a punch slows you to a shuffle; the cuffs stop you dead.
+    const punching = combo.busy;
+    const run = !punching && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+    const v = new V(-a, 0, -f)
+      .normalize()
+      .applyAxisAngle(new V(0, 1, 0), yaw)
+      .multiplyScalar(punching ? 0.35 : 1);
     let distance = 0;
     const vault = jump.vaulting ? jump.lastVault : null;
-    if (physics.busy(player.root)) locomotion.reset();
+    if (physics.busy(player.root) || arrest) locomotion.reset();
     // The vault plan moves the body (in jump.update) until it lands.
     else if (vault) distance = (jump.airborne ? vault.vx : vault.run) * dt;
     else
@@ -1753,6 +2156,28 @@ function frame(now) {
         clearOnFoot,
         !!currentArena,
       );
+    if (punching && !arrest && !physics.busy(player.root)) {
+      // Square up to whoever the punch is aimed at, else where you look.
+      if (combo.current !== lastPunch) {
+        lastPunch = combo.current;
+        punchAim = pickTarget(
+          { x: p.x, z: p.z, yaw: yaw + pi },
+          fightTargets(),
+          LOCK,
+          pi * 0.6,
+        );
+      }
+      const aim = punchAim
+        ? (punchAim.agent ?? punchAim.root.position)
+        : { x: p.x - Math.sin(yaw), z: p.z - Math.cos(yaw) };
+      const want = Math.atan2(aim.x - p.x, aim.z - p.z);
+      player.root.rotation.y +=
+        Math.atan2(
+          Math.sin(want - player.root.rotation.y),
+          Math.cos(want - player.root.rotation.y),
+        ) *
+        (1 - Math.exp(-18 * dt));
+    } else if (!punching) lastPunch = null;
     if (
       (firstPerson.on || sidearms.equipped) &&
       !vault &&
@@ -1770,6 +2195,9 @@ function frame(now) {
       jump.airborne,
       firstPerson.on || sidearms.equipped || !!currentArena,
     );
+    if (arrest) {
+      if (arrestStep(dt) === "busted") busted = true;
+    } else fists(dt);
     jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
     // Run on out of a vault with the speed it carried.
     if (vault && !jump.vaulting)
@@ -1825,7 +2253,16 @@ function frame(now) {
     stepFugitives(dt, pos),
   );
   bridge.update(dt, pos, active);
-  const pursuitEvent = policeStep(dt, pos, now / 1000);
+  const pursuitEvent = busted ? "busted" : policeStep(dt, pos, now / 1000);
+  audio.siren(
+    Math.min(
+      ...cops.map((c) =>
+        c.live
+          ? Math.hypot(c.root.position.x - pos.x, c.root.position.z - pos.z)
+          : Infinity,
+      ),
+    ),
+  );
   if (pursuitEvent === "busted") {
     const fine = fares.charge(FINE);
     restart(false);

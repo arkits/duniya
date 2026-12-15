@@ -253,16 +253,22 @@ function fitMaterial(mat, build) {
   mat.customProgramCacheKey = () => key + "-proportions";
 }
 
+// kit dresses a uniform instead of the everyday wardrobe:
+//   { coat, shirt, pants, shoes, style, headwear(head) }
 export function dressCommuter(
   root,
   id,
   faceAtlas,
   type = pickBodyType((id * 0.618034 + 0.23) % 1),
+  kit = null,
 ) {
   const face = commuterFace(id);
   const tone = new T.Color(skin[id % skin.length]);
   tone.multiply(new T.Color(0.86, 0.94, 1.04));
-  const [coat, shirt, pants] = fabrics[(id * 7) % fabrics.length];
+  const [coat, shirt, pants] = kit
+    ? [kit.coat, kit.shirt, kit.pants]
+    : fabrics[(id * 7) % fabrics.length];
+  const style = kit?.style ?? id % 5;
   const stature = (1.54 + ((id * 17) % 37) / 100) / 1.874;
   root.userData.bodySeed = (id * 0.754877 + 0.31) % 1;
   const build = bodyBuild(type, root.userData.bodySeed);
@@ -284,7 +290,7 @@ export function dressCommuter(
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return;
     const pack = o.parent.name === "Daypack";
-    if (pack && id % 4 !== 0) {
+    if (pack && (kit || id % 4 !== 0)) {
       o.visible = false;
       return;
     }
@@ -305,11 +311,11 @@ export function dressCommuter(
       mat.color.set(coat);
       mat.onBeforeCompile = (s) => {
         fade(s);
-        fabric(s, shirt, id % 5);
+        fabric(s, shirt, style);
       };
     } else if (o.name.includes("Bottom")) mat.color.set(pants);
     else if (o.name.includes("Footwear"))
-      mat.color.set(id % 2 ? 0x815537 : 0x39312e);
+      mat.color.set(kit?.shoes ?? (id % 2 ? 0x815537 : 0x39312e));
     else if (
       face &&
       faceAtlas &&
@@ -370,5 +376,6 @@ export function dressCommuter(
       o.customDepthMaterial = depth;
     }
   });
-  headwear(head, id, pants);
+  if (kit) kit.headwear?.(head);
+  else headwear(head, id, pants);
 }
