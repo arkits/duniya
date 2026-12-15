@@ -1,6 +1,7 @@
 // Shared helpers for the full-screen post passes.
 import * as T from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { isHandheld } from "../device.js";
 
 const VERTEX =
   "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}";
@@ -30,12 +31,17 @@ export function target(options = {}) {
   });
 }
 
-/** Resolve "low" | "high" from an option or ?quality= in the page URL. */
+/**
+ * Resolve "low" | "high" from an option or ?quality= in the page URL. Phones
+ * and tablets default to low.
+ */
 export function resolveQuality(q) {
   if (q === "low" || q === "high") return q;
   try {
     const p = new URLSearchParams(globalThis.location?.search ?? "");
-    if (p.get("quality") === "low") return "low";
+    const asked = p.get("quality");
+    if (asked === "low" || asked === "high") return asked;
+    if (isHandheld()) return "low";
   } catch {
     // not in a browser
   }

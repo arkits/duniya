@@ -1,3 +1,5 @@
+import { noteStage } from "./telemetry/sentry.js";
+
 // Reserve the last few percent for the first rendered frame.
 const EXPECTED = 19; // promises main.js tracks before the first frame
 const el = (id) => document.getElementById(id);
@@ -12,6 +14,7 @@ function paint(progress) {
 }
 
 export function stage(text) {
+  if (!finished) noteStage(text);
   const status = el("load-stage");
   if (status && !finished) status.textContent = text;
 }
@@ -27,6 +30,7 @@ export function track(promise) {
 export function finishLoading() {
   if (finished) return;
   stage("Chalo!");
+  noteStage("playing");
   finished = true;
   const load = el("load");
   if (!load) return;

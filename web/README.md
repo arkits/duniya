@@ -1,6 +1,6 @@
 # Duniya (web)
 
-Duniya is a desktop Three.js game set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares in Fort, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link to Bandra. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
+Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares in Fort, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link to Bandra. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
 
 ## Run locally
 
@@ -33,6 +33,12 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving                                                 |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |
 | R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                 |
+
+### Phones and tablets
+
+Touch devices get on-screen controls and play in landscape. Drag on the left side of the screen to move or steer, and push the stick all the way to sprint. Drag anywhere else to look around. The buttons change with what you are doing. Tap the minimap to open the city map, which also lists the boss arenas. Held upright, the game pauses and asks you to turn the phone. The controls are in `src/gameplay/touch.js`.
+
+iOS closes a page that uses too much memory, so phones and tablets default to `?quality=low` and shrink loaded textures to 512 pixels (`src/render/texture-budget.js`). Add `?quality=high` to turn both off.
 
 The counter beside your earnings displays rendered frames per second. It samples half a second of real time and starts over when you return to the tab.
 
@@ -94,6 +100,10 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 - The driving HUD estimates the gear and rev counter from vehicle speed. The scooter shows drive and the bicycle shows speed only. These readings leave the handling model unchanged.
 - `src/arenas/registry.js` defines the contract for self-contained set pieces. Each arena in `src/arenas/<key>/` brings its own ground, lighting, HUD and fight rules. The rules are plain functions with no three.js import, so they can be tested and ported to another engine.
 - `vehicles/physics.js` and `vehicles/collisions.js` handle grip, steering, braking and road clearance. `physics/solver.js` resolves ground-plane contacts using vehicle capsules, mass, yaw inertia and friction. It sweeps cars against pedestrians between frames, passes impacts to the crowd and drives knockdowns on the individual rigs. Road height and slope come from the terrain. `traffic.js` routes a pool of 52 vehicles through left-hand lanes using junction reservations. `bridge-traffic.js` manages a separate pool of 68 vehicles. `coachwork.js` and `vehicle-visuals.js` add trim, articulated wheels and brake lights.
+
+## Error reporting
+
+Builds with `VITE_SENTRY_DSN` set report errors, lost WebGL contexts, load times and logs to Sentry (`src/telemetry/`). Local builds report nothing. iOS gives no warning before it closes a page, so the game leaves a marker while it is on screen and reports "Page was killed while running" the next time it loads. Set `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` in the build environment to upload source maps. They are deleted from `dist` afterwards.
 
 ## Rebuilding the assets
 

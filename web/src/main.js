@@ -1,11 +1,15 @@
+import { noteStage, watchRenderer } from "./telemetry/sentry.js";
 import { mountRider } from "./player/rider.js";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.js";
 import { frameRate } from "./render/frame-rate.js";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.js";
 import { createCityMap } from "./gameplay/city-map.js";
 import { createPauseMenu } from "./gameplay/pause-menu.js";
+import { createTouchControls } from "./gameplay/touch.js";
 import { createFilm } from "./render/film.js";
 import { resolveQuality } from "./render/post/pass.js";
+import { isHandheld, HANDHELD_TEXTURE } from "./render/device.js";
+import { fitTextures, keepFullSize } from "./render/texture-budget.js";
 import { setAerialCity } from "./render/aerial.js";
 import { upgradeGroundFiltering } from "./render/filtering.js";
 import { shoreX, createChowpatty } from "./districts/chowpatty.js";
@@ -139,6 +143,11 @@ function resize() {
 }
 resize();
 onresize = resize;
+watchRenderer(renderer, resolveQuality());
+// Phones run out of memory on full-size textures. ?quality=high skips this.
+const smallTextures = isHandheld() && resolveQuality() === "low";
+const fitImages = (root) =>
+  smallTextures ? fitTextures(root, HANDHELD_TEXTURE) : null;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.03;
 renderer.shadowMap.enabled = true;
@@ -190,6 +199,7 @@ const [
       import("./gameplay/sidearms.js"),
     ),
 );
+keepFullSize(hero.scene);
 sun.position.copy(sun.userData.offset);
 const updateLights = fitJunctions(
   scene,
@@ -200,6 +210,8 @@ const updateLights = fitJunctions(
 );
 updateLights(0);
 dressFort(scene);
+// Before the vehicle probe, which puts the whole street on the GPU.
+await fitImages(scene);
 finishVehicles(renderer, scene, [
   taxi,
   auto,
@@ -386,6 +398,7 @@ async function changePlayer() {
   if (active || jump.airborne || physics.busy(player.root)) return;
   if (!alternate) {
     const model = await loader.loadAsync("/mira.glb?v=5");
+    keepFullSize(model.scene);
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
@@ -1701,8 +1714,9 @@ const pause = createPauseMenu({
   onRestart: () => restart(true),
   onSettings: (s) => ($("fps").hidden = !s.showFps),
 });
-// Everything that stops play: the map and the pause menu.
-const paused = () => cityMap.open || pause.open;
+// Everything that stops play: the map, the pause menu and a phone held upright.
+const paused = () =>
+  cityMap.open || pause.open || !!(touch?.waiting && loaded());
 function openPause() {
   if (paused() || !loaded()) return;
   wheel.hide(false);
@@ -1717,12 +1731,14 @@ const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
 async function travel(code) {
   const arena = places[code].arena;
   if (arena && !arena.instance) {
-    arena.loading ??= arena
-      .create(arenaContext)
-      .then((i) => (arena.instance = i));
+    arena.loading ??= arena.create(arenaContext).then(async (i) => {
+      await fitImages(scene);
+      arena.instance = i;
+    });
     await arena.loading;
   }
   teleport(code);
+  noteStage(places[code].key ?? code);
 }
 function teleport(code) {
   sidearms.clear();
@@ -1897,6 +1913,7 @@ renderer.domElement.addEventListener("wheel", (e) => {
 const canvas = renderer.domElement;
 const mouseLocked = () => document.pointerLockElement === canvas;
 function captureMouse() {
+  if (touch || !canvas.requestPointerLock) return;
   // Raw input where the platform offers it; plain lock otherwise.
   const plain = () => canvas.requestPointerLock()?.catch?.(() => {});
   try {
@@ -1960,17 +1977,47 @@ onpointercancel = () => {
 onpointermove = (e) => {
   if (paused()) return;
   if (wheel.open) return wheel.move(e, mouseLocked());
-  if (mouseLocked() || drag) {
-    const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
-    const look = pause.settings,
-      turn = scale * look.sensitivity;
-    yaw -= e.movementX * 0.005 * turn;
-    pitch = clampPitch(
-      pitch + e.movementY * 0.004 * turn * (look.invertY ? -1 : 1),
-    );
-    lookTime = 1.2;
-  }
+  if (mouseLocked() || drag) lookBy(e.movementX, e.movementY);
 };
+function lookBy(dx, dy) {
+  const scale = firstPerson.lookScale * (sidearms.focusing ? 0.46 : 1);
+  const look = pause.settings,
+    turn = scale * look.sensitivity;
+  yaw -= dx * 0.005 * turn;
+  pitch = clampPitch(pitch + dy * 0.004 * turn * (look.invertY ? -1 : 1));
+  lookTime = 1.2;
+}
+// Phones and tablets: buttons and a stick in place of the keyboard and mouse.
+const touch = isHandheld()
+  ? createTouchControls({
+      hud: $("hud"),
+      arenas: arenas.map((a) => ({ code: "Digit" + a.digit, name: a.name })),
+      actions: {
+        // A thumb covers less ground than a mouse.
+        look: (dx, dy) => lookBy(dx * 1.5, dy * 1.5),
+        punch: () => canPunch() && combo.press(),
+        block: (on) => (blockHeld = on),
+        aim: () => sidearms.focus(!sidearms.focusing),
+        weapons: () => !arrest && wheelReady() && wheel.show(),
+        pick(e) {
+          wheel.move(e, false);
+          wheel.hide(true);
+        },
+        gesture: () => audio.unlock(),
+      },
+    })
+  : null;
+const touchState = () => ({
+  map: cityMap.open,
+  paused: pause.open,
+  wheel: wheel.open,
+  driving: !!active,
+  arena: !!currentArena,
+  armed: !!sidearms.equipped,
+  aiming: sidearms.focusing,
+  near: !active && !!nearest && !jump.airborne && !sidearms.equipped,
+  fare: !!forHire(),
+});
 const axis = (a, b) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
 const map = $("map").getContext("2d");
@@ -2245,11 +2292,13 @@ function paintBlips(c, unit) {
   fares.drawMap(c);
 }
 const render = createFilm(renderer, scene, camera);
+await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
 const countFrame = frameRate($("fps"));
 document.addEventListener("visibilitychange", () => countFrame(null));
 let last = performance.now();
 function frame(now) {
+  touch?.update(touchState());
   // The city holds still under the map and the pause menu.
   if (paused()) {
     if (cityMap.open) cityMap.draw(now);
@@ -2266,8 +2315,10 @@ function frame(now) {
   let busted = false;
   // Fists only on foot in the city.
   if (active || currentArena) combo.cancel();
-  const a = axis("A", "D"),
-    f = axis("W", "S"),
+  // The stick gives any direction on foot; pedals and steering are keys.
+  const stick = touch?.stick.active && !active ? touch.stick : null;
+  const a = stick ? -stick.x : axis("A", "D"),
+    f = stick ? stick.y : axis("W", "S"),
     pos = active?.position ?? p;
   if (active) {
     // Rolling over (or lying on its side or roof) the car is out of the

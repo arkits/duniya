@@ -235,7 +235,7 @@ export function createHud(name) {
  <div class="bar">${icon.life}<span style="width:13vw"><i class="b-life" style="background:linear-gradient(#7af27f,#2fa53c)"></i></span></div>
  <div class="bar">${icon.shield}<span style="width:9.5vw"><i class="b-stamina" style="background:linear-gradient(#78d8ff,#2b8fc4)"></i></span></div>
 </div>
-<div class="prompt">[O] Dash / Jump wave</div>
+<div class="prompt"><span class="key">[O] </span>Dash / Jump wave</div>
 <div class="warn"></div>
 <div class="hurt"></div>
 <div class="banner"></div>`;

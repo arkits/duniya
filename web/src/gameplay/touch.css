@@ -1,0 +1,354 @@
+/* On-screen controls (touch.js) and the HUD layout that makes room for them.
+   body.touch is set on phones and tablets only. */
+body.touch {
+  --left: max(14px, env(safe-area-inset-left));
+  --right: max(14px, env(safe-area-inset-right));
+  --bottom: max(12px, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#touch {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: auto;
+  touch-action: none;
+}
+#touch [hidden] {
+  display: none;
+}
+#touch button,
+#touch-map button {
+  margin: 0;
+  color: #fff;
+  background: #0e0e0d8c;
+  border: 1.5px solid #ffffff73;
+  font: 700 13px/1.05 var(--ui-font);
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 2px #000;
+  touch-action: none;
+}
+#touch > button {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  padding: 4px;
+  border-radius: 50%;
+}
+#touch button.down,
+#touch button.on,
+#touch-map button:active {
+  background: #eebd5ad9;
+  border-color: #ffe3a3;
+  color: #17130c;
+  text-shadow: none;
+}
+#touch > .main {
+  right: calc(var(--right) + 4px);
+  bottom: calc(var(--bottom) + 4px);
+  width: 84px;
+  height: 84px;
+  font-size: 16px;
+}
+#touch > .left {
+  right: calc(var(--right) + 98px);
+  bottom: var(--bottom);
+}
+#touch > .mid {
+  right: calc(var(--right) + 84px);
+  bottom: calc(var(--bottom) + 72px);
+}
+#touch > .up {
+  right: calc(var(--right) + 8px);
+  bottom: calc(var(--bottom) + 98px);
+}
+/* Getting into something is the one thing you must not miss. */
+#touch > .use {
+  right: calc(var(--right) + 172px);
+  bottom: calc(var(--bottom) + 6px);
+  background: #eebd5acc;
+  border-color: #ffe3a3;
+  color: #17130c;
+  text-shadow: none;
+}
+#touch > .pause,
+#touch > .map {
+  border-radius: 8px;
+  height: 44px;
+}
+#touch > .pause {
+  top: 10px;
+  right: var(--right);
+}
+/* The minimap itself opens the map. */
+#touch > .map {
+  top: 10px;
+  left: var(--left);
+  width: 96px;
+  height: 96px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: transparent;
+  text-shadow: none;
+}
+#touch .row {
+  position: absolute;
+  top: 62px;
+  right: var(--right);
+  display: flex;
+  gap: 8px;
+}
+#touch .row button {
+  min-width: 62px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+#touch .stick {
+  position: absolute;
+  width: 124px;
+  height: 124px;
+  margin: -62px 0 0 -62px;
+  border-radius: 50%;
+  background: #0e0e0d59;
+  border: 1.5px solid #ffffff59;
+  pointer-events: none;
+}
+#touch .stick i {
+  position: absolute;
+  inset: 34px;
+  border-radius: 50%;
+  background: #ffffffb3;
+}
+
+/* City map: no wheel or keyboard, so it needs its own buttons. */
+#touch-map {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: none;
+}
+#touch-map.open {
+  display: block;
+}
+#touch-map button {
+  min-width: 48px;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #0e0e0dd9;
+  pointer-events: auto;
+}
+#touch-map div {
+  position: absolute;
+  bottom: var(--bottom);
+  display: flex;
+  gap: 8px;
+}
+#touch-map .arenas {
+  left: var(--left);
+}
+#touch-map .zoom {
+  right: var(--right);
+  top: 12px;
+  bottom: auto;
+}
+body.touch #citymap :is(footer, .legend, .compass, .scale) {
+  display: none;
+}
+
+/* Held upright: ask for landscape once the loading screen is gone. */
+#touch-turn {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  font-size: 15px;
+  background: #11151b;
+  pointer-events: auto;
+}
+#touch-turn strong {
+  font-size: 24px;
+  letter-spacing: 0;
+}
+#touch-turn i {
+  width: 46px;
+  height: 82px;
+  margin-bottom: 20px;
+  border: 3px solid #ffbc26;
+  border-radius: 9px;
+  animation: touch-turn 2.4s ease-in-out infinite;
+}
+@keyframes touch-turn {
+  0%,
+  20% {
+    rotate: 0deg;
+  }
+  60%,
+  100% {
+    rotate: -90deg;
+  }
+}
+@media (orientation: portrait) {
+  #touch-turn {
+    display: grid;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #touch-turn i {
+    animation: none;
+    rotate: -90deg;
+  }
+}
+
+/* HUD: the corners belong to the thumbs, so information moves up and to the
+   middle. Keyboard hints go. */
+body.touch :is(#keys, #place, #enter kbd, #wheel .help, #pause .hint),
+body.touch #pause [data-id="controls"] {
+  display: none;
+}
+body.touch #enter {
+  padding-left: 0.9em;
+}
+body.touch #map {
+  top: 10px;
+  bottom: auto;
+  left: var(--left);
+  width: 96px;
+}
+body.touch #objective {
+  top: 14px;
+  left: calc(var(--left) + 112px);
+  max-width: 38vw;
+}
+body.touch #fares {
+  top: 12px;
+  left: calc(var(--left) + 114px);
+  max-width: 40vw;
+}
+body.touch #wallet {
+  top: 12px;
+  right: calc(var(--right) + 74px);
+}
+body.touch #wanted {
+  top: 14px;
+  right: auto;
+  left: 60%;
+}
+body.touch #speed {
+  right: auto;
+  left: 50%;
+  bottom: var(--bottom);
+  translate: -50% 0;
+  font-size: 27px;
+}
+body.touch #damage {
+  right: auto;
+  left: calc(50% + 56px);
+  bottom: var(--bottom);
+  width: 54px;
+  height: 84px;
+}
+body.touch #ammo {
+  right: auto;
+  left: 50%;
+  bottom: var(--bottom);
+  translate: -50% 0;
+}
+/* The fare card names the on-screen button instead of the F key. */
+body.touch #fares .hint kbd {
+  font-size: 0;
+}
+body.touch #fares .hint kbd::after {
+  content: "Fare";
+  font-size: 11px;
+}
+body.touch #pause h2 {
+  font-size: 46px;
+}
+body.touch #pause .earned {
+  margin-bottom: 12px;
+}
+
+/* Arenas add their styles when entered, hence the extra `html`. Their own
+   badges and key hints sit where the buttons are. */
+html body.touch.in-arena #map {
+  top: 10px;
+  bottom: auto;
+  left: var(--left);
+  width: 96px;
+}
+html body.touch.in-arena #wallet {
+  right: calc(var(--right) + 74px);
+}
+html body.touch.in-arena #objective,
+body.touch
+  :is(
+    #temple-hud .slot,
+    #temple-hud .prompt kbd,
+    #tempest-hud .slot,
+    #tempest-hud .items,
+    #tempest-hud .prompt .key,
+    #mill-hud .weapon,
+    #mill-hud .pips,
+    #mill-hud .wheel,
+    #mill-hud .evade kbd,
+    #simhika .slot,
+    #simhika .cue kbd
+  ) {
+  display: none;
+}
+html
+  body.touch
+  :is(
+    #temple-hud .vitals,
+    #tempest-hud .bars,
+    #mill-hud .vitals,
+    #simhika .vitals
+  ) {
+  top: 120px;
+  bottom: auto;
+  left: var(--left);
+  width: 132px;
+}
+html body.touch #mill-hud canvas.radar {
+  top: 10px;
+  bottom: auto;
+  left: var(--left);
+  width: 96px;
+}
+html
+  body.touch
+  :is(
+    #temple-hud .prompt,
+    #tempest-hud .prompt,
+    #mill-hud .evade,
+    #simhika .cue
+  ) {
+  right: auto;
+  left: 50%;
+  bottom: var(--bottom);
+  translate: -50% 0;
+  white-space: nowrap;
+}
+/* The credits carry licence notices: keep them reachable while paused. */
+body.touch #credits {
+  display: none;
+}
+body.touch.paused #credits {
+  display: block;
+  right: var(--right);
+  bottom: var(--bottom);
+  padding: 12px;
+}

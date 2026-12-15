@@ -38,9 +38,8 @@ test("strength 0 disables AO", () => {
   for (const m of aoTint(0, mid, 0)) assert.equal(m, 1);
 });
 
-test("low quality skips the contact taps and blur", () => {
+test("low quality skips the contact taps", () => {
   assert.equal(AO_PRESETS.low.contact, 0);
-  assert.equal(AO_PRESETS.low.blur, false);
   assert.ok(AO_PRESETS.high.contact > 0);
   assert.ok(AO_PRESETS.low.samples <= AO_PRESETS.high.samples);
 });

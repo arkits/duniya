@@ -9,7 +9,7 @@ import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.js";
 // contact: extra short-range taps that ground feet, props and kerbs (the
 // wide disc alone is too coarse to darken a thin gap under an object).
 export const AO_PRESETS = {
-  low: { samples: 6, contact: 0, blur: false },
+  low: { samples: 6, contact: 0, blur: true },
   high: { samples: 10, contact: 4, blur: true },
 };
 
