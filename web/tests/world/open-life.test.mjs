@@ -1,0 +1,257 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import * as T from "three";
+import { SIGHTS, isOpen } from "../../src/world/open/geo.js";
+import { createStreets } from "../../src/world/open/streets.js";
+import { createFootpaths } from "../../src/world/open/footpaths.js";
+import { createStreetCrowd } from "../../src/crowd/street-crowd.js";
+import { createSim } from "../../src/crowd/crowd-ai.js";
+import { GATES, createPursuitRoute } from "../../src/gameplay/pursuit-route.js";
+import { createPursuit, onGrid } from "../../src/gameplay/police.js";
+import { makeRoadClear } from "../../src/vehicles/collisions.js";
+import { drive } from "../../src/vehicles/physics.js";
+
+const map = JSON.parse(
+  fs.readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),
+);
+const streets = createStreets(map);
+function random(seed) {
+  return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+}
+
+const onStreet = (sight, shift = 0) => {
+  const { street, s } = streets.nearest(sight.x, sight.z, 900),
+    q = streets.along(street, s + shift);
+  return { x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz) };
+};
+
+test("a walker follows footpaths round corners for kilometres", () => {
+  const paths = createFootpaths(streets),
+    rnd = random(5),
+    walked = new Set();
+  let legs = 0,
+    crossed = 0;
+  for (let n = 0; n < 60; n++) {
+    const street = streets.streets[Math.floor(rnd() * streets.streets.length)],
+      r = paths.on(street, street.length / 2, 1, 1.5, n % 2 ? 1 : -1);
+    if (!r) continue;
+    let last = paths.point(r);
+    for (let k = 0; k < 120; k++) {
+      const q = paths.next(r),
+        l = Math.hypot(q.x - last.x, q.z - last.z);
+      assert.ok(l < 75, `a step of ${l} m`);
+      for (let t = 0; t < l; t += 1) {
+        const on = streets.surfaceAt(
+          last.x + ((q.x - last.x) * t) / l,
+          last.z + ((q.z - last.z) * t) / l,
+        );
+        legs++;
+        if (on && !on.kerb) crossed++;
+      }
+      last = q;
+      walked.add(r.street.id);
+    }
+  }
+  assert.ok(legs > 30000, `${legs} m`);
+  assert.ok(walked.size > 100, `${walked.size} streets`);
+  assert.ok(crossed / legs < 0.02, `${crossed} of ${legs} m on the asphalt`);
+});
+
+function crowd(count = 50) {
+  const rnd = random(11),
+    sim = createSim({ rnd });
+  const clear = (x, z) => {
+    const on = streets.surfaceAt(x, z);
+    return !on || on.kerb;
+  };
+  const site = { live: true, clear, height: () => 0 };
+  const make = (mode) =>
+    sim.add({ x: 1e6, z: 1e6, site, mode, speed: 1.2, pose: 0 });
+  const walkers = Array.from({ length: count }, () => make("wander")),
+    circles = [1, 2, 3].map(() => [make(), make(), make()]);
+  const street = createStreetCrowd({
+    sim,
+    walkers,
+    circles,
+    rnd,
+    open: {
+      streets,
+      covers: isOpen,
+      coverAt: () => 1,
+      ready: () => true,
+      clear,
+    },
+  });
+  const step = (pos, n, dt = 1 / 30) => {
+    for (let k = 0; k < n; k++) {
+      street.update(pos, { x: 0, z: -1 });
+      sim.update(dt, pos);
+    }
+  };
+  return { sim, street, step, walkers, circles };
+}
+const around = (agents, pos, r = 104) =>
+  agents.filter((a) => Math.hypot(a.x - pos.x, a.z - pos.z) < r);
+
+test("people are about on arrival, walk, and stay off the road", () => {
+  const { sim, step, walkers } = crowd(),
+    pos = onStreet(SIGHTS[3]);
+  step(pos, 1);
+  assert.ok(around(sim.agents, pos).length > 35);
+  const from = new Map(walkers.map((a) => [a, [a.x, a.z]]));
+  step(pos, 300);
+  const here = around(walkers, pos);
+  assert.ok(here.length > 25);
+  const moved = here.filter(
+    (a) => Math.hypot(a.x - from.get(a)[0], a.z - from.get(a)[1]) > 4,
+  );
+  assert.ok(moved.length > here.length * 0.6, `${moved.length} walked`);
+  const off = around(sim.agents, pos).filter((a) => {
+    const on = streets.surfaceAt(a.x, a.z);
+    return on && !on.kerb;
+  });
+  assert.ok(off.length <= 1, `${off.length} on the asphalt`);
+});
+
+test("the pool keeps up with a drive and nobody appears in plain view", () => {
+  const { sim, step } = crowd(),
+    pos = onStreet(SIGHTS[3]);
+  step(pos, 30);
+  const s = streets.nearest(pos.x, pos.z, 900).street,
+    was = new Map();
+  for (let d = 0; d < Math.min(700, s.length); d += 0.5) {
+    const q = streets.along(s, d);
+    for (const a of sim.agents) was.set(a, [a.x, a.z]);
+    const jump = Math.hypot(q.x - pos.x, q.z - pos.z) > 50;
+    Object.assign(pos, { x: q.x, z: q.z });
+    step(pos, 1);
+    if (jump) continue;
+    for (const a of sim.agents) {
+      const [x, z] = was.get(a);
+      if (Math.hypot(a.x - x, a.z - z) < 3) continue;
+      const dx = a.x - pos.x,
+        dz = a.z - pos.z,
+        l = Math.hypot(dx, dz);
+      if (l < 110 && -dz / l > 0.5)
+        assert.ok(l > 70, `appeared ${l.toFixed(0)} m ahead`);
+    }
+  }
+  assert.ok(around(sim.agents, pos).length > 20);
+});
+
+test("someone shot comes back as a new walker further on", () => {
+  const { sim, street, step, walkers, circles } = crowd(),
+    pos = onStreet(SIGHTS[3]);
+  step(pos, 2);
+  const a = around(walkers, pos)[0],
+    b = circles.find((c) => around(c, pos).length)?.[0];
+  sim.shotDown(a, 1, 0);
+  if (b) sim.shotDown(b, 1, 0);
+  assert.ok(a.dead);
+  pos.x += 400;
+  step(pos, 60);
+  assert.ok(!a.dead && a.mode !== "fallen");
+  assert.ok(!b || !b.dead);
+  // No group is left behind by the people moved.
+  assert.equal(sim.groups.length, circles.filter((c) => c[0].group).length);
+  pos.x = 72;
+  pos.z = 0;
+  step(pos, 2);
+  assert.ok(street.parties.every((q) => q.out));
+});
+
+// --- Police ---------------------------------------------------------------
+const route = createPursuitRoute({ streets, covers: isOpen });
+// Streets, footpaths and Fort's roads may be driven on; nothing else may.
+const roadClear = makeRoadClear({
+  canMove: ({ x, z }, r) =>
+    isOpen(x, z)
+      ? !!streets.surfaceAt(x, z)
+      : onGrid({ x, z }) ||
+        GATES.some(
+          ({ inner, outer }) =>
+            x > Math.min(inner.x, outer.x) - 11 + r &&
+            x < Math.max(inner.x, outer.x) + 11 - r &&
+            z > Math.min(inner.z, outer.z) - 11 + r &&
+            z < Math.max(inner.z, outer.z) + 11 - r,
+        ),
+});
+function chase(from, to, seconds) {
+  const root = new T.Object3D();
+  root.position.set(from.x, 0, from.z);
+  root.rotation.y = from.yaw ?? 0;
+  root.userData.half = 2.1;
+  const cop = { root, live: true, v: 0 };
+  const pursuit = createPursuit([cop], { drive, roadClear, aim: route.aim });
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    pursuit.update(1 / 30, to);
+    const d = Math.hypot(root.position.x - to.x, root.position.z - to.z);
+    if (d < 9) return { t, d };
+  }
+  return {
+    t: Infinity,
+    d: Math.hypot(root.position.x - to.x, root.position.z - to.z),
+  };
+}
+
+test("a planned route joins up and slows for its bends", () => {
+  for (const [a, b] of [
+    [0, 1],
+    [1, 3],
+    [2, 8],
+    [6, 9],
+  ]) {
+    const { points } = route.plan(onStreet(SIGHTS[a]), onStreet(SIGHTS[b]));
+    for (let k = 1; k < points.length; k++) {
+      const gap = points[k].d - points[k - 1].d;
+      assert.ok(gap < 9, `${SIGHTS[a].name}: a gap of ${gap} m`);
+      assert.ok(streets.paved(points[k].x, points[k].z));
+      assert.ok(points[k - 1].v ** 2 - points[k].v ** 2 < 12 * gap + 0.01);
+    }
+    const end = points.at(-1),
+      goal = onStreet(SIGHTS[b]);
+    assert.ok(Math.hypot(end.x - goal.x, end.z - goal.z) < 12);
+  }
+});
+
+test("a van reaches the player through real streets", () => {
+  for (const [a, b, limit] of [
+    [1, 3, 260],
+    [3, 2, 140],
+    [4, 7, 260],
+  ]) {
+    const from = onStreet(SIGHTS[a]),
+      to = onStreet(SIGHTS[b]),
+      { points } = route.plan(from, to),
+      run = chase(from, to, limit);
+    assert.ok(
+      run.t < limit,
+      `${SIGHTS[a].name} to ${SIGHTS[b].name}: ${run.d.toFixed(0)} m short`,
+    );
+    assert.ok(points.at(-1).d / run.t > 9, "keeps up a chase speed");
+  }
+});
+
+test("a chase passes in and out of the Fort", () => {
+  const outside = { x: 72, z: -420 },
+    q = streets.nearest(outside.x, outside.z, 300),
+    far = streets.along(q.street, q.s);
+  const out = chase({ x: 72, z: 60, yaw: 0 }, { x: far.x, z: far.z }, 90);
+  assert.ok(out.t < 90, `stopped ${out.d.toFixed(0)} m short going out`);
+  const back = chase({ x: far.x, z: far.z }, { x: 144, z: 40 }, 110);
+  assert.ok(back.t < 110, `stopped ${back.d.toFixed(0)} m short coming in`);
+});
+
+test("vans are offered spawns on the streets around, facing the player", () => {
+  const pos = onStreet(SIGHTS[3]),
+    list = route.spawns(pos);
+  assert.ok(list.length > 20);
+  assert.ok(list.some((p) => Math.hypot(p.x - pos.x, p.z - pos.z) < 130));
+  for (const p of list) {
+    assert.ok(isOpen(p.x, p.z) && streets.paved(p.x, p.z));
+    const toward =
+      -Math.sin(p.yaw) * (pos.x - p.x) - Math.cos(p.yaw) * (pos.z - p.z);
+    assert.ok(toward >= -1e-6);
+  }
+});

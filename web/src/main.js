@@ -58,6 +58,7 @@ import {
   createFugitive,
   stepFugitive,
 } from "./gameplay/carjack.js";
+import { createPursuitRoute } from "./gameplay/pursuit-route.js";
 import {
   createWanted,
   createPursuit,
@@ -1183,6 +1184,7 @@ for (const seg of trafficLanes)
     const q = seg.curve.at(s, {});
     copSpawns.push({ x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz) });
   }
+const pursuitRoute = createPursuitRoute(open);
 const wanted = createWanted();
 let copNear = Infinity;
 const fares = createFares(scene);
@@ -1212,7 +1214,12 @@ const roadClear = makeRoadClear({
   traffic: movers,
   canMove: (q, r) => coast.clear(q, r, true),
 });
-const pursuit = createPursuit(cops, { drive, roadClear, settle });
+const pursuit = createPursuit(cops, {
+  drive,
+  roadClear,
+  settle,
+  aim: pursuitRoute.aim,
+});
 for (const c of cops) hideCop(c);
 let yaw = 0.518,
   pitch = 0.099,
@@ -1405,8 +1412,12 @@ const copView = { x: 0, z: 0 };
 function spawnCop(c, pos) {
   copView.x = -Math.sin(yaw);
   copView.z = -Math.cos(yaw);
+  const ready = (x, z) => !!open.streamer.tileAt(x, z)?.ready;
   const at = pickSpawn(
-    copSpawns,
+    // Off the Fort grid they come along the streets; near its edge, either.
+    distanceOut(pos.x, pos.z) > 0
+      ? copSpawns.concat(pursuitRoute.spawns(pos, ready))
+      : copSpawns,
     pos,
     copView,
     (x, z) =>
@@ -1435,6 +1446,7 @@ function spawnCop(c, pos) {
     stuck: 0,
     back: 0,
     cool: 0,
+    route: null,
   });
   c.root.visible = true;
 }
@@ -1840,8 +1852,26 @@ const road = {
   height: (x, z) => coast.height(x, z),
   clear: (x, z, r) => coast.clear({ x, z }, r),
 };
+// The footpaths of the streamed map (crowd/street-crowd.js).
+const street = {
+  live: true,
+  open: {
+    streets: open.streets,
+    covers: open.covers,
+    coverAt: open.coverAt,
+    ready: (x, z) => !!open.streamer.tileAt(x, z)?.ready,
+    clear: (x, z, r) => street.clear(x, z, r),
+  },
+  count: resolveQuality() === "low" ? 40 : 84,
+  height: (x, z) => (open.covers(x, z) ? open.height(x, z) : 0),
+  // Off the asphalt: they walk round corners rather than across the traffic.
+  clear(x, z, r) {
+    const on = open.streets.surfaceAt(x, z);
+    return (!on || on.kerb) && open.clear({ x, z }, r);
+  },
+};
 const updateCrowd = await track(
-  populate(scene, { ...sites, fort, road }, shadow, movers, walkers),
+  populate(scene, { ...sites, fort, road, street }, shadow, movers, walkers),
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
 const sidearms = createSidearms({
@@ -2793,6 +2823,7 @@ function frame(now) {
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
   // The Fort grid and the bridge rest while nobody is near enough to see.
+  const onFoot = stepFugitives(dt, pos);
   if (out < 500)
     updateTraffic(
       dt,
@@ -2802,14 +2833,18 @@ function frame(now) {
         ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
         : cars,
       active,
-      stepFugitives(dt, pos),
+      onFoot,
     );
   if (out < 900) bridge.update(dt, pos, active);
   streetTraffic.update(
     dt,
     pos,
-    cars.concat(cops.filter((c) => c.live).map((c) => c.root)),
+    cars.concat(
+      cops.filter((c) => c.live).map((c) => c.root),
+      officers.filter((m) => m.o).map((m) => m.h.root),
+    ),
     { x: -Math.sin(yaw), z: -Math.cos(yaw) },
+    cops.filter((c) => c.live && !c.parked).map((c) => c.root),
   );
   const pursuitEvent = busted ? "busted" : policeStep(dt, pos, now / 1000);
   audio.sirens(cops.map(heard));

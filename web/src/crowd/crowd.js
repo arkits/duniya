@@ -41,6 +41,7 @@ import {
   idlePose,
   PIECES,
 } from "./crowd-outfits.js";
+import { createStreetCrowd } from "./street-crowd.js";
 import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.js";
 import { CARTS, GATE } from "../districts/gateway.js";
 
@@ -1399,6 +1400,35 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     }
   }
 
+  // The streamed map shares one pool, placed as the player moves. Last, so
+  // the hand-built places keep the people they had.
+  let streetCrowd = null;
+  if (sites.street) {
+    const { open, count } = sites.street;
+    let parked = 0;
+    const extra = (opts) =>
+      spawn(
+        sites.street,
+        -1e6 + 4 * parked++,
+        -1e6,
+        0,
+        opts.mode ? POSE.walk : POSE.talk,
+        null,
+        { free: true, ...opts },
+      );
+    const walkers = Array.from({ length: Math.round(count * 0.75) }, () =>
+      extra({ mode: "wander" }),
+    );
+    const circles = [];
+    for (let left = count - walkers.length; left > 1;) {
+      const n = Math.min(left, left === 4 ? 2 : 2 + (circles.length % 2));
+      circles.push(Array.from({ length: n }, () => extra({ role: "group" })));
+      left -= n;
+    }
+    streetCrowd = createStreetCrowd({ sim, open, walkers, circles, rnd });
+  }
+  const heading = { x: 0, z: -1 };
+
   // One instanced body and one garment mesh per scan and pose, sized for
   // everyone; each frame fills them with whoever currently holds that pose.
   const instanced = (geometry, count) => {
@@ -1965,6 +1995,15 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
     }
     seatDrivers(pos, camera);
     tendRiders(pos);
+    if (streetCrowd) {
+      if (view) {
+        const e = view.matrixWorld.elements,
+          l = Math.hypot(e[8], e[10]) || 1;
+        heading.x = -e[8] / l;
+        heading.z = -e[10] / l;
+      }
+      streetCrowd.update(pos, heading);
+    }
     const active = sim.update(dt, pos, driving);
     for (const [a, fall] of falls) {
       if (

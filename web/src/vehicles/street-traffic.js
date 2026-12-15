@@ -185,7 +185,7 @@ export function createStreetTraffic(
     return { gap, mover };
   }
 
-  function step(car, dt, obstacles) {
+  function step(car, dt, obstacles, sirens) {
     const { root } = car;
     let { gap, mover } = gapAhead(car, obstacles);
     if (car.v < 0.4 && gap < 7) car.blocked += dt;
@@ -215,12 +215,18 @@ export function createStreetTraffic(
       at = way > 0 ? reach - left : onto.length - (reach - left);
     }
     streets.along(onto, at, p);
-    const off = laneOffset(onto, car.fast) * way,
+    // Keep to the kerb and slow down for a siren.
+    const giveWay = sirens.some(
+      (o) =>
+        Math.abs(o.position.x - root.position.x) < 50 &&
+        Math.abs(o.position.z - root.position.z) < 50,
+    );
+    const off = (giveWay ? -onto.half * 0.8 : laneOffset(onto, car.fast)) * way,
       tx = p.x - p.dz * off,
       tz = p.z + p.dx * off,
       want = Math.atan2(root.position.x - tx, root.position.z - tz),
       turn = wrap(want - root.rotation.y);
-    const cruise = CRUISE[street.class] * car.pace,
+    const cruise = CRUISE[street.class] * car.pace * (giveWay ? 0.5 : 1),
       corner = Math.max(
         3.2,
         cruise * (1 - Math.min(0.8, Math.abs(turn) * 1.5)),
@@ -278,8 +284,9 @@ export function createStreetTraffic(
   /**
    * @param {Object3D[]} others parked cars, police vans and the player's car
    * @param {{x, z}} look unit view direction, to spawn out of sight
+   * @param {Object3D[]} sirens patrol vehicles to make way for
    */
-  function update(dt, pos, others, look) {
+  function update(dt, pos, others, look, sirens = []) {
     dt = Math.min(dt, 0.1);
     // Nothing to do while the player is well inside the hand-built city.
     const here = open.covers(pos.x, pos.z);
@@ -317,7 +324,7 @@ export function createStreetTraffic(
       if (car.rejoin) rejoin(car);
       if (car.root.userData.fire) car.wreck = true;
       if (car.wreck) car.v = 0;
-      else step(car, dt, obstacles);
+      else step(car, dt, obstacles, sirens);
     }
   }
 

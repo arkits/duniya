@@ -66,7 +66,7 @@ Run at a low obstacle and press Space to vault it instead of jumping into it. Th
 
 Walk up to a car, van, truck, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.js`.
 
-Every theft adds a wanted star, up to three, and each star puts one patrol SUV on your tail. They follow the Fort street grid and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.js`.
+Every theft adds a wanted star, up to three, and each star puts one patrol SUV on your tail. They follow the streets in Fort and across the Mumbai map, and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.js`.
 
 ## Taking a fare
 
@@ -102,8 +102,10 @@ The map covers 7.7 by 15.4 km of game world at a third of the real distances and
 - `streamer.js` picks the tiles to load. Each one is 512 m square and about 15 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
 - `tile.js` is the file format, `streets.js` answers which road is under a point, `scatter.js` places trees and lamps, and `mesh.js` builds the geometry. `index.js` joins them and handles collisions.
 - `src/vehicles/street-traffic.js` keeps 26 vehicles on the streets around the player.
+- `src/world/open/footpaths.js` gives walkers routes that follow the kerb round each corner, so they never cross traffic. `src/crowd/street-crowd.js` keeps 84 residents on the footpaths within about 100 m of the player, or 40 at low quality.
+- `src/gameplay/pursuit-route.js` plans the shortest way along the streets for police SUVs, with a speed for each bend, and takes them through the gaps between Fort and the map. Other traffic pulls over for them.
 
-Fares, pedestrians and police patrols stay in Fort and on the waterfront.
+Fares stay in Fort.
 
 Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 7 seconds. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
 

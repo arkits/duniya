@@ -13,6 +13,7 @@
 import * as T from "three";
 import {
   BOUNDS,
+  CELL,
   COVER,
   FOOTPATH,
   ROAD_HALF,
@@ -343,6 +344,18 @@ export async function createOpenWorld(
     clear,
     ray,
     place,
+    /** COVER of the nearest grid corner, or null where nothing is loaded. */
+    coverAt(x, z) {
+      const tile = streamer.tileAt(x, z);
+      return tile
+        ? tile.cover[
+            coverAt(
+              Math.round((x - tile.ox) / CELL),
+              Math.round((z - tile.oz) / CELL),
+            )
+          ]
+        : null;
+    },
     street: (x, z) => streets.surfaceAt(x, z)?.street?.name ?? "",
     paint,
     update: streamer.update,

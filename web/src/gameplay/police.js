@@ -194,9 +194,10 @@ export function steerKeys(state, car, aim, final, dt) {
   }
   if (err > 0.05) keys.add("KeyA");
   else if (err < -0.05) keys.add("KeyD");
+  // A planned route (pursuit-route.js) says how fast this stretch may be taken.
   let target = final
     ? Math.min(TOP, Math.max(0, d - 4) * 0.85)
-    : Math.min(TOP, TURN_SPEED + Math.max(0, d - 14) * 0.6);
+    : (aim.speed ?? Math.min(TOP, TURN_SPEED + Math.max(0, d - 14) * 0.6));
   if (Math.abs(err) > 0.5) target = Math.min(target, 7);
   if (v > target + 1.5) keys.add("KeyS");
   else if (v < target) keys.add("KeyW");
@@ -218,9 +219,18 @@ export function steerKeys(state, car, aim, final, dt) {
  * A van with `parked` set has let its crew out (arrest.js) and stays put.
  *   drive(root, speed, dt, keys, roadClear) -> speed   (vehicles/physics.js)
  *   settle(root)                                       ramps and decks
+ *   aim(cop, target, dt) -> { x, z, final, speed }     the way to the player
  */
 const HALT = new Set(["Space"]);
-export function createPursuit(cops, { drive, roadClear, settle = () => {} }) {
+export function createPursuit(
+  cops,
+  {
+    drive,
+    roadClear,
+    settle = () => {},
+    aim: aimFor = (c, target) => waypoint(c.root.position, target),
+  },
+) {
   for (const c of cops)
     Object.assign(c, { speed: 0, stuck: 0, back: 0, lastSpeed: 0 });
   function update(dt, target) {
@@ -246,7 +256,7 @@ export function createPursuit(cops, { drive, roadClear, settle = () => {} }) {
       }
       // Pick up any change the contact solver made to the van's speed.
       c.speed = Math.sign(c.speed) * Math.min(Math.abs(c.speed), c.v ?? 0);
-      const aim = waypoint(c.root.position, target);
+      const aim = aimFor(c, target, dt);
       const keys = steerKeys(c, c.root, aim, aim.final, dt);
       c.speed = drive(c.root, c.speed, dt, keys, roadClear);
       settle(c.root);

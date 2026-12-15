@@ -62,6 +62,8 @@ const BUSY = new Set(["stagger", "fallen", "dodge", "yield"]);
 // grid per site and radius: hundreds of probes a frame become map lookups.
 const memo = new WeakMap();
 export function clear(site, x, z, r = 0.3) {
+  // The streamed map loads and unloads, and is too wide for the keys below.
+  if (site.live) return site.clear(x, z, r);
   let m = memo.get(site);
   if (!m) memo.set(site, (m = new Map()));
   const ix = Math.round(x * 10) + 32768,
@@ -685,13 +687,14 @@ export function createSim({ rnd = Math.random } = {}) {
     },
     wander(a, dt) {
       if (!a.target || dist(a, a.target.x, a.target.z) < 0.9 || a.stuck > 1.5) {
-        if (a.target && a.stuck < 1.5 && rnd() < 0.3) {
+        if (a.target && a.stuck < 1.5 && rnd() < (a.guide ? 0.035 : 0.3)) {
           a.mode = "pause";
           a.timer = 2 + rnd() * 5;
           a.target = null;
           return;
         }
-        a.target = pickTarget(a, 0.45);
+        // Someone with a route (street-crowd.js) is told where to go next.
+        a.target = a.guide?.(a) ?? pickTarget(a, 0.45);
         a.stuck = 0;
       }
       steer(a, a.target.x, a.target.z, a.speed, dt);
