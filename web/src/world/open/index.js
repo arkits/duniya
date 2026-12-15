@@ -25,6 +25,7 @@ import { coverAt, decodeTile, groundAt } from "./tile.js";
 import { createStreets } from "./streets.js";
 import { createStreamer } from "./streamer.js";
 import { createKit } from "./mesh.js";
+import { LANDMARKS, foundations, prepareLandmarks } from "./landmarks.js";
 import { LAMPS, scatter } from "./scatter.js";
 
 const HASH = 24; // m, building and post buckets
@@ -55,20 +56,30 @@ export async function createOpenWorld(
     t.anisotropy = 8;
     return t;
   };
-  const [map, overview, asphalt, facade, tower, sprays, frontages, chart] =
-    await Promise.all([
-      get("map.json").then((r) => r.json()),
-      get("overview.bin").then((r) => r.arrayBuffer()),
-      texture("/asphalt.jpg"),
-      texture("/b7d3.jpg"),
-      texture("/tower.jpg"),
-      texture("/sprays.png"),
-      texture("/shops/frontages.webp"),
-      new T.ImageLoader().loadAsync(base + "chart.webp"),
-    ]);
+  const [
+    map,
+    overview,
+    asphalt,
+    facade,
+    tower,
+    sprays,
+    frond,
+    frontages,
+    chart,
+  ] = await Promise.all([
+    get("map.json").then((r) => r.json()),
+    get("overview.bin").then((r) => r.arrayBuffer()),
+    texture("/asphalt.jpg"),
+    texture("/b7d3.jpg"),
+    texture("/tower.jpg"),
+    texture("/sprays.png"),
+    texture("/frond.png"),
+    texture("/shops/frontages.webp"),
+    new T.ImageLoader().loadAsync(base + "chart.webp"),
+  ]);
   const streets = createStreets(map);
   const kit = createKit({
-    textures: { asphalt, facade, tower, sprays, frontages },
+    textures: { asphalt, facade, tower, sprays, frond, frontages },
     streets,
     low: quality === "low",
     seaMaterial,
@@ -102,6 +113,7 @@ export async function createOpenWorld(
       add(b, b.x - ex, b.x + ex, b.z - ez, b.z + ez);
     };
     tile.buildings.forEach(addBox);
+    for (const site of tile.landmarks) foundations(site).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     Object.assign(
       tile,
@@ -159,7 +171,7 @@ export async function createOpenWorld(
       const data = await (
         await get("tiles/" + key + ".bin", signal)
       ).arrayBuffer();
-      return decodeTile(data, ...key.split("_").map(Number));
+      return prepareLandmarks(decodeTile(data, ...key.split("_").map(Number)));
     },
     build(tile, level) {
       if (!tile.ready) register(tile);
@@ -268,6 +280,9 @@ export async function createOpenWorld(
   // --- Names ---------------------------------------------------------------
   let label = { x: Infinity, z: 0, text: "" };
   function place(x, z) {
+    for (const site of LANDMARKS)
+      if (Math.hypot(x - site.x, z - site.z) < site.approach + 8)
+        return site.name;
     if (Math.hypot(x - label.x, z - label.z) < 12) return label.text;
     let best = null,
       least = Infinity;
@@ -328,7 +343,7 @@ export async function createOpenWorld(
     c.fillStyle = "#59666d";
     spread(x0, x1, z0, z1, (k) => {
       for (const s of solids.get(k) ?? []) {
-        if (s.style == null) continue;
+        if (s.style == null && !s.landmark) continue;
         c.save();
         c.translate(s.x, s.z);
         c.rotate(-s.yaw);
@@ -340,6 +355,7 @@ export async function createOpenWorld(
 
   return {
     map,
+    landmarks: LANDMARKS,
     streets,
     streamer,
     root,

@@ -1941,6 +1941,7 @@ for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
 for (const [i, { name, x, z }] of SIGHTS.entries())
   places["Sight" + i] = { name, sight: open.kerbside(x, z) };
+for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
 let mapHadMouse = false,
   mapFromPause = false;
 const cityMap = createCityMap({

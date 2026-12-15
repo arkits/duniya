@@ -1,0 +1,202 @@
+// Survey points in geographic space, dimensions in game metres. The regular
+// sight pins snap to a street. The grounds here need their own viewpoints,
+// especially at Gorai, across the water from the nearest mapped street.
+import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.js";
+import { coverAt, groundAt } from "./tile.js";
+
+function site(
+  id,
+  name,
+  lat,
+  lon,
+  { yard, view: [dx, dz], yaw = 0, lift = 0, wetland = 0 },
+) {
+  const { x, z } = toWorld(lat, lon);
+  const sight = {
+    x: x + dx,
+    z: z + dz,
+    yaw: Math.atan2(dx, dz),
+    pitch: wetland ? 0.16 : -0.18,
+  };
+  return {
+    id,
+    name,
+    x,
+    z,
+    yard,
+    sight,
+    yaw,
+    lift,
+    wetland,
+    approach: Math.hypot(dx, dz),
+  };
+}
+
+export const LANDMARKS = [
+  site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
+    yard: 19,
+    view: [-10, 41],
+    yaw: -0.48,
+    lift: 0.22,
+  }),
+  site("basilica", "Mount Mary Basilica", 19.04657, 72.82264, {
+    yard: 27,
+    view: [10, 67],
+    lift: 0.4,
+  }),
+  site("tower", "Mumbai Airport Tower", 19.09522, 72.86369, {
+    yard: 36,
+    view: [23, -106],
+    lift: 0.38,
+  }),
+  site("pagoda", "Global Vipassana Pagoda", 19.22806, 72.80605, {
+    yard: 38,
+    view: [-15, 93],
+    lift: 0.63,
+  }),
+  // Bhandup shore, facing south over the creek.
+  site("creek", "Thane Creek Flamingos", 19.139564, 72.959844, {
+    yard: 24,
+    view: [0, -16],
+    wetland: 105,
+  }),
+];
+
+// Reserve the forecourt and the strip between the entrance and the camera.
+// Test in world space even for a neighbour's plot that crosses a tile edge.
+export function inGrounds(x, z, r = 0) {
+  return LANDMARKS.some((s) => {
+    const dx = x - s.x,
+      dz = z - s.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < (s.yard + r) ** 2) return true;
+    if (s.wetland || d2 > (1.08 * s.approach + r + 15) ** 2) return false;
+    const u = s.sight.x - s.x,
+      v = s.sight.z - s.z;
+    const t = Math.min(1.08, Math.max(0, (dx * u + dz * v) / (u * u + v * v)));
+    return (dx - u * t) ** 2 + (dz - v * t) ** 2 < (r + 8 + (1 - t) * 7) ** 2;
+  });
+}
+
+// Use the world's rotated boxes for both camera and player. Overlapping
+// rectangles follow a round base more closely than its bounding square.
+export function foundations(s) {
+  const boxes = [];
+  const cos = Math.cos(s.yaw),
+    sin = Math.sin(s.yaw);
+  function box(u, v, w, d, h, yaw = s.yaw) {
+    boxes.push({
+      x: s.x + u * cos + v * sin,
+      z: s.z - u * sin + v * cos,
+      y: s.y - 4,
+      h: h + 4,
+      w,
+      d,
+      yaw,
+      cos: Math.cos(yaw),
+      sin: Math.sin(yaw),
+      landmark: true,
+    });
+  }
+  function round(x, z, r, h) {
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI * i) / 4;
+      box(x, z, r * 1.9, r * 0.76, h, a);
+    }
+  }
+  switch (s.id) {
+    case "basilica":
+      box(0, 0, 16.2, 33, 18);
+      box(0, 13, 22, 8, 31);
+      break;
+    case "pagoda":
+      round(0, 0, 22.8, 50);
+      box(0, 22.5, 7.6, 3, 8);
+      for (const side of [-1, 1]) round(side * 26.5, 12, 4.3, 12);
+      break;
+    case "planetarium":
+      round(0, 0, 13.4, 20);
+      box(0, 13, 9, 4, 4);
+      break;
+    case "tower":
+      round(0, 0, 14, 6);
+      box(0, 0, 11, 11, 59);
+      break;
+  }
+  return boxes;
+}
+
+export function prepareLandmarks(tile) {
+  tile.buildings = tile.buildings.filter(
+    (b) => !inGrounds(b.x, b.z, Math.hypot(b.w, b.d) / 2),
+  );
+  // The coarse urban mask reaches right to the water at Bhandup. Restore
+  // the tidal bank, keeping the inlet and its original heights intact.
+  for (const s of LANDMARKS) {
+    if (
+      !s.wetland ||
+      Math.abs(tile.ox + TILE / 2 - s.x) > TILE / 2 + s.wetland ||
+      Math.abs(tile.oz + TILE / 2 - s.z) > TILE / 2 + s.wetland
+    )
+      continue;
+    const bank = (x, z) => (x - s.x) ** 2 + (z - s.z) ** 2 < s.wetland ** 2;
+    tile.buildings = tile.buildings.filter((b) => !bank(b.x, b.z));
+    for (let j = 0; j <= CELLS; j++)
+      for (let i = 0; i <= CELLS; i++) {
+        const k = coverAt(i, j);
+        if (
+          bank(tile.ox + i * CELL, tile.oz + j * CELL) &&
+          tile.cover[k] === COVER.urban
+        )
+          tile.cover[k] = COVER.mangrove;
+      }
+  }
+  tile.landmarks = LANDMARKS.filter(
+    (s) =>
+      Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
+  ).map((s) => ({ ...s, y: groundAt(tile, s.x, s.z) + s.lift }));
+  return tile;
+}
+
+// A double row frames the walk in. Assign each planting to the tile under
+// its roots, since the approach may start on the other side of a tile seam.
+export function gardenTrees(tile) {
+  const trees = [];
+  for (const s of LANDMARKS) {
+    if (s.wetland) continue;
+    if (
+      Math.abs(s.x - tile.ox - TILE / 2) > TILE / 2 + 125 ||
+      Math.abs(s.z - tile.oz - TILE / 2) > TILE / 2 + 125
+    )
+      continue;
+    const { yaw } = s.sight;
+    for (
+      let along = s.yard + 1;
+      along < s.approach - 3;
+      along += s.id === "tower" ? 22 : 11
+    ) {
+      for (const side of [-1, 1]) {
+        const off = side * (s.id === "planetarium" ? 6 : 8);
+        const a = s.x + Math.sin(yaw) * along + Math.cos(yaw) * off;
+        const b = s.z + Math.cos(yaw) * along - Math.sin(yaw) * off;
+        if (
+          Math.floor(a / TILE) !== tile.tx ||
+          Math.floor(b / TILE) !== tile.tz
+        )
+          continue;
+        const tone = 0.5 + 0.48 * Math.sin(along * 41 + side);
+        trees.push({
+          x: a,
+          z: b,
+          y: groundAt(tile, a, b),
+          palm: true,
+          bedYaw: s.id === "tower" ? null : yaw,
+          size: 3.8 + tone,
+          tone,
+          wild: false,
+        });
+      }
+    }
+  }
+  return trees;
+}

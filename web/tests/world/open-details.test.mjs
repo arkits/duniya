@@ -89,7 +89,7 @@ test("fine blocks build once on approach, hide at distance and retire with the t
   assert.equal(details(group).length, first.length);
 });
 
-test("furniture blocks movement while all ten fast-travel spots stay clear", async (t) => {
+function loadMap(t) {
   t.mock.method(T.TextureLoader.prototype, "loadAsync", async (url) => {
     assert.ok(readFileSync(new URL(".." + url, dir)).length > 0, url);
     return new T.Texture();
@@ -101,10 +101,14 @@ test("furniture blocks movement while all ten fast-travel spots stay clear", asy
     async (url) =>
       new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
   );
-  const open = await createOpenWorld(new T.Scene(), {
+  return createOpenWorld(new T.Scene(), {
     quality: "low",
     seaMaterial: new T.MeshBasicMaterial(),
   });
+}
+
+test("furniture blocks movement while all ten street destinations stay clear", async (t) => {
+  const open = await loadMap(t);
   let checked = 0;
   for (const sight of SIGHTS) {
     const p = open.kerbside(sight.x, sight.z);
@@ -124,4 +128,58 @@ test("furniture blocks movement while all ten fast-travel spots stay clear", asy
     }
   }
   assert.ok(checked > 100);
+});
+
+test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
+  const open = await loadMap(t);
+  assert.equal(open.landmarks.length, 5);
+  for (const site of open.landmarks) {
+    const { sight: p, name, approach } = site;
+    await open.prime(p.x, p.z);
+    // The basilica and pagoda walks cross tile boundaries.
+    for (let k = 0; k < 6; k++) open.update(p.x, p.z);
+    assert.ok(open.clear(p, 0.4), name);
+    assert.equal(open.place(p.x, p.z), name);
+    const tile = open.streamer.tileAt(site.x, site.z);
+    assert.equal(tile.landmarks.length, 1, name);
+    const models = open.root.getObjectsByProperty("name", name);
+    for (const model of models)
+      assert.ok(
+        model.geometry.attributes.position.array.every(Number.isFinite),
+        name,
+      );
+    if (site.wetland) {
+      assert.equal(models.length, 2);
+      const matrix = new T.Matrix4();
+      let count = 0;
+      for (const group of models) {
+        for (let i = 0; i < group.count; i++) {
+          group.getMatrixAt(i, matrix);
+          const [x, y, z] = matrix.elements.slice(12, 15);
+          assert.ok(open.height(tile.ox + x, tile.oz + z) < y);
+          count++;
+        }
+      }
+      assert.ok(count > 20);
+      continue;
+    }
+    assert.equal(models.length, 1, name);
+    const dir = { x: -Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) };
+    for (let d = 0; d < approach - site.yard; d++) {
+      assert.ok(
+        open.clear({ x: p.x + d * dir.x, z: p.z + d * dir.z }, 0.4),
+        name + " at " + d,
+      );
+    }
+    assert.equal(open.clear(site, 0.3), false, name);
+    const hit = open.ray(
+      { ...p, y: open.height(p.x, p.z) + 1.65 },
+      dir,
+      approach,
+    );
+    assert.ok(
+      hit >= approach - site.yard && hit < approach,
+      name + " at " + hit,
+    );
+  }
 });

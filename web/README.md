@@ -100,6 +100,8 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 182 km of main roads, 10 lakes and about 39,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click a pin to travel to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
 
+Five [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Mount Mary Basilica, the airport control tower, Global Vipassana Pagoda and a flamingo lookout on Thane Creek. Zoom in to separate nearby pins. Each arrival faces the site.
+
 - `src/world/open/geo.js` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive.
 - `streamer.js` picks the tiles to load. Each one is 512 m square and about 15 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
 - `tile.js` is the file format, `streets.js` answers which road is under a point, `scatter.js` places trees, lamps and street furniture, and `mesh.js` builds the geometry. `index.js` joins them and handles collisions.

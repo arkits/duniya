@@ -5,6 +5,9 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
 import { coverAt, groundAt, heightAt } from "./tile.js";
 import { createDetails, detailShader } from "./details.js";
+import { createMonuments, monumentShader } from "./monuments.js";
+import { createFlock } from "./flamingos.js";
+import { LANDMARKS } from "./landmarks.js";
 import { KERB } from "./streets.js";
 
 const SUNK = 3; // buildings continue below ground on slopes
@@ -160,7 +163,7 @@ vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
   return textureGrad(fronts,(cell+.012+.976*uv)*.25,dx*.244,dy*.244).rgb;
 }`;
 
-function materials({ asphalt, facade, tower, sprays, frontages }) {
+function materials({ asphalt, facade, tower, sprays, frond, frontages }) {
   const maps = {
     asphaltMap: { value: asphalt },
     facadeMap: { value: facade },
@@ -168,13 +171,28 @@ function materials({ asphalt, facade, tower, sprays, frontages }) {
     fronts: { value: frontages },
   };
   const world = `vAt=(modelMatrix*vec4(transformed,1.)).xyz;`;
+  // Interpolate courtyard distances on the ground itself so paving follows
+  // the same slopes and tile seams as the player, including the overview.
+  const paving = { planetarium: 1, basilica: 2, tower: 3, pagoda: 4 };
+  const courts = LANDMARKS.filter((s) => !s.wetland)
+    .map((s) => {
+      return `{
+      vec2 offset=vAt.xz-vec2(${s.x.toFixed(3)},${s.z.toFixed(3)});
+      if(dot(offset,offset)<65536.){
+        vec2 axis=vec2(${Math.sin(s.sight.yaw).toFixed(6)},${Math.cos(s.sight.yaw).toFixed(6)});
+        vPaving=${paving[s.id]}.;
+        vCourt=vec4(dot(offset,vec2(axis.y,-axis.x)),dot(offset,axis),${s.yard.toFixed(1)},${s.approach.toFixed(2)});
+      }
+    }`;
+    })
+    .join("\n");
   const ground = shade(
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
     "ground",
     {
-      pars: "varying vec3 vAt;",
-      vertex: world,
-      head: `uniform sampler2D asphaltMap;varying vec3 vAt;${NOISE}`,
+      pars: "varying vec3 vAt;varying vec4 vCourt;varying float vPaving;",
+      vertex: world + "vCourt=vec4(0.);vPaving=0.;" + courts,
+      head: `uniform sampler2D asphaltMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}`,
       color: `
         vec3 base=vColor.rgb;
         float grain=texture2D(asphaltMap,vAt.xz/3.1).g;
@@ -198,6 +216,42 @@ function materials({ asphalt, facade, tower, sprays, frontages }) {
         paved*=.69+1.55*grain;
         yard=mix(yard,paved,smoothstep(.46,.54,tread));
         base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
+        // Wet sand at the tide line, with wind ripples higher up the beach.
+        if(vColor.r>.37){
+          float dry=smoothstep(-1.42,.55,vAt.y+.3*patches);
+          float ripple=sin(vAt.x*12.+vAt.z*3.+5.*litter);
+          base*=mix(.53,1.,dry)*(.79+1.32*grain+.08*ripple*(1.-smoothstep(.06,.4,fp)));
+        }
+        if(vCourt.z>1. && vCourt.y<1.25*vCourt.w && abs(vCourt.x)<1.25*vCourt.z){
+          float dist=length(vCourt.xy)/vCourt.z;
+          float walk=abs(vCourt.x);
+          float ends=smoothstep(0.,4.,vCourt.y)*(1.-smoothstep(vCourt.w+3.,vCourt.w+8.,vCourt.y));
+          float path=ends*(1.-smoothstep(4.4,4.55,walk));
+          vec2 q=vCourt.xy*vec2(1.45,1.9);
+          float band=mix(step(.84,fract(dist*4.)),step(3.62,walk)*step(walk,4.07),path);
+          vec3 tile;
+          if(vPaving<1.5){
+            // Concentric inlays at the planetarium.
+            q=vCourt.xy*.83;
+            tile=mix(vec3(.31,.33,.33),vec3(.08,.12,.15),step(.93,fract(length(q)*.46)));
+          }else if(vPaving<2.5){
+            // Alternating stone diamonds inside the church border.
+            q=vec2(q.x+q.y,q.x-q.y)*.62;
+            tile=mix(vec3(.43,.38,.29),vec3(.26,.2,.16),mod(floor(q.x)+floor(q.y),2.));
+            tile=mix(tile,vec3(.12,.08,.055),band);
+          }else if(vPaving<3.5){
+            // Large concrete panels and a painted apron edge.
+            q=vCourt.xy*.27;
+            tile=mix(vec3(.19,.195,.2),vec3(.68,.42,.065),path*step(abs(walk-3.8),.085));
+          }else{
+            q.x+=.5*mod(floor(q.y),2.);
+            tile=mix(vec3(.36,.14,.072),vec3(.54,.41,.23),band);
+          }
+          float seam=smoothstep(.45,.495,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5)));
+          tile*=(.74+.37*oHash(floor(q))+.6*grain)*(1.-.48*seam*(1.-smoothstep(.05,.4,fp)));
+          base=mix(base,weeds*(.58+.84*litter),ends*(1.-smoothstep(8.,10.,walk)));
+          base=mix(base,tile,max(path,1.-smoothstep(1.08,1.16,dist)));
+        }
         diffuseColor.rgb=base;`,
     },
     maps,
@@ -400,6 +454,12 @@ function materials({ asphalt, facade, tower, sprays, frontages }) {
     },
     {},
   );
+  const palmLeaves = new T.MeshStandardMaterial({
+    map: frond ?? null,
+    side: T.DoubleSide,
+    alphaTest: 0.42,
+    roughness: 0.93,
+  });
   const metal = new T.MeshStandardMaterial({
     color: 0x4a4d4c,
     roughness: 0.6,
@@ -424,6 +484,19 @@ function materials({ asphalt, facade, tower, sprays, frontages }) {
     roughness: 0.92,
     side: T.DoubleSide,
   });
+  const monument = shade(
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.84,
+      side: T.DoubleSide,
+    }),
+    "monument",
+    {
+      ...monumentShader,
+      head: monumentShader.pars + NOISE,
+    },
+    {},
+  );
   const detail = shade(
     new T.MeshStandardMaterial({ roughness: 0.82 }),
     "detail",
@@ -433,7 +506,19 @@ function materials({ asphalt, facade, tower, sprays, frontages }) {
     },
     maps,
   );
-  return { ground, road, city, leaves, sprigs, metal, bark, concrete, detail };
+  return {
+    ground,
+    road,
+    city,
+    leaves,
+    sprigs,
+    metal,
+    bark,
+    concrete,
+    detail,
+    monument,
+    palmLeaves,
+  };
 }
 
 /** Grows typed vertex data for one merged mesh. */
@@ -539,6 +624,8 @@ const tall = (t) => t.size * 2.1;
 
 export function createKit({ textures, streets, seaMaterial, low = false }) {
   const mats = materials(textures);
+  const flock = createFlock();
+  const monuments = createMonuments(mats.monument);
   const details = createDetails(mats.detail, low ? 95 : 155);
   const block = new T.BoxGeometry().translate(0, 0.5, 0);
   const crown = canopy(low ? 28 : 40);
@@ -553,6 +640,77 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         .translate(0, s > 0 ? 0.6 : 0.49, 0),
     ),
   ]);
+  // Fold a low-poly frond along its rib. All fronds in a crown share an
+  // instance, using the same cutout texture as the Fort palms.
+  const palmTop = mergeGeometries(
+    Array.from({ length: low ? 10 : 15 }, (_, i) => {
+      const blade = new T.PlaneGeometry(1, 1, 2, low ? 3 : 5);
+      const { position, uv } = blade.attributes;
+      const rise = 0.2 + (0.8 * ((i * 7) % 15)) / 15,
+        length = 2.9 + 0.46 * Math.sin(i * 23);
+      for (let j = 0; j < position.count; j++) {
+        const t = 0.5 - position.getY(j),
+          x = position.getX(j);
+        uv.setXY(j, t, x + 0.5);
+        position.setXYZ(
+          j,
+          x * 1.45,
+          length * (t * rise - t * t * 0.92) - Math.abs(x) * 0.42,
+          t * length,
+        );
+      }
+      blade.computeVertexNormals();
+      return blade.rotateY(i * 2.4).translate(0.6, 7.9, 0);
+    }),
+  );
+  const palmStem = new T.CylinderGeometry(
+    0.117,
+    0.217,
+    8.6,
+    7,
+    6,
+    true,
+  ).translate(0, 3.7, 0);
+  const stem = palmStem.attributes.position;
+  for (let i = 0; i < stem.count; i++)
+    stem.setX(i, stem.getX(i) + 0.6 * (stem.getY(i) / 8) ** 2);
+  palmStem.computeVertexNormals();
+  const roots = mergeGeometries(
+    Array.from({ length: 5 }, (_, k) =>
+      new T.CylinderGeometry(0.039, 0.091, 1.48, 4, 1, true)
+        .rotateZ(0.65)
+        .translate(0.43, 0.4, 0)
+        .rotateY(k * 1.2566),
+    ),
+  );
+  function palmInstances(tile, palms, geometry, material) {
+    return instances(
+      geometry,
+      material,
+      palms.length,
+      (mesh, k) => {
+        const t = palms[k],
+          size = t.size * 0.26;
+        put(
+          mesh,
+          k,
+          t.x - tile.ox,
+          t.y,
+          t.z - tile.oz,
+          t.tone * 6.28,
+          size,
+          size,
+          size,
+        );
+        if (material === mats.palmLeaves)
+          mesh.setColorAt(
+            k,
+            tone.setRGB(0.55 + t.tone * 0.29, 0.65 + t.tone * 0.25, 0.39),
+          );
+      },
+      true,
+    );
+  }
   const lamp = (() => {
     const parts = [
       new T.CylinderGeometry(0.06, 0.1, 7.6, 6).translate(0, 3.8, 0),
@@ -890,18 +1048,59 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
   }
   function trees(tile, fine) {
     if (fine) {
-      const scrub = tile.trees.filter(
-        (t) => t.wild && t.tone < (low ? 0.26 : 0.68),
+      const palms = tile.trees.filter((t) => t.palm);
+      const broadleaf = tile.trees.filter((t) => !t.palm);
+      const mangroves = broadleaf.filter((t) => t.mangrove);
+      const scrub = broadleaf.filter(
+        (t) => (t.wild || t.mangrove) && t.tone < (low ? 0.26 : 0.68),
       );
+      // Reuse the scrub batch for low beds on the planted walks.
+      for (const t of palms)
+        if (t.bedYaw != null) {
+          for (let j = -3; j <= 3; j++) {
+            const x = t.x + j * 1.36 * Math.sin(t.bedYaw),
+              z = t.z + j * 1.36 * Math.cos(t.bedYaw);
+            scrub.push({
+              x,
+              z,
+              bed: true,
+              size: 1.5,
+              tone: 0.5 + 0.4 * Math.sin(j * 9 + t.tone),
+            });
+          }
+        }
       return [
+        palmInstances(tile, palms, palmStem, mats.bark),
+        palmInstances(tile, palms, palmTop, mats.palmLeaves),
+        instances(
+          roots,
+          mats.bark,
+          mangroves.length,
+          (m, k) => {
+            const t = mangroves[k];
+            put(
+              m,
+              k,
+              t.x - tile.ox,
+              t.y,
+              t.z - tile.oz,
+              t.tone * 6.28,
+              1,
+              1,
+              1,
+            );
+          },
+          false,
+        ),
         instances(
           shrub,
           mats.sprigs,
           scrub.length,
           (m, k) => {
             const t = scrub[k];
-            const x = t.x + Math.sin(t.tone * 23) * 1.2,
-              z = t.z + Math.cos(t.tone * 23) * 1.2;
+            const offset = t.bed ? 0 : 1.2;
+            const x = t.x + Math.sin(t.tone * 23) * offset,
+              z = t.z + Math.cos(t.tone * 23) * offset;
             const size = 1.5 + t.size * 0.44;
             put(
               m,
@@ -911,7 +1110,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
               z - tile.oz,
               t.tone * 12,
               size,
-              1.25 + t.tone * 1.25,
+              t.bed ? 1.33 : 1.25 + t.tone * 1.25,
               size * 0.91,
             );
             leafy(m, k, t);
@@ -921,9 +1120,9 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         instances(
           crown,
           mats.sprigs,
-          tile.trees.length,
+          broadleaf.length,
           (m, k) => {
-            const t = tile.trees[k];
+            const t = broadleaf[k];
             put(
               m,
               k,
@@ -942,9 +1141,9 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         instances(
           trunk,
           mats.bark,
-          tile.trees.length,
+          broadleaf.length,
           (m, k) => {
-            const t = tile.trees[k];
+            const t = broadleaf[k];
             put(
               m,
               k,
@@ -1003,10 +1202,13 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
         terrain(tile, fine ? 1 : 2),
         ...roads(tile, key, fine),
         houses(tile, fine),
+        ...monuments(tile, fine),
         ...trees(tile, fine),
       ];
       if (fine) {
         details.add(group, tile);
+        for (const site of tile.landmarks ?? [])
+          if (site.wetland) parts.push(...flock(tile, site));
         parts.push(
           instances(
             lamp,
@@ -1047,6 +1249,7 @@ export function createKit({ textures, streets, seaMaterial, low = false }) {
       details.remove(group);
       group.removeFromParent();
       for (const o of group.children) {
+        if (o.material === mats.monument) continue; // cached per site and level
         if (o.isInstancedMesh) {
           o.dispose(); // its geometry is shared
           continue;

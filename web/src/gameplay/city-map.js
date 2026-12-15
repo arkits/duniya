@@ -138,11 +138,17 @@ export function createCityMap({
     h / 2 + (z - view.cz) * view.zoom,
   ];
   function pinAt(sx, sy) {
+    let best = null,
+      least = 22 ** 2;
     for (const pin of pins()) {
       const [px, py] = screen(pin.x, pin.z);
-      if ((sx - px) ** 2 + (sy - py + 22) ** 2 < 22 ** 2) return pin;
+      const distance = (sx - px) ** 2 + (sy - py + 22) ** 2;
+      if (distance < least) {
+        best = pin;
+        least = distance;
+      }
     }
-    return null;
+    return best;
   }
   function findMe() {
     const me = player();
@@ -260,7 +266,7 @@ export function createCityMap({
     // Travel pins: a numbered teardrop that lifts on hover.
     for (const pin of pins()) {
       const [sx, sy] = screen(pin.x, pin.z);
-      const on = hover === pin,
+      const on = hover?.code === pin.code,
         lift = on ? 4 : 0,
         top = sy - 22 - lift;
       c.fillStyle = "#0008";

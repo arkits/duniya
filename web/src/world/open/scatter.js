@@ -3,6 +3,7 @@
 // same tile always gives the same trees.
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.js";
 import { coverAt, groundAt } from "./tile.js";
+import { gardenTrees, inGrounds } from "./landmarks.js";
 import { KERB } from "./streets.js";
 
 export const LAMPS = 36; // metres between street lamps, on alternate sides
@@ -16,6 +17,7 @@ export function hash(a, b, salt = 0) {
 const DENSITY = {
   [COVER.forest]: 0.6,
   [COVER.park]: 0.2,
+  [COVER.beach]: 0.17,
   [COVER.urban]: 0.06,
   [COVER.mangrove]: 0.22,
 };
@@ -103,7 +105,7 @@ function furnitureAt(tile, streets, street, n, p, side, blocked) {
  *   tone, wild }; posts have { x, y, z, yaw }, facing the carriageway
  */
 export function scatter(tile, streets, key, blocked) {
-  const trees = [],
+  const trees = gardenTrees(tile).filter((t) => !streets.surfaceAt(t.x, t.z)),
     posts = [],
     furniture = [];
   for (let j = 0; j < CELLS; j++)
@@ -114,11 +116,20 @@ export function scatter(tile, streets, key, blocked) {
       if (hash(gi, gj) > (DENSITY[cover] ?? 0)) continue;
       const x = tile.ox + (i + 0.15 + 0.7 * hash(gi, gj, 1)) * CELL,
         z = tile.oz + (j + 0.15 + 0.7 * hash(gi, gj, 2)) * CELL;
-      if (!isOpen(x, z) || streets.surfaceAt(x, z) || blocked(x, z, 2.6))
+      if (
+        !isOpen(x, z) ||
+        streets.surfaceAt(x, z) ||
+        inGrounds(x, z, 2.6) ||
+        blocked(x, z, 2.6)
+      )
         continue;
       const y = groundAt(tile, x, z);
       if (y < -0.5) continue;
       const wild = cover === COVER.forest;
+      const palm =
+        cover === COVER.beach ||
+        (cover === COVER.park && hash(gi, gj, 9) < 0.22) ||
+        (cover === COVER.urban && hash(gi, gj, 9) < 0.14);
       trees.push({
         x,
         y,
@@ -129,6 +140,8 @@ export function scatter(tile, streets, key, blocked) {
             : 2.6 + 1.7 * hash(gi, gj, 3),
         tone: hash(gi, gj, 4),
         wild,
+        palm,
+        mangrove: cover === COVER.mangrove,
       });
     }
   const p = {};
@@ -143,7 +156,7 @@ export function scatter(tile, streets, key, blocked) {
         x = p.x - p.dz * off,
         z = p.z + p.dx * off;
       const prop = furnitureAt(tile, streets, street, n, p, -side, blocked);
-      if (prop) furniture.push(prop);
+      if (prop && !inGrounds(prop.x, prop.z, prop.w / 2)) furniture.push(prop);
       if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
       const bridge = p.y - groundAt(tile, x, z) > 1.5;
       if (lamp)
