@@ -1,0 +1,40 @@
+#!/bin/sh
+# Lint, test and build exactly what is being committed. Checks run on a copy of
+# the index, so unstaged work in the tree can neither break nor rescue a commit.
+set -e
+
+root=$(git rev-parse --show-toplevel)
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+trap 'exit 1' HUP INT TERM
+
+if [ ! -d "$root/node_modules" ]; then
+  echo "pre-commit: dependencies are missing, run npm ci first" >&2
+  exit 1
+fi
+
+cd "$root"
+git checkout-index --all --prefix="$snapshot/"
+ignored="$snapshot/.git-vercelignored"
+git ls-files -ciz --exclude-from="$snapshot/.vercelignore" >"$ignored"
+ln -s "$root/node_modules" "$snapshot/node_modules"
+
+# Git exports GIT_DIR and friends to hooks. Keep them away from the tools.
+unset $(git rev-parse --local-env-vars)
+cd "$snapshot"
+
+run() {
+  echo "pre-commit: $1"
+  shift
+  if ! "$@" >"$snapshot/.git-output" 2>&1; then
+    cat "$snapshot/.git-output" >&2
+    echo "pre-commit: failed, commit stopped" >&2
+    exit 1
+  fi
+}
+
+run lint npm run lint
+run test npm run test:unit
+# Vercel deletes these files before building, so the build must work without them.
+xargs -0 rm -f <"$ignored"
+run build npm run build
