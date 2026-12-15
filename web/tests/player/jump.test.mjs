@@ -10,7 +10,13 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { createJump, JUMP_HEIGHT, JUMP_SPEED, GRAVITY } from "../../src/player/jump.js";
+import { createKnockdown } from "../../src/physics/knockdown.js";
+import {
+  createJump,
+  JUMP_HEIGHT,
+  JUMP_SPEED,
+  GRAVITY,
+} from "../../src/player/jump.js";
 
 const DT = 1 / 60;
 
@@ -329,4 +335,30 @@ test("rest pose comes from the skeleton even if the mixer already ran", async ()
   // Without the skeleton rest pose b would stay ~0.6 rad off; the residue is
   // the eased leg weight (~0.99 at the apex).
   assert.ok(qa.angleTo(qb) < 0.01, `same airborne leg pose ${qa.angleTo(qb)}`);
+});
+
+test("a thrown rider stays on the ground while sliding, lying and getting up", () => {
+  for (const fps of [30, 60, 144]) {
+    const root = new Group(),
+      jump = createJump(root),
+      knocks = createKnockdown(),
+      floor = 0.3;
+    root.position.y = floor;
+    jump.reset();
+    knocks.hit(root, 0, -1, 12);
+    let tilt = 0;
+    for (let t = 0; t < 10 && knocks.state(root); t += 1 / fps) {
+      knocks.ground(root);
+      jump.update(1 / fps, floor);
+      assert.equal(jump.airborne, false, "left the ground at " + fps);
+      knocks.update(1 / fps);
+      tilt = Math.max(tilt, knocks.state(root)?.tilt ?? 0);
+      const y = root.position.y - floor;
+      assert.ok(y > -1e-9 && y < 0.14, `${y} m up at ${fps} fps`);
+    }
+    assert.ok(tilt > 1.4, "knocked flat");
+    assert.equal(knocks.state(root), undefined, "back on their feet");
+    assert.ok(Math.abs(root.position.y - floor) < 1e-9);
+    assert.ok(root.position.z < -5, "slid along the throw");
+  }
 });

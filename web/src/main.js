@@ -2775,7 +2775,11 @@ function frame(now) {
     if (arrest) {
       if (arrestStep(dt) === "busted") busted = true;
     } else melee(dt);
-    jump.update(dt, footSupport(p.x, p.z), player.sole, distance, footSupport);
+    // Someone knocked flat is drawn lifted off the ground, which is not a
+    // drop to fall from, and their boots are not standing on anything.
+    physics.knocks.ground(player.root);
+    const sole = physics.knocks.state(player.root)?.down ? null : player.sole;
+    jump.update(dt, footSupport(p.x, p.z), sole, distance, footSupport);
     // Run on out of a vault with the speed it carried.
     if (vault && !jump.vaulting)
       locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);

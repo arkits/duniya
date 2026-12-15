@@ -11,6 +11,9 @@
 //                                     ragdoll taking it at point
 //   knocks.update(dt, clear?)         slide, stagger or fall, then get up;
 //                                     clear(root, {x, z}) => boolean vets moves
+//   knocks.ground(root)               take back the lift a lying body is drawn
+//                                     with; call before anything that reads
+//                                     root.position.y as the soles' height
 //   knocks.busy(root)                 true while the person has no footing
 //                                     (callers pause walking / input)
 //   knocks.state(root)                current reaction or undefined
@@ -197,6 +200,12 @@ export function createKnockdown() {
     hit,
     update,
     state: (root) => states.get(root),
+    ground(root) {
+      const st = states.get(root);
+      if (!st) return;
+      if (root.position.y === st.lastY) root.position.y -= st.lift;
+      st.lift = 0;
+    },
     busy(root) {
       const st = states.get(root);
       return !!st && (st.down || Math.hypot(st.vx, st.vz) > 1.1);
