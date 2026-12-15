@@ -1,6 +1,6 @@
-import {walls} from "./coast.js";
+import { walls } from "./coast.js";
 import { shopAt } from "./shop-layout.js";
-import { pavements, kerbs } from "./fort-perimeter.js";
+import { pavements, kerbs, cutStrips } from "./fort-perimeter.js";
 // Walkable heights and low street furniture, derived from the geometry in world.js.
 // No three.js or DOM needed for groundHeight / solidAt, so the module is usable in
 // tests and in traffic/walker logic. world.js stays the visual source of truth;
@@ -90,12 +90,13 @@ for (const strip of kerbs) rect(...strip, 0.2, "curb");
 
 // Promenade deck (top 0.131) with 1 cm grout lines (top 0.1395) every metre; the
 // lines are treated as the deck top so feet never dip into them.
-for(const side of [-1,1]){
- rect(-10.6,side*138.75,5.3,259.5,.131,'promenade');
- rect(-10.53,side*137.75,4.8,257.5,.1395,'promenade');
- rect(-8,side*137.75,.32,256.5,.199,'curb');
+for (const side of [-1, 1]) {
+  rect(-10.6, side * 138.75, 5.3, 259.5, 0.131, "promenade");
+  rect(-10.53, side * 137.75, 4.8, 257.5, 0.1395, "promenade");
+  rect(-8, side * 137.75, 0.32, 256.5, 0.199, "curb");
 }
-for(const [a,b] of walls)solidBox(-13,(a+b)/2,.75,b-a,0,.94,'seawall');
+for (const [a, b] of walls)
+  solidBox(-13, (a + b) / 2, 0.75, b - a, 0, 0.94, "seawall");
 
 for (let i = -3; i < 3; i++) {
   const z = i * 84 + 11;
@@ -126,10 +127,28 @@ const grid = (list, bounds) => {
 };
 const solidBounds = (s) =>
   s.box ?? [s.x - s.r, s.x + s.r, s.z - s.r, s.z + s.r];
-const surfaceGrid = grid(surfaces, (s) => s),
-  solidGrid = grid(solids, solidBounds);
+let surfaceGrid = grid(surfaces, (s) => s);
+const solidGrid = grid(solids, solidBounds);
 let stamp = 0;
-const seen = new Uint32Array(Math.max(surfaces.length, solids.length));
+// Opening the exits adds a few strips; leave room for them.
+const seen = new Uint32Array(Math.max(surfaces.length + 64, solids.length));
+/** Cut the outer pavement and kerb where streets leave the Fort grid. */
+export function openExits(exits) {
+  for (const [strips, top, kind] of [
+    [pavements, 0.109, "sidewalk"],
+    [kerbs, 0.2, "curb"],
+  ])
+    for (const strip of strips) {
+      const [x, z, w, d] = strip,
+        at = surfaces.findIndex(
+          (s) => s[0] === x - w / 2 && s[2] === z - d / 2 && s[5] === kind,
+        );
+      if (at < 0) continue;
+      surfaces.splice(at, 1);
+      for (const part of cutStrips([strip], exits)) rect(...part, top, kind);
+    }
+  surfaceGrid = grid(surfaces, (s) => s);
+}
 function near(cells, x, z, radius, visit) {
   stamp++;
   for (

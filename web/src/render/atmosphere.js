@@ -22,6 +22,8 @@ export const SUN_DIR = Object.freeze([
 // haze band, so they meet without a seam after tone mapping.
 export const HAZE_SRGB = 0xded6c9;
 export const FOG_DENSITY = 0.00325;
+// Clearer air over the streamed map, where the hills give the view depth.
+export const OPEN_FOG = 0.00115;
 export const SEA_LEVEL = -1.55;
 export const SHORE_X = -13;
 
@@ -203,7 +205,7 @@ void main(){
   float span=smoothstep(30.,40.,along)*(1.-smoothstep(795.,810.,along));
   col*=1.-span*(.35*(1.-smoothstep(-1.,2.,strip))+.43*(1.-smoothstep(.8,1.9,pier))*(1.-smoothstep(-6.,1.,strip)));
   // light wash against the seawall
-  float wall=1.-smoothstep(0.,2.2,shoreX-wPos.x);
+  float wall=(1.-smoothstep(0.,2.2,shoreX-wPos.x))*step(wPos.x,shoreX+.5)*step(abs(wPos.z),275.);
   float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
   col=mix(col,vec3(.75,.78,.78),wall*froth*.55);
   // whitewater worked up among the causeway tetrapods, and the paler,
@@ -228,7 +230,7 @@ void main(){
  */
 export function setupAtmosphere(
   scene,
-  { panorama, tar, dusk = new T.Texture() } = {},
+  { panorama, tar, dusk = new T.Texture(), ocean = null } = {},
 ) {
   // The sky and water share the same daylight direction and evening texture.
   void panorama;
@@ -262,9 +264,12 @@ export function setupAtmosphere(
   scene.add(sky);
 
   const seaMat = seaMaterial();
-  const sea = new T.Mesh(new T.PlaneGeometry(2400, 4000), seaMat);
+  // `ocean` [x0, x1, z0, z1] surrounds the streamed map; otherwise the water
+  // only fills the bay west of the Fort seawall.
+  const [x0, x1, z0, z1] = ocean ?? [SHORE_X - 2400, SHORE_X, -2000, 2000];
+  const sea = new T.Mesh(new T.PlaneGeometry(x1 - x0, z1 - z0), seaMat);
   sea.rotation.x = -Math.PI / 2;
-  sea.position.set(SHORE_X - 1200, SEA_LEVEL, 0);
+  sea.position.set((x0 + x1) / 2, SEA_LEVEL, (z0 + z1) / 2);
   sea.onBeforeRender = () => {
     seaMat.uniforms.time.value = performance.now() * 0.001;
   };
@@ -317,7 +322,11 @@ export function setupAtmosphere(
     fortSun = new T.Vector3(-6, 35, -61);
   // Location blend weights, read by the film for per-location grading.
   const zones = { night: 0, bridge: 0, harbour: 0 };
-  function lightAt(pos, beach) {
+  // open: 0 in the hand-built city .. 1 out on the streamed map, which has
+  // Fort's afternoon light whatever its coordinates.
+  const inland = { x: 0, z: 0 };
+  function lightAt(pos, beach, open = 0) {
+    if (open > 0) pos = inland;
     windTime.value = performance.now() * 0.001;
     const smooth = T.MathUtils.smoothstep;
     const night = smooth(-pos.x, 6, 22) * smooth(pos.z, 8, 42);
@@ -330,7 +339,10 @@ export function setupAtmosphere(
     beach?.setNight(0.07 + 0.93 * night);
     scene.fog.color.copy(dayFog).lerp(duskFog, night);
     scene.fog.density =
-      FOG_DENSITY - 0.0018 * bridge - 0.00083 * harbour - 0.00097 * night;
+      T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open) -
+      0.0018 * bridge -
+      0.00083 * harbour -
+      0.00097 * night;
     // Daylight keeps the sun well above the sky fill so shade reads as shade
     // (roughly 3:1 key to fill, like a clear afternoon).
     scene.environmentIntensity = 0.6 - 0.32 * night;

@@ -174,6 +174,19 @@
   transition: width 0.25s var(--ease-out);
 }
 
+/* The map data licence asks for this wherever the map is shown. */
+#citymap cite {
+  position: absolute;
+  left: 40px;
+  bottom: 14px;
+  font:
+    500 11px "Rajdhani",
+    sans-serif;
+  letter-spacing: 0.06em;
+  color: #f3ecdcb0;
+  text-shadow: 0 1px 3px #000;
+}
+
 #citymap footer {
   left: 50%;
   bottom: 34px;

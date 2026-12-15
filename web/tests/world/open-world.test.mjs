@@ -1,0 +1,359 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {
+  BOUNDS,
+  CELLS,
+  COVER,
+  EXITS,
+  FORT,
+  RANGE,
+  SIGHTS,
+  TILE,
+  isOpen,
+  tileKey,
+  toGeo,
+  toWorld,
+} from "../../src/world/open/geo.js";
+import {
+  coverAt,
+  decodeTile,
+  encodeTile,
+  groundAt,
+  heightAt,
+} from "../../src/world/open/tile.js";
+import { createStreets } from "../../src/world/open/streets.js";
+import { createStreamer, tileDistance } from "../../src/world/open/streamer.js";
+import { scatter } from "../../src/world/open/scatter.js";
+import {
+  createStreetTraffic,
+  laneOffset,
+} from "../../src/vehicles/street-traffic.js";
+
+const dir = new URL("../../public/mumbai/", import.meta.url);
+const map = JSON.parse(fs.readFileSync(new URL("map.json", dir)));
+const streets = createStreets(map);
+const known = new Set(map.tiles);
+const cache = new Map();
+function tileOf(tx, tz) {
+  const key = tileKey(tx, tz);
+  if (!known.has(key)) return null;
+  if (!cache.has(key)) {
+    const b = fs.readFileSync(new URL(`tiles/${key}.bin`, dir));
+    cache.set(
+      key,
+      decodeTile(
+        b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength),
+        tx,
+        tz,
+      ),
+    );
+  }
+  return cache.get(key);
+}
+const tileUnder = (x, z) => tileOf(Math.floor(x / TILE), Math.floor(z / TILE));
+
+test("the projection round-trips and puts known places where they belong", () => {
+  const { lat, lon } = toGeo(1234, -5678),
+    back = toWorld(lat, lon);
+  assert.ok(Math.abs(back.x - 1234) < 1e-6 && Math.abs(back.z + 5678) < 1e-6);
+  const at = Object.fromEntries(SIGHTS.map((s) => [s.name, s]));
+  assert.ok(at.Borivali.z < at.Bandra.z && at.Bandra.z < at["Malabar Hill"].z);
+  assert.ok(at["Trombay Hill"].x > at.Bandra.x);
+  for (const s of SIGHTS) assert.ok(isOpen(s.x, s.z), s.name);
+});
+
+test("a tile survives encoding within its precision", () => {
+  const heights = Float32Array.from(
+      { length: 67 * 67 },
+      (_, k) => Math.sin(k) * 200,
+    ),
+    cover = Uint8Array.from({ length: 65 * 65 }, (_, k) => k % 9),
+    building = {
+      x: 300.4,
+      z: 12.3,
+      y: 45.6,
+      w: 21.5,
+      d: 12,
+      h: 70,
+      yaw: 1.5,
+      style: 2,
+      tint: 99,
+    },
+    lake = { x0: 3, z0: 4, x1: 20, z1: 30, y: 12.34 };
+  const tile = decodeTile(
+    encodeTile({ heights, cover, buildings: [building], lakes: [lake] }),
+    -2,
+    -7,
+  );
+  for (let k = 0; k < heights.length; k++)
+    assert.ok(Math.abs(tile.heights[k] - heights[k]) <= 0.0051);
+  assert.deepEqual([...tile.cover], [...cover]);
+  const [b] = tile.buildings;
+  assert.ok(Math.abs(b.x - (-2 * TILE + 300.4)) < 0.06);
+  assert.ok(Math.abs(b.yaw - 1.5) < 0.013);
+  assert.deepEqual([b.w, b.d, b.h, b.style, b.tint], [21.5, 12, 70, 2, 99]);
+  assert.equal(tile.lakes[0].x1, -2 * TILE + 160);
+});
+
+test("every baked tile is present, in range, and meets its neighbours", () => {
+  let summit = 0;
+  for (const key of map.tiles) {
+    const [tx, tz] = key.split("_").map(Number);
+    assert.ok(
+      tx >= RANGE.x0 && tx < RANGE.x1 && tz >= RANGE.z0 && tz < RANGE.z1,
+    );
+    const tile = tileOf(tx, tz),
+      east = tileOf(tx + 1, tz),
+      south = tileOf(tx, tz + 1);
+    for (const h of tile.heights) summit = Math.max(summit, h);
+    for (let k = 0; k <= CELLS; k++) {
+      if (east)
+        assert.equal(
+          tile.heights[heightAt(CELLS, k)],
+          east.heights[heightAt(0, k)],
+          `${key} east edge`,
+        );
+      if (south)
+        assert.equal(
+          tile.heights[heightAt(k, CELLS)],
+          south.heights[heightAt(k, 0)],
+          `${key} south edge`,
+        );
+    }
+  }
+  // Kanheri's hills at half their height.
+  assert.ok(summit > 180 && summit < 260, `summit ${summit}`);
+});
+
+test("streets are gentle, joined up, and never buried by the terrain", () => {
+  let steepest = 0,
+    buried = 0,
+    points = 0;
+  for (const s of streets.streets)
+    for (let k = 0; k < s.n; k++) {
+      if (k)
+        steepest = Math.max(
+          steepest,
+          Math.abs(s.y[k] - s.y[k - 1]) / Math.max(1, s.s[k] - s.s[k - 1]),
+        );
+      const tile = tileUnder(s.x[k], s.z[k]);
+      if (!tile || !isOpen(s.x[k], s.z[k])) continue;
+      points++;
+      if (groundAt(tile, s.x[k], s.z[k]) > s.y[k] + 0.02) buried++;
+    }
+  assert.ok(steepest < 0.1, `steepest ${steepest}`);
+  assert.ok(buried / points < 0.002, `${buried} of ${points} buried`);
+
+  // Every street can be driven to from the first.
+  const seen = new Set([0]),
+    queue = [0];
+  while (queue.length)
+    for (const s of streets.at(queue.pop()))
+      for (const n of [s.a, s.b])
+        if (!seen.has(n)) {
+          seen.add(n);
+          queue.push(n);
+        }
+  const used = new Set(streets.streets.flatMap((s) => [s.a, s.b]));
+  assert.equal(seen.size, used.size);
+});
+
+test("no building stands on a street or on a hand-built place", () => {
+  for (const key of map.tiles)
+    for (const b of tileOf(...key.split("_").map(Number)).buildings) {
+      assert.ok(isOpen(b.x, b.z), `${key} building at ${b.x}, ${b.z}`);
+      assert.ok(!streets.paved(b.x, b.z), `${key} building on a street`);
+      for (const [u, v] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        const x = b.x + (u * b.w * b.cos + v * b.d * b.sin) / 2,
+          z = b.z + (-u * b.w * b.sin + v * b.d * b.cos) / 2;
+        assert.ok(!streets.paved(x, z), `${key} corner on a street`);
+      }
+    }
+});
+
+test("each gap in the Fort's perimeter opens onto a street at its level", () => {
+  for (const [x0, x1, z0, z1] of EXITS) {
+    const x = x1 === FORT.x1 ? x1 + 1 : (x0 + x1) / 2,
+      z = x1 === FORT.x1 ? (z0 + z1) / 2 : z0 < 0 ? z0 - 1 : z1 + 1;
+    const at = streets.surfaceAt(x, z);
+    assert.ok(at && !at.kerb, `asphalt at ${x}, ${z}`);
+    assert.ok(Math.abs(at.y) < 0.15, `height ${at.y}`);
+  }
+});
+
+test("trees and lamps repeat, and keep off the asphalt", () => {
+  const [x, z] = [SIGHTS[7].x, SIGHTS[7].z],
+    tile = tileUnder(x, z),
+    key = tileKey(tile.tx, tile.tz),
+    make = () => scatter(tile, streets, key, () => false);
+  const a = make();
+  assert.deepEqual(a, make());
+  assert.ok(a.trees.length > 200 && a.posts.length > 2);
+  for (const t of [...a.trees, ...a.posts]) assert.ok(!streets.paved(t.x, t.z));
+  assert.ok(tile.cover.includes(COVER.forest));
+  assert.equal(coverAt(64, 64), tile.cover.length - 1);
+});
+
+// --- Streaming ------------------------------------------------------------
+const settle = () => new Promise((r) => setImmediate(r));
+function rig(options = {}) {
+  const live = new Set(),
+    asked = [],
+    keys = [];
+  for (let x = -10; x < 30; x++)
+    for (let z = -10; z < 10; z++) keys.push(tileKey(x, z));
+  let time = 0;
+  const streamer = createStreamer({
+    keys,
+    near: 200,
+    far: 1000,
+    slack: 100,
+    fetchTile: async (key) => {
+      asked.push(key);
+      if (options.fail?.(key, asked)) throw new Error("offline");
+      return { key };
+    },
+    build: (tile, level) => {
+      const handle = { key: tile.key, level };
+      live.add(handle);
+      return handle;
+    },
+    drop: (handle) => assert.ok(live.delete(handle), "dropped twice"),
+    now: () => time,
+    ...options,
+  });
+  const run = async (x, z, frames = 200, vx = 0) => {
+    for (let k = 0; k < frames; k++) {
+      streamer.update(x, z, vx, 0);
+      await settle();
+    }
+  };
+  return { streamer, live, asked, run, wait: (ms) => (time += ms) };
+}
+
+test("tiles near the player are fine, further ones coarse, the rest absent", async () => {
+  const { live, run } = rig();
+  await run(256, 256);
+  const seen = new Map([...live].map((h) => [h.key, h.level]));
+  assert.equal(seen.size, live.size, "one mesh per tile");
+  assert.equal(seen.get("0_0"), 2);
+  assert.equal(seen.get("2_0"), 1);
+  assert.equal(seen.get("4_0"), undefined);
+  for (const h of live) {
+    const d = tileDistance(...h.key.split("_").map(Number), 256, 256);
+    assert.ok(d <= 1100);
+  }
+});
+
+test("a long drive keeps the ground loaded and holds a bounded set", async () => {
+  const { streamer, live, run } = rig();
+  await run(256, 256);
+  let most = 0;
+  for (let x = 256; x < 10000; x += 60 / 30) {
+    streamer.update(x, 256, 60, 0);
+    if (x % 8 === 0) await settle();
+    most = Math.max(most, live.size);
+    const entry = streamer.held.get(tileKey(Math.floor(x / TILE), 0));
+    assert.equal(entry?.level, 2, `fine ground at ${x}`);
+  }
+  assert.ok(most < 40, `${most} tiles held`);
+});
+
+test("moving to and fro across a limit does not reload tiles", async () => {
+  const { asked, live, run } = rig();
+  await run(256, 256);
+  const before = asked.length,
+    meshes = [...live];
+  for (let k = 0; k < 30; k++) await run(256 + (k % 2) * 40, 256, 2);
+  const after = asked.length;
+  for (let k = 0; k < 30; k++) await run(256 + (k % 2) * 40, 256, 2);
+  assert.equal(asked.length, after);
+  assert.ok(after - before < 12);
+  assert.ok(meshes.filter((m) => live.has(m)).length > meshes.length * 0.7);
+});
+
+test("a failed tile is retried after a pause, not every frame", async () => {
+  let down = true;
+  const { streamer, asked, run, wait } = rig({
+    fail: (key) => down && key === "0_0",
+  });
+  const tries = () => asked.filter((k) => k === "0_0").length;
+  await run(256, 256, 100);
+  assert.equal(tries(), 1);
+  wait(2500);
+  await run(256, 256, 5);
+  assert.equal(tries(), 2);
+  down = false;
+  wait(10000);
+  await run(256, 256, 60);
+  assert.ok(streamer.tileAt(256, 256));
+});
+
+test("prime loads the ground at a destination before it resolves", async () => {
+  const { streamer } = rig();
+  await streamer.prime(5000, 300);
+  assert.ok(streamer.tileAt(5000, 300));
+  assert.equal(streamer.tileAt(BOUNDS.x0 * 9, 0), null);
+});
+
+// --- Traffic --------------------------------------------------------------
+test("street traffic keeps left, on the asphalt, and never overlaps", () => {
+  const open = {
+    streets,
+    covers: isOpen,
+    streamer: { tileAt: () => ({ ready: true }) },
+    height: (x, z) => streets.surfaceAt(x, z)?.y ?? 0,
+    clear: () => true,
+  };
+  const make = () => ({
+    position: {
+      x: 0,
+      y: 0,
+      z: 0,
+      set(x, y, z) {
+        Object.assign(this, { x, y, z });
+      },
+    },
+    rotation: {
+      x: 0,
+      y: 0,
+      z: 0,
+      set(x, y, z) {
+        Object.assign(this, { x, y, z });
+      },
+    },
+    userData: { half: 2 },
+    visible: true,
+  });
+  const t = createStreetTraffic(open, make, { count: 20 }),
+    { x, z } = SIGHTS[3];
+  let off = 0,
+    samples = 0,
+    moved = 0,
+    touching = 0;
+  for (let k = 0; k < 3000; k++) {
+    t.update(1 / 30, { x, y: 0, z }, [], { x: 0, z: -1 });
+    if (k % 30) continue;
+    const live = t.traffic.filter((c) => c.live);
+    for (const [i, c] of live.entries()) {
+      const q = c.root.position;
+      samples++;
+      moved += c.v > 1;
+      if (!streets.paved(q.x, q.z)) off++;
+      for (const d of live.slice(i + 1))
+        if (Math.hypot(d.root.position.x - q.x, d.root.position.z - q.z) < 1.7)
+          touching++;
+    }
+  }
+  assert.ok(samples > 800, `${samples} samples`);
+  assert.ok(moved / samples > 0.6, `${moved} of ${samples} moving`);
+  assert.ok(off / samples < 0.01, `${off} of ${samples} off the road`);
+  assert.ok(touching / samples < 0.01, `${touching} overlaps`);
+  assert.ok(laneOffset({ half: 8 }, true) < 0);
+});

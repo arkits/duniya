@@ -39,8 +39,12 @@ import {
   solidAt,
   furnitureHeight,
   ledgeTop,
+  openExits,
 } from "./world/grounding.js";
 import { waterfront, locationAt } from "./world/coast.js";
+import { createOpenWorld } from "./world/open/index.js";
+import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.js";
+import { createStreetTraffic } from "./vehicles/street-traffic.js";
 import { makeRoadClear } from "./vehicles/collisions.js";
 import { dressFort } from "./world/fort-frontages.js";
 import { fitJunctions, greenLight } from "./world/fort-junctions.js";
@@ -142,7 +146,7 @@ const renderer = new T.WebGLRenderer({
 });
 document.body.appendChild(renderer.domElement);
 const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(50, 1, 0.08, 2500);
+  camera = new T.PerspectiveCamera(50, 1, 0.08, 9000);
 function resize() {
   // Full 2x on retina-class screens: below that, cables, window grids and
   // sign text crawl. ?quality=low keeps the cheaper 1.5x cap.
@@ -200,12 +204,27 @@ const [
   ]
     .map((n) => track(loader.loadAsync(`/${n}.glb`)))
     .concat(
-      track(world(scene, architecture(), { staticBikes: false })),
+      track(
+        world(scene, architecture(), {
+          staticBikes: false,
+          open: {
+            bounds: FORT,
+            exits: EXITS,
+            ocean: [
+              BOUNDS.x0 - 4000,
+              BOUNDS.x1 + 3000,
+              BOUNDS.z0 - 3000,
+              BOUNDS.z1 + 3000,
+            ],
+          },
+        }),
+      ),
       track(loadFaces()),
       track(new T.TextureLoader().loadAsync("/period-finishes.png")),
       import("./gameplay/sidearms.js"),
     ),
 );
+openExits(EXITS);
 keepFullSize(hero.scene);
 sun.position.copy(sun.userData.offset);
 const updateLights = fitJunctions(
@@ -240,19 +259,41 @@ tempo.scene.traverse((o) => {
 const puddles = wetAsphalt(scene, camera);
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
-  track(createSeaLink(scene)),
+  track(createSeaLink(scene, { open: true })),
   track(createChowpatty(scene, sun.userData.dusk)),
   track(createGateway(scene)),
 ]);
 const sites = { sealink, chowpatty, gateway };
 const cityScenery = scene.children.slice();
-const coast = waterfront(sites, {
-  height: (x, z, r) => groundHeight(x, z, r),
-  clear: (q, r) => canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
-});
+// What can be put away once the player is far out on the streamed map.
+const cityMeshes = cityScenery.filter(
+  (o) =>
+    (o.isMesh || o.isGroup) &&
+    o !== sun.userData.sky &&
+    o !== sun.userData.sea &&
+    o !== puddles,
+);
+stage("Charting greater Mumbai");
+const open = await track(
+  createOpenWorld(scene, {
+    seaMaterial: sun.userData.sea.material,
+    quality: resolveQuality(),
+    resolve: (url) => assets[url] ?? url,
+  }),
+);
+const coast = waterfront(
+  sites,
+  {
+    height: (x, z, r) => groundHeight(x, z, r),
+    clear: (q, r) => canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
+  },
+  open,
+);
 // Set-piece arenas sit far outside the city and bring their own ground.
 stage("Clearing the arenas");
 const arenas = await track(loadArenas());
+// Past this the haze hides Fort, and its scenery is not drawn.
+const CITY_SIGHT = 2200;
 let currentArena = null;
 const groundAt = (x, z, r) => {
   const a = arenaAt(arenas, x, z);
@@ -798,8 +839,12 @@ const {
 const bridge = sites.sealink
   ? createBridgeTraffic(sites.sealink, throughVehicle, { perLane: 17 })
   : { traffic: [], update() {}, takeover() {} };
-// Everything that drives itself: city grid traffic plus sea link traffic.
-const movers = traffic.concat(bridge.traffic);
+const streetTraffic = createStreetTraffic(open, throughVehicle, {
+  count: resolveQuality() === "low" ? 12 : 26,
+});
+// Everything that drives itself: the Fort grid, the Sea Link and the streets
+// of the streamed map.
+const movers = traffic.concat(bridge.traffic, streetTraffic.traffic);
 // Patrol SUVs that hunt the player after a crime (gameplay/police.js): the
 // Bolero from Apollo Bunder with spinning wheels and a flashing light bar.
 // They join the movers so the contact solver, collisions, the camera and
@@ -1116,6 +1161,7 @@ const chase = createChaseCamera(camera, {
   cars,
   traffic: movers,
   posts,
+  walls: open.ray,
   walking: { height: 1.445, dist: 3.51 },
 });
 const firstPerson = createFirstPerson(camera);
@@ -1235,9 +1281,13 @@ function tryVault() {
 // is pulled out and runs off.
 const STOLEN_KEPT = 6; // stolen vehicles left lying around before old ones go
 function carjack(entry) {
-  const stolen = (traffic.includes(entry) ? takeoverTraffic : bridge.takeover)(
-    entry,
-  );
+  const stolen = (
+    traffic.includes(entry)
+      ? takeoverTraffic
+      : streetTraffic.traffic.includes(entry)
+        ? streetTraffic.takeover
+        : bridge.takeover
+  )(entry);
   stolen.userData.stolen = true;
   wanted.raise();
   stolen.visible = true;
@@ -1711,7 +1761,7 @@ function alertBanner(text, kind) {
 function settle(car) {
   const { x, z } = car.position;
   car.rotation.order = "YXZ";
-  if (x > -7.5) {
+  if (x > -7.5 && !open.covers(x, z)) {
     car.position.y = 0.015;
     car.rotation.x = 0;
     return;
@@ -1784,6 +1834,7 @@ const sidearms = createSidearms({
   },
   objects: cityScenery,
   ground: coast.height,
+  walls: open.ray,
   cars,
   movers,
   walkers: people,
@@ -1810,11 +1861,15 @@ const places = {
 };
 for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
+for (const [i, { name, x, z }] of SIGHTS.entries())
+  places["Sight" + i] = { name, sight: open.kerbside(x, z) };
 let mapHadMouse = false,
   mapFromPause = false;
 const cityMap = createCityMap({
   hud: $("hud"),
-  paintCity: (c) => paintCity(c),
+  paintCity: (c, view) => paintCity(c, view),
+  // The Fort and the bay have landmarks of their own to name them.
+  places: open.map.places.filter((q) => distanceOut(q.x, q.z) > 200),
   paintBlips: (c, unit) => paintBlips(c, unit),
   player: () => {
     const at = active?.position ?? p;
@@ -1826,10 +1881,9 @@ const cityMap = createCityMap({
     ...Object.entries(places).flatMap(([code, place]) => {
       const s = place.arena
         ? null
-        : place.drive
-          ? bikeStart
-          : sites[place.key]?.spawn;
-      return s ? [{ code, digit: code.slice(5), name: place.name, ...s }] : [];
+        : (place.sight ?? (place.drive ? bikeStart : sites[place.key]?.spawn));
+      const digit = place.sight ? null : code.slice(5);
+      return s ? [{ code, digit, name: place.name, ...s }] : [];
     }),
   ],
   where: () => $("place").querySelector("strong")?.textContent,
@@ -1888,17 +1942,22 @@ async function travel(code) {
     });
     await arena.loading;
   }
+  // The ground and buildings must be there before the player is.
+  const { sight } = places[code];
+  if (sight) await open.prime(sight.x, sight.z);
   teleport(code);
   noteStage(places[code].key ?? code);
 }
 function teleport(code) {
   sidearms.clear();
   const place = places[code],
-    s = place.arena
-      ? place.arena.instance?.spawn
-      : place.drive
-        ? bikeStart
-        : sites[place.key]?.spawn;
+    s = place.sight
+      ? place.sight
+      : place.arena
+        ? place.arena.instance?.spawn
+        : place.drive
+          ? bikeStart
+          : sites[place.key]?.spawn;
   if (!s) return;
   clearWanted();
   arrest = null;
@@ -2293,7 +2352,9 @@ function hud(pos) {
       gateway: "Apollo Bunder",
     }[locationAt(pos.x, pos.z)] ??
     currentArena?.name ??
-    district(pos.x);
+    (open.covers(pos.x, pos.z)
+      ? open.street(pos.x, pos.z) || open.place(pos.x, pos.z)
+      : district(pos.x));
   if ($("street").textContent !== streetLabel)
     $("street").textContent = streetLabel;
   $("hud").classList.toggle(
@@ -2361,7 +2422,14 @@ function hud(pos) {
   c.rotate(yaw);
   c.scale(1.88, 1.88);
   c.translate(-pos.x, -pos.z);
-  paintCity(c);
+  const span = 160;
+  paintCity(c, {
+    x0: pos.x - span,
+    x1: pos.x + span,
+    z0: pos.z - span,
+    z1: pos.z + span,
+    unit: 0,
+  });
   paintBlips(c);
   c.restore();
   c.save();
@@ -2392,9 +2460,10 @@ function hud(pos) {
 }
 // City geography in world units (x east, z south), shared by the minimap and
 // the full-screen map.
-function paintCity(c) {
+function paintCity(c, { x0, x1, z0, z1, unit }) {
+  open.paint(c, x0, x1, z0, z1, unit);
   c.fillStyle = "#276279";
-  c.fillRect(-1300, -600, 1900, 1200);
+  c.fillRect(-1300, -590, 1287, 1200);
   c.fillStyle = "#7d817d";
   c.fillRect(-100, -178, 87, 154);
   c.fillRect(-60, -245, 47, 67);
@@ -2416,11 +2485,18 @@ function paintCity(c) {
   c.fillRect(-848, -9, 841, 8);
   c.fillRect(-848, 1, 841, 8);
   c.fillRect(-847, -9, 32, 18);
-  c.fillStyle = "#323a39";
-  c.fillRect(-1130, -410, 279, 820);
+  // The sea link's far shore, left off the whole-city view.
+  if (unit < 4) {
+    c.fillStyle = "#323a39";
+    c.fillRect(-1130, -410, 279, 820);
+  }
   c.fillStyle = "#22282b";
-  c.fillRect(-13, -600, 613, 1200);
+  c.fillRect(FORT.x0, FORT.z0, FORT.x1 - FORT.x0, FORT.z1 - FORT.z0);
   c.fillStyle = "#818a8f";
+  for (const [a, b, e, f] of EXITS)
+    if (b === FORT.x1) c.fillRect(216, (e + f) / 2 - 7, b - 216, 14);
+    else
+      c.fillRect((a + b) / 2 - 7, Math.min(e, 252), 14, f - Math.min(e, 252));
   for (const x of roads) c.fillRect(x - 7, -259, 14, 518);
   for (let z = -252; z <= 252; z += 84) c.fillRect(-7, z - 7, 230, 14);
   c.fillStyle = "#293134";
@@ -2619,6 +2695,11 @@ function frame(now) {
     jack = currentArena ? null : pickJack(movers, p, Math.sqrt(best));
     if (jack) nearest = jack.root;
   }
+  // Gravity along the grade: slower up Malabar Hill, quicker down it.
+  if (active && Math.abs(speed) > 0.5 && open.covers(pos.x, pos.z)) {
+    speed -= 9.81 * Math.sin(active.rotation.x) * 0.7 * dt;
+    if (active.userData.physics) active.userData.physics.speed = speed;
+  }
   for (const h of walkers) {
     const q = h.root.position;
     h.root.visible = q.distanceToSquared(pos) < 109 ** 2;
@@ -2645,23 +2726,50 @@ function frame(now) {
     currentArena?.instance.enter?.();
     setAerialCity(!arena);
   }
-  puddles.visible = !arena && pos.x > -62;
+  // How far out of the hand-built city the player is.
+  const out = arena ? 0 : distanceOut(pos.x, pos.z);
+  puddles.visible = !arena && pos.x > -62 && out < 60;
+  open.root.visible = !arena;
+  if (!arena) {
+    const pace = active ? speed : 0,
+      course = active?.rotation.y ?? 0;
+    open.update(
+      pos.x,
+      pos.z,
+      -Math.sin(course) * pace,
+      -Math.cos(course) * pace,
+    );
+    for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
+  }
   if (arena)
     arena.instance.update?.(dt, now / 1000, { pos, keys, camera, player });
-  else sun.userData.lightAt(pos, sites.chowpatty);
+  else
+    sun.userData.lightAt(
+      pos,
+      sites.chowpatty,
+      T.MathUtils.smoothstep(out, 0, 280),
+    );
   for (const site of Object.values(sites)) site.update?.(dt, now / 1000, pos);
 
-  updateTraffic(
+  // The Fort grid and the bridge rest while nobody is near enough to see.
+  if (out < 500)
+    updateTraffic(
+      dt,
+      pos,
+      // Traffic pulls over for the police vans rather than driving through them.
+      wanted.level
+        ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
+        : cars,
+      active,
+      stepFugitives(dt, pos),
+    );
+  if (out < 900) bridge.update(dt, pos, active);
+  streetTraffic.update(
     dt,
     pos,
-    // Traffic pulls over for the police vans rather than driving through them.
-    wanted.level
-      ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
-      : cars,
-    active,
-    stepFugitives(dt, pos),
+    cars.concat(cops.filter((c) => c.live).map((c) => c.root)),
+    { x: -Math.sin(yaw), z: -Math.cos(yaw) },
   );
-  bridge.update(dt, pos, active);
   const pursuitEvent = busted ? "busted" : policeStep(dt, pos, now / 1000);
   audio.sirens(cops.map(heard));
   if (pursuitEvent === "busted") {

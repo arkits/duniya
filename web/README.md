@@ -1,6 +1,6 @@
 # Duniya (web)
 
-Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares in Fort, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link to Bandra. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
+Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares in Fort, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
 
 ## Run locally
 
@@ -76,22 +76,36 @@ Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jp
 
 The game code lives in `src/`, grouped by area. The tests in `tests/` follow the same folders.
 
-| Folder           | Contents                                                                                 |
-| ---------------- | ---------------------------------------------------------------------------------------- |
-| `src/main.js`    | Entry point, input, game loop and loading                                                |
-| `src/world/`     | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground       |
-| `src/districts/` | Chowpatty, Gateway of India and the Sea Link                                             |
-| `src/physics/`   | Spatial grid, rigid-body contacts, pedestrian impacts and recovery                       |
-| `src/vehicles/`  | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals          |
-| `src/player/`    | Camera, jump, motorcycle rider, clothing and animation retargeting                       |
-| `src/crowd/`     | Pedestrian decisions, group activities, commuter routes, instancing and outfits          |
-| `src/render/`    | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
-| `src/gameplay/`  | Taxi and auto-rickshaw fares                                                             |
-| `src/arenas/`    | Self-contained boss arenas                                                               |
-| `labs/`          | Character lab pages                                                                      |
-| `scripts/`       | Blender and Node asset builds, previews and screenshot capture                           |
-| `public/`        | Shipped models, textures and credits                                                     |
-| `docs/`          | Gameplay screenshots and reference art                                                   |
+| Folder            | Contents                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `src/main.js`     | Entry point, input, game loop and loading                                                |
+| `src/world/`      | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground       |
+| `src/world/open/` | The streamed map of Mumbai                                                               |
+| `src/districts/`  | Chowpatty, Gateway of India and the Sea Link                                             |
+| `src/physics/`    | Spatial grid, rigid-body contacts, pedestrian impacts and recovery                       |
+| `src/vehicles/`   | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals          |
+| `src/player/`     | Camera, jump, motorcycle rider, clothing and animation retargeting                       |
+| `src/crowd/`      | Pedestrian decisions, group activities, commuter routes, instancing and outfits          |
+| `src/render/`     | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
+| `src/gameplay/`   | Taxi and auto-rickshaw fares                                                             |
+| `src/arenas/`     | Self-contained boss arenas                                                               |
+| `labs/`           | Character lab pages                                                                      |
+| `scripts/`        | Blender and Node asset builds, previews and screenshot capture                           |
+| `public/`         | Shipped models, textures and credits                                                     |
+| `docs/`           | Gameplay screenshots and reference art                                                   |
+
+## The Mumbai map
+
+The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 182 km of main roads, 10 lakes and about 39,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click a pin to travel to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
+
+- `src/world/open/geo.js` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive.
+- `streamer.js` picks the tiles to load. Each one is 512 m square and about 15 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
+- `tile.js` is the file format, `streets.js` answers which road is under a point, `scatter.js` places trees and lamps, and `mesh.js` builds the geometry. `index.js` joins them and handles collisions.
+- `src/vehicles/street-traffic.js` keeps 26 vehicles on the streets around the player.
+
+Fares, pedestrians and police patrols stay in Fort and on the waterfront.
+
+Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 7 seconds. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
 
 ## World and rendering
 

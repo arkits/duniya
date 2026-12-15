@@ -16,6 +16,7 @@ export function createSidearms({
   atlas,
   objects,
   ground,
+  walls,
   cars,
   movers,
   walkers,
@@ -44,6 +45,7 @@ export function createSidearms({
   const cast = createCityCast({
     objects,
     ground,
+    walls,
     cars,
     movers,
     walkers,

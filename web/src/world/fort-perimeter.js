@@ -19,9 +19,66 @@ export const outerBlocks = [
   [-12, 264, 240, 60],
 ];
 
-export function perimeter({ box, faceAt, shopfront, surfaces, art, frontage }) {
+const inside = ([x0, x1, z0, z1], x, z) => x > x0 && x < x1 && z > z0 && z < z1;
+
+/** Split strips ([x, z, width, depth], centred) where the exits cross them. */
+export function cutStrips(strips, exits) {
+  let list = strips;
+  for (const [x0, x1, z0, z1] of exits)
+    list = list.flatMap((strip) => {
+      const [x, z, w, d] = strip,
+        long = w > d,
+        a = long ? x - w / 2 : z - d / 2,
+        b = long ? x + w / 2 : z + d / 2,
+        [from, to] = long ? [x0, x1] : [z0, z1];
+      if (
+        x + w / 2 <= x0 ||
+        x - w / 2 >= x1 ||
+        z + d / 2 <= z0 ||
+        z - d / 2 >= z1
+      )
+        return [strip];
+      return [
+        [a, from],
+        [to, b],
+      ]
+        .filter(([p, q]) => q > p)
+        .map(([p, q]) =>
+          long ? [(p + q) / 2, z, q - p, d] : [x, (p + q) / 2, w, q - p],
+        );
+    });
+  return list;
+}
+
+/** The perimeter footprints inside `bounds`, with the exits left open. */
+export function openBlocks({ x1, z0, z1 }, exits) {
+  const walls = [
+    [228, z0, x1 - 228, z1 - z0],
+    [-12, z0, 240, -264 - z0],
+    [-12, 264, 240, z1 - 264],
+  ].map(([x, z, w, d]) => [x + w / 2, z + d / 2, w, d]);
+  return cutStrips(walls, exits).map(([x, z, w, d]) => [
+    x - w / 2,
+    z - d / 2,
+    w,
+    d,
+  ]);
+}
+
+export function perimeter({
+  box,
+  faceAt,
+  shopfront,
+  surfaces,
+  art,
+  frontage,
+  exits = [],
+}) {
   const trees = [];
   function lot(x, z, yaw, index) {
+    // Streets run on through these lots.
+    const behind = [x - Math.sin(yaw), z - Math.cos(yaw)];
+    if (exits.some((e) => inside(e, ...behind))) return;
     const nx = Math.round(Math.sin(yaw)),
       nz = Math.round(Math.cos(yaw));
     const garden = index % 7 < 2 || index % 11 === 4;

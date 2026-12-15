@@ -1,0 +1,992 @@
+// Meshes for the streamed map. One kit holds the shared materials and
+// geometry; build() turns a decoded tile into a group, retire() frees it.
+import * as T from "three";
+import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.js";
+import { coverAt, groundAt, heightAt } from "./tile.js";
+import { KERB } from "./streets.js";
+
+const SUNK = 3; // buildings continue below ground on slopes
+const PLAIN = 6; // roof structures: one past the last STYLE
+const SKIRT = { 1: 1.5, 2: 4, 8: 14 }; // drop below the edge, by grid step
+
+// Linear RGB of each ground cover.
+const GROUND = {
+  [COVER.sea]: [0.12, 0.11, 0.085],
+  [COVER.urban]: [0.25, 0.215, 0.17],
+  [COVER.forest]: [0.075, 0.1, 0.035],
+  [COVER.park]: [0.12, 0.17, 0.055],
+  [COVER.mangrove]: [0.085, 0.1, 0.05],
+  [COVER.lake]: [0.1, 0.09, 0.06],
+  [COVER.beach]: [0.5, 0.41, 0.28],
+  [COVER.runway]: [0.085, 0.085, 0.088],
+  [COVER.rail]: [0.15, 0.13, 0.115],
+};
+
+const indices = new Map();
+/** Triangles of an n x n cell patch followed by its four skirts. */
+function patchIndex(n) {
+  if (indices.has(n)) return indices.get(n);
+  const side = n + 1,
+    list = [];
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const a = j * side + i,
+        b = a + 1,
+        c = a + side,
+        d = c + 1;
+      list.push(a, c, b, b, c, d);
+    }
+  let at = side * side;
+  const edge = (from, stride) => {
+    for (let k = 0; k < n; k++) {
+      const a = from + k * stride,
+        b = a + stride,
+        c = at + k,
+        d = c + 1;
+      // Both faces: a skirt is seen from whichever side has the gap.
+      list.push(a, b, c, b, d, c, a, c, b, b, c, d);
+    }
+    at += side;
+  };
+  edge(0, 1);
+  edge(side * n, 1);
+  edge(0, side);
+  edge(n, side);
+  const index = new T.BufferAttribute(new Uint16Array(list), 1);
+  indices.set(n, index);
+  return index;
+}
+
+/**
+ * Ground patch of n x n cells. height(i, j) also answers one step outside the
+ * patch, so normals match across tile edges.
+ */
+function patch(n, spacing, height, cover, drop) {
+  const side = n + 1,
+    count = side * side + side * 4,
+    position = new Float32Array(count * 3),
+    normal = new Float32Array(count * 3),
+    color = new Float32Array(count * 3);
+  for (let j = 0, k = 0; j < side; j++)
+    for (let i = 0; i < side; i++, k += 3) {
+      position[k] = i * spacing;
+      position[k + 1] = height(i, j);
+      position[k + 2] = j * spacing;
+      const dx = (height(i - 1, j) - height(i + 1, j)) / (2 * spacing),
+        dz = (height(i, j - 1) - height(i, j + 1)) / (2 * spacing),
+        l = Math.hypot(dx, 1, dz);
+      normal[k] = dx / l;
+      normal[k + 1] = 1 / l;
+      normal[k + 2] = dz / l;
+      const c = cover(i, j),
+        tint = GROUND[c],
+        // Bare rock and laterite show through on the steeper hillsides.
+        bare =
+          c === COVER.forest
+            ? Math.min(0.75, Math.max(0, 5.5 * (1 - 1 / l) - 0.12))
+            : 0;
+      color[k] = tint[0] + (0.23 - tint[0]) * bare;
+      color[k + 1] = tint[1] + (0.165 - tint[1]) * bare;
+      color[k + 2] = tint[2] + (0.105 - tint[2]) * bare;
+    }
+  let at = side * side * 3;
+  const edge = (from, stride) => {
+    for (let k = 0; k < side; k++, at += 3) {
+      const v = (from + k * stride) * 3;
+      for (let q = 0; q < 3; q++) {
+        position[at + q] = position[v + q];
+        normal[at + q] = normal[v + q];
+        color[at + q] = color[v + q];
+      }
+      position[at + 1] -= drop;
+    }
+  };
+  edge(0, 1);
+  edge(side * n, 1);
+  edge(0, side);
+  edge(n, side);
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.BufferAttribute(position, 3));
+  g.setAttribute("normal", new T.BufferAttribute(normal, 3));
+  g.setAttribute("color", new T.BufferAttribute(color, 3));
+  g.setIndex(patchIndex(n));
+  return g;
+}
+
+// Patch a standard material's shader: `vertex` runs after the position is
+// known, `color` replaces the diffuse colour, `rough` adjusts roughness.
+function shade(
+  material,
+  name,
+  { pars = "", vertex, head = "", color, rough = "" },
+  uniforms,
+) {
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader =
+      pars +
+      "\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n" + vertex,
+      );
+    s.fragmentShader =
+      head +
+      "\n" +
+      s.fragmentShader
+        .replace("#include <color_fragment>", "{" + color + "}")
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\n" + rough,
+        );
+  };
+  material.customProgramCacheKey = () => "open-" + name;
+  return material;
+}
+
+const NOISE = `
+float oHash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float oNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(oHash(i),oHash(i+vec2(1,0)),f.x),mix(oHash(i+vec2(0,1)),oHash(i+1.),f.x),f.y);}`;
+
+function materials({ asphalt, facade, tower, sprays }) {
+  const maps = {
+    asphaltMap: { value: asphalt },
+    facadeMap: { value: facade },
+    towerMap: { value: tower },
+  };
+  const world = `vAt=(modelMatrix*vec4(transformed,1.)).xyz;`;
+  const ground = shade(
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+    "ground",
+    {
+      pars: "varying vec3 vAt;",
+      vertex: world,
+      head: `uniform sampler2D asphaltMap;varying vec3 vAt;${NOISE}`,
+      color: `
+        vec3 base=vColor.rgb;
+        float grain=texture2D(asphaltMap,vAt.xz/3.1).g;
+        float patches=oNoise(vAt.xz*.045)*.6+oNoise(vAt.xz*.21)*.4;
+        float green=smoothstep(.005,.05,base.g-base.r);
+        base*=mix(.72+1.5*grain,.55+.9*patches+.9*grain,green);
+        // Dry grass between the trees, trodden earth between the buildings.
+        base=mix(base,base*vec3(1.5,1.22,.8),green*smoothstep(.45,.8,patches));
+        // Open plots: cracked paving, dust, and weeds where nobody walks.
+        float plot=(1.-green)*step(.16,base.r)*step(base.r,.3);
+        float tread=oNoise(vAt.xz*.083+41.),fp=fwidth(vAt.x)+fwidth(vAt.z);
+        vec2 slab=abs(fract(vAt.xz/1.9)-.5);
+        float joint=smoothstep(.475,.495,max(slab.x,slab.y))*(1.-smoothstep(.05,.3,fp));
+        vec3 paved=vec3(.27,.245,.21)*(.8+.5*grain)*(1.-.35*joint)*(.86+.28*oHash(floor(vAt.xz/1.9)));
+        vec3 weeds=vec3(.13,.16,.06)*(.55+1.4*grain);
+        vec3 dust=vec3(.31,.235,.155)*(.7+.8*grain);
+        vec3 yard=mix(dust,weeds,smoothstep(.5,.66,patches+.25*grain));
+        yard=mix(yard,paved,smoothstep(.46,.54,tread));
+        base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
+        diffuseColor.rgb=base;`,
+    },
+    maps,
+  );
+  const road = shade(
+    new T.MeshStandardMaterial({ roughness: 0.9 }),
+    "road",
+    {
+      pars: "attribute vec4 lane;varying vec4 vLane;varying vec3 vAt;",
+      vertex: "vLane=lane;" + world,
+      head: `uniform sampler2D asphaltMap;varying vec4 vLane;varying vec3 vAt;${NOISE}
+        // A painted line centred on x = 0, w wide, filtered to the pixel.
+        float oLine(float x,float w){float a=fwidth(x)+.012;
+          return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}`,
+      color: `
+        float a=abs(vLane.x),half_=vLane.z,s=vLane.y,fp=fwidth(s)+fwidth(vLane.x);
+        vec3 tar=texture2D(asphaltMap,vAt.xz/6.9).rgb;
+        float fine=texture2D(asphaltMap,vAt.xz*.46).g;
+        float worn=oNoise(vAt.xz*vec2(.11,.13));
+        vec3 base=tar*(.62+.5*worn)*(.75+1.1*fine)*vec3(1.,.96,.9);
+        // Repaired trenches and polished wheel tracks.
+        base*=mix(1.,.68,smoothstep(.76,.78,oNoise(vAt.xz*vec2(.19,.07)+9.)));
+        float lanes=half_>10.?3.:2.,width=(half_-1.)/lanes;
+        base*=.9+.12*cos(6.2832*a/width);
+        float paint=oLine(a-half_+.55,.14);
+        float dash=smoothstep(0.,.25,abs(fract(s/9.)-.5)-.16)*step(fp,2.5);
+        for(float k=1.;k<3.;k++)if(k<lanes)paint=max(paint,oLine(a-k*width-.35,.12)*dash);
+        float middle=half_>7.?oLine(a-.2,.13):oLine(a,.14)*smoothstep(0.,.25,abs(fract(s/6.)-.5)-.2);
+        float keep=(1.-clamp(vLane.w*1.6,0.,1.))*(.45+.5*smoothstep(.2,.6,worn+fine*.6));
+        base=mix(base,vec3(.68,.65,.57),paint*keep);
+        base=mix(base,vec3(.74,.47,.1),middle*keep);
+        base=mix(base,vec3(.2,.17,.13),.5*smoothstep(1.3,.1,half_-a)*step(a,half_));
+        // Painted kerb, then paving slabs.
+        float stone=mix(step(.5,fract(s*.5)),.5,smoothstep(.4,1.4,fp));
+        vec3 kerb=mix(vec3(.045),vec3(.63,.4,.08),stone)*(.7+.5*fine+.3*worn);
+        vec2 slab=abs(fract(vec2(a-half_,s)/.62)-.5);
+        float joint=smoothstep(.465,.49,max(slab.x,slab.y))*(1.-smoothstep(.1,.5,fp));
+        vec3 paving=vec3(.36,.32,.27)*(.72+.35*worn+.5*fine)*(1.-.4*joint);
+        base=a>half_+.3?paving:a>half_+.004?kerb:base;
+        diffuseColor.rgb=base;`,
+    },
+    maps,
+  );
+  const city = shade(
+    new T.MeshStandardMaterial({ roughness: 0.88 }),
+    "city",
+    {
+      // instanceColor carries the style, a random seed and a tint.
+      pars: "varying vec3 vIn,vSize,vSide,vLook;",
+      vertex: `
+        vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
+      head: `uniform sampler2D facadeMap,towerMap;
+        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}
+        vec3 oTint(float t){
+          vec3 c=.5+.5*cos(6.2832*(t*vec3(1.,1.3,1.7)+vec3(.02,.12,.28)));
+          return mix(vec3(.95,.9,.8),vec3(.55)+.5*c,.55);}`,
+      color: `
+        float style=floor(vLook.x+.5),seed=vLook.y,tint=vLook.z;
+        bool roof=abs(vSide.y)>.5;
+        float u=abs(vSide.x)>.5?vIn.z:vIn.x;u+=seed*61.;
+        float v=vIn.y;
+        float wide=abs(vSide.x)>.5?vSize.z:vSize.x;
+        vec3 paint=oTint(tint),base=paint*.5;
+        float fp=fwidth(u)+fwidth(v);
+        if(style<1.5||style>4.5&&style<5.5){
+          // Photographed street fronts: four buildings to the sheet.
+          vec2 q=vec2(u/12.,(v-3.65)/9.);
+          vec2 pick=vec2(style<.5?0.:step(.3,seed),step(.5,fract(seed*7.3)));
+          vec2 uv=(pick+.004+.992*fract(q))*.5;
+          vec2 gx=dFdx(q)*.496,gy=dFdy(q)*.496;
+          base=textureGrad(facadeMap,uv,gx,gy).rgb;
+          float grey=dot(base,vec3(.3,.59,.11));
+          base=mix(base,grey*paint*1.55,.62)*.92;
+        }else if(style<2.5){
+          vec2 q=vec2(u,v)/34.;
+          base=textureGrad(towerMap,fract(q),dFdx(q),dFdy(q)).rgb;
+          base*=mix(vec3(1.),paint*1.25,.75);
+          base=mix(base,base*vec3(.75,.95,1.15),step(.7,seed));
+        }else if(style<3.5){
+          // Corrugated sheet and painted block, patched at each storey.
+          float bay=floor(u/2.7)+37.*floor(v/2.6);
+          vec3 sheet=mix(vec3(.2,.3,.42),vec3(.42,.3,.2),oHash(vec2(bay,seed*91.)));
+          sheet=mix(sheet,paint*.5,step(.45,oHash(vec2(bay+5.,seed*37.))));
+          float rib=1.-.22*smoothstep(.5,0.,fp*4.)*(.5+.5*sin(u*42.));
+          vec2 door=abs(vec2(fract(u/2.7)-.5,fract(v/2.6)-.46))-vec2(.17,.27);
+          base=mix(sheet*rib,vec3(.035),.85*step(max(door.x,door.y),0.));
+        }else if(style<4.5){
+          float rib=1.-.18*smoothstep(.5,0.,fp*2.)*(.5+.5*sin(u*21.));
+          base=mix(vec3(.3,.33,.35),paint*.42,.5)*rib;
+          base=mix(base,vec3(.07,.09,.1),step(abs(v-vSize.y+${SUNK.toFixed(1)}+1.5),.5)*step(.14,fract(u/3.2)));
+        }else base=vec3(.34,.32,.29);
+        if(!roof&&style<2.5){
+          // Shopfronts along the ground floor: shutters under a board.
+          float bay=floor(u/3.6),r=oHash(vec2(bay,seed*53.));
+          float x=abs(fract(u/3.6)-.5);
+          vec3 shut=mix(vec3(.16,.19,.2),oTint(r)*.42,.6)*(1.-.25*step(.5,fract(v*5.))*step(fp,.25));
+          shut=mix(shut,vec3(.03,.028,.025),step(.42,r));
+          vec3 board=.55*oTint(fract(r*9.1))*mix(vec3(1.,.5,.3),vec3(.4,.6,1.),step(.5,fract(r*5.7)));
+          vec3 shop=v>2.75?board:shut;
+          shop=mix(shop,paint*.4,step(.46,x));
+          base=mix(base,shop,step(v,3.5));
+          base=mix(base,vec3(.4,.37,.32),step(abs(v-3.58),.1));
+        }
+        if(!roof){
+          // Monsoon streaks, and grime where the wall meets the ground.
+          float damp=oNoise(vec2(u*.9,v*.07+seed*40.));
+          base*=.78+.34*damp;
+          base*=.62+.38*smoothstep(0.,2.2,v);
+          base*=1.-.3*smoothstep(1.6,0.,vSize.y-${SUNK.toFixed(1)}-v);
+        }else{
+          float n=oNoise(vIn.xz*.6+seed*80.),e=min(vSize.x*.5-abs(vIn.x),vSize.z*.5-abs(vIn.z));
+          vec3 slab=mix(vec3(.3,.285,.26),vec3(.42,.39,.34),seed);
+          if(style>2.5&&style<3.5)slab=seed<.36?vec3(.05,.17,.42):seed<.7?vec3(.27,.17,.11):vec3(.32,.33,.34);
+          if(style>3.5&&style<4.5)slab=mix(vec3(.36,.37,.37),vec3(.14,.25,.33),step(.6,seed))*(1.-.16*smoothstep(.5,0.,fp)*step(.5,fract(vIn.x*.9)));
+          if(style>4.5&&style<5.5)slab=vec3(.4,.16,.085)*(1.-.2*step(.5,fract(vIn.z*2.2))*step(fp,.4));
+          base=slab*(.68+.5*n);
+          if(style<2.5)base=mix(base,vec3(.46,.42,.36),step(e,.3));
+        }
+        oGlass=style>1.5&&style<2.5&&!roof&&v>3.6?1.:0.;
+        diffuseColor.rgb=base;`,
+      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);`,
+    },
+    maps,
+  );
+  const LEAF = `
+        float n=oNoise(vAt.xz*3.1+vAt.y*2.3)*.6+oNoise(vAt.zy*7.3+vAt.x*3.)*.4;`;
+  const leafy = {
+    pars: "varying vec3 vAt,vLeaf;varying float vUp;",
+    vertex: `vLeaf=instanceColor;vUp=position.y;
+        vAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;`,
+  };
+  // Canopies from afar are a lump; close by, sprays of photographed leaves.
+  const leaves = shade(
+    new T.MeshStandardMaterial({ roughness: 0.9 }),
+    "leaves",
+    {
+      ...leafy,
+      head: `varying vec3 vAt,vLeaf;varying float vUp;${NOISE}`,
+      color: `${LEAF}
+        diffuseColor.rgb=vLeaf*(.35+1.15*n)*(.5+.5*smoothstep(-.8,.7,vUp));`,
+    },
+    {},
+  );
+  const sprigs = shade(
+    new T.MeshStandardMaterial({
+      map: sprays,
+      alphaTest: 0.36,
+      side: T.DoubleSide,
+      roughness: 0.92,
+    }),
+    "sprigs",
+    {
+      ...leafy,
+      head: `varying vec3 vAt,vLeaf;varying float vUp;${NOISE}`,
+      color: `${LEAF}
+        float leaf=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+        diffuseColor.rgb=vLeaf*(.5+2.1*leaf)*(.6+.7*n)*(.45+.75*smoothstep(.42,1.,vUp));`,
+    },
+    {},
+  );
+  const metal = new T.MeshStandardMaterial({
+    color: 0x4a4d4c,
+    roughness: 0.6,
+    metalness: 0.3,
+  });
+  const bark = new T.MeshStandardMaterial({ color: 0x5b4a38, roughness: 1 });
+  const concrete = new T.MeshStandardMaterial({
+    color: 0xa9a294,
+    roughness: 0.92,
+    side: T.DoubleSide,
+  });
+  return { ground, road, city, leaves, sprigs, metal, bark, concrete };
+}
+
+/** Grows typed vertex data for one merged mesh. */
+function soup(extra = 0) {
+  const position = [],
+    normal = [],
+    lane = [],
+    index = [];
+  return {
+    get size() {
+      return position.length / 3;
+    },
+    vertex(x, y, z, nx, ny, nz, ...rest) {
+      position.push(x, y, z);
+      normal.push(nx, ny, nz);
+      if (extra) lane.push(...rest);
+      return position.length / 3 - 1;
+    },
+    tri: (a, b, c) => index.push(a, b, c),
+    geometry() {
+      if (!index.length) return null;
+      const g = new T.BufferGeometry();
+      g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+      g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+      if (extra)
+        g.setAttribute("lane", new T.Float32BufferAttribute(lane, extra));
+      g.setIndex(index);
+      return g;
+    },
+  };
+}
+
+/** Unit direction across a street at point k, averaged over both segments. */
+function across(street, k) {
+  const a = Math.max(0, k - 1),
+    b = Math.min(street.n - 1, k + 1),
+    dx = street.x[b] - street.x[a],
+    dz = street.z[b] - street.z[a],
+    l = Math.hypot(dx, dz) || 1;
+  return [-dz / l, dx / l];
+}
+
+/**
+ * A tree top one unit tall with the ground at y = 0: leaf sprays from the
+ * Fort's sheet, set in tufts around a low dome. Normals point away from the
+ * middle, so the crown is lit as one soft mass.
+ */
+function canopy() {
+  const position = [],
+    normal = [],
+    uv = [],
+    index = [];
+  const random = (k) => {
+    const v = Math.sin(k * 127.1) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const middle = new T.Vector3(0, 0.62, 0),
+    out = new T.Vector3(),
+    side = new T.Vector3(),
+    point = new T.Vector3(),
+    n = new T.Vector3();
+  const SPRAYS = 46;
+  for (let k = 0; k < SPRAYS; k++) {
+    const turn = k * 2.39996,
+      rise = -0.45 + 1.4 * ((k + 0.5) / SPRAYS),
+      flat = Math.sqrt(Math.max(0.04, 1 - Math.min(1, rise * rise)));
+    out.set(Math.cos(turn) * flat, rise, Math.sin(turn) * flat).normalize();
+    side
+      .set(-out.z, 0, out.x)
+      .normalize()
+      .applyAxisAngle(out, (random(k) - 0.5) * 2.4);
+    const from = 0.05 + 0.13 * random(k + 70),
+      length = 0.27 + 0.1 * random(k + 140),
+      wide = length * 0.62,
+      tile = k % 3 ? 0 : 1,
+      base = position.length / 3;
+    for (const v of [0, 1])
+      for (const u of [0, 1]) {
+        point
+          .copy(middle)
+          .addScaledVector(out, from + length * v)
+          .addScaledVector(side, (u - 0.5) * 2 * wide);
+        point.y -= 0.05 * v;
+        n.copy(point).sub(middle).normalize();
+        n.y = Math.abs(n.y) * 0.6 + 0.35;
+        n.normalize();
+        position.push(...point);
+        normal.push(...n);
+        uv.push((tile + u) / 2, (1 + v) / 2);
+      }
+    index.push(base, base + 1, base + 3, base, base + 3, base + 2);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+  g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  return g;
+}
+
+/** Height of a tree from its canopy radius. */
+const tall = (t) => t.size * 2.1;
+
+export function createKit({ textures, streets, seaMaterial }) {
+  const mats = materials(textures);
+  const block = new T.BoxGeometry().translate(0, 0.5, 0);
+  const crown = canopy();
+  const bush = new T.IcosahedronGeometry(1, 1);
+  const trunk = new T.CylinderGeometry(0.05, 0.085, 1, 6, 1, true).translate(
+    0,
+    0.5,
+    0,
+  );
+  const lamp = (() => {
+    const parts = [
+      new T.CylinderGeometry(0.06, 0.1, 7.6, 6).translate(0, 3.8, 0),
+      new T.BoxGeometry(0.07, 0.07, 2.4).translate(0, 7.6, 1.1),
+      new T.BoxGeometry(0.3, 0.12, 0.8).translate(0, 7.58, 2.2),
+    ].map((g) => g.toNonIndexed());
+    const g = new T.BufferGeometry();
+    for (const name of ["position", "normal"])
+      g.setAttribute(
+        name,
+        new T.Float32BufferAttribute(
+          parts.flatMap((p) => [...p.attributes[name].array]),
+          3,
+        ),
+      );
+    return g;
+  })();
+  const matrix = new T.Matrix4(),
+    place = new T.Vector3(),
+    turn = new T.Quaternion(),
+    scale = new T.Vector3(),
+    UP = new T.Vector3(0, 1, 0),
+    tone = new T.Color();
+
+  function instances(geometry, material, count, fill, cast) {
+    if (!count) return null;
+    const mesh = new T.InstancedMesh(geometry, material, count);
+    for (let k = 0; k < count; k++) fill(mesh, k);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    return mesh;
+  }
+  const put = (mesh, k, x, y, z, yaw, sx, sy, sz) =>
+    mesh.setMatrixAt(
+      k,
+      matrix.compose(
+        place.set(x, y, z),
+        turn.setFromAxisAngle(UP, yaw),
+        scale.set(sx, sy, sz),
+      ),
+    );
+
+  function terrain(tile, step) {
+    const g = patch(
+      CELLS / step,
+      CELL * step,
+      // Past the border row a coarse grid repeats the edge sample.
+      (i, j) =>
+        tile.heights[
+          heightAt(
+            Math.max(-1, Math.min(CELLS + 1, i * step)),
+            Math.max(-1, Math.min(CELLS + 1, j * step)),
+          )
+        ],
+      (i, j) => tile.cover[coverAt(i * step, j * step)],
+      SKIRT[step],
+    );
+    const mesh = new T.Mesh(g, mats.ground);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** Streets of a tile: the surface, then bridge sides and piers. */
+  function roads(tile, key, fine) {
+    const skin = soup(4),
+      stone = soup();
+    const quad = (a, b, c, d, nx, ny, nz) => {
+      const [p, q, r, s] = [a, b, c, d].map((v) =>
+        stone.vertex(...v, nx, ny, nz),
+      );
+      stone.tri(p, q, r);
+      stone.tri(p, r, s);
+    };
+    const rows = fine ? 3 : 1;
+    for (const { street, k } of streets.inTile(key)) {
+      const n0 = across(street, k),
+        n1 = across(street, k + 1),
+        { half } = street,
+        edge = half + FOOTPATH;
+      let before = null;
+      const ends = [];
+      for (let r = 0; r <= rows; r++) {
+        const t = r / rows,
+          x = street.x[k] + (street.x[k + 1] - street.x[k]) * t - tile.ox,
+          y = street.y[k] + (street.y[k + 1] - street.y[k]) * t,
+          z = street.z[k] + (street.z[k + 1] - street.z[k]) * t - tile.oz,
+          nx = n0[0] + (n1[0] - n0[0]) * t,
+          nz = n0[1] + (n1[1] - n0[1]) * t,
+          s = street.s[k] + (street.s[k + 1] - street.s[k]) * t;
+        const cover = (off, margin) =>
+          streets.paved(
+            x + tile.ox + nx * off,
+            z + tile.oz + nz * off,
+            street,
+            margin,
+          )
+            ? 1
+            : 0;
+        const row = [];
+        const add = (off, lift, mark, plain, side = 0) =>
+          row.push(
+            skin.vertex(
+              x + nx * off,
+              y + lift,
+              z + nz * off,
+              nx * side,
+              side ? 0.35 : 1,
+              nz * side,
+              mark,
+              s,
+              half,
+              plain,
+            ),
+          );
+        for (const side of [-1, 1]) {
+          // No footpath where it would cross another street's asphalt.
+          const gone = cover(side * (half + FOOTPATH * 0.6), 1.2);
+          const w = gone ? half : edge,
+            top = gone ? 0 : KERB;
+          const cols = [
+            () =>
+              add(side * w, gone ? -0.02 : -0.5, side * (half + 3.01), 1, side),
+            () => add(side * w, top, side * (gone ? half : half + FOOTPATH), 1),
+            () => add(side * half, top, side * (half + (gone ? 0 : 0.05)), 1),
+            () => add(side * half, 0, side * (half + (gone ? 0 : 0.01)), 1),
+            () => add(side * half, 0, side * half, cover(side * half, 0)),
+          ];
+          (side < 0 ? cols : cols.reverse()).forEach((c) => c());
+          if (side < 0) add(0, 0, 0, cover(0, 0));
+        }
+        if (before)
+          for (let c = 0; c + 1 < row.length; c++) {
+            skin.tri(before[c], before[c + 1], row[c]);
+            skin.tri(before[c + 1], row[c + 1], row[c]);
+          }
+        before = row;
+        if (r === 0 || r === rows) ends.push([x, y, z, nx, nz]);
+      }
+      const [a, b] = ends;
+      const gap = (e) => e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
+      if (Math.max(gap(a), gap(b)) < 1.6) continue;
+      // On a deck: parapets, fascia, soffit and a pier at every other point.
+      for (const side of [-1, 1]) {
+        const at = (e, off, lift) => [
+          e[0] + e[3] * off * side,
+          e[1] + lift,
+          e[2] + e[4] * off * side,
+        ];
+        const open = (e) =>
+          streets.paved(
+            e[0] + tile.ox + e[3] * edge * side,
+            e[2] + tile.oz + e[4] * edge * side,
+            street,
+            1,
+          );
+        const low = open(a) || open(b) ? 0 : 1.05;
+        quad(
+          at(a, edge, -1.3),
+          at(b, edge, -1.3),
+          at(b, edge, low),
+          at(a, edge, low),
+          a[3] * side,
+          0,
+          a[4] * side,
+        );
+        if (low) {
+          quad(
+            at(a, edge - 0.3, 0),
+            at(b, edge - 0.3, 0),
+            at(b, edge - 0.3, low),
+            at(a, edge - 0.3, low),
+            -a[3] * side,
+            0,
+            -a[4] * side,
+          );
+          quad(
+            at(a, edge - 0.3, low),
+            at(b, edge - 0.3, low),
+            at(b, edge, low),
+            at(a, edge, low),
+            0,
+            1,
+            0,
+          );
+        }
+        quad(
+          at(a, 0, -1.3),
+          at(b, 0, -1.3),
+          at(b, edge, -1.3),
+          at(a, edge, -1.3),
+          0,
+          -1,
+          0,
+        );
+      }
+      if (k % 2 === 0) {
+        const foot = Math.min(
+            -3,
+            groundAt(tile, a[0] + tile.ox, a[2] + tile.oz) - 1,
+          ),
+          w = half * 0.55;
+        const ux = a[4],
+          uz = -a[3];
+        const ring = [
+          [-w, -0.9],
+          [w, -0.9],
+          [w, 0.9],
+          [-w, 0.9],
+        ].map(([p, q]) => [a[0] + a[3] * p + ux * q, a[2] + a[4] * p + uz * q]);
+        ring.forEach(([x0, z0], q) => {
+          const [x1, z1] = ring[(q + 1) % 4],
+            l = Math.hypot(x1 - x0, z1 - z0);
+          quad(
+            [x0, foot, z0],
+            [x1, foot, z1],
+            [x1, a[1] - 1.3, z1],
+            [x0, a[1] - 1.3, z0],
+            (z1 - z0) / l,
+            0,
+            (x0 - x1) / l,
+          );
+        });
+      }
+    }
+    // A patch of asphalt closes the wedge where streets meet at an angle.
+    const [tx, tz] = [tile.tx, tile.tz];
+    for (const [node, [x, y, z]] of streets.nodes.entries()) {
+      if (Math.floor(x / TILE) !== tx || Math.floor(z / TILE) !== tz) continue;
+      const meet = streets.at(node);
+      if (meet.length < 2) continue;
+      const r = Math.max(...meet.map((m) => m.half)),
+        mark = (p, q) =>
+          skin.vertex(
+            x - tile.ox + p,
+            y - 0.008,
+            z - tile.oz + q,
+            0,
+            1,
+            0,
+            0,
+            0,
+            r,
+            1,
+          ),
+        hub = mark(0, 0);
+      let last = mark(r, 0);
+      for (let q = 1; q <= 20; q++) {
+        const angle = (q / 20) * Math.PI * 2,
+          next = mark(Math.cos(angle) * r, Math.sin(angle) * r);
+        skin.tri(hub, next, last);
+        last = next;
+      }
+    }
+    const meshes = [];
+    for (const [s, m] of [
+      [skin, mats.road],
+      [stone, mats.concrete],
+    ]) {
+      const g = s.geometry();
+      if (!g) continue;
+      const mesh = new T.Mesh(g, m);
+      mesh.receiveShadow = true;
+      mesh.castShadow = fine && m === mats.concrete;
+      meshes.push(mesh);
+    }
+    return meshes;
+  }
+
+  function houses(tile, fine) {
+    const list = [];
+    for (const b of tile.buildings) {
+      const seed = b.tint / 255;
+      list.push([b, 0, 0, b.w, b.h + SUNK, b.d, b.y - SUNK, b.style, seed]);
+      if (b.style === STYLE.tower && b.h > 34)
+        list.push([
+          b,
+          0,
+          0,
+          b.w * 0.6,
+          SUNK + 4 + 6 * seed,
+          b.d * 0.6,
+          b.y + b.h - SUNK,
+          PLAIN,
+          seed,
+        ]);
+      else if (fine && b.style < STYLE.tower) {
+        const s = seed > 0.5 ? 1 : -1;
+        list.push(
+          [
+            b,
+            b.w * 0.24 * s,
+            -b.d * 0.2,
+            3.4,
+            SUNK + 2.7,
+            4,
+            b.y + b.h - SUNK,
+            PLAIN,
+            seed,
+          ],
+          [
+            b,
+            -b.w * 0.22 * s,
+            b.d * 0.22,
+            2.1,
+            SUNK + 1.5,
+            1.8,
+            b.y + b.h - SUNK,
+            PLAIN,
+            seed,
+          ],
+        );
+      }
+    }
+    return instances(
+      block,
+      mats.city,
+      list.length,
+      (mesh, k) => {
+        const [b, u, v, w, h, d, y, style, seed] = list[k];
+        put(
+          mesh,
+          k,
+          b.x - tile.ox + u * b.cos + v * b.sin,
+          y,
+          b.z - tile.oz - u * b.sin + v * b.cos,
+          b.yaw,
+          w,
+          h,
+          d,
+        );
+        mesh.setColorAt(k, tone.setRGB(style, seed, (seed * 13.7) % 1));
+      },
+      fine,
+    );
+  }
+
+  function leafy(mesh, k, t) {
+    const g = t.wild ? 0.8 : 1;
+    mesh.setColorAt(
+      k,
+      tone.setRGB(
+        (0.075 + 0.07 * t.tone) * g,
+        (0.15 + 0.05 * t.tone) * g,
+        0.035 * g,
+      ),
+    );
+  }
+  function trees(tile, fine) {
+    if (fine)
+      return [
+        instances(
+          crown,
+          mats.sprigs,
+          tile.trees.length,
+          (m, k) => {
+            const t = tile.trees[k];
+            put(
+              m,
+              k,
+              t.x - tile.ox,
+              t.y,
+              t.z - tile.oz,
+              t.tone * 6.28,
+              tall(t),
+              tall(t),
+              tall(t) * (0.85 + 0.3 * t.tone),
+            );
+            leafy(m, k, t);
+          },
+          true,
+        ),
+        instances(
+          trunk,
+          mats.bark,
+          tile.trees.length,
+          (m, k) => {
+            const t = tile.trees[k];
+            put(
+              m,
+              k,
+              t.x - tile.ox,
+              t.y - 0.4,
+              t.z - tile.oz,
+              0,
+              tall(t) * 0.45,
+              tall(t) * 0.64 + 0.4,
+              tall(t) * 0.45,
+            );
+          },
+          true,
+        ),
+      ];
+    // From afar a third of the forest, grown to cover the rest.
+    const some = tile.trees.filter((t, k) => !t.wild || k % 3 === 0);
+    return [
+      instances(
+        bush,
+        mats.leaves,
+        some.length,
+        (m, k) => {
+          const t = some[k],
+            s = t.size * (t.wild ? 1.5 : 1);
+          put(
+            m,
+            k,
+            t.x - tile.ox,
+            // Down to the ground, so a ridge shows woods rather than discs.
+            t.y + tall(t) * 0.46,
+            t.z - tile.oz,
+            t.tone * 6.28,
+            s * 0.85,
+            tall(t) * 0.52,
+            s * 0.85,
+          );
+          leafy(m, k, t);
+        },
+        false,
+      ),
+    ];
+  }
+
+  return {
+    materials: mats,
+    /** @returns {T.Group} level 2 in full detail, level 1 for the distance */
+    build(tile, level, key) {
+      const fine = level === 2,
+        group = new T.Group();
+      group.name = "map " + key;
+      group.position.set(tile.ox, 0, tile.oz);
+      const parts = [
+        terrain(tile, fine ? 1 : 2),
+        ...roads(tile, key, fine),
+        houses(tile, fine),
+        ...trees(tile, fine),
+      ];
+      if (fine)
+        parts.push(
+          instances(
+            lamp,
+            mats.metal,
+            tile.posts.length,
+            (m, k) => {
+              const p = tile.posts[k];
+              put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
+            },
+            true,
+          ),
+        );
+      for (const l of tile.lakes) {
+        const pond = new T.Mesh(
+          new T.PlaneGeometry(l.x1 - l.x0, l.z1 - l.z0).rotateX(-Math.PI / 2),
+          seaMaterial,
+        );
+        pond.position.set(
+          (l.x0 + l.x1) / 2 - tile.ox,
+          l.y,
+          (l.z0 + l.z1) / 2 - tile.oz,
+        );
+        parts.push(pond);
+      }
+      // The coarse ground can cut above the fine street it was graded for.
+      if (!fine)
+        for (const p of parts)
+          if (p?.material === mats.road) p.position.y = 0.3;
+      for (const p of parts) if (p) group.add(p);
+      group.traverse((o) => {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+      });
+      return group;
+    },
+    retire(group) {
+      group.removeFromParent();
+      for (const o of group.children) {
+        if (o.isInstancedMesh) {
+          o.dispose(); // its geometry is shared
+          continue;
+        }
+        o.geometry.setIndex(null); // so is the ground's index
+        o.geometry.dispose();
+      }
+    },
+    /** The whole city at 64 m, one mesh per tile, for the far distance. */
+    overview(buffer, keys) {
+      const n = CELLS / 8,
+        nx = (RANGE.x1 - RANGE.x0) * n + 1,
+        nz = (RANGE.z1 - RANGE.z0) * n + 1,
+        heights = new Int16Array(buffer, 0, nx * nz),
+        cover = new Uint8Array(buffer, nx * nz * 2, nx * nz);
+      const at = (i, j) =>
+        Math.max(0, Math.min(nz - 1, j)) * nx +
+        Math.max(0, Math.min(nx - 1, i));
+      const meshes = new Map();
+      for (const key of keys) {
+        const [tx, tz] = key.split("_").map(Number),
+          i0 = (tx - RANGE.x0) * n,
+          j0 = (tz - RANGE.z0) * n;
+        const mesh = new T.Mesh(
+          patch(
+            n,
+            TILE / n,
+            (i, j) => heights[at(i0 + i, j0 + j)] / 100,
+            (i, j) => cover[at(i0 + i, j0 + j)],
+            SKIRT[8],
+          ),
+          mats.ground,
+        );
+        mesh.position.set(tx * TILE, 0, tz * TILE);
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
+        meshes.set(key, mesh);
+      }
+      const height = (x, z) => {
+        const u = (x / TILE - RANGE.x0) * n,
+          v = (z / TILE - RANGE.z0) * n;
+        return heights[at(Math.round(u), Math.round(v))] / 100;
+      };
+      return { meshes, height };
+    },
+  };
+}

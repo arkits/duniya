@@ -3,17 +3,18 @@
 // to zoom about the cursor, click a numbered pin (or press its digit) to
 // travel there, Space to find yourself again, M or Esc to close.
 
-const BOUNDS = { x0: -1150, x1: 300, z0: -460, z1: 460 };
-const ZOOM_MIN = 0.32,
+import { BOUNDS } from "../world/open/geo.js";
+
+const ZOOM_MIN = 0.045,
   ZOOM_MAX = 7;
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** A round scale-bar length (m) that draws between about 70 and 170 px. */
 export function scaleBar(zoom) {
-  for (const m of [10, 25, 50, 100, 200, 250, 500, 1000])
+  for (const m of [10, 25, 50, 100, 200, 250, 500, 1000, 2000])
     if (m * zoom >= 70) return m;
-  return 1000;
+  return 2000;
 }
 
 /** World point under a screen point, for a view centred at (cx, cz). */
@@ -26,12 +27,21 @@ export function toWorld(sx, sy, view, w, h) {
 
 // Region names, in world space. `min` hides a label until zoomed in that far.
 const LABELS = [
-  { text: "Fort", x: 108, z: -300, size: 30 },
+  { text: "Fort", x: 108, z: -300, size: 30, min: 0.3 },
   { text: "Girgaum Chowpatty", x: -40, z: 262, size: 17, min: 0.8 },
   { text: "Apollo Bunder", x: -56, z: -268, size: 17, min: 0.8 },
-  { text: "Bandra–Worli Sea Link", x: -430, z: -38, size: 17, spaced: true },
-  { text: "Worli", x: -990, z: -440, size: 26 },
-  { text: "Arabian Sea", x: -560, z: 330, size: 22, sea: true },
+  {
+    text: "Bandra–Worli Sea Link",
+    x: -430,
+    z: -38,
+    size: 17,
+    spaced: true,
+    min: 0.3,
+  },
+  { text: "Mumbai", x: 900, z: -6900, size: 30, max: 0.12 },
+  { text: "Arabian Sea", x: -1250, z: -3300, size: 24, sea: true },
+  { text: "Mumbai Harbour", x: 1900, z: -900, size: 20, sea: true },
+  { text: "Thane Creek", x: 4700, z: -4300, size: 16, sea: true, min: 0.1 },
   { text: "Back Bay", x: -250, z: -260, size: 16, sea: true, min: 0.7 },
 ];
 
@@ -39,6 +49,7 @@ export function createCityMap({
   hud,
   paintCity,
   paintBlips,
+  places = [], // { name, x, z } across the streamed map
   player,
   pins,
   where,
@@ -69,6 +80,7 @@ export function createCityMap({
       <div><i class="pin"></i>Travel point</div>
     </aside>
     <div class="scale"><i></i><span></span></div>
+    <cite>© OpenStreetMap contributors</cite>
     <footer>
       <div><kbd>Drag</kbd>Pan</div>
       <div><kbd>Wheel</kbd>Zoom</div>
@@ -83,6 +95,16 @@ export function createCityMap({
     scaleBox = root.querySelector(".scale"),
     scaleText = scaleBox.querySelector("span");
 
+  const labels = LABELS.concat(
+    places.map((p) => ({
+      text: p.name,
+      x: p.x,
+      z: p.z,
+      size: 14,
+      min: 0.07,
+      local: true,
+    })),
+  );
   let open = false,
     w = 0,
     h = 0,
@@ -103,8 +125,13 @@ export function createCityMap({
   }
   function clampGoal() {
     goal.zoom = clamp(goal.zoom, ZOOM_MIN, ZOOM_MAX);
-    goal.cx = clamp(goal.cx, BOUNDS.x0, BOUNDS.x1);
-    goal.cz = clamp(goal.cz, BOUNDS.z0, BOUNDS.z1);
+    goal.cx = within(goal.cx, BOUNDS.x0, BOUNDS.x1, w);
+    goal.cz = within(goal.cz, BOUNDS.z0, BOUNDS.z1, h);
+  }
+  // Pan up to the edge of the chart, or centre it once it all fits.
+  function within(v, lo, hi, pixels) {
+    const half = pixels / 2 / goal.zoom;
+    return hi - lo < 2 * half ? (lo + hi) / 2 : clamp(v, lo + half, hi - half);
   }
   const screen = (x, z) => [
     w / 2 + (x - view.cx) * view.zoom,
@@ -128,8 +155,8 @@ export function createCityMap({
     if (open) return;
     open = true;
     resize();
-    findMe();
     goal.zoom = 1.25;
+    findMe();
     // Start close in over the player and pull back out to the city.
     Object.assign(view, goal, { zoom: 3.4 });
     title.textContent = where() || "City";
@@ -164,7 +191,9 @@ export function createCityMap({
     c.translate(w / 2, h / 2);
     c.scale(view.zoom, view.zoom);
     c.translate(-view.cx, -view.cz);
-    paintCity(c);
+    const a = toWorld(0, 0, view, w, h),
+      b = toWorld(w, h, view, w, h);
+    paintCity(c, { x0: a.x, x1: b.x, z0: a.z, z1: b.z, unit: 1 / view.zoom });
     paintBlips(c, 1 / view.zoom);
     c.restore();
 
@@ -192,10 +221,26 @@ export function createCityMap({
     // Region names, haloed so they read over roads and water alike.
     c.textAlign = "center";
     c.textBaseline = "middle";
-    for (const l of LABELS) {
-      const alpha = l.min ? clamp((view.zoom - l.min) / 0.25, 0, 1) : 1;
+    // Neighbourhoods give way to whatever was drawn before them.
+    const taken = [];
+    for (const l of labels) {
+      const alpha = l.max
+        ? clamp((l.max - view.zoom) / 0.04, 0, 1)
+        : l.min
+          ? clamp((view.zoom - l.min) / Math.min(0.25, l.min), 0, 1)
+          : 1;
       if (!alpha) continue;
       const [sx, sy] = screen(l.x, l.z);
+      if (sx < -150 || sx > w + 150 || sy < -20 || sy > h + 20) continue;
+      if (l.local) {
+        if (
+          taken.some(
+            ([x, y]) => Math.abs(x - sx) < 115 && Math.abs(y - sy) < 26,
+          )
+        )
+          continue;
+      }
+      taken.push([sx, sy]);
       const size = Math.round(
         l.size * clamp(0.75 + view.zoom * 0.2, 0.8, 1.25),
       );
@@ -234,14 +279,14 @@ export function createCityMap({
       c.fill();
       c.fillStyle = "#141a1c";
       c.font = '700 16px "Rajdhani", sans-serif';
-      c.fillText(pin.digit, sx, top + 1);
+      c.fillText(pin.digit ?? "•", sx, top + 1);
       c.font = '700 13px "Rajdhani", sans-serif';
       c.letterSpacing = "0.12em";
       c.lineWidth = 4;
       c.strokeStyle = "#0f1517e6";
       c.fillStyle = on ? "#ffd23f" : "#fff";
       // Names crowd each other when zoomed out; hover still shows one.
-      if (!on && view.zoom < 0.75) {
+      if (!on && view.zoom < (pin.digit ? 0.75 : 0.16)) {
         c.letterSpacing = "0px";
         continue;
       }

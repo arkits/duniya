@@ -2,7 +2,14 @@ import { palmFrond } from "./trees.js";
 import { windDepth, windMaterial } from "../render/breeze.js";
 import { createGrid } from "../physics/grid.js";
 import { walls } from "./coast.js";
-import { pavements, kerbs, outerBlocks, perimeter } from "./fort-perimeter.js";
+import {
+  pavements,
+  kerbs,
+  outerBlocks,
+  perimeter,
+  cutStrips,
+  openBlocks,
+} from "./fort-perimeter.js";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.js";
 import { shopAwnings } from "./shop-fabric.js";
 import { awningAt, shopAt } from "./shop-layout.js";
@@ -86,11 +93,15 @@ function clearOfPosts(x, z, r, y) {
   return clear;
 }
 
+// Streets out of the grid, as [x0, x1, z0, z1]; empty while it is closed.
+let exits = [];
 export function canMove({ x, z, y = 0 }, r) {
   return (
     x > -12.7 + r &&
-    x < 228 - r &&
-    Math.abs(z) < 264 - r &&
+    ((x < 228 - r && Math.abs(z) < 264 - r) ||
+      exits.some(
+        ([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1,
+      )) &&
     !blocks.some(
       ([a, b, w, d]) =>
         x > a - r && x < a + w + r && z > b - r && z < b + d + r,
@@ -129,8 +140,15 @@ export function shadow(w, d) {
 export async function world(
   scene,
   architecturePromise,
-  { staticBikes = true, plantTrees = plantMarketTrees } = {},
+  {
+    staticBikes = true,
+    plantTrees = plantMarketTrees,
+    // { bounds, exits } joins the grid to the streamed map (world/open/).
+    // Without it the perimeter is closed and backed by a distant skyline.
+    open = null,
+  } = {},
 ) {
+  exits = open?.exits ?? [];
   const shopsPromise = shops(new T.TextureLoader());
   const loader = new T.TextureLoader();
   const [wall, tar, tower, concrete, leaf, grain, palmBark, dusk, repair] =
@@ -154,7 +172,7 @@ export async function world(
         return t;
       }),
     );
-  const sun = setupAtmosphere(scene, { tar, dusk });
+  const sun = setupAtmosphere(scene, { tar, dusk, ocean: open?.ocean });
   const [shopfront, place] = await Promise.all([
     shopsPromise,
     architecturePromise,
@@ -313,6 +331,12 @@ export async function world(
       for (let i = 0; i < uv.count; i++)
         uv.setXY(i, (uv.getX(i) * w) / 56, (uv.getY(i) * d) / 68);
     }
+    if (w > 200) {
+      // The asphalt keeps its scale when the plane grows to the exits.
+      const uv = m.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++)
+        uv.setXY(i, (uv.getX(i) * w) / 245, (uv.getY(i) * d) / 540);
+    }
     m.position.set(x, y, z);
     m.rotation.x = -pi / 2;
     m.receiveShadow = true;
@@ -324,13 +348,31 @@ export async function world(
   repair.wrapS = repair.wrapT = T.MirroredRepeatWrapping;
   // Carry land out into the haze under all three rows of background
   // buildings. The western face meets the sea below its waterline.
-  put(cube, masonry, 0x83796a, 587, -1.54, 0, 1200, 3, 2400);
+  const { x0, x1, z0, z1 } = open?.bounds ?? {
+    x0: -13,
+    x1: 232,
+    z0: -270,
+    z1: 270,
+  };
+  if (open)
+    put(
+      cube,
+      masonry,
+      0x83796a,
+      (x0 + x1) / 2,
+      -1.54,
+      (z0 + z1) / 2,
+      x1 - x0,
+      3,
+      z1 - z0,
+    );
+  else put(cube, masonry, 0x83796a, 587, -1.54, 0, 1200, 3, 2400);
   ground(
-    109.5,
+    (x0 + x1) / 2,
     0,
-    0,
-    245,
-    540,
+    (z0 + z1) / 2,
+    x1 - x0,
+    z1 - z0,
     project(
       new T.MeshStandardMaterial({
         map: tar,
@@ -451,7 +493,9 @@ export async function world(
   for (const x of roads) {
     for (const s of [-1, 1]) {
       const edge = x + s * 7.46;
-      if (edge < 0 || edge > 216) box(edge, 0.011, 0, 0.1, 0.018, 520, paint);
+      if (edge < 0 || edge > 216)
+        for (const [a, b, w, d] of cutStrips([[edge, 0, 0.1, 520]], exits))
+          box(a, 0.011, b, w, 0.018, d, paint);
       else
         for (let z = -210; z <= 210; z += 84)
           box(edge, 0.011, z, 0.1, 0.018, 68, paint);
@@ -470,7 +514,8 @@ export async function world(
             box(x + l, 0.012, z + s * 9, 0.52, 0.015, 2.35, paint);
   }
   for (const z of [-259.46, 259.46])
-    box(108, 0.011, z, 230.92, 0.018, 0.1, paint);
+    for (const [a, b, w, d] of cutStrips([[108, z, 230.92, 0.1]], exits))
+      box(a, 0.011, b, w, 0.018, d, paint);
   for (let z = -252; z <= 252; z += 84)
     for (let x = 10; x < 216; x += 5)
       if (x % 72 > 9 && x % 72 < 63) box(x, 0.012, z, 2.7, 0.015, 0.125, paint);
@@ -717,12 +762,12 @@ export async function world(
           }
         }
     }
-  blocks.push(...outerBlocks);
-  for (const [x, z, w, d] of pavements) {
+  blocks.push(...(open ? openBlocks(open.bounds, exits) : outerBlocks));
+  for (const [x, z, w, d] of cutStrips(pavements, exits)) {
     box(x, 0.054, z, w, 0.11, d, 0xb4a898);
     if (art) ground(x, 0.11, z, w, d, art.pavement);
   }
-  for (const [x, z, w, d] of kerbs) {
+  for (const [x, z, w, d] of cutStrips(kerbs, exits)) {
     const alongX = w > d;
     for (let k = 0; k < Math.max(w, d); k++)
       box(
@@ -742,6 +787,7 @@ export async function world(
     surfaces,
     art,
     frontage,
+    exits,
   });
   const highrise = new T.MeshStandardMaterial({ map: tower, color: 0xc3c3bc });
   // Scattered lit rooms appear at dusk. Use the instanced building origin
@@ -816,6 +862,7 @@ export async function world(
     const x = (site % 11) * 30 + 8 + rand() * 7,
       z = (i % 2 ? -1 : 1) * (299 + Math.floor(site / 11) * 36 + rand() * 11),
       h = rand() * 88 + 25;
+    if (open) continue; // the real skyline is out there
     if (z < -255 && x < 180)
       put(cube, highrise, 0xffffff, x, 11, z, 21, 22, 21);
     else towerBlock(x, z, Math.ceil(h / 34), 21);
@@ -824,7 +871,7 @@ export async function world(
     towerBlock(35, i * 84 + 47, i !== -3 && i % 2 ? 2 : 1, 9);
     towerBlock(108, i * 84 + 48, i % 3 ? 2 : 3, 10);
     towerBlock(182, i * 84 + 49, 3, 13);
-    towerBlock(265, i * 84 + 51, 2, 32);
+    if (!open) towerBlock(265, i * 84 + 51, 2, 32);
   }
   // Promenade and seawall
   for (const side of [-1, 1])

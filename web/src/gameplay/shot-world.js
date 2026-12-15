@@ -62,6 +62,7 @@ export function createCityCast({
   agents,
   targets = () => [],
   props = null,
+  walls = null, // (origin, direction, reach) => distance, beyond the city
 }) {
   let cells;
   const ray = new Ray(),
@@ -122,6 +123,14 @@ export function createCityCast({
           else if (ray.intersectBox(box, point))
             accept(point, "wall", undefined, faceOf(box, point));
         }
+    const wall = walls?.(ray.origin, ray.direction, nearest) ?? Infinity;
+    if (wall < nearest)
+      accept(
+        ray.at(wall, point),
+        "wall",
+        undefined,
+        ray.direction.clone().negate(),
+      );
     function vehicle(root) {
       const p = root.position,
         data = root.userData;

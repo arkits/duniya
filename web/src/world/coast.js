@@ -1,32 +1,45 @@
+import { isOpen } from "./open/geo.js";
 // World-space openings shared by the rendered promenade and collision geometry.
-export const gates = [-168,-84,84,168];
-export const walls = [[-269.5,-172],[-164,-88],[-80,-9],[9,80],[88,164],[172,269.5]];
-export const bridgeEntry=(x,z)=>x<=-7 && Math.abs(z)<=9;
-export function locationAt(x,z){
- if (x>=-13) return null;
- if(Math.abs(z)<=11) return 'sealink';
- return z>0?'chowpatty':'gateway';
+export const gates = [-168, -84, 84, 168];
+export const walls = [
+  [-269.5, -172],
+  [-164, -88],
+  [-80, -9],
+  [9, 80],
+  [88, 164],
+  [172, 269.5],
+];
+export const bridgeEntry = (x, z) => x <= -7 && Math.abs(z) <= 9;
+export function locationAt(x, z) {
+  if (x >= -13 || isOpen(x, z)) return null;
+  if (Math.abs(z) <= 11) return "sealink";
+  return z > 0 ? "chowpatty" : "gateway";
 }
-export function waterfront(sites,city){
- function height(x,z,r=.19){
-  const site=sites[locationAt(x,z)];
-  if(site) return site.height(x,z);
-  if(bridgeEntry(x,z)) return x<=-8 && sites.sealink? sites.sealink.height(x,z):0;
-  return city.height(x,z,r);
- }
- function clear(q,r,drive=false){
-  const {x,z}=q;
-  if(x<=-8 && Math.abs(z)<=11 && sites.sealink) return sites.sealink.clear(x,z,r);
-  if(x< -12.3){
-   if(drive)return false;
-   const site=sites[z>0?'chowpatty':'gateway'];
-   if(!site)return false;
-   const gate=gates.some(g=>Math.abs(z-g)<4-r);
-   if(x>-13-r)return gate;
-   return site.clear(x,z,r);
+// `open` (world/open/) answers for everywhere the hand-built places do not.
+export function waterfront(sites, city, open = null) {
+  function height(x, z, r = 0.19) {
+    if (open?.covers(x, z)) return open.height(x, z);
+    const site = sites[locationAt(x, z)];
+    if (site) return site.height(x, z);
+    if (bridgeEntry(x, z))
+      return x <= -8 && sites.sealink ? sites.sealink.height(x, z) : 0;
+    return city.height(x, z, r);
   }
-  if(bridgeEntry(x,z) && Math.abs(z)<9-r && sites.sealink) return true;
-  return city.clear(q,r) && (!drive || city.height(x,z,r)===0);
- }
- return {height,clear};
+  function clear(q, r, drive = false) {
+    const { x, z } = q;
+    if (open?.covers(x, z)) return open.clear(q, r, drive);
+    if (x <= -8 && Math.abs(z) <= 11 && sites.sealink)
+      return sites.sealink.clear(x, z, r);
+    if (x < -12.3) {
+      if (drive) return false;
+      const site = sites[z > 0 ? "chowpatty" : "gateway"];
+      if (!site) return false;
+      const gate = gates.some((g) => Math.abs(z - g) < 4 - r);
+      if (x > -13 - r) return gate;
+      return site.clear(x, z, r);
+    }
+    if (bridgeEntry(x, z) && Math.abs(z) < 9 - r && sites.sealink) return true;
+    return city.clear(q, r) && (!drive || city.height(x, z, r) === 0);
+  }
+  return { height, clear };
 }

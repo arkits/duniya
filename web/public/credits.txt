@@ -107,3 +107,13 @@ Mumbai crowd portraits use head geometry adapted from both Nodeaxis Interactive
 models above under CC BY 4.0. The faces were aligned, blended and reshaped
 for the crowd rigs and textured with original AI-generated fictional portraits.
 https://creativecommons.org/licenses/by/4.0/
+
+Map of Mumbai: streets, coastline, lakes, parks and place names
+© OpenStreetMap contributors, Open Database License (ODbL) 1.0
+https://www.openstreetmap.org/copyright
+Scaled to a third, simplified and baked into public/mumbai. The data in
+map.json, overview.bin and the tiles folder stays under the ODbL.
+
+Elevation: Terrain Tiles on AWS, from SRTM data courtesy of the U.S. Geological
+Survey. Filtered to remove buildings, then halved in height.
+https://registry.opendata.aws/terrain-tiles

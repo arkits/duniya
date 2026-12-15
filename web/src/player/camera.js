@@ -98,6 +98,8 @@ export function createChaseCamera(
     posts = [],
     walking = ON_FOOT,
     ground = () => 0,
+    // (origin, direction, reach, padding) => distance to a streamed building
+    walls = null,
   } = {},
 ) {
   let fresh = true,
@@ -134,6 +136,7 @@ export function createChaseCamera(
       const h = slab2(o.x, o.z, d.x, d.z, x - r, x + w + r, z - r, z + dd + r);
       if (h && h[1] > 0) wall = Math.min(wall, Math.max(0, h[0]));
     }
+    if (walls) wall = Math.min(wall, walls(o, d, 14, NEAR_R + rMargin));
     let exit = 0;
     for (const v of near) {
       if (v === active) {

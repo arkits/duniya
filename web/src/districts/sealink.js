@@ -1116,7 +1116,10 @@ function crossing(from, to, h) {
   return (a + b) / 2;
 }
 
-export async function createSeaLink(scene, { base = "/" } = {}) {
+// `open`: the streamed map supplies the land north of z = -600, so the painted
+// Bandra shore stops short of it and the Mahim shore is left out.
+export async function createSeaLink(scene, { base = "/", open = false } = {}) {
+  const NORTH = open ? -560 : -1100;
   const [asphaltImg, concreteImg] = await Promise.all([
     loadImage(base + "asphalt.jpg"),
     loadImage(base + "concrete.jpg"),
@@ -1993,7 +1996,7 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     land.geometry3(g, new T.Matrix4(), colour);
   };
   const ln = valueNoise(4000, 4000, 60, mulberry(4));
-  landPlane(-1900, SHORE, -1100, 1100, -0.06, 60, 60, (p) => {
+  landPlane(-1900, SHORE, NORTH, 1100, -0.06, 60, 60, (p) => {
     const n = ln(p.x + 2000, p.z + 2000),
       g = Math.max(0, n - 0.45) * 1.4;
     return [0.42 - g * 0.15, 0.4 + g * 0.05, 0.36 - g * 0.12];
@@ -2302,14 +2305,20 @@ export async function createSeaLink(scene, { base = "/" } = {}) {
     }
   }
   const clearOfLanding = (x, z) =>
-    (Math.abs(z) < 34 && x > -1180) || Math.hypot(x + 905, z + 250) < 90;
+    (Math.abs(z) < 34 && x > -1180) ||
+    Math.hypot(x + 905, z + 250) < 90 ||
+    (open && z < NORTH + 20);
   skyline(SHORE - 30, SHORE - 140, -700, 700, 70, 9, 28, clearOfLanding);
   skyline(SHORE - 140, -1650, -950, 950, 170, 25, 75, clearOfLanding);
   // Mahim shore across the bay (-z side).
-  landPlane(-1700, -120, -1500, -640, -0.7, 24, 12, (p) => [0.36, 0.37, 0.32]);
-  for (let x = -140; x > -1680; x -= 6 + r() * 6)
-    tree(x, -0.9, -640 - r() * 8, 3 + r() * 1.5); // mangrove fringe
-  skyline(-160, -1600, -680, -980, 140, 12, 60, () => false);
+  if (!open) {
+    landPlane(-1700, -120, -1500, -640, -0.7, 24, 12, (p) => [
+      0.36, 0.37, 0.32,
+    ]);
+    for (let x = -140; x > -1680; x -= 6 + r() * 6)
+      tree(x, -0.9, -640 - r() * 8, 3 + r() * 1.5); // mangrove fringe
+    skyline(-160, -1600, -680, -980, 140, 12, 60, () => false);
+  }
 
   // Fishing boats moored off the link.
   for (let i = 0; i < 9; i++) {

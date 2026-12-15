@@ -1,0 +1,366 @@
+// The open world: Mumbai from Colaba to the Sanjay Gandhi hills, streamed in
+// around the player in 512 m tiles. Fort, Chowpatty, the Gateway and the Sea
+// Link keep their own modules; coast.js asks this one about everywhere else.
+//
+//   const open = await createOpenWorld(scene, options)
+//   open.covers(x, z)             true where this map is in charge
+//   open.height(x, z)             ground or street height
+//   open.clear(q, r, drive)       may a disc stand here?
+//   open.ray(o, d, reach)         distance to a building, or Infinity
+//   open.update(x, z, vx, vz)     every frame: stream, and show or hide
+//   await open.prime(x, z)        before a teleport
+//   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import * as T from "three";
+import {
+  BOUNDS,
+  COVER,
+  FOOTPATH,
+  ROAD_HALF,
+  TILE,
+  isOpen,
+  tileKey,
+} from "./geo.js";
+import { coverAt, decodeTile, groundAt } from "./tile.js";
+import { createStreets } from "./streets.js";
+import { createStreamer } from "./streamer.js";
+import { createKit } from "./mesh.js";
+import { LAMPS, scatter } from "./scatter.js";
+
+const HASH = 24; // m, building and post buckets
+const bucket = (x, z) =>
+  (Math.floor(x / HASH) + 4096) * 8192 + Math.floor(z / HASH) + 4096;
+const SEABED = -8;
+const WADE = -1.15; // lowest ground a person or car may stand on
+const CLIMB = { foot: 1.1, drive: 0.62 }; // steepest rise per metre
+
+export const RANGES = Object.freeze({
+  high: { near: 230, far: 1800, parallel: 6, cache: 24 },
+  low: { near: 130, far: 900, parallel: 4, cache: 8 },
+});
+
+export async function createOpenWorld(
+  scene,
+  { seaMaterial, quality = "high", resolve = (url) => url, base = "/mumbai/" },
+) {
+  const get = async (name, signal) => {
+    const res = await fetch(resolve(base + name), { signal });
+    if (!res.ok) throw new Error(`${name}: ${res.status}`);
+    return res;
+  };
+  const texture = async (url) => {
+    const t = await new T.TextureLoader().loadAsync(url);
+    t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.anisotropy = 8;
+    return t;
+  };
+  const [map, overview, asphalt, facade, tower, sprays, chart] =
+    await Promise.all([
+      get("map.json").then((r) => r.json()),
+      get("overview.bin").then((r) => r.arrayBuffer()),
+      texture("/asphalt.jpg"),
+      texture("/b7d3.jpg"),
+      texture("/tower.jpg"),
+      texture("/sprays.png"),
+      new T.ImageLoader().loadAsync(base + "chart.webp"),
+    ]);
+  const streets = createStreets(map);
+  const kit = createKit({
+    textures: { asphalt, facade, tower, sprays },
+    streets,
+    seaMaterial,
+  });
+  const root = new T.Group();
+  root.name = "open world";
+  scene.add(root);
+  const far = kit.overview(overview, map.tiles);
+  for (const mesh of far.meshes.values()) root.add(mesh);
+
+  // Solid things from the tiles in memory.
+  const solids = new Map();
+  const spread = (x0, x1, z0, z1, fn) => {
+    for (let i = Math.floor(x0 / HASH); i <= Math.floor(x1 / HASH); i++)
+      for (let j = Math.floor(z0 / HASH); j <= Math.floor(z1 / HASH); j++)
+        fn(bucket(i * HASH, j * HASH));
+  };
+  function register(tile) {
+    tile.buckets = new Set();
+    const add = (item, x0, x1, z0, z1) =>
+      spread(x0, x1, z0, z1, (k) => {
+        let list = solids.get(k);
+        if (!list) solids.set(k, (list = []));
+        list.push(item);
+        tile.buckets.add(k);
+      });
+    for (const b of tile.buildings) {
+      const ex = (Math.abs(b.cos) * b.w + Math.abs(b.sin) * b.d) / 2,
+        ez = (Math.abs(b.sin) * b.w + Math.abs(b.cos) * b.d) / 2;
+      b.tile = tile;
+      add(b, b.x - ex, b.x + ex, b.z - ez, b.z + ez);
+    }
+    const key = tileKey(tile.tx, tile.tz);
+    Object.assign(
+      tile,
+      scatter(tile, streets, key, (x, z, r) => !!building(x, z, r)),
+    );
+    for (const p of tile.posts) {
+      const item = { x: p.x, z: p.z, y: p.y, r: 0.11, h: 7.6, tile };
+      add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
+    }
+    for (const t of tile.trees) {
+      const item = { x: t.x, z: t.z, y: t.y, r: 0.07 * t.size, h: 5, tile };
+      add(item, t.x - 0.4, t.x + 0.4, t.z - 0.4, t.z + 0.4);
+    }
+    tile.ready = true;
+  }
+  function unregister(tile) {
+    tile.ready = false;
+    for (const k of tile.buckets) {
+      const left = solids.get(k).filter((s) => s.tile !== tile);
+      if (left.length) solids.set(k, left);
+      else solids.delete(k);
+    }
+    tile.trees = tile.posts = tile.buckets = null;
+  }
+  /** Distance from a point to a rotated footprint; 0 inside. */
+  function gap(b, x, z) {
+    const dx = x - b.x,
+      dz = z - b.z,
+      u = Math.abs(dx * b.cos - dz * b.sin) - b.w / 2,
+      v = Math.abs(dx * b.sin + dz * b.cos) - b.d / 2;
+    return Math.hypot(Math.max(0, u), Math.max(0, v));
+  }
+  function solid(x, z, r, test) {
+    let hit = null;
+    spread(x - r, x + r, z - r, z + r, (k) => {
+      if (hit) return;
+      for (const s of solids.get(k) ?? [])
+        if (
+          (s.r ? Math.hypot(x - s.x, z - s.z) - s.r : gap(s, x, z)) < r &&
+          test(s)
+        ) {
+          hit = s;
+          return;
+        }
+    });
+    return hit;
+  }
+  const building = (x, z, r) => solid(x, z, r, (s) => !s.r);
+
+  const streamer = createStreamer({
+    keys: map.tiles,
+    ...(RANGES[quality] ?? RANGES.high),
+    fetchTile: async (key, signal) => {
+      const data = await (
+        await get("tiles/" + key + ".bin", signal)
+      ).arrayBuffer();
+      return decodeTile(data, ...key.split("_").map(Number));
+    },
+    build(tile, level) {
+      if (!tile.ready) register(tile);
+      const key = tileKey(tile.tx, tile.tz),
+        group = kit.build(tile, level, key);
+      root.add(group);
+      far.meshes.get(key).visible = false;
+      return group;
+    },
+    drop(group, tile, replaced) {
+      kit.retire(group);
+      if (replaced) return;
+      far.meshes.get(tileKey(tile.tx, tile.tz)).visible = true;
+      unregister(tile);
+    },
+  });
+
+  const ground = (x, z) => {
+    const tile = streamer.tileAt(x, z);
+    return tile
+      ? groundAt(tile, x, z)
+      : streamer.has(x, z)
+        ? far.height(x, z)
+        : SEABED;
+  };
+  function height(x, z) {
+    const on = streets.surfaceAt(x, z),
+      y = ground(x, z);
+    return on ? Math.max(on.y, y) : y;
+  }
+  function clear({ x, z, y }, r = 0.3, drive = false) {
+    const edge = 40;
+    if (
+      x < BOUNDS.x0 + edge ||
+      x > BOUNDS.x1 - edge ||
+      z < BOUNDS.z0 + edge ||
+      z > BOUNDS.z1 - edge
+    )
+      return false;
+    const tile = streamer.tileAt(x, z);
+    // Hold everyone at the edge of what has arrived, so nobody ends up
+    // standing inside a building that loads around them.
+    if (!tile?.ready) return false;
+    const on = streets.surfaceAt(x, z);
+    if (on) {
+      // Parapets line the decks.
+      if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3) return false;
+    } else {
+      const here = groundAt(tile, x, z);
+      if (here < WADE) return false;
+      const i = Math.round((x - tile.ox) / 8),
+        j = Math.round((z - tile.oz) / 8);
+      if (tile.cover[coverAt(i, j)] === COVER.lake) return false;
+      const rise = Math.hypot(
+        ground(x + 1, z) - ground(x - 1, z),
+        ground(x, z + 1) - ground(x, z - 1),
+      );
+      if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) return false;
+    }
+    const feet = y ?? -Infinity;
+    return !solid(x, z, r, (s) => !s.r || feet < s.y + s.h);
+  }
+
+  const seen = new Set();
+  /** Distance along a unit ray to the first wall, for the camera and shots. */
+  function ray(o, d, reach, pad = 0) {
+    let best = Infinity;
+    const ex = o.x + d.x * reach,
+      ez = o.z + d.z * reach;
+    if (!isOpen(o.x, o.z) && !isOpen(ex, ez)) return best;
+    seen.clear();
+    spread(
+      Math.min(o.x, ex) - pad,
+      Math.max(o.x, ex) + pad,
+      Math.min(o.z, ez) - pad,
+      Math.max(o.z, ez) + pad,
+      (k) => {
+        for (const b of solids.get(k) ?? []) {
+          if (b.r || seen.has(b)) continue;
+          seen.add(b);
+          const dx = o.x - b.x,
+            dz = o.z - b.z;
+          let t0 = -Infinity,
+            t1 = Infinity;
+          for (const [p, v, half] of [
+            [dx * b.cos - dz * b.sin, d.x * b.cos - d.z * b.sin, b.w / 2 + pad],
+            [dx * b.sin + dz * b.cos, d.x * b.sin + d.z * b.cos, b.d / 2 + pad],
+            [o.y - b.y - b.h / 2, d.y, b.h / 2 + pad],
+          ]) {
+            if (Math.abs(v) < 1e-9) {
+              if (Math.abs(p) > half) t0 = Infinity;
+              continue;
+            }
+            const a = (-half - p) / v,
+              c = (half - p) / v;
+            t0 = Math.max(t0, Math.min(a, c));
+            t1 = Math.min(t1, Math.max(a, c));
+          }
+          if (t0 <= t1 && t1 > 0) best = Math.min(best, Math.max(0, t0));
+        }
+      },
+    );
+    return best <= reach ? best : Infinity;
+  }
+
+  // --- Names ---------------------------------------------------------------
+  let label = { x: Infinity, z: 0, text: "" };
+  function place(x, z) {
+    if (Math.hypot(x - label.x, z - label.z) < 12) return label.text;
+    let best = null,
+      least = Infinity;
+    for (const p of map.places) {
+      // Stay with the current name until another is clearly closer.
+      const d = Math.hypot(p.x - x, p.z - z) - (p.name === label.text ? 40 : 0);
+      if (d < least) [least, best] = [d, p];
+    }
+    label = { x, z, text: best?.name ?? "Mumbai" };
+    return label.text;
+  }
+
+  // --- Drawing on the minimap and the city map -----------------------------
+  const INK = ["#707c84", "#9aa3a6", "#d9b25c"];
+  const strokes = new Map();
+  const trail = (key) => {
+    let set = strokes.get(key);
+    if (set) return set;
+    set = INK.map(() => new Path2D());
+    for (const { street, k } of streets.inTile(key)) {
+      set[street.class].moveTo(street.x[k], street.z[k]);
+      set[street.class].lineTo(street.x[k + 1], street.z[k + 1]);
+    }
+    strokes.set(key, set);
+    return set;
+  };
+  /**
+   * Draw the region [x0, x1] x [z0, z1] in world units. `unit` is the world
+   * size of a screen pixel on the full map.
+   */
+  function paint(c, x0, x1, z0, z1, unit = 0) {
+    const sx = chart.width / (BOUNDS.x1 - BOUNDS.x0),
+      a = Math.max(BOUNDS.x0, x0),
+      b = Math.min(BOUNDS.x1, x1),
+      e = Math.max(BOUNDS.z0, z0),
+      f = Math.min(BOUNDS.z1, z1);
+    if (a >= b || e >= f) return;
+    c.drawImage(
+      chart,
+      (a - BOUNDS.x0) * sx,
+      (e - BOUNDS.z0) * sx,
+      (b - a) * sx,
+      (f - e) * sx,
+      a,
+      e,
+      b - a,
+      f - e,
+    );
+    c.lineCap = "round";
+    for (let level = 0; level < INK.length; level++) {
+      c.strokeStyle = INK[level];
+      c.lineWidth = Math.max(2 * ROAD_HALF[level], (1 + level * 0.8) * unit);
+      for (let tz = Math.floor(e / TILE); tz * TILE < f; tz++)
+        for (let tx = Math.floor(a / TILE); tx * TILE < b; tx++)
+          c.stroke(trail(tileKey(tx, tz))[level]);
+    }
+    if (unit) return;
+    c.fillStyle = "#59666d";
+    spread(x0, x1, z0, z1, (k) => {
+      for (const s of solids.get(k) ?? []) {
+        if (s.r) continue;
+        c.save();
+        c.translate(s.x, s.z);
+        c.rotate(-s.yaw);
+        c.fillRect(-s.w / 2, -s.d / 2, s.w, s.d);
+        c.restore();
+      }
+    });
+  }
+
+  return {
+    map,
+    streets,
+    streamer,
+    root,
+    covers: isOpen,
+    height,
+    clear,
+    ray,
+    place,
+    street: (x, z) => streets.surfaceAt(x, z)?.street?.name ?? "",
+    paint,
+    update: streamer.update,
+    prime: (x, z) => streamer.prime(x, z),
+    /** A spot on the footpath nearest to a point, facing along the street. */
+    kerbside(x, z) {
+      const at = streets.nearest(x, z, 900);
+      if (!at) return null;
+      // Halfway between a lamp and a tree.
+      const gap = LAMPS / 2,
+        s = (Math.floor(at.s / gap) + 0.5) * gap;
+      const p = streets.along(at.street, s),
+        off = at.street.half + FOOTPATH / 2;
+      return {
+        x: p.x - p.dz * off,
+        z: p.z + p.dx * off,
+        yaw: Math.atan2(-p.dx, -p.dz),
+      };
+    },
+  };
+}
