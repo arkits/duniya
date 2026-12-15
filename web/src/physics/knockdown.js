@@ -4,7 +4,11 @@
 // falls. The player and other rigs use the whole-body fallback.
 //
 //   const knocks = createKnockdown();
-//   knocks.hit(root, nx, nz, speed)   push away along unit (nx, nz) at speed m/s
+//   knocks.hit(root, nx, nz, speed, articulated?, shot?)
+//                                     push away along unit (nx, nz) at speed
+//                                     m/s. shot: { point (world), power }
+//                                     is a bullet: down for good, the
+//                                     ragdoll taking it at point
 //   knocks.update(dt, clear?)         slide, stagger or fall, then get up;
 //                                     clear(root, {x, z}) => boolean vets moves
 //   knocks.busy(root)                 true while the person has no footing
@@ -35,7 +39,7 @@ const _axis = new Vector3(),
 export function createKnockdown() {
   const states = new Map();
 
-  function hit(root, nx, nz, speed, articulated = false) {
+  function hit(root, nx, nz, speed, articulated = false, shot = null) {
     if (!(speed > 0.05) || !root) return null;
     const l = Math.hypot(nx, nz) || 1;
     nx /= l;
@@ -73,8 +77,26 @@ export function createKnockdown() {
       st.dirZ = st.vz / capped;
     }
     st.t = 0;
-    if (total >= FALL || st.down) {
-      if (articulated && !st.down) st.rig = fallRig(root, nx, nz, capped);
+    if (shot && !st.dead) {
+      // A bullet drops them where they stand; a fall already under way
+      // is taken over by the shot.
+      st.dead = true;
+      st.vx = nx * Math.min(speed, 1.2);
+      st.vz = nz * Math.min(speed, 1.2);
+      st.dirX = nx;
+      st.dirZ = nz;
+      if (articulated) {
+        st.rig?.restore();
+        st.rig = fallRig(root, nx, nz, 2.6, {
+          point: shot.point,
+          dx: nx,
+          dz: nz,
+          power: shot.power,
+        });
+      }
+    }
+    if (total >= FALL || st.down || st.dead) {
+      if (articulated && !st.rig) st.rig = fallRig(root, nx, nz, capped);
       st.down = true;
       st.peak = Math.PI / 2 - 0.06;
       st.lie = Math.max(st.lie, 1.4 + Math.min(2.2, total * 0.16));
@@ -146,7 +168,7 @@ export function createKnockdown() {
       const moving = Math.hypot(st.vx, st.vz);
       if (st.down) {
         if (st.tilt < st.peak) st.tilt = Math.min(st.peak, st.tilt + dt * 5.5);
-        else if (moving < 0.3) {
+        else if (moving < 0.3 && !st.dead) {
           st.lie -= dt;
           if (st.lie <= 0) st.peak = 0;
         }
@@ -179,6 +201,8 @@ export function createKnockdown() {
       const st = states.get(root);
       return !!st && (st.down || Math.hypot(st.vx, st.vz) > 1.1);
     },
+    /** True once shot: they stay down until reset(). */
+    dead: (root) => !!states.get(root)?.dead,
     reset(root) {
       for (const [r, st] of states) {
         if (root && r !== root) continue;

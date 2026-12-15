@@ -2,7 +2,10 @@ import * as T from "three";
 import { aimPose } from "../player/aim-pose.js";
 import { sidearmModel } from "../player/sidearms.js";
 import { shotAudio, shotEffects } from "../render/shot-effects.js";
+import { createShotMatter } from "../render/shot-matter.js";
 import { damageVehicle } from "../vehicles/damage.js";
+import { shatter } from "../vehicles/glass.js";
+import { createProps } from "./props.js";
 import { advance, createLoadout, launch, loadout } from "./shooting.js";
 import { createCityCast } from "./shot-world.js";
 
@@ -22,6 +25,19 @@ export function createSidearms({
   targets,
   pop = () => false,
 }) {
+  const surface = (x, z) => ground(x, z, 0);
+  const matter = createShotMatter(scene, { ground: surface });
+  const props = createProps(scene, {
+    ground: surface,
+    onBurst(point, dir, color) {
+      matter.spray(point, dir, "juice", { count: 22, speed: 3, color });
+      matter.spray(point, dir.clone().negate(), "juice", {
+        count: 8,
+        speed: 1.4,
+        color,
+      });
+    },
+  });
   const cast = createCityCast({
     objects,
     ground,
@@ -30,10 +46,30 @@ export function createSidearms({
     walkers,
     agents: crowd.agents,
     targets,
+    props,
   });
   const gear = createLoadout(),
     fx = shotEffects(scene),
     audio = shotAudio();
+  // Things that happen a moment after a hit (blood pooling under a body).
+  const later = [];
+  // Where a sound sits relative to the camera: [pan, gain].
+  const toSound = new T.Vector3(),
+    earRight = new T.Vector3();
+  function heard(point) {
+    toSound.subVectors(point, camera.position);
+    const d = toSound.length() || 1;
+    earRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    return [
+      (0.8 * toSound.dot(earRight)) / d,
+      Math.min(1, 1 / (1 + Math.max(0, d - 3) / 9)),
+    ];
+  }
+  matter.onLand = (kind, point, speed) => {
+    if (kind !== "casing") return;
+    const [pan, gain] = heard(point);
+    audio.impact("casing", pan, gain * Math.min(1, speed / 3) * 0.6);
+  };
   const poses = new WeakMap(),
     models = {},
     shots = [];
@@ -82,13 +118,45 @@ export function createSidearms({
   }
   function clear() {
     holster();
-    shots.length = 0;
+    shots.length = later.length = 0;
     alarm = 0;
     fx.clear();
+    matter.clear();
+  }
+  // A wound: blood thrown on with the bullet, a fine mist back towards the
+  // shooter, and spatter on whatever stands just behind the victim.
+  const behind = new T.Vector3();
+  function bleed(point, dir, heavy) {
+    matter.spray(point, dir, "blood", {
+      count: heavy ? 26 : 16,
+      speed: heavy ? 5.2 : 4,
+      cone: 0.38,
+    });
+    matter.spray(point, dir.clone().negate().setY(0.3), "mist", {
+      count: 14,
+      speed: 1.7,
+    });
+    matter.spray(point, new T.Vector3(0, -1, 0), "blood", {
+      count: 6,
+      speed: 0.8,
+      cone: 0.5,
+    });
+    const back = cast(
+      behind.copy(point).addScaledVector(dir, 0.38),
+      point.clone().addScaledVector(dir, 3),
+    );
+    if (back && (back.kind === "wall" || back.kind === "ground") && back.normal)
+      matter.mark(
+        back.point,
+        back.normal,
+        "blood",
+        0.55 + 0.4 * Math.random() - 0.08 * back.point.distanceTo(point),
+      );
   }
   function impact(hit, shot) {
     const spec = loadout[shot.slot];
     const { kind, ref, point } = hit;
+    const [pan, gain] = heard(point);
     if (kind === "balloon") {
       if (pop(ref)) {
         fx.burst(point, hit.target.color);
@@ -98,14 +166,87 @@ export function createSidearms({
       }
       return;
     }
-    fx.burst(point, spec.color);
-    if (!ref) return;
+    const travel = shot.velocity.clone().normalize();
+    const normal = hit.normal ?? travel.clone().negate();
     const dir = shot.velocity.clone().setY(0).normalize();
-    const force = shot.slot === "pistol" ? 5.4 : 3.25;
-    if (kind === "vehicle")
-      damageVehicle(ref, force + 1.1, dir.x, dir.z, point.x, point.z);
-    if (kind === "agent") crowd.impact(ref, dir.x, dir.z, force);
-    if (kind === "walker") physics.knocks.hit(ref, dir.x, dir.z, force, true);
+    // Momentum the ragdoll takes where the bullet lands (m/s at the joint).
+    const power = shot.slot === "pistol" ? 4.4 : 3.4;
+    if (kind === "wall" || kind === "ground") {
+      fx.burst(point, spec.color);
+      matter.mark(point, normal, "hole", kind === "wall" ? 0.075 : 0.065);
+      matter.spray(point, normal.clone().lerp(travel, -0.25), "chips", {
+        count: 7,
+        speed: 3.2,
+        cone: 0.6,
+        color: kind === "wall" ? 0x9b958a : 0x55524d,
+      });
+      audio.impact(kind, pan, gain);
+      return;
+    }
+    if (kind === "glass") {
+      const result = shatter(
+        ref,
+        hit.mesh,
+        hit.index,
+        hit.local,
+        hit.localNormal,
+      );
+      const big = result === "break";
+      matter.spray(point, travel, "glass", {
+        count: big ? 36 : 10,
+        speed: big ? 2.6 : 2,
+        cone: 0.7,
+        color: 0xcfe2ea,
+      });
+      matter.spray(point, normal, "glass", {
+        count: big ? 10 : 3,
+        speed: 1.2,
+        cone: 0.8,
+        color: 0xcfe2ea,
+      });
+      audio.impact(big ? "break" : "glass", pan, gain);
+    } else if (kind === "fruit") {
+      props.shoot(ref, point, shot.velocity);
+      audio.impact("fruit", pan, gain);
+    } else if (kind === "vehicle") {
+      fx.burst(point, spec.color);
+      damageVehicle(ref, power + 2.1, dir.x, dir.z, point.x, point.z);
+      audio.impact("metal", pan, gain);
+      // A parked two-wheeler goes over when shot (traffic ones have riders).
+      if (ref.userData.bike && !movers.some((m) => m.root === ref)) {
+        const yaw = ref.rotation.y;
+        physics.topple?.(ref, dir.x * Math.cos(yaw) - dir.z * Math.sin(yaw), 3);
+      }
+    } else if (kind === "agent") {
+      const fresh = crowd.shoot(ref, point, dir, power);
+      bleed(point, travel, fresh);
+      audio.impact("flesh", pan, gain);
+      later.push({
+        t: 1.3,
+        run() {
+          if (!fresh) return;
+          const at = crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z);
+          matter.pool(at, 0.42 + Math.random() * 0.25, 0);
+        },
+      });
+    } else if (kind === "walker") {
+      const fresh = !physics.knocks.dead(ref);
+      physics.knocks.hit(ref, dir.x, dir.z, 1.2, true, { point, power });
+      bleed(point, travel, fresh);
+      audio.impact("flesh", pan, gain);
+      if (fresh)
+        later.push({
+          t: 1.5,
+          run() {
+            const hips = ref.getObjectByName("Hips");
+            const at = hips
+              ? hips.getWorldPosition(new T.Vector3())
+              : ref.position.clone();
+            matter.pool(at, 0.42 + Math.random() * 0.25, 0);
+          },
+        });
+    } else fx.burst(point, spec.color);
+    if (!ref) return;
     marker = 0.16;
     if (alarm <= 0) {
       wanted.raise();
@@ -134,6 +275,18 @@ export function createSidearms({
     kick = spec.kick;
     heat = Math.min(1, heat + 0.27);
     audio.play(gear.slot);
+    // Spent case out of the ejection port, to the right and up.
+    const grip = model.root.getWorldQuaternion(new T.Quaternion());
+    const right = new T.Vector3(1, 0, 0).applyQuaternion(grip),
+      upward = new T.Vector3(0, 1, 0).applyQuaternion(grip);
+    matter.casing(
+      model.root
+        .getWorldPosition(new T.Vector3())
+        .addScaledVector(right, 0.03)
+        .addScaledVector(upward, 0.06),
+      right,
+      upward,
+    );
   }
   function update(dt, root, blocked, firstPerson) {
     alarm -= dt;
@@ -141,6 +294,11 @@ export function createSidearms({
     heat = Math.max(0, heat - dt * 1.6);
     kick *= Math.exp(-dt * 15);
     if (blocked) cancel();
+    // Debris, blood and loose fruit keep moving whatever the gun does.
+    matter.update(dt);
+    props.update(dt);
+    for (let i = later.length - 1; i >= 0; i--)
+      if ((later[i].t -= dt) <= 0) later.splice(i, 1)[0].run();
     const firing = gear.step(dt);
     const slot = gear.slot;
     if (!slot && !shots.length && !fx.active) return;

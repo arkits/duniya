@@ -137,6 +137,22 @@ export function advance(shot, dt, cast) {
   end.y -= (gravity * t * t) / 2;
   shot.velocity.y -= gravity * t;
   const hit = cast(shot.position, end);
+  if (hit?.pass) {
+    // Through glass: on just past it, a little slower and deflected.
+    const dir = shot.velocity.clone().normalize();
+    shot.position.copy(hit.point).addScaledVector(dir, 0.012);
+    shot.velocity
+      .multiplyScalar(0.82)
+      .add(
+        new Vector3(
+          Math.random() - 0.5,
+          Math.random() - 0.5,
+          Math.random() - 0.5,
+        ).multiplyScalar(0.025 * shot.velocity.length()),
+      );
+    shot.life = Math.max(0, shot.life - t);
+    return hit;
+  }
   shot.position.copy(hit?.point ?? end);
   shot.life = hit ? 0 : shot.life - t;
   return hit;

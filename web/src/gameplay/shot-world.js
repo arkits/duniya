@@ -1,5 +1,6 @@
-import { Box3, Matrix4, Ray, Sphere, Vector3 } from "three";
+import { Box3, Matrix4, Ray, Raycaster, Sphere, Vector3 } from "three";
 import { SEA_LEVEL } from "../render/atmosphere.js";
+import { glassAt, holeAt } from "../vehicles/glass.js";
 
 // Index solid scenery once. Query the swept envelope of a bolt instead
 // of raycasting every instance in the city's render batches each frame.
@@ -60,6 +61,7 @@ export function createCityCast({
   walkers,
   agents,
   targets = () => [],
+  props = null,
 }) {
   let cells;
   const ray = new Ray(),
@@ -67,7 +69,15 @@ export function createCityCast({
     scratch = new Box3(),
     point = new Vector3(),
     inverse = new Matrix4(),
-    ball = new Sphere();
+    ball = new Sphere(),
+    caster = new Raycaster(),
+    parts = [];
+  // A vehicle's visible meshes, minus its ground shadow and anyone riding.
+  function collect(o) {
+    if (!o.visible || o.name === "Rider") return;
+    if (o.isMesh && !o.userData.groundShadow) parts.push(o);
+    for (const c of o.children) collect(c);
+  }
   return (from, to) => {
     cells ??= scenery(objects);
     ray.origin.copy(from);
@@ -76,11 +86,29 @@ export function createCityCast({
     if (!nearest) return null;
     ray.direction.normalize();
     let hit = null;
-    function accept(position, kind, ref) {
+    function accept(position, kind, ref, normal = null) {
       const distance = from.distanceTo(position);
-      if (distance > nearest) return;
+      if (distance > nearest) return null;
       nearest = distance;
-      hit = { point: position.clone(), kind, ref };
+      hit = { point: position.clone(), kind, ref, normal };
+      return hit;
+    }
+    // The face of an axis-aligned box a point lies on.
+    function faceOf(box, p) {
+      const n = new Vector3();
+      let best = Infinity;
+      for (const axis of ["x", "y", "z"])
+        for (const [edge, sign] of [
+          [box.min[axis], -1],
+          [box.max[axis], 1],
+        ]) {
+          const d = Math.abs(p[axis] - edge);
+          if (d < best) {
+            best = d;
+            n.set(0, 0, 0)[axis] = sign;
+          }
+        }
+      return n;
     }
     const x0 = Math.min(from.x, to.x),
       x1 = Math.max(from.x, to.x),
@@ -89,8 +117,10 @@ export function createCityCast({
     for (let x = cell(x0); x <= cell(x1); x++)
       for (let z = cell(z0); z <= cell(z1); z++)
         for (const box of cells.get(key(x, z)) ?? []) {
-          if (box.containsPoint(from)) accept(from, "wall");
-          else if (ray.intersectBox(box, point)) accept(point, "wall");
+          if (box.containsPoint(from))
+            accept(from, "wall", undefined, ray.direction.clone().negate());
+          else if (ray.intersectBox(box, point))
+            accept(point, "wall", undefined, faceOf(box, point));
         }
     function vehicle(root) {
       const p = root.position,
@@ -110,8 +140,47 @@ export function createCityCast({
       local.copy(ray).applyMatrix4(inverse.copy(root.matrixWorld).invert());
       scratch.min.set(-width, 0, -length);
       scratch.max.set(width, data.height ?? 1.65, length);
-      if (local.intersectBox(scratch, point))
-        accept(point.applyMatrix4(root.matrixWorld), "vehicle", root);
+      // From inside the box (just through a window) the box test gives
+      // the exit point, which says nothing about what lies in between.
+      const inside = scratch.containsPoint(local.origin);
+      if (!inside && !local.intersectBox(scratch, point)) return;
+      if (inside) point.copy(local.origin);
+      point.applyMatrix4(root.matrixWorld);
+      if (from.distanceTo(point) > nearest) return;
+      parts.length = 0;
+      collect(root);
+      // A bare stand-in (tests, placeholders) is solid to its box.
+      if (!parts.length) return void accept(point, "vehicle", root);
+      // Otherwise trace the real bodywork, so shots pass through open
+      // frames and shot-out windows and break the glass they meet.
+      caster.ray.copy(ray);
+      caster.near = 0;
+      caster.far = nearest;
+      for (const h of caster.intersectObjects(parts, false)) {
+        const mesh = h.object,
+          index = h.face?.materialIndex ?? 0;
+        const normal = h.face
+          ? h.face.normal.clone().transformDirection(mesh.matrixWorld)
+          : ray.direction.clone().negate();
+        if (normal.dot(ray.direction) > 0) normal.negate();
+        if (glassAt(mesh, index)) {
+          const at = mesh.worldToLocal(h.point.clone());
+          if (holeAt(root, mesh, at)) continue;
+          const glass = accept(h.point, "glass", root, normal);
+          if (glass)
+            Object.assign(glass, {
+              pass: true,
+              mesh,
+              index,
+              local: at,
+              localNormal: h.face?.normal.clone() ?? new Vector3(0, 0, 1),
+            });
+          return;
+        }
+        const body = accept(h.point, "vehicle", root, normal);
+        if (body) body.mesh = mesh;
+        return;
+      }
     }
     for (const car of cars) vehicle(car);
     for (const entry of movers) if (entry.live !== false) vehicle(entry.root);
@@ -120,7 +189,8 @@ export function createCityCast({
         return;
       scratch.min.set(p.x - 0.25, p.y, p.z - 0.25);
       scratch.max.set(p.x + 0.25, p.y + h, p.z + 0.25);
-      if (ray.intersectBox(scratch, point)) accept(point, kind, ref);
+      if (ray.intersectBox(scratch, point))
+        accept(point, kind, ref, ray.direction.clone().negate());
     }
     for (const { root } of walkers)
       if (root.visible) person(root.position, "walker", root, 1.73);
@@ -143,6 +213,12 @@ export function createCityCast({
         if (hit !== before) hit.target = t;
       }
     }
+    // Shootable props (fruit on the market carts, ...).
+    const prop = props?.cast(ray, nearest);
+    if (prop) {
+      const h = accept(prop.point, prop.kind ?? "prop", prop.ref, prop.normal);
+      if (h) h.prop = prop;
+    }
     // Follow the same sloped bridge and beach surfaces as player movement.
     const above = (t) => {
       ray.at(t, point);
@@ -156,7 +232,7 @@ export function createCityCast({
         if (above(mid) > 0) lo = mid;
         else hi = mid;
       }
-      accept(ray.at(hi, point), "ground");
+      accept(ray.at(hi, point), "ground", undefined, new Vector3(0, 1, 0));
     }
     return hit;
   };

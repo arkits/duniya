@@ -1,5 +1,7 @@
 import { Matrix4, Vector3 } from "three";
 import { unroll } from "../physics/rollover.js";
+import { righten } from "../physics/tipping.js";
+import { restoreGlass } from "./glass.js";
 import { clearPanels, wearPanels } from "./panels.js";
 import { checkIgnition, clearFire } from "./fire.js";
 
@@ -47,6 +49,8 @@ export function repair(root) {
   clearPanels(root);
   clearFire(root);
   unroll(root);
+  if (root.userData.tip) righten(root);
+  restoreGlass(root);
   delete root.userData.damage;
   delete root.userData.parts;
 }

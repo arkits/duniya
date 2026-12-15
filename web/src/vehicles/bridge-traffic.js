@@ -189,7 +189,12 @@ export function createBridgeTraffic(
         Math.sin(root.rotation.y - laneYaw),
         Math.cos(root.rotation.y - laneYaw),
       );
-    if (root.userData.roll || Math.abs(off) > 3.2 || Math.abs(yawOff) > 1.1) {
+    if (
+      root.userData.roll ||
+      root.userData.tip ||
+      Math.abs(off) > 3.2 ||
+      Math.abs(yawOff) > 1.1
+    ) {
       car.wreck = true;
       car.offset = off;
       car.yawOff = yawOff;

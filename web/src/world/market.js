@@ -47,7 +47,12 @@ export function marketStreet({ box, beam, put, base, plane, posts, art }) {
     segment = new T.CylinderGeometry(0.024, 1, 0.39, 2, 1, true, 0, pi / 6);
   let seed = 788;
   const rand = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
+  // Fruit can be shot off the carts (gameplay/props.js): tag the batch and
+  // record each cart bed (centre, half extents, top) for the loose fruit.
+  fruit.userData.prop = "fruit";
+  fruit.userData.beds = [];
   function cart(x, z, index) {
+    fruit.userData.beds.push({ x, z, hx: 0.47, hz: 0.93, top: 0.883 });
     const ink = 0x282829,
       wood = 0xb18251,
       accent = [0x396b69, 0x80372c, 0x445c71][index % 3];

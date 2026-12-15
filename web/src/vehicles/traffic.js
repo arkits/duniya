@@ -485,6 +485,7 @@ export function createTraffic(vehicle, options = {}) {
     if (
       !best ||
       car.root.userData.roll || // on its side or roof
+      car.root.userData.tip || // a bike lying on the road
       Math.abs(best.off) > 3.5 ||
       Math.abs(best.yawOff) > 1.1
     ) {

@@ -1020,6 +1020,7 @@ export async function world(
         mesh.setMatrixAt(i, m);
         mesh.setColorAt(i, c);
       });
+      if (geo.userData.prop) mesh.userData.prop = geo.userData.prop;
       mesh.castShadow = geo !== plane;
       mesh.receiveShadow = true;
       scene.add(mesh);

@@ -25,10 +25,14 @@ function handTransform(prop, forearm) {
 }
 // The baked scans have no skeleton at runtime. Only a fallen resident
 // leaves the shared batch. Bind its scan and clothing to the same links.
-export function createFall(model, speed, makeBatch) {
+// shot (optional): { point, dx, dz, power } in the resident's own frame
+// (scan units, +z the way they face): see physics/ragdoll.js.
+export function createFall(model, speed, makeBatch, shot = null) {
   const { height } = model,
     rest = standingJoints(height);
-  const doll = ragdoll(rest, 0, -1, speed);
+  const doll = shot
+    ? ragdoll(rest, shot.dx, shot.dz, speed, shot)
+    : ragdoll(rest, 0, -1, speed);
   const body = model.frames[0],
     garment = model.garments[0];
   const batch = makeBatch(body.clone(), garment.clone());
@@ -78,6 +82,12 @@ export function createFall(model, speed, makeBatch) {
   let time = 0;
   return {
     batch,
+    /** Simulated joint positions in the resident's frame (scan units). */
+    points: doll.points,
+    /** Jump to where the fall ends (a body found already lying there). */
+    settle() {
+      for (; time < 2.55; time += 1 / 60) doll.step(1 / 60);
+    },
     update(dt, remaining) {
       if (time > 2.6 && remaining > 0.85) return;
       time += dt;

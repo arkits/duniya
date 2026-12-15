@@ -53,7 +53,14 @@ import {
 import { createGrid } from "./grid.js";
 import { createKnockdown } from "./knockdown.js";
 import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.js";
-import { TIP_ANY, TIP_SIDE, stepTip, tipOver } from "./tipping.js";
+import {
+  RIDDEN_ANY,
+  RIDDEN_SIDE,
+  TIP_ANY,
+  TIP_SIDE,
+  stepTip,
+  tipOver,
+} from "./tipping.js";
 import { ROLL_DV, rollShape, rolled, startRoll, stepRoll } from "./rollover.js";
 import { setVelocity } from "../vehicles/physics.js";
 
@@ -279,7 +286,17 @@ export function createPhysics({
 
   // Two-wheelers (not the one being ridden) go over when shoved.
   function knockOver(b, side, shove) {
-    if (b.kind !== "player") topple(b.root, side, shove);
+    if (b.kind === "player" || !topple(b.root, side, shove)) return;
+    // A bike on its side can't be ridden on along its lane: the solver
+    // keeps it until it lies still, then traffic writes it off as a wreck.
+    b.free = true;
+    b.rest = 0;
+    b.roll = 5;
+    b.slide = 6;
+    if (b.entry) {
+      b.entry.knocked = true;
+      b.entry.rejoin = false;
+    }
   }
   function topple(root, side, shove) {
     if (!root.userData.bike) return false;
@@ -819,8 +836,12 @@ export function createPhysics({
       }
       if (b.kind === "player") continue;
       if (b.root.userData.bike) {
-        const side = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw);
-        if (Math.abs(side) > TIP_SIDE || Math.hypot(dvx, dvz) > TIP_ANY)
+        const side = dvx * Math.cos(b.yaw) - dvz * Math.sin(b.yaw),
+          ridden = b.kind === "ai";
+        if (
+          Math.abs(side) > (ridden ? RIDDEN_SIDE : TIP_SIDE) ||
+          Math.hypot(dvx, dvz) > (ridden ? RIDDEN_ANY : TIP_ANY)
+        )
           knockOver(b, side, Math.hypot(dvx, dvz));
       }
       if (b.free) continue;

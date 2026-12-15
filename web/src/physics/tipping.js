@@ -19,6 +19,10 @@ const INERTIA = 1.35; // pivot inertia over m * COM² (spread-out mass)
 export const REST = 1.3; // rad: lying on the bars and footpegs
 export const TIP_SIDE = 0.55; // m/s sideways kick that knocks a bike over
 export const TIP_ANY = 2.8; // m/s kick in any direction
+// A rider has a foot down and the bars in hand: it takes a real blow, not
+// a nudge in a queue, to put a ridden bike on the ground.
+export const RIDDEN_SIDE = 2.4;
+export const RIDDEN_ANY = 4.5;
 
 export function tipOver(root, side, shove) {
   const u = root.userData;

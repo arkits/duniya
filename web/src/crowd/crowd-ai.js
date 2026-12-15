@@ -17,6 +17,7 @@
 //   linger   stands a while somewhere new after a short stroll, then goes back
 //   stagger  stumbles after a bump, stepping with the push, then flinches
 //   fallen   knocked down, then gets up and goes back to what it was doing
+//            (shot: a.dead, and stays down for good)
 //
 // Standing people are never quite still: they shift their weight, glance at
 // passers-by, take turns to speak in a chat, check their phones and stroll a
@@ -569,11 +570,13 @@ export function createSim({ rnd = Math.random } = {}) {
     a.dvz = Math.cos(h) * sp;
   }
   function goto(a, x, z, { yaw, pose, then = "idle", speed } = {}) {
+    if (a.dead) return;
     a.goal = { x, z, yaw, pose, then, speed, t: 0, d: dist(a, x, z) };
     a.mode = "goto";
     a.plan = 0;
   }
   function recover(a) {
+    if (a.dead) return;
     a.look = null;
     a.goal = null;
     a.kx *= 0.3;
@@ -1025,6 +1028,12 @@ export function createSim({ rnd = Math.random } = {}) {
     nx /= l;
     nz /= l;
     const v = Math.min(speed, 9);
+    if (a.dead) {
+      // A body only slides.
+      a.kx += nx * v * 0.4;
+      a.kz += nz * v * 0.4;
+      return;
+    }
     a.kx += nx * v * 0.85;
     a.kz += nz * v * 0.85;
     // Weak contacts must not clear the destination of a goto/yield agent.
@@ -1070,6 +1079,58 @@ export function createSim({ rnd = Math.random } = {}) {
           m.look = { x: a.x, z: a.z, who: a, t: 2.5 + rnd() };
   }
 
+  /**
+   * Shot: down for good. (nx, nz) is the bullet's direction of travel; shot
+   * ({ point, dx, dz, power } in the agent's own frame, see
+   * physics/ragdoll.js) is kept on the agent for the renderer's ragdoll.
+   */
+  function shotDown(a, nx, nz, shot = null) {
+    if (!a) return false;
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l;
+    nz /= l;
+    // The bullet barely moves the body; the ragdoll carries the reaction.
+    a.kx += nx * 0.35;
+    a.kz += nz * 0.35;
+    if (a.dead) return false;
+    a.dead = true;
+    a.shot = shot;
+    a.fallSpeed = 2.6;
+    a.light = false;
+    a.mode = "fallen";
+    a.timer = Infinity;
+    a.pose = POSE.lounge;
+    a.seated = isSeated(a.pose);
+    a.look = a.glanceAt = a.goal = a.target = null;
+    a.talking = 0;
+    // Whoever they were with stops waiting for them.
+    const g = a.group;
+    if (g) {
+      const at = groups.indexOf(g);
+      if (at >= 0) groups.splice(at, 1);
+      for (const m of g.members) {
+        m.group = null;
+        if (m === a || m.dead) continue;
+        if (g.home && !m.anchor) m.home ??= g.home;
+        if (!BUSY.has(m.mode)) recover(m);
+      }
+      a.group = null;
+    }
+    // Bystanders flinch and stare at the body.
+    near(a.x, a.z, 9, (b) => {
+      if (b === a || b.dead || BUSY.has(b.mode)) return;
+      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      if (d < 4.5 && !b.seated) {
+        b.mode = "stagger";
+        b.light = false;
+        b.timer = 0.5 + rnd() * 0.5;
+        b.pose = POSE.flinch;
+      }
+      b.look = { x: a.x, z: a.z, t: 4 + rnd() * 4 };
+    });
+    return true;
+  }
+
   return {
     agents,
     groups,
@@ -1082,5 +1143,6 @@ export function createSim({ rnd = Math.random } = {}) {
     goto,
     update,
     impact,
+    shotDown,
   };
 }

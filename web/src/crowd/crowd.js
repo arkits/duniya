@@ -1142,27 +1142,35 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   const falls = new Map();
   function makeFall(a) {
     const model = models[a.model];
-    return createFall(model, a.fallSpeed, (body, garment) => {
-      body.morphAttributes = {};
-      garment.morphAttributes = {};
-      const mesh = new T.InstancedMesh(body, model.mat, 1);
-      const cloth = new T.InstancedMesh(garment, model.gMat, 1);
-      mesh.name = "Fallen resident";
-      cloth.name = "Fallen clothing";
-      const attrs = instanced(body, 1);
-      for (const [k, v] of Object.entries(attrs)) garment.setAttribute(k, v);
-      mesh.setColorAt(0, a.look3.top);
-      cloth.instanceColor = mesh.instanceColor;
-      cloth.instanceMatrix = mesh.instanceMatrix;
-      mesh.customDepthMaterial = model.depth;
-      cloth.customDepthMaterial = model.gDepth;
-      for (const m of [mesh, cloth]) {
-        m.castShadow = m.receiveShadow = true;
-        m.frustumCulled = false;
-        scene.add(m);
-      }
-      return { mesh, cloth, attrs };
-    });
+    const fall = createFall(
+      model,
+      a.fallSpeed,
+      (body, garment) => {
+        body.morphAttributes = {};
+        garment.morphAttributes = {};
+        const mesh = new T.InstancedMesh(body, model.mat, 1);
+        const cloth = new T.InstancedMesh(garment, model.gMat, 1);
+        mesh.name = "Fallen resident";
+        cloth.name = "Fallen clothing";
+        const attrs = instanced(body, 1);
+        for (const [k, v] of Object.entries(attrs)) garment.setAttribute(k, v);
+        mesh.setColorAt(0, a.look3.top);
+        cloth.instanceColor = mesh.instanceColor;
+        cloth.instanceMatrix = mesh.instanceMatrix;
+        mesh.customDepthMaterial = model.depth;
+        cloth.customDepthMaterial = model.gDepth;
+        for (const m of [mesh, cloth]) {
+          m.castShadow = m.receiveShadow = true;
+          m.frustumCulled = false;
+          scene.add(m);
+        }
+        return { mesh, cloth, attrs };
+      },
+      a.dead ? a.shot : null,
+    );
+    // The player walked away and came back: the body is where it fell.
+    if (a.dead && a.settled) fall.settle();
+    return fall;
   }
   const batches = [];
   if (agents.some((a) => a.model === officer))
@@ -1218,7 +1226,8 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
   // Read each entry's root every frame: a carjacking gives the entry a new
   // body, which may be a different kind of vehicle.
-  const seated = (o) => o.userData.half < 1 || o.userData.sedan;
+  const seated = (o) =>
+    (o.userData.half < 1 || o.userData.sedan) && !o.userData.tip;
   const drivers = movers;
   const riders = new T.InstancedMesh(
     models[0].frames[POSE.ride],
@@ -1460,6 +1469,7 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
       if (a.mode === "fallen") {
         if (!fall) falls.set(a, (fall = makeFall(a)));
         fall.update(dt, a.timer);
+        if (a.dead && !a.settled) a.settled = (a.downFor += dt) > 2.6;
       }
       if (d > 104 ** 2) continue;
       if (view && d > 12 ** 2) {
@@ -1595,6 +1605,58 @@ export async function populate(scene, sites, shadow, movers, commuters = []) {
   updateCrowd.agents = agents;
   updateCrowd.setBodyType = setBodyType;
   updateCrowd.impact = sim.impact;
+  /**
+   * Shoot a resident: they go down for good, the ragdoll taking the bullet
+   * at `point` (world) travelling along `dir` (world unit vector) with
+   * `power` m/s. Returns false if they were already down.
+   */
+  updateCrowd.shoot = (a, point, dir, power) => {
+    const c = Math.cos(a.yaw),
+      s = Math.sin(a.yaw),
+      w = a.scale * a.girth;
+    const ox = point.x - a.x,
+      oz = point.z - a.z;
+    const shot = {
+      point: new T.Vector3(
+        (c * ox - s * oz) / w,
+        (point.y - a.y) / a.scale,
+        (s * ox + c * oz) / w,
+      ),
+      dx: c * dir.x - s * dir.z,
+      dz: s * dir.x + c * dir.z,
+      power,
+    };
+    const l = Math.hypot(shot.dx, shot.dz) || 1;
+    shot.dx /= l;
+    shot.dz /= l;
+    if (!sim.shotDown(a, dir.x, dir.z, shot)) return false;
+    a.downFor = 0;
+    a.settled = false;
+    // Rebuild the fall for a resident already knocked over by something else.
+    const fall = falls.get(a);
+    if (fall) {
+      for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+        mesh.dispose();
+      }
+      falls.delete(a);
+    }
+    return true;
+  };
+  /** World position of a fallen resident's hips, or null. */
+  updateCrowd.bodyOf = (a) => {
+    const p = falls.get(a)?.points.hips;
+    if (!p) return null;
+    const c = Math.cos(a.yaw),
+      s = Math.sin(a.yaw),
+      w = a.scale * a.girth;
+    return new T.Vector3(
+      a.x + (c * p.x + s * p.z) * w,
+      a.y + p.y * a.scale,
+      a.z + (-s * p.x + c * p.z) * w,
+    );
+  };
   updateCrowd.sim = sim;
   return updateCrowd;
 }

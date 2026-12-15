@@ -24,10 +24,27 @@ export function standingJoints(height) {
   return joints;
 }
 
-export function ragdoll(rest, dx, dz, speed) {
+// Where a bullet struck, in the doll's own frame (the rest skeleton's
+// space, +z the way the person faces). A leg shot sweeps that leg out from
+// under the body, so the trunk topples back against the shot; anything
+// higher drives the struck part away and drops the body after it.
+//   { point: Vector3, dx, dz: unit direction of travel, power: m/s }
+export function shotPlan(rest, hit) {
+  const leg = hit.point.y < rest.hips.y * 0.93;
+  const side = hit.point.x >= 0 ? "L" : "R";
+  return { ...hit, leg, side, sigma: rest.hips.y * 0.21 };
+}
+
+export function ragdoll(rest, dx, dz, speed, hit = null) {
   const points = {},
     nodes = [],
     links = [];
+  const plan = hit && shotPlan(rest, hit);
+  // A leg shot topples the trunk back towards the shooter.
+  if (plan?.leg) {
+    dx = -plan.dx;
+    dz = -plan.dz;
+  }
   const power = Math.min(9, speed);
   for (const [name, p] of Object.entries(rest)) {
     const tip = /Wrist|Ankle/.test(name);
@@ -40,6 +57,28 @@ export function ragdoll(rest, dx, dz, speed) {
       arm ? 0.14 * power : 0,
       dz * push + dx * spread,
     );
+    if (plan) {
+      // The bullet's momentum lands on the joints around the wound.
+      const w = Math.exp(
+        -p.distanceToSquared(plan.point) / (2 * plan.sigma ** 2),
+      );
+      v.x += plan.dx * plan.power * w;
+      v.z += plan.dz * plan.power * w;
+      // The struck leg is kicked out along the shot; the other knee folds.
+      if (plan.leg && /Knee|Ankle/.test(name)) {
+        const struck = name[0] === plan.side;
+        const k = struck ? (name.endsWith("Ankle") ? 1.25 : 0.8) : 0.25;
+        v.x += plan.dx * plan.power * k;
+        v.z += plan.dz * plan.power * k;
+        if (!struck && name.endsWith("Knee")) v.z += 0.9;
+      } else if (/Knee/.test(name)) {
+        // Shot dead or dropped: the knees give way and the body folds
+        // instead of falling stiff like a plank.
+        v.z += 1.15;
+        v.y -= 0.35;
+      }
+      if (/head|neck/.test(name) && !plan.leg) v.y += 0.2 * w * plan.power;
+    }
     const radius = /hips|neck|head/.test(name) ? 0.125 : tip ? 0.07 : 0.086;
     points[name] = p.clone();
     nodes.push({ p: points[name], v, old: p.clone(), radius });
@@ -131,7 +170,9 @@ export function segment(doll, a, b, weight = 1) {
 
 // The Fort commuters have individual Mixamo rigs. Capture their current pose
 // on impact and drive the real bones, in hierarchy order, until locomotion resumes.
-export function fallRig(root, dx, dz, speed) {
+// hit (optional): { point: world Vector3, dx, dz: world unit direction,
+// power: m/s } places the bullet's impulse on the skeleton.
+export function fallRig(root, dx, dz, speed, hit = null) {
   const bones = { hips: "Hips", neck: "Neck", head: "Head" };
   for (const side of ["L", "R"]) {
     const prefix = side === "L" ? "Left" : "Right";
@@ -159,7 +200,14 @@ export function fallRig(root, dx, dz, speed) {
   }
   const c = Math.cos(root.rotation.y),
     s = Math.sin(root.rotation.y);
-  const doll = ragdoll(rest, c * dx - s * dz, s * dx + c * dz, speed);
+  const local = (x, z) => [c * x - s * z, s * x + c * z];
+  const shot = hit && {
+    point: hit.point.clone().applyMatrix4(inverse),
+    dx: local(hit.dx, hit.dz)[0],
+    dz: local(hit.dx, hit.dz)[1],
+    power: hit.power,
+  };
+  const doll = ragdoll(rest, ...local(dx, dz), speed, shot);
   const links = [
     ["hips", "neck"],
     ["neck", "head"],
