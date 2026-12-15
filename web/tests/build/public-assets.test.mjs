@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { publicAssetUrls } from "../../scripts/public-assets.mjs";
+import { publicAssetUrls } from "../../build/public-assets.mjs";
 
 test("only changed public files get new URLs, including nested assets", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "duniya-assets-"));

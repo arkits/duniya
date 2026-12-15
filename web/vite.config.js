@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
-import { publicAssetUrls } from "./scripts/public-assets.mjs";
+import { publicAssetUrls } from "./build/public-assets.mjs";
 
 // Vercel sets VERCEL_* during its builds. Source maps are only generated and
 // uploaded when the Sentry build credentials are present, then deleted from
