@@ -431,7 +431,10 @@ test("large hoardings and connected pylons stay on dry land and clear of streets
         for (const v of [-p.d / 2, 0, p.d / 2]) {
           const x = p.x + u * p.cos + v * p.sin,
             z = p.z - u * p.sin + v * p.cos;
-          assert.ok(isOpen(x, z) && !streets.surfaceAt(x, z), key);
+          assert.ok(
+            isOpen(x, z) && !streets.surfaceAt(x, z),
+            `${key} at ${x.toFixed(1)}, ${z.toFixed(1)}`,
+          );
           assertDry(x, z);
         }
     }

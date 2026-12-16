@@ -17,6 +17,8 @@ export interface MapData {
     n: number;
     /** m, where it is not the usual half width of its class. */
     half?: number;
+    /** Part of a hand-built bridge. */
+    span?: boolean;
   }[];
   [layer: string]: any;
 }

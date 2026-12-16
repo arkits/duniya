@@ -6,6 +6,7 @@
 //   const plans = createPlans({ keys, held, fetchTile, foundations, scale })
 //   plans.paint(ctx, x0, x1, z0, z1, unit)   in world units
 import { BOUNDS, TILE, tileKey } from "./geo.ts";
+import { BUILDING_INK } from "./inks.ts";
 import type { Box, Site, Tile } from "../../types/open-world.ts";
 
 type Built = Pick<Tile, "buildings" | "landmarks">;
@@ -22,7 +23,6 @@ interface PlanOptions {
 }
 type Footprint = Pick<Box, "x" | "z" | "w" | "d" | "cos" | "sin">;
 
-const INK = "#59666d";
 const OVERHANG = 64; // m a building may reach out of its own tile
 const FAR = 3; // m per screen pixel from which the picture will do
 const RETRY = 5000; // ms before asking again for a tile that did not come
@@ -93,7 +93,7 @@ export function createPlans({
     picture = canvas.getContext("2d")!;
     picture.scale(scale, scale);
     picture.translate(-BOUNDS.x0, -BOUNDS.z0);
-    picture.fillStyle = INK;
+    picture.fillStyle = BUILDING_INK;
     for (const path of plans.values()) picture.fill(path);
     return picture;
   }
@@ -138,7 +138,7 @@ export function createPlans({
           BOUNDS.z1 - BOUNDS.z0,
         );
       else {
-        c.fillStyle = INK;
+        c.fillStyle = BUILDING_INK;
         for (const path of paths) c.fill(path);
       }
     },

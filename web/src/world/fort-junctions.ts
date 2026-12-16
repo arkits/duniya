@@ -1,6 +1,7 @@
 import * as T from "three";
 import { ownInstances, unbreakable } from "../physics/props.ts";
 import { signalAspect } from "./signal-cycle.ts";
+import { AVENUES, STREETS } from "./fort-plan.ts";
 import { drawSignal, lampColors, signalShapes } from "./signal-post.ts";
 import type { Post } from "../physics/props.ts";
 import type { SceneYard } from "./yard.ts";
@@ -105,8 +106,8 @@ function streetPlate(createCanvas: CreateCanvas, local: string, latin: string) {
 
 export { signalAspect };
 
-const avenues = [72, 144];
-const streets = [-168, -84, 0, 84, 168];
+const avenues = AVENUES.slice(1),
+  streets = STREETS;
 
 export function greenLight(
   x: number,

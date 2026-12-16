@@ -1,6 +1,7 @@
 // The sea side of Marine Drive beside the Fort: tetrapods heaped against the
 // seawall and the spray the swell throws up among them.
 import * as T from "three";
+import { FORT } from "../world/fort-plan.ts";
 import {
   ARMOUR_ROWS,
   armourSlope,
@@ -13,7 +14,7 @@ const SEA = -1.55;
 /** The seawall's far face, as metres west of the map's origin. */
 export const WALL_FACE = 13.375;
 /** How far along the shore the seawall runs, [from, to] in z. */
-export const SEAWALL = Object.freeze([-287, 287] as const);
+export const SEAWALL = Object.freeze([FORT.z0 + 1, FORT.z1 - 1] as const);
 /** The same stretch for armourWashGLSL. */
 export const ARMOUR_SPANS = Object.freeze([SEAWALL]);
 /** Where the last of the stones are, in metres from the wall. */

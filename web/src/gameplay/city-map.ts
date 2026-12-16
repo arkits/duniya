@@ -77,7 +77,6 @@ export const onChart = ({ x, z }: XZ) =>
 
 // Region names, in world space. `min` hides a label until zoomed in that far.
 const LABELS: Label[] = [
-  { text: "Fort", x: 108, z: -300, size: 30, min: 0.3 },
   { text: "Girgaum Chowpatty", x: -420, z: -640, size: 17, min: 0.5 },
   { text: "Apollo Bunder", x: 384, z: 328, size: 17, min: 0.8 },
   {

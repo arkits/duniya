@@ -151,6 +151,8 @@ test("crossing between the hand-built city and the streamed map replaces nobody 
       was = new Map();
     const at = (d) => ({ x: edge.x + ox * d, z: edge.z + oz * d });
     const pos = at(-200);
+    // Arriving fills the streets within sight, wherever the player looks.
+    step(pos, 1);
     const walk = (dir) => {
       for (let d = -200; d <= 200; d += 0.25) {
         for (const a of sim.agents) was.set(a, [a.x, a.z]);

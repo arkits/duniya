@@ -2,6 +2,7 @@ import type { Commuter } from "../types/people.ts";
 import type { Agent, Onlooker } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Object3D } from "three";
+import { FRONT } from "../world/fort-plan.ts";
 import {
   calm,
   chaseOf,
@@ -216,7 +217,7 @@ export function stepCommute(
     turn(root, target, dt);
     return false;
   }
-  if (Math.abs(q.z) > 257 && q.z * h.dir > 0) h.dir *= -1;
+  if (Math.abs(q.z) > FRONT.z - 7 && q.z * h.dir > 0) h.dir *= -1;
   const step = dt * h.pace;
   const radius = root.userData?.radius ?? 0.28;
   let nearest = 1.45,

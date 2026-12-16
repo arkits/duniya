@@ -1,4 +1,5 @@
 import * as T from "three";
+import { AVENUES, ROWS } from "../../web/src/world/fort-plan.ts";
 
 // Curl the edge of each leaf up from the gutter. Vary the silhouette, midrib
 // and dry tip in geometry so even the small leaves catch low sunlight.
@@ -15,7 +16,7 @@ export function addFortLeaves(scene) {
     side: T.DoubleSide,
     roughness: 0.78,
   });
-  for (const avenue of [0, 72, 144, 216]) {
+  for (const avenue of AVENUES) {
     const pos = [],
       rgb = [],
       index = [];
@@ -53,7 +54,7 @@ export function addFortLeaves(scene) {
       }
     }
     // world.js has an eight-metre half carriageway and 84 m cross streets.
-    for (let block = -3; block < 3; block++) {
+    for (const block of ROWS) {
       for (const side of [-1, 1]) {
         for (let pile = 0; pile < 17; pile++) {
           const z = block * 84 + 10 + rand() * 64;

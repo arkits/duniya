@@ -1,5 +1,6 @@
 import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
+import { AVENUES, STREETS } from "../world/fort-plan.ts";
 import type {
   Curve,
   GridCar,
@@ -45,8 +46,8 @@ type Walker = XZ & { r?: number };
 // can be tested in plain Node with stub roots.
 
 export const DEFAULTS = {
-  avenues: [0, 72, 144, 216], // north–south roads (world.ts `roads`)
-  streets: [-252, -168, -84, 0, 84, 168, 252], // east–west roads, every 84
+  avenues: AVENUES, // x of the roads that run north to south
+  streets: STREETS, // z of those that cross them
   count: 22, // pool size; every car is reused when culled
   lane: 2.1, // lane centre offset from the road centre line (inner lanes)
   junction: 10, // lane segments end this far from a junction centre

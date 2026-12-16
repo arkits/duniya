@@ -39,7 +39,15 @@ export function laneOffset(street: Street, fast: boolean) {
   return -(fast && street.half > 7 ? street.half * 0.3 : street.half * 0.68);
 }
 
-/** The street to take from a junction: mostly straight on, never back. */
+/** Whether a street stops at its far end, as the ones into Fort do. */
+function blind(streets: Streets, street: Street, dir: number) {
+  return streets.at(dir > 0 ? street.b : street.a).length < 2;
+}
+
+/**
+ * The street to take from a junction: mostly straight on, never back, and
+ * never one that only leads to a dead end, where the car would vanish.
+ */
 export function chooseExit(
   streets: Streets,
   street: Street,
@@ -54,6 +62,7 @@ export function chooseExit(
     for (const dir of next.a === next.b
       ? [1, -1]
       : [next.a === node ? 1 : -1]) {
+      if (blind(streets, next, dir)) continue;
       const p = streets.along(next, dir > 0 ? 4 : next.length - 4),
         dot = dir * (p.dx * heading.x + p.dz * heading.z);
       if (dot < -0.8) continue;
@@ -143,7 +152,8 @@ export function createStreetTraffic(
       });
       if (!found) continue;
       const { street } = found,
-        dir = rand() < 0.5 ? 1 : -1,
+        way = rand() < 0.5 ? 1 : -1,
+        dir = blind(streets, street, way) ? -way : way,
         at = Math.max(8, Math.min(street.length - 8, found.s));
       streets.along(street, at, p);
       const off = laneOffset(street, car.fast) * dir,

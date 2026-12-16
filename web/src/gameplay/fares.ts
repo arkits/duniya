@@ -15,6 +15,7 @@
 // the streamed map, and some trips cross between it and the Fort.
 import * as T from "three";
 import { roads, canMove } from "../world/world.ts";
+import { COLUMNS, ROWS, STREETS } from "../world/fort-plan.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { createFareMap } from "./fare-map.ts";
 import type { FareRoute, FareStop } from "../types/streets.ts";
@@ -51,9 +52,9 @@ interface FareOptions {
   target?: Pick<Window, "addEventListener" | "removeEventListener">;
 }
 
-const CROSS = [-252, -168, -84, 0, 84, 168, 252];
-const BLOCK_Z = [-210, -126, -42, 42, 126, 210];
-const BLOCK_X = [36, 108, 180];
+const CROSS = STREETS;
+const BLOCK_Z = ROWS.map((j) => 84 * j + 42);
+const BLOCK_X = COLUMNS.map((i) => 72 * i + 36);
 const COLOR = { pickup: "#ffa94d", ride: "#5ad8c6" };
 const RADIUS = 5.6; // stopping distance from a marker centre
 const STOPPED = 0.8; // m/s

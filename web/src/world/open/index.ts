@@ -14,21 +14,13 @@
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import * as T from "three";
-import {
-  BOUNDS,
-  CELL,
-  COVER,
-  FOOTPATH,
-  ROAD_HALF,
-  TILE,
-  isOpen,
-  tileKey,
-} from "./geo.ts";
+import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
 import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets } from "./streets.ts";
 import { createStreamer } from "./streamer.ts";
+import { STREET_INK, streetWidth } from "./inks.ts";
 import { createPlans } from "./plans.ts";
 import { createKit } from "./mesh.ts";
 import {
@@ -573,13 +565,12 @@ export async function createOpenWorld(
     foundations,
     scale: quality === "low" ? 0.125 : 0.25,
   });
-  const INK = ["#707c84", "#9aa3a6", "#d9b25c"];
   const strokes: Map<string, Path2D[]> = new Map();
   let railway: Path2D | null = null;
   const trail = (key: string) => {
     let set = strokes.get(key);
     if (set) return set;
-    set = INK.map(() => new Path2D());
+    set = STREET_INK.map(() => new Path2D());
     for (const { street, k } of streets.inTile(key)) {
       set[street.class].moveTo(street.x[k], street.z[k]);
       set[street.class].lineTo(street.x[k + 1], street.z[k + 1]);
@@ -634,9 +625,9 @@ export async function createOpenWorld(
       c.setLineDash([]);
     }
     c.lineCap = "round";
-    for (let level = 0; level < INK.length; level++) {
-      c.strokeStyle = INK[level];
-      c.lineWidth = Math.max(2 * ROAD_HALF[level], (1 + level * 0.8) * unit);
+    for (let level = 0; level < STREET_INK.length; level++) {
+      c.strokeStyle = STREET_INK[level];
+      c.lineWidth = streetWidth(level, unit);
       for (let tz = Math.floor(e / TILE); tz * TILE < f; tz++)
         for (let tx = Math.floor(a / TILE); tx * TILE < b; tx++)
           c.stroke(trail(tileKey(tx, tz))[level]);

@@ -15,6 +15,7 @@
 //   waypoint(from, to)                     next point to aim for on the grid
 //   steerKeys(state, car, aim, final, dt)  Set of key codes for drive()
 
+import { AVENUES, STREETS } from "../world/fort-plan.ts";
 import type { Aim, Cop, Stance } from "../types/people.ts";
 import type { drive as driveVehicle } from "../vehicles/physics.ts";
 import type { RoadClear, Vehicle, XZ } from "../types/vehicles.ts";
@@ -84,8 +85,8 @@ export function createWanted() {
 
 // ---- Routing on the Fort grid (world.ts roads) ----
 export const GRID = {
-  avenues: [0, 72, 144, 216],
-  streets: [-252, -168, -84, 0, 84, 168, 252],
+  avenues: AVENUES,
+  streets: STREETS,
   half: 7, // half the carriageway width
 };
 

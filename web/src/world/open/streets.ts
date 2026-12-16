@@ -47,7 +47,7 @@ export function createStreets(map: MapData) {
         b: r.b,
         class: r.c,
         half: r.half ?? ROAD_HALF[r.c],
-        span: !!r.half,
+        span: !!r.span,
         name: map.names[r.n] ?? "",
         n,
         x: new Float32Array(n),

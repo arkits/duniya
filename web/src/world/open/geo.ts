@@ -6,6 +6,7 @@
 // half in height, which keeps the hills readable. x points east and z south,
 // in metres. The Fort seawall (x = -13) stands on the real Marine Drive.
 
+import { EXITS, FORT } from "../fort-plan.ts";
 import { siteAt } from "../sites.ts";
 
 export const ANCHOR = Object.freeze({ lat: 18.935, lon: 72.8237 });
@@ -37,8 +38,8 @@ export const BOUNDS = Object.freeze({
 export const tileKey = (tx: number, tz: number) => tx + "_" + tz;
 
 // The Fort grid is hand-built and keeps its own ground, as do the waterfronts
-// in ../sites.ts.
-export const FORT = Object.freeze({ x0: -13, x1: 248, z0: -288, z1: 288 });
+// in ../sites.ts. Its streets run on into the map through the exits.
+export { EXITS, FORT };
 
 const inside = (
   b: Readonly<{ x0: number; x1: number; z0: number; z1: number }>,
@@ -76,25 +77,6 @@ export const STYLE = Object.freeze({
   shed: 4,
   bungalow: 5,
 });
-
-// Fort's streets continue through these gaps in its perimeter.
-// [x0, x1, z0, z1], from the last street to the edge of FORT.
-export const EXITS: readonly (readonly [
-  x0: number,
-  x1: number,
-  z0: number,
-  z1: number,
-])[] = Object.freeze(
-  [
-    [60, 84, -288, -259.4],
-    [132, 156, -288, -259.4],
-    [60, 84, 259.4, 288],
-    [132, 156, 259.4, 288],
-    [223.4, 248, -12, 12],
-  ].map((exit) =>
-    Object.freeze(exit as [x0: number, x1: number, z0: number, z1: number]),
-  ),
-);
 
 /** How far outside the Fort grid a point is, in metres. */
 export const distanceOut = (x: number, z: number) =>

@@ -1,6 +1,7 @@
 import { SEAWALL } from "../districts/seawall.ts";
 import { shopAt, hasShopCrates } from "./shop-layout.ts";
-import { pavements, kerbs, cutStrips } from "./fort-perimeter.ts";
+import { pavements, kerbs } from "./fort-perimeter.ts";
+import { COLUMNS, FORT, ROWS } from "./fort-plan.ts";
 import type { Object3D } from "three";
 import type { Prop } from "../physics/props.ts";
 import type { Exits } from "./fort-perimeter.ts";
@@ -62,8 +63,8 @@ const solidBox = (
 const solidPole = (x: number, z: number, r: number, y1: number, kind: string) =>
   solids.push({ x, z, r, y0: 0, y1, kind });
 
-for (let i = 0; i < 3; i++)
-  for (let j = -3; j < 3; j++) {
+for (const i of COLUMNS)
+  for (const j of ROWS) {
     const x = i * 72 + 36,
       z = j * 84 + 42;
     rect(x, z, 56, 68, 0.109, "sidewalk"); // box(x, .054, z, 56, .11, 68)
@@ -122,15 +123,23 @@ for (let i = 0; i < 3; i++)
       }
   }
 
-for (const slab of pavements) rect(...(slab as Rect), 0.109, "sidewalk");
-for (const strip of kerbs) rect(...(strip as Rect), 0.2, "curb");
+// The pavement round the outside, laid again once the exits are open.
+function lay(exits?: Exits) {
+  for (const slab of pavements(exits))
+    rect(...(slab as Rect), 0.109, "sidewalk");
+  for (const strip of kerbs(exits)) rect(...(strip as Rect), 0.2, "curb");
+}
+const inner = surfaces.length;
+lay();
+let outer = surfaces.length;
 
 // Promenade deck (top 0.131) with 1 cm grout lines (top 0.1395) every metre; the
 // lines are treated as the deck top so feet never dip into them.
 for (const side of [-1, 1]) {
-  rect(-10.6, side * 134.25, 5.3, 268.5, 0.131, "promenade");
-  rect(-10.53, side * 133.25, 4.8, 266.5, 0.1395, "promenade");
-  rect(-8, side * 133.25, 0.32, 266.5, 0.199, "curb");
+  const length = FORT.z1;
+  rect(-10.6, (side * length) / 2, 5.3, length, 0.131, "promenade");
+  rect(-10.53, (side * length) / 2, 4.8, length, 0.1395, "promenade");
+  rect(-8, (side * length) / 2, 0.32, length, 0.199, "curb");
 }
 solidBox(
   -13,
@@ -142,7 +151,7 @@ solidBox(
   "seawall",
 );
 
-for (let i = -3; i < 3; i++) {
+for (const i of ROWS) {
   const z = i * 84 + 11;
   solidPole(8.3, z, 0.099, 6, "sign pole");
   for (let n = 0; n < 3; n++)
@@ -190,20 +199,10 @@ let stamp = 0;
 const seen = new Uint32Array(Math.max(surfaces.length + 64, solids.length));
 /** Cut the outer pavement and kerb where streets leave the Fort grid. */
 export function openExits(exits: Exits) {
-  for (const [strips, top, kind] of [
-    [pavements, 0.109, "sidewalk"],
-    [kerbs, 0.2, "curb"],
-  ] as const)
-    for (const strip of strips) {
-      const [x, z, w, d] = strip,
-        at = surfaces.findIndex(
-          (s) => s[0] === x - w / 2 && s[2] === z - d / 2 && s[5] === kind,
-        );
-      if (at < 0) continue;
-      surfaces.splice(at, 1);
-      for (const part of cutStrips([strip], exits))
-        rect(...(part as Rect), top, kind);
-    }
+  const rest = surfaces.splice(inner).slice(outer - inner);
+  lay(exits);
+  outer = surfaces.length;
+  surfaces.push(...rest);
   surfaceGrid = grid(surfaces, (s) => s);
 }
 function near(

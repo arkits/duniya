@@ -1,6 +1,6 @@
 # Duniya (web)
 
-Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares across the city, walk along Marine Drive to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
+Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore the eight hand-built blocks of Fort, take taxi and auto-rickshaw fares across the city, walk along Marine Drive to Chowpatty, visit the Gateway of India or ride the Sea Link. All eleven streets of Fort run on into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
 
 ## Run locally
 
@@ -131,12 +131,13 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 ## The Mumbai map
 
-The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 182 km of main roads, 10 lakes and about 72,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click anywhere to travel there. You arrive on foot, or swimming if you pick water, and a click on a building puts you beside it. The pins take you to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
+The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 188 km of main roads, 10 lakes and about 73,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click anywhere to travel there. You arrive on foot, or swimming if you pick water, and a click on a building puts you beside it. The pins take you to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
 
 Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Haji Ali Dargah, Mount Mary Basilica, Bandra Railway Station, the airport control tower, Gilbert Hill, Kanheri Caves, Global Vipassana Pagoda and a flamingo lookout on Thane Creek. Zoom in to separate nearby pins. Each arrival faces the site.
 
 - `src/world/open/geo.ts` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive. `src/world/sites.ts` places Chowpatty, the Gateway of India and the Sea Link at their real positions and turns them to face the right water. Each is still modelled on its own axes.
-- `scripts/mumbai/bake.mjs` lines both sides of the roads with buildings, fits smaller shops into gaps on bends, then fills the blocks behind them with rows facing each other across lanes. Districts set the mix of building styles and heights. The heritage shop rows extend beyond Fort to Ring Road.
+- `src/world/fort-plan.ts` is the street plan of Fort: three avenues, five cross streets and where each one leaves. The bake clears the real streets underneath and carries every Fort street on to the nearest real one, at the same width. `src/world/open/inks.ts` holds the map colours and street widths that Fort and the rest of the city share.
+- `scripts/mumbai/bake.mjs` lines both sides of the roads with buildings, fits smaller shops into gaps on bends, then fills the blocks behind them with rows facing each other across lanes. Districts set the mix of building styles and heights. The heritage shop rows extend 110 m beyond Fort.
 - `streamer.ts` picks the tiles to load. Each one is 512 m square and averages 16 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
 - `tile.ts` is the file format, `streets.ts` answers which road is under a point, `scatter.ts` places trees, lamps and street furniture, and `mesh.ts` builds the geometry. `road-mesh.ts` lays the streets and cuts each one off where another is nearer, so kerbs, markings and gutters stop at the mouth of a junction. `signals.ts` puts traffic lights at about 200 junctions and times them. `index.ts` joins them and handles collisions.
 - `plans.ts` draws the buildings on the minimap and the city map from the same tiles. The city map fetches the ones you have not been near as you pan over them.
@@ -150,7 +151,7 @@ Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Ha
 - `src/world/open/footpaths.ts` gives walkers routes that follow the kerb round each corner, so they never cross traffic. `src/crowd/street-crowd.ts` places up to 104 residents on the footpaths within about 100 m of the player, or 48 at low quality.
 - `src/gameplay/pursuit-route.ts` plans the shortest way along the streets for police SUVs, with a speed for each bend, and takes them through the gaps between Fort and the map. Other traffic pulls over for them.
 
-Taxi and auto fares work here too. `src/gameplay/fare-map.ts` places the stops and finds the routes, and joins them to the Fort grid through the five exits.
+Taxi and auto fares work here too. `src/gameplay/fare-map.ts` places the stops and finds the routes, and joins them to the Fort grid through its eleven exits.
 
 Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 10 seconds. It plants buildings at random, so any change moves them all. To rework one area and keep the rest, name its corners with `--only=x0,z0,x1,z1`, which can be repeated. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
 

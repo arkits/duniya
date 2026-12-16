@@ -22,6 +22,8 @@ const areas = (filter) => `way${filter}${b};relation${filter}${b};`;
 const QUERIES = {
   coast: `way[natural=coastline]${b};out geom;`,
   roads: `way[highway~"^(motorway|trunk|primary|secondary)$"]${b};out geom;`,
+  // The old city round the Fort has too few larger streets to read as one.
+  tertiary: `way[highway=tertiary](18.895,72.805,18.958,72.86);out geom;`,
   places: `node[place~"^(suburb|town|city|quarter|neighbourhood)$"]${b};out;`,
   rail: `(way[railway~"^(rail|subway|monorail)$"][!service]${b};way[aeroway=runway]${b};);out geom;`,
   green:

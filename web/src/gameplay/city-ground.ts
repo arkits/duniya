@@ -1,6 +1,16 @@
 import { shoreX } from "../districts/chowpatty.ts";
 import { DECK, DECK_HALF, TOWERS } from "../districts/sealink.ts";
-import { EXITS, FORT } from "../world/open/geo.ts";
+import { outerLots } from "../world/fort-perimeter.ts";
+import {
+  AVENUES,
+  BLOCKS,
+  EXITS,
+  FORT,
+  STREETS,
+  blockPlots,
+} from "../world/fort-plan.ts";
+import { BUILDING_INK, STREET_INK, streetWidth } from "../world/open/inks.ts";
+import type { Plot } from "../world/fort-plan.ts";
 import { CHOWPATTY, GATEWAY, SEA_LINK, type Frame } from "../world/sites.ts";
 
 /** The part of the world to paint. */
@@ -23,9 +33,14 @@ interface City {
       unit?: number,
     ): void;
   };
-  roads: number[]; // x of the Fort's avenues
-  blocks: number[][]; // [x, z, width, depth]
 }
+
+// The Fort's buildings, drawn with the alleys there are between the rest.
+const GAP = 2.2;
+const FORT_PLOTS: Plot[] = [
+  ...BLOCKS.flatMap(([i, j]) => blockPlots(i, j)),
+  ...outerLots(EXITS).map(({ a, b }): Plot => [a - 6, b - 6, 12, 12]),
+];
 
 /** Draw on a hand-built place's own axes. */
 function on(
@@ -41,7 +56,7 @@ function on(
 
 // City geography in world units (x east, z south), shared by the minimap and
 // the full-screen map.
-export function cityPainter({ open, roads, blocks }: City) {
+export function cityPainter({ open }: City) {
   return function paintCity(
     c: CanvasRenderingContext2D,
     { x0, x1, z0, z1, unit }: MapView,
@@ -89,22 +104,26 @@ export function cityPainter({ open, roads, blocks }: City) {
         c.stroke();
       }
     });
-    c.fillStyle = "#22282b";
-    c.fillRect(FORT.x0, FORT.z0, FORT.x1 - FORT.x0, FORT.z1 - FORT.z0);
-    c.fillStyle = "#818a8f";
-    for (const [a, b, e, f] of EXITS)
-      if (b === FORT.x1) c.fillRect(216, (e + f) / 2 - 7, b - 216, 14);
+    c.fillStyle = BUILDING_INK;
+    for (const [x, z, w, d] of FORT_PLOTS)
+      c.fillRect(x + GAP / 2, z + GAP / 2, w - GAP, d - GAP);
+    c.lineCap = "round";
+    // The side streets first, as out in the city.
+    for (const level of [0, 1]) {
+      c.strokeStyle = STREET_INK[level];
+      c.lineWidth = streetWidth(level, unit);
+      c.beginPath();
+      if (level)
+        for (const x of AVENUES) {
+          c.moveTo(x, FORT.z0);
+          c.lineTo(x, FORT.z1);
+        }
       else
-        c.fillRect((a + b) / 2 - 7, Math.min(e, 252), 14, f - Math.min(e, 252));
-    for (const x of roads) c.fillRect(x - 7, -259, 14, 518);
-    for (let z = -252; z <= 252; z += 84) c.fillRect(-7, z - 7, 230, 14);
-    c.fillStyle = "#293134";
-    for (const [x, z, w, d] of blocks) {
-      c.fillStyle = "#353e43";
-      c.fillRect(x, z, w, d);
-      c.fillStyle = "#495358";
-      for (let i = 1; i < w; i += 12)
-        for (let j = 1; j < d; j += 15) c.fillRect(x + i, z + j, 10, 13);
+        for (const z of STREETS) {
+          c.moveTo(0, z);
+          c.lineTo(FORT.x1, z);
+        }
+      c.stroke();
     }
   };
 }

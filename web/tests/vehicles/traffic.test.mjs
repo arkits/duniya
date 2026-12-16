@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
+import { BLOCKS } from "../../src/world/fort-plan.ts";
 import {
   createTraffic,
   compatible,
@@ -18,8 +19,7 @@ function vehicle(x, z, angle, small = false) {
 }
 // Same street blocks as world.ts (block slabs incl. sidewalk).
 const slabs = [];
-for (let i = 0; i < 3; i++)
-  for (let j = -3; j < 3; j++) slabs.push([i * 72 + 36, j * 84 + 42]);
+for (const [i, j] of BLOCKS) slabs.push([i * 72 + 36, j * 84 + 42]);
 const onSidewalkOrBlock = (x, z) =>
   slabs.some(
     ([cx, cz]) => Math.abs(x - cx) < 28 - 0.2 && Math.abs(z - cz) < 34 - 0.2,
@@ -222,9 +222,9 @@ test("far cars are recycled near the player", () => {
   const sim = createTraffic(vehicle);
   sim.cars = [];
   sim.active = null;
-  sim.pos = new T.Vector3(-4, 0, -240);
+  sim.pos = new T.Vector3(-4, 0, -160);
   run(sim, 1, null);
-  sim.pos.set(212, 0, 240);
+  sim.pos.set(140, 0, 160);
   run(sim, 8, null);
   const live = sim.traffic.filter((t) => t.live);
   assert.ok(live.length >= 15, "only " + live.length + " live");

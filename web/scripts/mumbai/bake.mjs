@@ -27,6 +27,7 @@ import {
   toGeo,
   toWorld,
 } from "../../src/world/open/geo.ts";
+import { HALF, STREETS, WALK } from "../../src/world/fort-plan.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { decodeTile, encodeTile, heightAt } from "../../src/world/open/tile.ts";
 import {
@@ -48,6 +49,7 @@ import {
   ROAD_HALF as DECK_HALF,
   deckHeight,
 } from "../../src/districts/sealink.ts";
+import { corridors } from "../../src/world/open/transmission.ts";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
 
 const args = process.argv.slice(2);
@@ -256,6 +258,8 @@ const beachAxes = (x, z) => [
   toSiteX(CHOWPATTY, x, z),
   toSiteZ(CHOWPATTY, x, z),
 ];
+/** The quay and the streets behind it are laid by hand. */
+const nearGateway = (x, z) => x > 284 && x < 430 && z > 345 && z < 620;
 /** Metres to the nearest hand-built paving, all of it at street level. */
 const pavedGap = (x, z) =>
   Math.min(
@@ -304,10 +308,12 @@ each((at, i, j) => {
   const x = xOf(i),
     z = zOf(j);
   // Beside the Fort the shore is its seawall, dead straight. Nariman Point
-  // juts out to the south of it.
-  if (z > FORT.z0 - 12 && z < 360)
+  // juts out to the south of it, and the bay begins a little to the north.
+  if (z > FORT.z0 - 80 && z < 360)
     if (x > FORT.x0) land[at] ||= x < 300 ? 1 : 0;
-    else if (z < FORT.z1 + 2 + (FORT.x0 - x) * 0.4) land[at] = 0;
+    else if (z > FORT.z0 - 12 && z < FORT.z1 + 2) land[at] = 0;
+    // Room for Madame Cama Road where it turns along the point.
+    else if (z > 0 && z < 260 && x > -86) land[at] = 1;
   // Open harbour before the Gateway and its jetty.
   if (x > 330 && x < 660 && z > 336 && z < 660) {
     const quay = gatewayGap(x, z) < 5 || (z < 344 && x < 424);
@@ -329,6 +335,16 @@ for (const test of [(at) => land[at], (at) => !land[at]])
   for (const cells of groups(test).list)
     if (cells.length < 60) for (const at of cells) land[at] ^= 1;
 timer("coast");
+
+// The Fort stands where the line into Churchgate and the streets beside it run.
+// It takes their place from G Road down to Madame Cama Road, which slants away
+// to the south-east, and its own streets carry on from there.
+const FORT_ROADS = { north: -272, east: FORT.x1 + 20, slant: [232, 0.56] };
+const overFort = (x, z) =>
+  x > -70 &&
+  x < FORT_ROADS.east &&
+  z > FORT_ROADS.north &&
+  z < FORT_ROADS.slant[0] + x * FORT_ROADS.slant[1] - 14;
 
 // --- What covers the ground -----------------------------------------------
 const cover = new Uint8Array(N).fill(COVER.urban);
@@ -363,7 +379,10 @@ const cover = new Uint8Array(N).fill(COVER.urban);
       drawLine(
         p,
         CELL * 0.8,
-        (at) => cover[at] === COVER.urban && (cover[at] = COVER.rail),
+        (at) =>
+          cover[at] === COVER.urban &&
+          !overFort(xOf(at % NX), zOf(Math.floor(at / NX))) &&
+          (cover[at] = COVER.rail),
       );
   }
 }
@@ -486,7 +505,13 @@ const names = [],
   nodes = [], // [x, y, z]
   roads = []; // { a, b, c: class, n: name, p: [[x, y, z]...] }
 {
-  const CLASS = { secondary: 1, primary: 2, trunk: 3, motorway: 3 };
+  const CLASS = {
+    tertiary: 1,
+    secondary: 1,
+    primary: 2,
+    trunk: 3,
+    motorway: 3,
+  };
   const tidyName = (t) => {
     let n = t["name:en"] ?? t.name ?? "";
     if (/sea link/i.test(n)) return "Bandra–Worli Sea Link";
@@ -513,7 +538,7 @@ const names = [],
       }
     });
   };
-  for (const e of read("roads")) {
+  for (const e of [...read("tertiary"), ...read("roads")]) {
     if (e.tags.tunnel || e.tags.area) continue;
     // Its southern end is a ramp beside Marine Drive.
     const ramp = /coastal road/i.test(e.tags["name:en"] ?? e.tags.name ?? "");
@@ -534,9 +559,11 @@ const names = [],
           z = az + ((bz - az) * s) / n;
         if (
           isOpen(x, z) &&
-          fortGap(x, z) > 36 &&
+          !overFort(x, z) &&
           !(ramp && z > -760 && z < 0) &&
-          !(x < 14 && Math.abs(z) < 300)
+          !(e.tags.highway === "tertiary" && nearGateway(x, z)) &&
+          // Marine Drive south of G Road is the Fort's own.
+          !(x < 14 && z > -286 && z < 214)
         )
           run.push([x, z]);
         else flush();
@@ -544,35 +571,6 @@ const names = [],
     }
     flush();
   }
-  // A road round the outside of Fort collects the streets that were cut.
-  const north = FORT.z0 - 36,
-    south = FORT.z1 + 36,
-    east = FORT.x1 + 36;
-  // Its west side is the Fort's own Marine Drive, which the real one joins.
-  draw(
-    [
-      [-22, north],
-      [east, north],
-      [east, south],
-      [14, south],
-    ],
-    2,
-    "Fort Ring Road",
-  );
-  draw(
-    [
-      [14, south],
-      [-60, 338],
-      [-132, 360],
-      [-128, 384],
-      [-96, 400],
-      [-20, 416],
-      [50, 408],
-      [108, 396],
-    ],
-    1,
-    "Jamnalal Bajaj Marg",
-  );
   // Apollo Bunder, from Colaba Causeway to the Gateway and along the sea wall.
   draw(
     [
@@ -654,7 +652,7 @@ const names = [],
       from = nodes.push(spans[0].slice()) - 1,
       to = nodes.push(spans[n].slice()) - 1;
     roads.push(
-      { ...link, a: from, b: to, half: DECK_HALF, p: spans },
+      { ...link, a: from, b: to, half: DECK_HALF, span: true, p: spans },
       {
         ...link,
         a: to,
@@ -666,43 +664,76 @@ const names = [],
     link.b = from;
     link.p = [...link.p.slice(0, start), spans[0].slice()];
   }
-  // Carry each Fort exit out to the nearest street.
-  for (const [x0, x1, z0, z1] of EXITS) {
-    const from =
-      x1 === FORT.x1
-        ? [x1, 0, (z0 + z1) / 2]
-        : [(x0 + x1) / 2, 0, z0 === FORT.z0 ? z0 : z1];
+  // Carry the Fort's streets on into the ones outside: each leaves straight
+  // and bends to meet its street at the point named here.
+  const MEET = [
+    [-14, -288], // Marine Drive
+    [75, -300], // Maharshi Karve Road
+    [150, -292], // Anandilal Podar Marg
+    [0, 238],
+    [72, 280],
+    [150, 312], // Madame Cama Road, all three
+    ...STREETS.map((z) => [FORT.x1 + 56, z]), // Karmaveer Bhaurao Patil Marg
+  ];
+  const ends = EXITS.map(([, x1, z0, z1]) =>
+    x1 === FORT.x1
+      ? { x: x1, z: (z0 + z1) / 2, u: 1, v: 0 }
+      : z0 === FORT.z0
+        ? { x: x1 - HALF - WALK, z: z0, u: 0, v: -1 }
+        : { x: x1 - HALF - WALK, z: z1, u: 0, v: 1 },
+  );
+  const open = roads.slice();
+  ends.forEach((from, n) => {
+    const [mx, mz] = MEET[n];
     let best = null,
       nearest = Infinity;
-    for (const r of roads)
+    for (const r of open)
       r.p.forEach((q, k) => {
-        const d = Math.hypot(q[0] - from[0], q[2] - from[2]);
-        if (d < nearest) [nearest, best] = [d, [r, k]];
+        const d = Math.hypot(q[0] - mx, q[2] - mz);
+        // Join a junction rather than make another one beside it.
+        const end = k === 0 || k === r.p.length - 1;
+        if (d - (end ? 18 : 0) < nearest)
+          [nearest, best] = [d - (end ? 18 : 0), [r, k]];
       });
     const [r, k] = best;
     let joint = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
     if (joint < 0) {
       joint = nodes.push(r.p[k].slice()) - 1;
-      roads.push({ ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) });
+      const rest = { ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) };
+      roads.push(rest);
+      open.push(rest);
       r.b = joint;
       r.p = r.p.slice(0, k + 1);
     }
-    const a = nodes.push(from.slice()) - 1,
-      to = nodes[joint],
-      n = Math.max(2, Math.round(nearest / 10));
+    const to = nodes[joint],
+      a = nodes.push([from.x, 0, from.z]) - 1,
+      far = Math.hypot(to[0] - from.x, to[2] - from.z),
+      // The bend's control point, straight out from the gap.
+      out = 0.6 * ((to[0] - from.x) * from.u + (to[2] - from.z) * from.v),
+      cx = from.x + from.u * out,
+      cz = from.z + from.v * out,
+      steps = Math.max(2, Math.round(far / 6));
+    console.log(
+      `exit ${from.x},${from.z} joins ${names[r.n] ?? "a street"} at ${to[0] | 0},${to[2] | 0}, ${far | 0} m`,
+    );
     roads.push({
       a,
       b: joint,
-      c: 0,
+      // The Fort's carriageways are wide, even in its side streets.
+      c: from.u ? 0 : 1,
+      half: HALF,
       n: r.n,
-      exit: true,
-      p: Array.from({ length: n + 1 }, (_, s) => [
-        from[0] + ((to[0] - from[0]) * s) / n,
-        0,
-        from[2] + ((to[2] - from[2]) * s) / n,
-      ]),
+      p: Array.from({ length: steps + 1 }, (_, s) => {
+        const t = s / steps,
+          w = 1 - t;
+        return [
+          w * w * from.x + 2 * w * t * cx + t * t * to[0],
+          0,
+          w * w * from.z + 2 * w * t * cz + t * t * to[2],
+        ];
+      }),
     });
-  }
+  });
 }
 // Only streets that can be reached from Fort.
 {
@@ -742,14 +773,14 @@ const isLand = (x, z) =>
     return { y: fort ? 0 : ground, ground, fixed: fort, floor: dry ? -1 : 4.5 };
   };
   for (const r of roads)
-    if (r.half) {
+    if (r.span) {
       list[r.a] = add(nodes[r.a], true);
       list[r.b] = add(nodes[r.b], true);
     }
   for (const r of roads) {
     r.i = r.p.map((q, k) => {
       const end = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
-      if (end < 0) return list.push(add(q, r.half)) - 1;
+      if (end < 0) return list.push(add(q, r.span)) - 1;
       list[end] ??= add(nodes[end]);
       return end;
     });
@@ -880,6 +911,7 @@ const network = {
     c: r.c,
     n: usedNames.indexOf(r.n),
     ...(r.half && { half: r.half }),
+    ...(r.span && { span: true }),
     p: r.p.flatMap(([x, y, z]) => [deci(x), centi(y), deci(z)]),
   })),
 };
@@ -921,10 +953,10 @@ const COMMON = {
   low: 9,
   high: 34,
 };
-// Carry the shop rows through the five exits to the far side of Ring Road.
+// Carry the shop rows through the exits into the streets outside.
 const fortShops = { mix: { [heritage]: 4, [flats]: 1 }, low: 13, high: 31 };
 function districtAt(x, z) {
-  if (fortGap(x, z) < 125) return fortShops;
+  if (fortGap(x, z) < 110) return fortShops;
   let best = COMMON,
     nearest = 1;
   for (const d of DISTRICTS) {
@@ -999,6 +1031,7 @@ const buildings = [];
               : d.low + (Math.min(d.high, 34) - d.low) * t;
     return { style, w: w0 + rand() * (w1 - w0), d: d0 + rand() * (d1 - d0), h };
   }
+  const pylons = corridors.flat();
   function place(b) {
     // Test the footprint that survives the tile encoding, especially on bends.
     b.x = deci(b.x);
@@ -1014,6 +1047,15 @@ const buildings = [];
       for (let di = -1; di <= 1; di++)
         for (const o of plots.get(i + di + "_" + (j + dj)) ?? [])
           if (!apart(b, o)) return false;
+    for (const [x, , z] of pylons) {
+      const dx = x - b.x,
+        dz = z - b.z;
+      if (
+        Math.abs(dx * b.cos - dz * b.sin) < b.w / 2 + 6 &&
+        Math.abs(dx * b.sin + dz * b.cos) < b.d / 2 + 6
+      )
+        return false;
+    }
     // Sample across the lot as well as at its corners. A curved footpath
     // or a narrow rail corridor can otherwise disappear under a long wall.
     let low = Infinity,
@@ -1280,7 +1322,8 @@ fs.writeFileSync(
     if (i === NX - 1 || j === NZ - 1) return;
     const k = (j * (NX - 1) + i) * 4;
     let ink = INK[cover[at]];
-    if (land[at] && cover[at] !== COVER.lake) {
+    // The ground is dug out under the Fort, which is as flat as it looks.
+    if (land[at] && cover[at] !== COVER.lake && fortGap(xOf(i), zOf(j)) > 16) {
       const dx = height[at + 1] - height[at],
         dz = height[at + NX] - height[at],
         shade = clamp(1 + (dx + dz) * 0.11 + height[at] * 0.0012, 0.55, 1.6),

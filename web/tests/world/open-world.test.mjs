@@ -9,6 +9,7 @@ import {
   EXITS,
   FOOTPATH,
   FORT,
+  distanceOut,
   RANGE,
   SIGHTS,
   TILE,
@@ -207,21 +208,20 @@ test("the streets outside Fort have shop rows, shade and street furniture", () =
     furniture.push(...props.furniture);
     trees.push(...props.trees);
   }
-  const onRing = (p) =>
-    streets.surfaceAt(p.x, p.z)?.street.name === "Fort Ring Road";
-  assert.ok(furniture.filter(onRing).length > 40);
-  assert.ok(trees.filter(onRing).length > 15);
+  // Every street that leaves the Fort runs through these.
+  const nearFort = (p) => distanceOut(p.x, p.z) < 60;
+  assert.ok(furniture.filter(nearFort).length > 40);
+  assert.ok(trees.filter(nearFort).length > 15);
   let samples = 0,
     fronts = 0;
   for (const street of streets.streets) {
-    if (street.name !== "Fort Ring Road") continue;
     for (let s = 12; s < street.length - 12; s += 4) {
       const p = streets.along(street, s);
       for (const side of [-1, 1]) {
         const off = (street.half + FOOTPATH) * side;
         const x = p.x - p.dz * off,
           z = p.z + p.dx * off;
-        if (!isOpen(x, z)) continue;
+        if (!isOpen(x, z) || !nearFort({ x, z }) || x < 0) continue;
         samples++;
         if (
           buildings.some((b) => {
@@ -246,8 +246,8 @@ test("the streets outside Fort have shop rows, shade and street furniture", () =
 });
 
 test("each gap in the Fort's perimeter opens onto a street at its level", () => {
-  for (const [x0, x1, z0, z1] of EXITS) {
-    const x = x1 === FORT.x1 ? x1 + 1 : (x0 + x1) / 2,
+  for (const [, x1, z0, z1] of EXITS) {
+    const x = x1 === FORT.x1 ? x1 + 1 : x1 - 12,
       z = x1 === FORT.x1 ? (z0 + z1) / 2 : z0 < 0 ? z0 - 1 : z1 + 1;
     const at = streets.surfaceAt(x, z);
     assert.ok(at && !at.kerb, `asphalt at ${x}, ${z}`);

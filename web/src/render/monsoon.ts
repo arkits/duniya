@@ -1,5 +1,6 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
+import { FORT } from "../world/fort-plan.ts";
 import { windTime } from "./breeze.ts";
 import {
   clipHorizontalReflection,
@@ -17,7 +18,7 @@ export function wetAsphalt(scene: T.Scene, camera: T.PerspectiveCamera) {
   // Stop at the seawall so puddles cannot float above the harbour.
   // The film drives it through the extra methods added below.
   const sheet: Reflector & Record<string, any> = new Reflector(
-    new T.PlaneGeometry(241, 528),
+    new T.PlaneGeometry(FORT.x1 - FORT.x0, FORT.z1 - FORT.z0),
     {
       textureWidth: 640,
       textureHeight: 360,
@@ -128,7 +129,7 @@ export function wetAsphalt(scene: T.Scene, camera: T.PerspectiveCamera) {
     },
   );
   sheet.rotation.x = -Math.PI / 2;
-  sheet.position.set(107.5, 0.023, 0);
+  sheet.position.set((FORT.x0 + FORT.x1) / 2, 0.023, 0);
   const material = sheet.material as import("three").ShaderMaterial;
   material.transparent = true;
   material.depthWrite = false;

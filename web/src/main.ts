@@ -93,6 +93,7 @@ import { createStreetTraffic } from "./vehicles/street-traffic.ts";
 import { makeRoadClear } from "./vehicles/collisions.ts";
 import { dressFort } from "./world/fort-frontages.ts";
 import { fitJunctions, greenLight } from "./world/fort-junctions.ts";
+import { ROWS } from "./world/fort-plan.ts";
 import { roadWear } from "./world/road-wear.ts";
 import { architecture } from "./world/architecture.ts";
 import { createFareMap } from "./gameplay/fare-map.ts";
@@ -687,7 +688,7 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
                 side * 0.38
             : 39 - (i - 16) * 4.36,
         )
-      : human(i % 2 ? 9.8 : -10.8, 22 - i * 19)
+      : human(i % 2 ? 9.8 : -10.8, 22 - i * 12)
   ) as Commuter;
   dressCommuter(h.root, i, faceAtlas);
   h.root.position.y = 0.12;
@@ -888,7 +889,10 @@ const cars = [
 ];
 // Replace the decorative kerb bikes with usable ones on the road side
 // of each kerb. Leave pull-out clearance at both ends and around parked cars.
-for (const spot of parkedBikes([72, 144], [-252, -168, -84, 0, 84, 168])) {
+for (const spot of parkedBikes(
+  roads.slice(1),
+  ROWS.map((j) => 84 * j),
+)) {
   const sign = spot.x % 72 < 36 ? 1 : -1;
   const x = spot.x - sign * (BIKE_KERB - 6.73);
   // Keep the departure lane free for the starting taxi.
@@ -1138,7 +1142,8 @@ const {
   greenLight,
   updateLights,
   stuckTime: 32,
-  count: 52,
+  count: 34,
+  seed: 2026, // leaves the first stretch ahead of the parked taxi clear
   nearSpawn: [4.3, 40],
   nearCount: 15,
   spacing: 5.1,
@@ -2506,7 +2511,7 @@ for (const arena of arenas)
 for (const [i, site] of SIGHTS.entries())
   places["Sight" + i] = { name: site.name, sight: open.arrival(site) };
 for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
-const paintCity = cityPainter({ open, roads, blocks });
+const paintCity = cityPainter({ open });
 let mapHadMouse = false,
   mapFromPause = false;
 const cityMap = createCityMap({
@@ -3199,7 +3204,9 @@ function hud(pos: XZ) {
 // Traffic, police and the fare route. The full map passes `unit` (world units
 // per screen pixel) so blips stay a fixed screen size at any zoom.
 function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
-  for (const car of cars)
+  // The minimap also shows what is parked nearby, to find something to drive.
+  const shown = unit ? movers.filter((m) => m.live).map((m) => m.root) : cars;
+  for (const car of shown)
     if (car !== active && !car.userData.parkedBus) {
       c.fillStyle = "#ffcb50";
       c.beginPath();

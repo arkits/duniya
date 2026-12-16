@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
+import { AVENUES, COLUMNS, FRONT, KERB } from "../../src/world/fort-plan.ts";
 import {
   layoutFrontage,
   parkedScooters,
@@ -89,8 +90,8 @@ scene.traverse((mesh) => {
 });
 
 const X0 = -12.69,
-  X1 = 227.99,
-  Z = 263.99;
+  X1 = FRONT.x - 0.01,
+  Z = FRONT.z - 0.01;
 const reachable = ({ min, max }) =>
   max.x > X0 &&
   min.x < X1 &&
@@ -112,7 +113,7 @@ test("the scene has the expected low geometry to check against", () => {
 test("the inland skyline stands on continuous land up to the seawall", () => {
   for (let x = -13; x <= 350; x += 3)
     for (let z = -390; z <= 390; z += 3) {
-      if (x < 228 && Math.abs(z) < 264) continue;
+      if (x < FRONT.x && Math.abs(z) < FRONT.z) continue;
       assert.ok(
         land.some(
           ({ min, max }) =>
@@ -142,9 +143,9 @@ test("outer roads end at walkable pavements backed by walls or shops", () => {
       `exposed edge at ${a},${b}`,
     );
   }
-  for (let z = -258; z <= 258; z += 3) check(224, z, 1, 0);
+  for (let z = 2 - KERB.z; z < KERB.z; z += 3) check(KERB.x, z, 1, 0);
   for (const s of [-1, 1])
-    for (let x = -6; x <= 222; x += 3) check(x, s * 260, 0, s);
+    for (let x = -6; x < KERB.x; x += 3) check(x, s * KERB.z, 0, s);
 });
 
 test("bicycles and scooters have separate kerb spaces and room to pull away", () => {
@@ -294,15 +295,15 @@ test("benches, sign poles and wire poles are solid; jumping clears a bench", () 
 test("walk lanes, roads and parking stay open", () => {
   const lanes = [
     ...[-10.8, -10, -9.6, 9.8].map((x) => (z) => [x, z]), // promenade + walkers
-    ...[0, 72, 144, 216].flatMap((r) =>
+    ...AVENUES.flatMap((r) =>
       [-6.5, -3.75, 0, 3.75, 6.5].map((o) => (z) => [r + o, z]),
     ), // every lane and kerbside parking line
-    ...[0, 1, 2].flatMap((i) =>
+    ...COLUMNS.flatMap((i) =>
       [-27, -26, 26, 27].map((o) => (z) => [i * 72 + 36 + o, z]),
     ), // middle and outer sidewalk lines (crates reach 0.85 m out from the shops)
   ];
   for (const lane of lanes)
-    for (let z = -262; z <= 262; z += 0.25) {
+    for (let z = 2 - FRONT.z; z < FRONT.z - 1; z += 0.25) {
       const [x, zz] = lane(z);
       if (!canMove({ x, z: zz }, 0.32)) continue;
       assert.ok(!solidAt(x, zz, 0.32), `lane blocked at ${x},${zz}`);
@@ -320,14 +321,14 @@ test("walk lanes, roads and parking stay open", () => {
 });
 
 test("cross streets between blocks are road level", () => {
-  for (let x = 10; x < 210; x += 3) assert.equal(groundHeight(x, 0, 0), 0);
+  for (let x = 10; x < 138; x += 3) assert.equal(groundHeight(x, 0, 0), 0);
 });
 
 test("queries are cheap", () => {
   const start = performance.now();
   for (let i = 0; i < 20000; i++) {
-    groundHeight(i % 230, (i % 520) - 260);
-    solidAt(i % 230, (i % 520) - 260);
+    groundHeight(i % 156, (i % 360) - 180);
+    solidAt(i % 156, (i % 360) - 180);
   }
   assert.ok(performance.now() - start < 250);
 });

@@ -85,16 +85,16 @@ test("parked two-wheelers avoid poles, trees, carts and walking lanes", () => {
     posts,
     art: { posters: [1, 2, 3, 4] },
   });
-  const blocksZ = [-252, -168, -84, 0, 84, 168];
+  const blocksZ = [-168, -84, 0, 84];
   const bikes = parkedBikes([72], blocksZ);
-  assert.ok(bikes.length > 30);
+  assert.ok(bikes.length > 20);
   for (const b of bikes) {
     for (const lane of walkingLanes)
       assert.ok(Math.abs(Math.abs(b.x - 72) - lane) > 0.47 + 0.6);
     for (const [x, z] of posts)
       assert.ok(Math.hypot(b.x - x, b.z - z) > 0.9, "bike at " + [b.x, b.z]);
     // Street lamps stand every 28 m on alternating sides.
-    for (let z = -238; z < 251; z += 28)
+    for (let z = -154; z < 167; z += 28)
       assert.ok(Math.abs(b.z - z) > 0.9 || Math.abs(b.x - 72) > 9);
   }
 });

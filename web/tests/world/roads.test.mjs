@@ -118,7 +118,7 @@ for (const fine of [true, false])
 
 // The junction east of the Fort, by where it is: the bake numbers the nodes.
 const byFort = streets.nodes.findIndex(
-  ([x, , z]) => Math.hypot(x - 386.3, z + 133.7) < 3,
+  ([x, , z]) => Math.hypot(x - 386.4, z + 146.8) < 3,
 );
 
 test("markings and gutters stop short of a side street", () => {

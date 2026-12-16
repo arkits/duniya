@@ -15,6 +15,15 @@ import {
   cutStrips,
   openBlocks,
 } from "./fort-perimeter.ts";
+import {
+  AVENUES,
+  COLUMNS,
+  FORT,
+  FRONT,
+  KERB,
+  ROWS,
+  STREETS,
+} from "./fort-plan.ts";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.ts";
 import { shopAwnings } from "./shop-fabric.ts";
 import { teaHouseShell, teaCounter } from "./tea-house.ts";
@@ -44,7 +53,7 @@ let seed = 714;
 const rand = () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 export const blocks: number[][] = [],
-  roads = [0, 72, 144, 216];
+  roads = AVENUES;
 // [x, z, optional radius, optional top, optional prop]. Most poles extend
 // above head height. Posts of a prop that broke no longer stand (props.ts).
 export const posts: Post[] = [];
@@ -129,7 +138,7 @@ export function canMove(
 ) {
   return (
     x > -12.7 + r &&
-    ((x < 228 - r && Math.abs(z) < 264 - r) ||
+    ((x < FRONT.x - r && Math.abs(z) < FRONT.z - r) ||
       exits.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) &&
     !blocks.some(
       ([a, b, w, d]) =>
@@ -433,7 +442,7 @@ export async function world(
       for (let i = 0; i < uv.count; i++)
         uv.setXY(i, (uv.getX(i) * w) / 56, (uv.getY(i) * d) / 68);
     }
-    if (w > 200) {
+    if (mat !== art?.pavement) {
       // The asphalt keeps its scale when the plane grows to the exits.
       const uv = m.geometry.attributes.uv;
       for (let i = 0; i < uv.count; i++)
@@ -451,10 +460,10 @@ export async function world(
   // Carry land out into the haze under all three rows of background
   // buildings. The western face meets the sea below its waterline.
   const { x0, x1, z0, z1 } = open?.bounds ?? {
-    x0: -13,
-    x1: 232,
-    z0: -270,
-    z1: 270,
+    x0: FORT.x0,
+    x1: FRONT.x + 4,
+    z0: -FRONT.z - 6,
+    z1: FRONT.z + 6,
   };
   if (open)
     put(
@@ -545,7 +554,7 @@ export async function world(
   const cover = new T.CylinderGeometry(0.5, 0.5, 1, 40);
   const iron = ironCover();
   for (const avenue of roads)
-    for (let j = -3; j < 3; j++)
+    for (const j of ROWS)
       for (const side of [-1, 1]) {
         const x = avenue + side * 4.84,
           z = j * 84 + (side > 0 ? 27.4 : 54.9);
@@ -592,34 +601,40 @@ export async function world(
         }
       }
   const paint = 0xede5ce;
+  // Markings run on through the exits. Leave the junctions clear.
+  const cut = (strips: number[][]) => cutStrips(strips, exits);
+  const reach = open ? FORT.z1 : KERB.z,
+    between = (v: number) => Math.abs(v % 84) >= 10 && Math.abs(v % 84) <= 74;
   for (const x of roads) {
     for (const s of [-1, 1]) {
       const edge = x + s * 7.46;
-      if (edge < 0 || edge > 216)
-        for (const [a, b, w, d] of cutStrips([[edge, 0, 0.1, 520]], exits))
+      if (edge < 0 || edge > roads.at(-1)!)
+        for (const [a, b, w, d] of cut([[edge, 0, 0.1, 2 * KERB.z]]))
           box(a, 0.011, b, w, 0.018, d, paint);
       else
-        for (let z = -210; z <= 210; z += 84)
-          box(edge, 0.011, z, 0.1, 0.018, 68, paint);
+        for (const j of ROWS)
+          box(edge, 0.011, 84 * j + 42, 0.1, 0.018, 68, paint);
     }
-    for (let z = -258; z < 260; z += 6) {
-      if (Math.abs(z % 84) < 10 || Math.abs(z % 84) > 74) continue;
+    for (let z = 6 * Math.ceil((1 - reach) / 6); z < reach; z += 6) {
+      if (!between(z)) continue;
       for (const l of [-3.75, 3.75])
         box(x + l, 0.012, z, 0.105, 0.014, 2.8, paint);
       for (const l of [-0.12, 0.12])
         box(x + l, 0.012, z, 0.09, 0.014, 6, 0xefbb56);
     }
-    for (let z = -252; z <= 252; z += 84)
+    for (const z of STREETS)
       for (const s of [-1, 1])
-        if (Math.abs(z + s * 9) < 260)
+        if (Math.abs(z + s * 9) < reach)
           for (let l = -6; l <= 6; l++)
             box(x + l, 0.012, z + s * 9, 0.52, 0.015, 2.35, paint);
   }
-  for (const z of [-259.46, 259.46])
-    for (const [a, b, w, d] of cutStrips([[108, z, 230.92, 0.1]], exits))
+  for (const s of [-1, 1])
+    for (const [a, b, w, d] of cut([
+      [KERB.x / 2, s * (KERB.z - 0.54), KERB.x - 0.2, 0.1],
+    ]))
       box(a, 0.011, b, w, 0.018, d, paint);
-  for (let z = -252; z <= 252; z += 84)
-    for (let x = 10; x < 216; x += 5)
+  for (const z of STREETS)
+    for (let x = 10; x < (open ? FORT.x1 : roads.at(-1)!); x += 5)
       if (x % 72 > 9 && x % 72 < 63) box(x, 0.012, z, 2.7, 0.015, 0.125, paint);
   const hangAwning = art && shopAwnings(put);
   // Twin shades below the cinema hoarding. The iron stays pick up the
@@ -663,8 +678,14 @@ export async function world(
         r,
       );
   }
-  for (let i = 0; i < 3; i++)
-    for (let j = -3; j < 3; j++) {
+  // Which façade a plot gets comes from its place in the sequence, and the
+  // market's details are fitted to theirs. A block takes 40 numbers.
+  const skip = (n: number) => {
+    while (n--) rand();
+  };
+  for (const i of COLUMNS) {
+    skip(i ? 80 : 40);
+    for (const j of ROWS) {
       const x = i * 72 + 36,
         z = j * 84 + 42;
       blocks.push([x - 24, z - 30, 48, 60]);
@@ -911,12 +932,13 @@ export async function world(
           }
         }
     }
+  }
   blocks.push(...(open ? openBlocks(open.bounds, exits) : outerBlocks));
-  for (const [x, z, w, d] of cutStrips(pavements, exits)) {
+  for (const [x, z, w, d] of pavements(exits)) {
     box(x, 0.054, z, w, 0.11, d, 0xb4a898);
     if (art) ground(x, 0.11, z, w, d, art.pavement);
   }
-  for (const [x, z, w, d] of cutStrips(kerbs, exits)) {
+  for (const [x, z, w, d] of kerbs(exits)) {
     const alongX = w > d;
     for (let k = 0; k < Math.max(w, d); k++)
       box(
@@ -1010,29 +1032,30 @@ export async function world(
   for (let i = 0; i < 66; i++) {
     const site = Math.floor(i / 2);
     const x = (site % 11) * 30 + 8 + rand() * 7,
-      z = (i % 2 ? -1 : 1) * (299 + Math.floor(site / 11) * 36 + rand() * 11),
+      z =
+        (i % 2 ? -1 : 1) *
+        (FRONT.z + 35 + Math.floor(site / 11) * 36 + rand() * 11),
       h = rand() * 88 + 25;
     if (open) continue; // the real skyline is out there
-    if (z < -255 && x < 180)
+    if (z < 0 && x < FRONT.x - 48)
       put(cube, highrise, 0xffffff, x, 11, z, 21, 22, 21);
     else towerBlock(x, z, Math.ceil(h / 34), 21);
   }
-  for (let i = -3; i < 3; i++) {
-    towerBlock(35, i * 84 + 47, i !== -3 && i % 2 ? 2 : 1, 9);
-    towerBlock(108, i * 84 + 48, i % 3 ? 2 : 3, 10);
-    towerBlock(182, i * 84 + 49, 3, 13);
-    if (!open) towerBlock(265, i * 84 + 51, 2, 32);
+  for (const j of ROWS) {
+    towerBlock(35, j * 84 + 47, j % 2 ? 2 : 1, 9);
+    towerBlock(108, j * 84 + 48, j % 3 ? 2 : 3, 10);
+    if (!open) towerBlock(FRONT.x + 37, j * 84 + 51, 2, 32);
   }
   // Promenade and seawall
   for (const side of [-1, 1])
-    box(-10.6, 0.066, side * 134.25, 5.3, 0.13, 268.5, 0xd0bfa5);
+    box(-10.6, 0.066, (side * FORT.z1) / 2, 5.3, 0.13, FORT.z1, 0xd0bfa5);
   {
     const [from, to] = SEAWALL;
     box(-13, 0.42, (from + to) / 2, 0.62, 0.84, to - from, 0x94877a);
     box(-13, 0.88, (from + to) / 2, 0.75, 0.12, to - from, 0xe3d4b8);
   }
-  for (let z = -266; z < 266; z++) {
-    box(-8, 0.099, z, 0.32, 0.2, 1, z % 2 ? 0x222227 : 0xffbd33);
+  for (let z = 0.5 - FORT.z1; z < FORT.z1; z++) {
+    box(-8, 0.099, z, 0.32, 0.2, 1, Math.floor(z) % 2 ? 0x222227 : 0xffbd33);
     box(-10.53, 0.135, z, 4.8, 0.009, 0.019, 0x92877b);
   }
   // Layered coconut fronds
@@ -1093,12 +1116,12 @@ export async function world(
       );
     }
   }
-  for (let z = -253; z < 265; z += 14) {
+  for (let z = -197; z < FORT.z1; z += 14) {
     palm(-9.23, z);
     if (Math.abs(z % 84) > 10 && Math.abs(z % 84) < 74) palm(8.8, z + 1);
   }
   for (let x of roads)
-    for (let z = -238; z < 251; z += 28) {
+    for (let z = -154; z < KERB.z - 9; z += 28) {
       const s = (z + 238) % 56 === 0 ? 1 : -1,
         a = x + s * 8.32;
       yard.declare("fortLamp", a, z, { w: 0.26, d: 0.26, h: 7.8 }, () => {
@@ -1144,7 +1167,7 @@ export async function world(
     sign(["वरळी", "WORLI"]),
     sign(["दादर", "DADAR"]),
   ];
-  for (let i = -3; i < 3; i++) {
+  for (const i of ROWS) {
     const z = i * 84 + 11;
     yard.declare("gantry", 8.3, z, { w: 0.2, d: 0.2, h: 6.2 }, () => {
       beam(new V(8.3, 0, z), new V(8.3, 6, z), 0.18, 0x343b40);
