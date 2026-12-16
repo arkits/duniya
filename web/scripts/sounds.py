@@ -32,16 +32,28 @@ ENGINES = {
     "truck-idle": 1,
     "truck-drive": 2,
 }
-PLACES = {"amb-market": 1, "amb-beach": 1, "amb-rain": 1}
-# The street has several, and the game drifts from one to another.
-STREETS = [7, 9, 11, 12]
+# Places, as the takes each is modelled on. What is heard is noise: breathe().
+PLACES = {"amb-street-1": "amb-street-11", "amb-street-2": "amb-street-12"}
+PLACES |= {"amb-beach": "amb-beach-1", "amb-rain": "amb-rain-1"}
+# A vehicle going by at the end of the street: its engine, the pitch to play it
+# at, metres a second, metres away at its closest, and how loud its tyres are.
+PASSING = [
+    ("car-drive", 0.85, 11, 12, 0.9),
+    ("car-drive", 1.05, 15, 15, 1.1),
+    ("auto-drive", 0.95, 9, 12, 0.3),
+    ("auto-drive", 1.1, 11, 14, 0.3),
+    ("bike-drive", 0.9, 11, 12, 0.3),
+    ("bike-drive", 1.15, 14, 14, 0.3),
+    ("truck-drive", 0.8, 8, 14, 1.0),
+    ("truck-drive", 0.95, 10, 16, 1.0),
+]
 # Takes to keep, and the longest each may ring on, in seconds.
 SINGLE = {
     "engine-start": ([1, 2], 1.9),
     "door": ([1, 2, 3, 4], 0.6),
     "horn-auto": ([1, 2, 3], 0.6),
     "horn-bike": ([1, 2], 0.6),
-    "horn-car": ([1, 2, 3], 0.6),
+    "horn-car": ([2, 3], 0.6),
     "horn-truck": ([1, 2, 3], 1.9),
     "crash": ([1, 2, 3], 1.6),
     "bump": ([1, 2], 0.7),
@@ -67,7 +79,7 @@ SINGLE = {
     "train-horn": ([1, 2, 3], 2.5),
 }
 # Starts give way to the engine's own loop, so they fade out slowly.
-STARTS = {"bike-start": [4, 6], "scooter-start": [4, 5, 6]}
+STARTS = {"bike-start": [4, 6], "scooter-start": [4, 5]}
 TRAINS = [1, 2, 3]
 STEREO = {"whoosh"}  # single sounds that move across; the rest are mono
 # Seconds before and after the loudest moment of a step.
@@ -108,15 +120,6 @@ def loop(x, rms):
     x = x * min(rms / np.sqrt((x**2).mean()), 0.9 / abs(x).max())
     m = int(MARGIN * RATE)
     return np.concatenate([x[-m:], x, x[:m]])
-
-
-def hold(x):
-    """Keep what stands out, a horn or a lorry, within 9 dB of the rest. It
-    comes round every 20 s."""
-    n = RATE // 20
-    level = np.sqrt(np.convolve((x**2).mean(1), np.ones(n) / n, "same"))
-    gain = np.minimum(1, 2.8 * np.median(level) / np.maximum(level, 1e-7))
-    return x * np.convolve(gain, np.ones(n) / n, "same")[:, None]
 
 
 def single(x, longest, floor=0.04):
@@ -198,6 +201,60 @@ def hiss(seconds, shape, unsteady, seed):
     return x * 10 ** (swell / 20)[:, None]
 
 
+def breathe(x, seed, rate, swell=1):
+    """Noise that swells and fades as `x` does in each third of an octave, no
+    faster than `rate` Hz. Speech is made of changes several times faster and
+    of pitch, and neither gets through, so this cannot say anything, whatever
+    was in `x`. A horn or a shout would be a puff of air: each band is held to
+    twice its usual level. `swell` is how much of the rise and fall is kept."""
+    rng = np.random.default_rng(seed)
+    n = len(x)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    octave = np.log2(np.maximum(f, 1) / 1000)
+    slow = np.exp(-0.5 * (f / rate) ** 2)
+    both = rng.standard_normal(n)
+    out = np.zeros_like(x)
+    for c in range(x.shape[1]):
+        heard = np.fft.rfft(x[:, c])
+        noise = np.fft.rfft(both + 0.8 * rng.standard_normal(n))
+        for third in range(-15, 14):
+            band = np.cos(np.clip((octave * 3 - third) * np.pi / 2, -1.5708, 1.5708))
+            power = np.fft.irfft(heard * band, n) ** 2
+            power = np.maximum(np.fft.irfft(np.fft.rfft(power) * slow, n), 0)
+            usual = np.median(power)
+            level = np.sqrt(usual * np.minimum(power / usual, 4) ** swell)
+            carrier = np.fft.irfft(noise * band, n)
+            out[:, c] += carrier / carrier.std() * level
+    return out
+
+
+def going_by(engine, pitch, v, closest, tyres, seed):
+    """An engine's loop driven past: louder, brighter and higher in pitch as
+    it comes, and echoing off the buildings."""
+    seconds = 9
+    t = np.arange(seconds * RATE) / RATE - seconds / 2
+    r = np.hypot(v * t, closest)
+    doppler = 1 / (1 + v * v * t / r / 343)
+    at = np.cumsum(pitch * doppler) % len(engine)
+    x = np.interp(at, np.arange(len(engine)), engine[:, 0], period=len(engine))
+    x /= x.std()
+    x += tyres * hiss(seconds, *TYRES, seed)[:, 0]
+    near = closest / r
+    # What is far off has lost its top.
+    dull = np.fft.rfftfreq(len(x), 1 / RATE)
+    dull = np.fft.irfft(np.fft.rfft(x) / (1 + (dull / 500) ** 2), len(x))
+    x = near**1.3 * (dull + near**2 * (x - dull))
+    tail = np.random.default_rng(seed).standard_normal(RATE)
+    tail *= np.exp(-np.arange(RATE) / RATE * 9)
+    size = 2 * len(x)
+    echo = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(tail, size), size)[: len(x)]
+    x = x + 0.35 * echo * x.std() / echo.std()
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    x = np.fft.irfft(np.fft.rfft(x) * f**2 / (f**2 + 90**2), len(x))  # no boom
+    x = fade(x[:, None], 1.5, 1.5)
+    return x * 0.8 / abs(x).max()
+
+
 # Air over a moving vehicle, and tyres on asphalt. Nothing here is recorded.
 WIND = (
     [(20, -30), (60, -6), (180, 0), (500, -5), (1500, -16), (5000, -32), (20000, -60)],
@@ -208,6 +265,12 @@ ROAD = (
     + [(20000, -70)],
     [(0.8, 0.2, 2), (0.6, 8, 20)],
 )
+# Tyres from the pavement: less rumble, more rush.
+TYRES = (
+    [(20, -50), (100, -18), (300, -10), (800, 0), (1500, -3), (4000, -16)]
+    + [(20000, -50)],
+    [(0.5, 0.2, 2)],
+)
 
 
 def main(takes):
@@ -215,10 +278,13 @@ def main(takes):
     for name, take in ENGINES.items():
         save(name, loop(load(takes / f"{name}-{take}.mp3", 1), 0.14), "96k")
     for name, take in PLACES.items():
-        save(name, loop(load(takes / f"{name}-{take}.mp3", 2), 0.1), "96k")
-    for i, take in enumerate(STREETS, 1):
-        x = hold(load(takes / f"amb-street-{take}.mp3", 2))
-        save(f"amb-street-{i}", loop(x, 0.1), "96k")
+        # Waves come and go. A city hums: swelling, it would sound like the sea.
+        how = {"amb-beach": (1.5,), "amb-rain": (0.8,)}.get(name, (0.3, 0.35))
+        x = breathe(load(takes / f"{take}.mp3", 2), 3, *how)
+        save(name, loop(x, 0.1), "96k")
+    for i, (engine, *drive) in enumerate(PASSING, 1):
+        x = load(takes / f"{engine}-{ENGINES[engine]}.mp3", 1)
+        save(f"passing-{i}", going_by(x, *drive, i), "64k")
     save("wind", loop(hiss(12, *WIND, 1), 0.1), "96k")
     save("road", loop(hiss(8, *ROAD, 2), 0.1), "96k")
     for name, take in (("skid", 1), ("scrape", 2)):

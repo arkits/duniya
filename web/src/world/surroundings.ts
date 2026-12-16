@@ -8,8 +8,6 @@ import type { Surroundings } from "../gameplay/city-audio.ts";
 import type { Point, XZ } from "../types/vehicles.ts";
 
 const SHORE = -50; // x where the bay beside the Fort is open water
-const CROWD = 25; // m within which voices carry
-const FULL = 18; // people who make a market of it
 const RAIL = 300; // m within which a railway is looked for
 
 export function createSurroundings(
@@ -29,8 +27,7 @@ export function createSurroundings(
     return null;
   }
   let rest = 0,
-    shore = 0,
-    voices = 0;
+    shore = 0;
   return {
     /** Sand underfoot? */
     sand(x: number, z: number) {
@@ -50,7 +47,7 @@ export function createSurroundings(
       return track;
     },
     /** Looks about twice a second; call it every frame. */
-    around(dt: number, { x, y, z }: Point, people: XZ[]): Surroundings {
+    around(dt: number, { x, y, z }: Point): Surroundings {
       rest -= dt;
       if (rest <= 0) {
         rest = 0.5;
@@ -61,13 +58,9 @@ export function createSurroundings(
             if (sea(x + r * Math.cos(a), z + r * Math.sin(a))) wet++;
           }
         shore = Math.min(1, wet / 6);
-        voices = people.filter(
-          (q) => (q.x - x) ** 2 + (q.z - z) ** 2 < CROWD ** 2,
-        ).length;
       }
       return {
         street: (1 - moodAt(x, y, z).forest) * (1 - 0.6 * shore),
-        market: Math.min(1, voices / FULL),
         beach: shore,
         rain: 0,
       };

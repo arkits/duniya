@@ -34,10 +34,7 @@ interface Synth {
   splash?(strength: number, place?: Place): void;
 }
 
-export type Surroundings = Record<
-  "street" | "market" | "beach" | "rain",
-  number
->;
+export type Surroundings = Record<"street" | "beach" | "rain", number>;
 
 export interface Moment {
   dt: number;
@@ -69,7 +66,6 @@ const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 // How loud each place is, and each engine.
 const PLACES: Surroundings = {
   street: 0.5,
-  market: 0.5,
   beach: 0.6,
   rain: 0.6,
 };
@@ -79,10 +75,10 @@ const LOUDNESS: Record<Engine, number> = {
   bike: 0.85,
   truck: 1,
 };
-// A place with several recordings drifts from one to another.
+// A place with several recordings drifts from one to another. All are noise
+// (breathe() in scripts/sounds.py): a voice in a loop is all anyone hears.
 const SCENES: Record<keyof Surroundings, Loop[]> = {
-  street: ["amb-street-1", "amb-street-2", "amb-street-3", "amb-street-4"],
-  market: ["amb-market"],
+  street: ["amb-street-1", "amb-street-2"],
   beach: ["amb-beach"],
   rain: ["amb-rain"],
 };
@@ -119,7 +115,7 @@ const closed = ({ userData: u }: Vehicle) => !u.bike && !u.auto && !u.riderPose;
 export function rideMix(v: number, shelter: "shut" | "car" | "open") {
   const air = clamp(v / 32),
     rolling = ease(v / 20),
-    // A street goes by too fast to hear its voices.
+    // A street goes by too fast to hear much of it.
     passing = 1 - 0.95 * ease(v / 12);
   return shelter === "shut"
     ? {
@@ -539,7 +535,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     }
   }
 
-  // --- Out of sight: trains and crows --------------------------------------
+  // --- Out of sight: traffic, trains and crows ------------------------------
   interface Far {
     at: Point;
     reach: number;
@@ -564,6 +560,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     filter.type = "lowpass";
     level.gain.value = 0;
     take.source.connect(filter).connect(level).connect(pan).connect(outdoors);
+    take.source.playbackRate.value = between(0.94, 1.06);
     take.source.onended = () => {
       pan.disconnect();
       far.delete(one);
@@ -573,7 +570,15 @@ export function cityAudio<S extends Synth>(synth: S) {
   }
   const between = (a: number, b: number) => a + (b - a) * Math.random();
   let train = between(8, 25), // s until the next
-    caw = between(4, 12);
+    caw = between(4, 12),
+    pass = between(1, 4),
+    honk = between(3, 10);
+  /** Somewhere a to b metres from the player. */
+  function about({ x, y, z }: Point, a: number, b: number, up = 0) {
+    const turn = 2 * Math.PI * Math.random(),
+      r = between(a, b);
+    return { x: x + r * Math.cos(turn), y: y + up, z: z + r * Math.sin(turn) };
+  }
   function distance(m: Moment) {
     const { pos, rail, around, active, speed, dt } = m,
       now = ctx!.currentTime,
@@ -591,19 +596,29 @@ export function cityAudio<S extends Synth>(synth: S) {
         beyond("train", at, { reach: 90, gain: 0.9, delay: warned ? 1.5 : 0 });
       }
     }
-    // A city bird: few by the sea, none in the hills.
-    caw -= around.street > 0.2 ? dt * around.street : 0;
+    // Less of a city by the sea, and none of it in the hills.
+    const city = around.street > 0.2 ? dt * around.street : 0;
+    pass -= city;
+    if (pass <= 0) {
+      pass = between(3, 9);
+      beyond("passing", about(pos, 25, 60), { reach: 30, gain: 0.4 });
+    }
+    honk -= city;
+    if (honk <= 0) {
+      honk = between(5, 18);
+      const horns: Sound[] = ["horn-car", "horn-auto", "horn-bike"],
+        horn = horns[Math.floor(Math.random() * horns.length)],
+        at = about(pos, 70, 150);
+      beyond(horn, at, { reach: 40, gain: 0.35 });
+      if (Math.random() < 0.4)
+        beyond(horn, at, { reach: 40, gain: 0.35, delay: 0.4 });
+    }
+    caw -= city;
     if (caw <= 0) {
       caw = between(7, 26);
-      const a = 2 * Math.PI * Math.random(),
-        r = between(12, 40);
       beyond(
         Math.random() < 0.2 ? "crows" : "crow",
-        {
-          x: pos.x + r * Math.cos(a),
-          y: pos.y + between(5, 12),
-          z: pos.z + r * Math.sin(a),
-        },
+        about(pos, 12, 40, between(5, 12)),
         { reach: 18, gain: 0.35 },
       );
     }

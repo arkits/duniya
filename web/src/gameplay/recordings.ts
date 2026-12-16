@@ -6,11 +6,11 @@ import { DefaultLoadingManager } from "three";
 export const TAKES = {
   "engine-start": 2,
   "bike-start": 2,
-  "scooter-start": 3,
+  "scooter-start": 2,
   door: 4,
   "horn-auto": 3,
   "horn-bike": 2,
-  "horn-car": 3,
+  "horn-car": 2,
   "horn-truck": 3,
   "horn-bicycle": 3,
   crash: 3,
@@ -35,6 +35,7 @@ export const TAKES = {
   crows: 2,
   train: 3,
   "train-horn": 3,
+  passing: 8,
   "steps-pavement": 8,
   "steps-sand": 8,
 };
@@ -54,9 +55,6 @@ export const LOOPS = {
   road: 8,
   "amb-street-1": 20,
   "amb-street-2": 20,
-  "amb-street-3": 20,
-  "amb-street-4": 20,
-  "amb-market": 20,
   "amb-beach": 20,
   "amb-rain": 15,
 };

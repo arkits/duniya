@@ -1,5 +1,4 @@
 auto-idle-1 rjvTPntSy1D3IigCX6k3
-amb-street-1 vfwP41fkSGIdwDiGsQp2
 door-1 d49oEbqNRjbPDbdgTWnT
 door-2 K1U01Jg1yeO1JESgFr4z
 door-3 hCYfnSsm7s9zqtnB2uLE
@@ -60,7 +59,6 @@ explosion-3 bGI7oVw6rgA6IOYTrMI6
 glass-1 DgApng34AIhHQkcUH3JZ
 glass-2 rcYSC7nEJ00Kuiwxx3j1
 glass-3 FxctyQQMyFkgqEwfXUsr
-amb-market-1 CLVEKc2RXwsj7Fa38K3B
 amb-beach-1 bNYgTZsq1juk5CZ8JPM9
 amb-rain-1 NWB30CfyG3TS3qTTCoH0
 fare-paid-1 wkpoT7OcM4niGLtP6cf0
@@ -68,8 +66,6 @@ fare-paid-2 Erq8TNUOdlvC3tJ3tVGr
 fare-paid-3 oiRan1e5SaVBCjUuTRgh
 train-horn-1 xKTZMxtaBaxuuuQT2yI8
 whoosh-1 NUNrCHMkPKGKubT8lPw2
-amb-street-7 JDwpNtPLv2F1eYs3fKku
-amb-street-9 4l8V0MRfmxEcXquqWwry
 amb-street-11 AnbkCItMWpQT0Kjj1zKz
 amb-street-12 P8DEUPDJsvyHEASK0FuG
 bike-start-4 eJjfbq35F3CxtEDGJO4t

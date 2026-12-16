@@ -3749,11 +3749,10 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
     around: currentArena
       ? {
           street: 0,
-          market: 0,
           beach: 0,
           rain: currentArena.key === "tempest" ? 1 : 0,
         }
-      : surroundings.around(dt, pos, agents),
+      : surroundings.around(dt, pos),
     rail: currentArena ? null : surroundings.rail(dt, pos),
     earned: fares.state.earned,
   });

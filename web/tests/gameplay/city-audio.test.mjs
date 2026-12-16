@@ -131,7 +131,7 @@ async function withAudio(run, ok = true) {
     movers: [],
     walker: null,
     sand: false,
-    around: { street: 0, market: 0, beach: 0, rain: 0 },
+    around: { street: 0, beach: 0, rain: 0 },
     rail: null,
     earned: 0,
   };
@@ -255,7 +255,7 @@ test("motorcycles and scooters have starts of their own", () =>
     assert.ok(!heard().includes("bike-start"));
   }));
 
-test("speed trades the street's voices for wind and tyres", () => {
+test("speed trades the street for wind and tyres", () => {
   for (const shelter of ["shut", "car", "open"]) {
     const still = rideMix(0, shelter),
       fast = rideMix(25, shelter);
@@ -281,7 +281,7 @@ test("the street never plays the same recording twice running", () =>
   withAudio(async ({ frame }) => {
     let n = 0;
     Math.random = () => (n = (n + 0.37) % 1);
-    const around = { street: 1, market: 0, beach: 0, rain: 0 },
+    const around = { street: 1, beach: 0, rain: 0 },
       played = [];
     for (let t = 0; t < 400; t += 1) {
       await frame({ around, dt: 0.5 });
@@ -289,7 +289,7 @@ test("the street never plays the same recording twice running", () =>
       played.push(...files.filter((f) => f.includes("amb-street")));
     }
     assert.ok(played.length > 20 && played.length < 60, `${played.length}`);
-    assert.equal(new Set(played).size, 4);
+    assert.equal(new Set(played).size, 2);
     assert.ok(played.every((f, i) => f !== played[i - 1]));
   }));
 
@@ -316,14 +316,16 @@ test("trains go by on a railway near, not one underfoot", () =>
     assert.ok(heardFar.includes("train"));
   }));
 
-test("crows call over the streets and not in the hills", () =>
+test("crows call and traffic passes over the streets, not in the hills", () =>
   withAudio(async ({ frame, heard }) => {
-    const places = { street: 0, market: 0, beach: 0, rain: 0 };
+    const places = { street: 0, beach: 0, rain: 0 };
     for (let t = 0; t < 80; t++) await frame({ dt: 0.5, around: places });
     assert.deepEqual(heard(), []);
     const around = { ...places, street: 1 };
     for (let t = 0; t < 80; t++) await frame({ dt: 0.5, around });
-    assert.ok(heard().includes("crow"));
+    const city = heard();
+    for (const sound of ["crow", "passing", "horn-bike"])
+      assert.ok(city.includes(sound), sound);
   }));
 
 test("only the nearest traffic is heard", () =>
