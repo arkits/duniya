@@ -469,6 +469,42 @@ for (const name of ["kabir", "mira"]) {
       }
     },
   );
+  test(name + " keeps hold of the motorcycle's bars at full lock", async () => {
+    const bike = (await read("motorbike")).scene;
+    const fork = bike.getObjectByName("Fork");
+    const rider = mountRider(model, "bike");
+    bike.add(rider);
+    bike.position.set(-6, 0, 2);
+    bike.rotation.set(0, 2.1, -0.2, "YXZ");
+    bike.userData.bike = true;
+    const update = animateVehicle(bike);
+    for (const steer of [-0.55, 0, 0.55]) {
+      bike.userData.physics = { steer };
+      for (let i = 0; i < 12; i++) update(0.05);
+      for (const [side, s] of [
+        ["Left", -1],
+        ["Right", 1],
+      ]) {
+        const at = (key) =>
+          fork
+            .worldToLocal(
+              rider
+                .getObjectByName(side + key)
+                .getWorldPosition(new T.Vector3()),
+            )
+            .add(fork.position);
+        const where = side + " at " + steer;
+        const wrist = new T.Vector3(s * 0.31, 1.116, -0.292);
+        assert.ok(at("Hand").distanceTo(wrist) < 0.02, where + " wrist");
+        // The knuckles are over the grip, 21 mm thick, and the fingers come
+        // down in front of it.
+        const knuckle = at("HandMiddle1"),
+          tip = at("HandMiddle3");
+        assert.ok(knuckle.y > 1.048 + 0.021, where + " knuckle " + knuckle.y);
+        assert.ok(tip.y < knuckle.y - 0.02, where + " finger " + tip.y);
+      }
+    }
+  });
   test(name + " keeps hold of the scooter while steering and braking", () => {
     const { scene } = scooterModel(null, new T.Texture());
     const rider = mountRider(model, "scooter");

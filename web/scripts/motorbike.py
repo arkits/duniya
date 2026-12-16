@@ -33,8 +33,9 @@ red = ("da1413", 0.1, 0.21)
 
 
 class Part:
-    def __init__(self, name, origin=(0, 0, 0), tilt=0):
+    def __init__(self, name, origin=(0, 0, 0), tilt=0, parent=None):
         self.name, self.origin, self.tilt = name, Vector(origin), tilt
+        self.parent = parent  # turns with this part, which is built first
         self.vertices, self.faces, self.surfaces = [], [], []
 
     def face(self, indices, surface, smooth=True):
@@ -74,6 +75,9 @@ class Part:
         obj = bpy.data.objects.new(self.name, mesh)
         obj.location = self.origin
         obj.rotation_euler.x = self.tilt
+        if self.parent:
+            obj.parent = bpy.data.objects[self.parent.name]
+            obj.location = self.origin - self.parent.origin
         bpy.context.collection.objects.link(obj)
 
 
@@ -507,8 +511,9 @@ for i in range(2):
     rod(body, a + 0.08 * axis + X * 0.045, a + 0.79 * axis + X * 0.045, 0.009, alloy)
 
 
-# Pressed guards with a rolled edge. Front, fork lowers and calliper rotate
-# together around the front axle. The top yoke is fixed to the rider targets.
+# Pressed guards with a rolled edge. The front one, the fork, bars, dials and
+# headlamp all turn together about a raked line through the front axle, which
+# passes through the middle of the bars.
 def guard(part, y, start, end, width, c):
     rows = []
     for i in range(25):
@@ -531,9 +536,14 @@ def guard(part, y, start, end, width, c):
 
 guard(fork, front, 0.59, 2.67, 0.078, cast)
 guard(body, rear, 0.58, 2.12, 0.105, frame)
+steering = Vector((0, -0.232, 0.678))
+axle = Vector((0, front, R))
+# The headstock stays with the frame, between two yokes across the fork.
+rod(body, axle + steering * 0.75, axle + steering * 0.95, 0.032, frame, 16)
+for t, r in ((0.725, 0.022), (0.975, 0.018)):
+    rod(fork, axle + steering * t - X * 0.098, axle + steering * t + X * 0.098, r, alloy, 12)
 for s in (-1, 1):
     origin = Vector((s * 0.098, front, R))
-    steering = Vector((0, -0.232, 0.678))
     for lo, hi, r, c in (
         (-0.035, 0.41, 0.031, cast),
         (0.37, 0.42, 0.034, alloy),
@@ -553,10 +563,11 @@ for s in (-1, 1):
             10,
         )
     rod(fork, (s * 0.083, 0.6, 0.563), (s * 0.071, 0.67, 0.658), 0.008, steel)
-    rod(body, (s * 0.105, 0.39, 0.8), (s * 0.098, 0.48, 0.942), 0.026, frame)
+    for z, t in ((0.785, 0.78), (0.81, 0.92)):
+        rod(body, (s * 0.105, 0.39, z), axle + steering * t, 0.02, frame)
     # Swept bars, switchgear, bar ends, mirrors, levers and cables.
     pipe(
-        body,
+        fork,
         [
             (0, 0.447, 0.994),
             (s * 0.115, 0.447, 0.994),
@@ -569,21 +580,21 @@ for s in (-1, 1):
         12,
         Z,
     )
-    rod(body, (s * 0.20, 0.386, 1.048), (s * 0.24, 0.372, 1.048), 0.031, frame)
+    rod(fork, (s * 0.20, 0.386, 1.048), (s * 0.24, 0.372, 1.048), 0.031, frame)
     # The button on the left is the horn (hornButtons in rider.ts).
     a = Vector((s * 0.226, 0.38, 1.048))
     d = Vector((0, -0.7, 0.7))
-    rod(body, a + d * 0.036, a + d * 0.047, 0.009, red if s < 0 else steel, 12)
-    rod(body, (s * 0.24, 0.372, 1.048), (s * 0.363, 0.35, 1.048), 0.021, rubber)
-    rod(body, (s * 0.36, 0.35, 1.048), (s * 0.373, 0.347, 1.048), 0.02, steel)
+    rod(fork, a + d * 0.036, a + d * 0.047, 0.009, red if s < 0 else steel, 12)
+    rod(fork, (s * 0.24, 0.372, 1.048), (s * 0.363, 0.35, 1.048), 0.021, rubber)
+    rod(fork, (s * 0.36, 0.35, 1.048), (s * 0.373, 0.347, 1.048), 0.02, steel)
     pipe(
-        body,
+        fork,
         [(s * 0.209, 0.393, 1.05), (s * 0.25, 0.436, 1.04), (s * 0.361, 0.405, 1.025)],
         0.006,
         steel,
     )
     pipe(
-        body,
+        fork,
         [
             (s * 0.203, 0.395, 1.046),
             (s * 0.158, 0.36, 0.933),
@@ -595,19 +606,19 @@ for s in (-1, 1):
         seal,
     )
     pipe(
-        body,
+        fork,
         [(s * 0.213, 0.393, 1.05), (s * 0.246, 0.426, 1.161), (s * 0.315, 0.433, 1.204)],
         0.008,
         frame,
     )
-    oval(body, (s * 0.316, 0.438, 1.213), (0.074, 0.023, 0.052), frame)
-    oval(body, (s * 0.316, 0.426, 1.213), (0.065, 0.014, 0.043), glass)
+    oval(fork, (s * 0.316, 0.438, 1.213), (0.074, 0.023, 0.052), frame)
+    oval(fork, (s * 0.316, 0.426, 1.213), (0.065, 0.014, 0.043), glass)
     # Small round indicators with amber lenses.
-    for y, z, d in ((0.56, 0.801, 1), (-0.806, 0.703, -1)):
+    for part, y, z, d in ((fork, 0.56, 0.801, 1), (body, -0.806, 0.703, -1)):
         x = s * 0.186
-        rod(body, (0, y, z), (x, y, z), 0.011, frame)
-        rod(body, (x, y - 0.027 * d, z), (x, y + 0.025 * d, z), 0.034, cast, 14)
-        rod(body, (x, y + 0.025 * d, z), (x, y + 0.039 * d, z), 0.029, amber, 14)
+        rod(part, (0, y, z), (x, y, z), 0.011, frame)
+        rod(part, (x, y - 0.027 * d, z), (x, y + 0.025 * d, z), 0.034, cast, 14)
+        rod(part, (x, y + 0.025 * d, z), (x, y + 0.039 * d, z), 0.029, amber, 14)
 
 rod(fork, (0.079, 0.6, 0.367), (0.079, 0.586, 0.425), 0.029, gold)
 pipe(fork, [(0.085, 0.586, 0.425), (0.104, 0.56, 0.67), (0.104, 0.50, 0.712)], 0.005, seal)
@@ -615,20 +626,20 @@ pipe(fork, [(0.085, 0.586, 0.425), (0.104, 0.56, 0.67), (0.104, 0.50, 0.712)], 0
 for x, r in ((-0.053, 0.052), (0.058, 0.04)):
     p = Vector((x, 0.466, 1.008))
     d = Vector((0, -0.6, 0.8))
-    rod(body, p - d * 0.052, p + d * 0.038, r, cast, 20)
-    rod(body, p + d * 0.03, p + d * 0.046, r * 1.05, steel, 20)
-    rod(body, p + d * 0.044, p + d * 0.048, r * 0.90, seal, 20)
+    rod(fork, p - d * 0.052, p + d * 0.038, r, cast, 20)
+    rod(fork, p + d * 0.03, p + d * 0.046, r * 1.05, steel, 20)
+    rod(fork, p + d * 0.044, p + d * 0.048, r * 0.90, seal, 20)
     face = p + d * 0.049
     if x > 0:
-        rod(body, face, face + X * r * 0.63, 0.003, amber, 6)
+        rod(fork, face, face + X * r * 0.63, 0.003, amber, 6)
         continue
     # The speedometer. Its needle turns about its own upright, facing the
     # rider (animateVehicle), and the scale sweeps the same 4.6 rad.
     for i in range(9):
         a = 4.6 * (i / 8 - 0.5)
         mark = sin(a) * X + cos(a) * Vector((0, 0.8, 0.6))
-        rod(body, face + mark * r * 0.68, face + mark * r * 0.84, 0.0013, lamp, 4)
-    needle = Part("BikeNeedle", face + d * 0.002, -atan2(0.8, 0.6))
+        rod(fork, face + mark * r * 0.68, face + mark * r * 0.84, 0.0013, lamp, 4)
+    needle = Part("BikeNeedle", face + d * 0.002, -atan2(0.8, 0.6), fork)
     rod(needle, needle.origin - Z * 0.009, needle.origin + Z * r * 0.7, 0.0018, amber, 6)
     rod(needle, needle.origin, needle.origin - Y * 0.003, 0.006, steel, 12)
 for a, b, r, c in (
@@ -637,10 +648,10 @@ for a, b, r, c in (
     (0.625, 0.634, 0.115, cast),
     (0.634, 0.64, 0.107, lamp),
 ):
-    rod(body, (0, a, 0.91), (0, b, 0.91), r, c, 32)
+    rod(fork, (0, a, 0.91), (0, b, 0.91), r, c, 32)
 for i in range(-6, 7):
     h = (0.103**2 - (i * 0.015) ** 2) ** 0.5
-    rod(body, (i * 0.015, 0.641, 0.91 - h), (i * 0.015, 0.641, 0.91 + h), 0.0016, steel, 5)
+    rod(fork, (i * 0.015, 0.641, 0.91 - h), (i * 0.015, 0.641, 0.91 + h), 0.0016, steel, 5)
 # Tail tidy, angular red lens and number plate support.
 loft(
     body,

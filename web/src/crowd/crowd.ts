@@ -86,7 +86,12 @@ import type {
   Home,
   Agent,
 } from "../types/crowd.ts";
-import { drivingFrames, takeSeat } from "./motorist.ts";
+import {
+  drivingFrames,
+  ridingFrames,
+  takeSaddle,
+  takeSeat,
+} from "./motorist.ts";
 import { cabinFor } from "../vehicles/cabin-layout.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 import type { Commuter } from "../types/people.ts";
@@ -2190,6 +2195,7 @@ export async function populate(
   const passengerFrames: T.BufferGeometry[][] = [];
   const drivers = movers;
   const driving = drivers.length ? drivingFrames(models[0]) : [];
+  const riding = drivers.length ? ridingFrames(models[0]) : [];
   const batchOf = models.map((): Level[] => []);
   // Anyone beyond this many of a scan fights with their arms down.
   const BRAWL = 12;
@@ -2207,13 +2213,14 @@ export async function populate(
     if (!count && !onDeck) continue;
     if (!model && drivers.length) {
       weldNormals(driving);
-      for (const attr of ["position", "normal"] as const)
-        driving[0].morphAttributes[attr] = driving
-          .slice(1)
-          .map((g) => g.attributes[attr]);
+      weldNormals(riding.slice(1)); // the first is the baked pose
+      for (const [first, ...keys] of [driving, riding])
+        for (const attr of ["position", "normal"] as const)
+          first.morphAttributes[attr] = keys.map((g) => g.attributes[attr]);
     }
     const farFrames =
-      updateDetail && distantFrames(model ? frames : [...frames, ...driving]);
+      updateDetail &&
+      distantFrames(model ? frames : [...frames, ...driving, ...riding]);
     passengerFrames[model] = farFrames ?? frames;
     const batch = (
       pose: number,
@@ -2348,8 +2355,6 @@ export async function populate(
     if (tip || fire?.heat || (police && parked)) return false;
     return !!(bike || auto || cabinFor(root));
   };
-  // Blend of the keys in `driving` for whoever is being drawn.
-  const controls = { morphTargetInfluences: driving.slice(1).map(() => 0) };
   type Riders = {
     mesh: T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial>;
     attrs: ReturnType<typeof instanced>;
@@ -2359,8 +2364,11 @@ export async function populate(
     const size = Math.max(1, drivers.length);
     const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
     mesh.name = name;
-    if (geometry.morphAttributes.position)
-      mesh.setMorphAt(0, controls as unknown as T.Mesh);
+    const keys = geometry.morphAttributes.position?.length;
+    if (keys)
+      mesh.setMorphAt(0, {
+        morphTargetInfluences: Array(keys).fill(0),
+      } as unknown as T.Mesh);
     mesh.setColorAt(0, new T.Color());
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -2376,13 +2384,14 @@ export async function populate(
       ? [level, riderBatch(sharedPanels(far), name)]
       : [level, level];
   };
+  const baked = models[0].frames;
   const riders = riderLevels(
     "Traffic riders",
-    models[0].frames[POSE.ride],
-    POSE.ride,
+    riding[0] ?? baked[POSE.ride],
+    riding.length ? baked.length + driving.length : POSE.ride,
   );
   const motorists = driving.length
-    ? riderLevels("Traffic drivers", driving[0], models[0].frames.length)
+    ? riderLevels("Traffic drivers", driving[0], baked.length)
     : riders;
   const riderBatches = [...new Set([...riders, ...motorists])];
   // The hood or the body of the car casts the shadow.
@@ -2410,11 +2419,7 @@ export async function populate(
     r.bodySeed = r.extra[2];
   }
   const seat = new T.Matrix4(),
-    ridePose = new T.Matrix4(),
-    facing = new T.Quaternion().setFromAxisAngle(
-      new T.Vector3(0, 1, 0),
-      Math.PI,
-    );
+    ridePose = new T.Matrix4();
   const [helmet, visor] = ridingHelmet().children.map(
     ({ geometry, material, name }) => {
       const mesh = new T.InstancedMesh(
@@ -2434,8 +2439,6 @@ export async function populate(
   // Centre on the baked commuter's skull, 12 mm off the bike centreline.
   const head = new T.Matrix4().makeTranslation(-0.012, 1.328, 0.115);
   const local = new T.Matrix4();
-  // The rider bake is Eric's height; seat offsets below were tuned for it.
-  const riderScale = 1.859 / models[0].height;
   let helmets = 0;
   const mounted = new WeakMap<TrafficEntry, Vehicle>(); // traffic entry -> bike drawn with a rider
   const thrown: Thrown[] = []; // { a, entry, root } riders off their bikes
@@ -2486,7 +2489,7 @@ export async function populate(
     }
     const { a } = who;
     Object.assign(who, { entry, root });
-    saddle();
+    const scale = takeSaddle(models[0].height, seat, []);
     root.updateMatrix();
     ridePose.multiplyMatrices(root.matrix, seat);
     const at = new T.Vector3().setFromMatrixPosition(ridePose);
@@ -2496,8 +2499,8 @@ export async function populate(
       build: look.build!.slice(),
       model: 0,
       girth: 1,
-      scale: dummy.scale.x,
-      height: models[0].height * dummy.scale.x,
+      scale,
+      height: models[0].height * scale,
       x: at.x,
       z: at.z,
       y: a.ground(at.x, at.z),
@@ -2615,12 +2618,10 @@ export async function populate(
       local.multiplyMatrices(matrix, skull).multiply(worn as T.Matrix4),
     );
   }
-  // Seat the shared rider scan on a motorcycle (leaves dummy posed).
-  function saddle() {
-    dummy.position.set(0, 0.296, 0.114);
-    dummy.scale.setScalar(0.985 * riderScale);
-    seat.compose(dummy.position, facing, dummy.scale);
-  }
+  // One for each batch, with as many weights as it has keys.
+  const [onBike, atControls] = [riding, driving].map((keys) => ({
+    morphTargetInfluences: keys.slice(1).map(() => 0),
+  }));
   function seatDrivers(pos: T.Vector3, camera: T.Vector3) {
     let h = 0;
     for (const b of riderBatches) b.n = 0;
@@ -2636,15 +2637,11 @@ export async function populate(
       )
         continue;
       const { bike, steered } = root.userData;
-      if (bike) saddle();
-      else
-        takeSeat(
-          cabinFor(root),
-          models[0].height,
-          seat,
-          controls.morphTargetInfluences,
-          steered,
-        );
+      const keys = bike ? onBike : atControls,
+        weights = keys.morphTargetInfluences,
+        { height } = models[0];
+      if (bike) takeSaddle(height, seat, weights, steered);
+      else takeSeat(cabinFor(root), height, seat, weights, steered);
       // A car that has been thrown over turns inside its root.
       const { rollBody } = root.userData;
       if (rollBody) {
@@ -2659,7 +2656,7 @@ export async function populate(
       );
       const b = (bike ? riders : motorists)[+entry.farRider];
       b.mesh.setMatrixAt(b.n, ridePose);
-      if (!bike) b.mesh.setMorphAt(b.n, controls as unknown as T.Mesh);
+      b.mesh.setMorphAt(b.n, keys as unknown as T.Mesh);
       write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
       if (bike) {
         mounted.set(entry, root);

@@ -104,7 +104,7 @@ const ridingPoses = {
     lean: 0.36,
     neck: -0.28,
     foot: [0.211, 0.406, -0.129],
-    wrist: [0.289, 1.078, 0.283],
+    wrist: [0.31, 1.116, 0.292],
   },
   bicycle: {
     seat: [0, 1.008, -0.218],
@@ -179,8 +179,7 @@ export function mountRider(
 ) {
   const contacts = ridingPoses[pose];
   const bicycle = pose === "bicycle",
-    movingBars =
-      bicycle || pose === "scooter" || pose === "cruiser" || pose === "auto";
+    movingBars = pose !== "tractor" && pose !== "cart";
   const arms: Arm[] = [],
     legs: Leg[] = [];
   const body = cloneFigure(model.scene);

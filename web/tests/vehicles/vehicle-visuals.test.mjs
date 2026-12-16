@@ -48,6 +48,11 @@ for (const [file, count] of [
         const fork = scene.getObjectByName("Fork");
         const front = scene.getObjectByName("WheelFront");
         assert.ok(fork.position.equals(front.position));
+        // The bars, mirrors and dials turn with it.
+        assert.ok(fork.getObjectByName("BikeNeedle"));
+        fork.geometry.computeBoundingBox();
+        const { min, max } = fork.geometry.boundingBox;
+        assert.ok(fork.position.y + max.y > 1.2 && max.x - min.x > 0.7);
         assert.ok(
           Math.abs(
             wheels[0].position.distanceTo(wheels[1].position) -

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { loadCrowd, populate } from "../../src/crowd/crowd.ts";
 import { rollGroup } from "../../src/physics/rollover.ts";
-import { AUTO_BARS } from "../../src/vehicles/vehicle-visuals.ts";
+import { BIKE_STEERING } from "../../src/vehicles/vehicle-visuals.ts";
 import { cabinFor, steeringWheel } from "../../src/vehicles/cabin-layout.ts";
 
 // Load the crowd bakes from public/ without a browser.
@@ -176,21 +176,30 @@ test("hands go round with the steering wheel and stay on its rim", async () => {
   }
 });
 
-test("an auto's driver keeps hold of the bars as they turn", async () => {
-  const w = await street([{ auto: true, half: 0.65 }]);
-  const column = new T.Vector3(0, 1.16, -0.72), // in coachwork.ts
-    up = new T.Vector3(0, 1, 0);
-  const straight = handsAt(w, 0, w.drivers, 0);
-  for (const steered of STEERS)
-    for (const [side, hand] of handsAt(w, 0, w.drivers, steered).entries()) {
-      const grip = straight[side]
-        .clone()
-        .sub(column)
-        .applyAxisAngle(up, AUTO_BARS * steered)
-        .add(column);
-      const off = hand.distanceTo(grip);
-      assert.ok(off < 0.02, [steered, side, off].join(" "));
-    }
+test("an auto's driver and a motorcyclist keep hold of turned bars", async () => {
+  const w = await street([
+    { auto: true, half: 0.65 },
+    { bike: true, half: 0.65 },
+  ]);
+  // Column in coachwork.ts, fork in motorbike.py.
+  for (const [i, meshes, pivot, axis, share] of [
+    [0, w.drivers, [0, 1.16, -0.72], [0, 1, 0], 0.5],
+    [1, w.bikers, [0, 0.318, -0.68], BIKE_STEERING, 1],
+  ]) {
+    const about = new T.Vector3(...pivot),
+      line = new T.Vector3(...axis).normalize();
+    const straight = handsAt(w, i, meshes, 0);
+    for (const steered of STEERS)
+      for (const [side, hand] of handsAt(w, i, meshes, steered).entries()) {
+        const grip = straight[side]
+          .clone()
+          .sub(about)
+          .applyAxisAngle(line, share * steered)
+          .add(about);
+        const off = hand.distanceTo(grip);
+        assert.ok(off < 0.02, [i, steered, side, off].join(" "));
+      }
+  }
 });
 
 test("a driver goes over with their car", async () => {

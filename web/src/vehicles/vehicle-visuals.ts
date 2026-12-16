@@ -165,10 +165,11 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
 }
 export const AUTO_BARS = 0.5; // of the wheel's lock, which is past the driver's reach
 const DROOP = 0.045; // m a wheel hangs down when its side lifts
+// From front axle to top yoke in motorbike.py, after glTF axis conversion.
+export const BIKE_STEERING = [0, 0.678, 0.232] as const;
 const forward = new T.Vector3(),
   delta = new T.Vector3(),
-  // From front axle to top yoke in motorbike.py, after glTF axis conversion.
-  steeringAxis = new T.Vector3(0, 0.678, 0.232).normalize();
+  steeringAxis = new T.Vector3(...BIKE_STEERING).normalize();
 // Needles of the dials modelled on open vehicles: km/h at the end of the scale
 // and how far either side of upright it runs. Cabins have their own gauges.
 const needles: Record<string, [top: number, sweep: number]> = {
@@ -286,18 +287,16 @@ export function animateVehicle(root: Vehicle) {
     }
     if (fork) {
       fork.quaternion.setFromAxisAngle(axis, steered);
-      if (stand) {
-        const rider = root.getObjectByName("Rider");
-        stand.visible = !rider && Math.abs(distance) < 0.001;
-        rider?.userData.followFork?.(fork);
-        if (crank && rider) {
-          // Single-speed freewheel. Only drive the cranks on a power stroke.
-          if (root.userData.physics?.pedalling && !braking && distance > 0)
-            crank.rotation.x -= distance / (fork.position.y * 2.5);
-          for (const pedal of crank.children)
-            pedal.rotation.x = -crank.rotation.x;
-          rider.userData.pedal(crank);
-        }
+      const rider = root.getObjectByName("Rider");
+      if (stand) stand.visible = !rider && Math.abs(distance) < 0.001;
+      rider?.userData.followFork?.(fork);
+      if (crank && rider) {
+        // Single-speed freewheel. Only drive the cranks on a power stroke.
+        if (root.userData.physics?.pedalling && !braking && distance > 0)
+          crank.rotation.x -= distance / (fork.position.y * 2.5);
+        for (const pedal of crank.children)
+          pedal.rotation.x = -crank.rotation.x;
+        rider.userData.pedal(crank);
       }
     }
     const parts = root.userData.parts,

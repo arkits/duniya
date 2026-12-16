@@ -8,13 +8,16 @@
 // at full lock either way, with the hands carried round by what they hold.
 // Everyone is drawn in one batch with a blend between the keys. takeSeat()
 // gives the blend and the place of the scan in the vehicle.
+//
+// The motorcyclists have their own batch, with the bars straight ahead and at
+// full lock: ridingFrames() and takeSaddle().
 import * as T from "three";
 import { sharedPanels } from "./detail.ts";
 import { bakedJoints } from "./fall.ts";
 import { POSE } from "./crowd-ai.ts";
 import { segment } from "../physics/ragdoll.ts";
 import { steeringWheel } from "../vehicles/cabin-layout.ts";
-import { AUTO_BARS } from "../vehicles/vehicle-visuals.ts";
+import { AUTO_BARS, BIKE_STEERING } from "../vehicles/vehicle-visuals.ts";
 import type { Joints } from "../physics/ragdoll.ts";
 import type { CrowdModel } from "../types/crowd.ts";
 import type { CabinLayout } from "../vehicles/cabin-layout.ts";
@@ -103,6 +106,11 @@ function bend(a: T.Vector3, l: number, r: number, end: T.Vector3, pole: Vec3) {
     .addScaledVector(axis, along)
     .add(a);
 }
+
+// How much of a vertex goes with the arm, by its place on the standing scan in
+// shares of the height and how far it belongs to the lower body.
+const armWeight = (h: number, x: number, lower: number) =>
+  (1 - lower) * ramp(Math.abs(x), 0.082, 0.112) * (1 - ramp(h, 0.71, 0.81));
 
 /**
  * The three keys, then the same at full lock to the left and to the right, in
@@ -261,10 +269,7 @@ export function drivingFrames(
       if (h > 0.8) q.lerp(r.copy(p).applyMatrix4(head), ramp(h, 0.81, 0.88));
       else {
         const lower = zone.getZ(i) + zone.getW(i);
-        const upperLimb =
-          (1 - lower) *
-          ramp(Math.abs(x), 0.082, 0.112) *
-          (1 - ramp(h, 0.71, 0.81));
+        const upperLimb = armWeight(h, x, lower);
         const leg = lower * (1 - ramp(h, 0.47, 0.56));
         if (upperLimb > leg) {
           r.copy(p).applyMatrix4(fore);
@@ -286,6 +291,73 @@ export function drivingFrames(
     }
     const frame = sharedPanels(frames[POSE.ride]);
     frame.morphAttributes = {};
+    frame.setAttribute("position", out);
+    frame.deleteAttribute("normal");
+    return frame;
+  });
+}
+
+// Where the scan sits on a motorcycle, and its size there.
+const SADDLE = new V(0, 0.296, 0.114);
+const AXLE = [0, 0.318, -0.68] as const; // front, in motorbike.py
+const saddleScale = (height: number) => (0.985 * 1.859) / height;
+/** The motorcyclist with the bars straight, at full left and full right lock. */
+export function ridingFrames(
+  model: Pick<CrowdModel, "frames" | "height">,
+): T.BufferGeometry[] {
+  const { frames, height } = model;
+  const standing = frames[0].attributes.position,
+    { zone } = frames[0].attributes,
+    ride = frames[POSE.ride].attributes.position;
+  const rest = bakedJoints(model, POSE.ride);
+  const p = new V(),
+    q = new V(),
+    r = new V();
+  // The fork turns about a raked line through the front axle.
+  const axis = new V(...BIKE_STEERING).normalize();
+  const axle = new V(...AXLE).sub(SADDLE);
+  for (const v of [axis, axle]) v.applyAxisAngle(Y, Math.PI);
+  axle.divideScalar(saddleScale(height));
+
+  return LOCKS.map((steer) => {
+    const frame = sharedPanels(frames[POSE.ride]);
+    frame.morphAttributes = {};
+    if (!steer) return frame;
+    const turn = new T.Quaternion().setFromAxisAngle(axis, steer);
+    const hand = new T.Matrix4()
+      .makeRotationFromQuaternion(turn)
+      .setPosition(axle.clone().sub(p.copy(axle).applyQuaternion(turn)));
+    const points: Joints = { ...rest };
+    const arms = ["R", "L"].map((s) => {
+      const shoulder = rest[s + "Shoulder"],
+        elbow = rest[s + "Elbow"],
+        wrist = rest[s + "Wrist"];
+      points[s + "Wrist"] = wrist.clone().applyMatrix4(hand);
+      points[s + "Elbow"] = bend(
+        shoulder,
+        shoulder.distanceTo(elbow),
+        elbow.distanceTo(wrist),
+        points[s + "Wrist"],
+        p.copy(shoulder).add(wrist).multiplyScalar(-0.5).add(elbow).toArray(),
+      );
+      const part = (a: string, b: string) =>
+        segment({ rest, points }, s + a, s + b);
+      return { arm: part("Shoulder", "Elbow"), fore: part("Elbow", "Wrist") };
+    });
+    const out = new T.BufferAttribute(new Float32Array(ride.array), 3);
+    for (let i = 0; i < ride.count; i++) {
+      const h = standing.getY(i) / height,
+        x = standing.getX(i) / height;
+      const weight = armWeight(h, x, zone.getZ(i) + zone.getW(i));
+      if (!weight) continue;
+      const { arm, fore } = arms[+(x > 0)];
+      p.fromBufferAttribute(ride, i);
+      r.copy(p).applyMatrix4(fore);
+      r.lerp(q.copy(p).applyMatrix4(hand), 1 - ramp(h, 0.5, 0.54));
+      r.lerp(q.copy(p).applyMatrix4(arm), ramp(h, 0.6, 0.69));
+      p.lerp(r, weight);
+      out.setXYZ(i, p.x, p.y, p.z);
+    }
     frame.setAttribute("position", out);
     frame.deleteAttribute("normal");
     return frame;
@@ -343,4 +415,17 @@ function blend(weights: number[], shares: number[], steer: number) {
       if (i >= 0) weights[i] = lock * share;
       i++;
     }
+}
+
+/** The same on a motorcycle. Returns the size of the scan there. */
+export function takeSaddle(
+  height: number,
+  seat: T.Matrix4,
+  weights: number[],
+  steer = 0,
+) {
+  [, weights[0], weights[1]] = lockWeights(steer);
+  const scale = saddleScale(height);
+  seat.makeRotationY(Math.PI).scale(size.setScalar(scale)).setPosition(SADDLE);
+  return scale;
 }
