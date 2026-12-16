@@ -444,7 +444,7 @@ export function fitDashboard(
   }
   const update = clusterFace(root, mat, p);
   let meter: Group, read: (fare: FareReading) => void;
-  if (p.van) {
+  if (p.model === "Omni") {
     meter = group(root, -0.016, 1.045, -0.754);
     meter.rotation.y = 0.29;
     meterCase(meter, mat);

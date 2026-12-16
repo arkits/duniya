@@ -21,6 +21,8 @@ const contacts = new Map<string, T.BufferGeometry>(); // signature -> geometry
 
 // Parts that turn on their own keep their own shadow.
 const articulated = (o: Vehicle, bike: boolean) =>
+  o.userData.bullock ||
+  o.name === "TractorSteering" ||
   o.name === "Fork" ||
   o.name === "Crank" ||
   o.name === "Stand" ||

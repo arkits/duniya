@@ -630,7 +630,7 @@ export function buildInterior(
     back: layout.back && localZ(layout.back),
     taper: layout.wall ? 0.025 : layout.wheel === "utility" ? 0.05 : 0.09,
     truck: layout.wheel === "truck",
-    van: layout.model === "Omni",
+    van: layout.model === "Omni" || layout.model === "MarutiOmni",
   };
   const paint = color ?? (p.van ? 0xdca436 : 0xddd7c8);
   seating(shell, p);

@@ -11,7 +11,8 @@ export function instruments(
 ) {
   const spec = specFor(car);
   const fraction = Math.min(1, Math.abs(speed) / spec.top);
-  if (spec === SPECS.bicycle) return { gear: "", dial: fraction };
+  if (spec === SPECS.bicycle || car.userData?.riderPose === "cart")
+    return { gear: "", dial: fraction };
   if (Math.abs(speed) < 0.14) return { gear: "N", dial: 0.12 };
   if (speed < 0)
     return {
@@ -54,7 +55,8 @@ export function createInstruments(element: HTMLElement) {
       if (car) {
         gear.textContent = "";
         element.append(speedText, unit);
-        if (!car.userData.bicycle) element.append(gear, scale);
+        if (!car.userData.bicycle && car.userData.riderPose !== "cart")
+          element.append(gear, scale);
       }
     }
     if (!car) return;

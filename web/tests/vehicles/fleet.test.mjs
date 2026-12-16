@@ -1,3 +1,5 @@
+import { ignite } from "../../src/vehicles/fire.ts";
+import { instruments } from "../../src/vehicles/instruments.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -43,6 +45,7 @@ const names = [
   "Bolero",
   "Punjab",
   "Konkan",
+  "MarutiOmni",
 ];
 function clone(name) {
   const root = parked[name].scene.clone();
@@ -50,8 +53,11 @@ function clone(name) {
   return root;
 }
 
-test("fleet GLB has nine distinct cars and two freight bodies with usable axle pivots", () => {
-  assert.deepEqual(Object.keys(parked).sort(), names.toSorted());
+test("fleet GLB has ten enclosed passenger vehicles and two freight bodies with usable axle pivots", () => {
+  assert.deepEqual(
+    Object.keys(parked).sort(),
+    [...names, "BullockCart", "Tractor"].sort(),
+  );
   const shells = new Set();
   for (const name of names) {
     const root = clone(name);
@@ -104,9 +110,9 @@ test("fleet GLB has nine distinct cars and two freight bodies with usable axle p
 test("the mixed rotation preserves legacy vehicles and shares geometry across paint variants", async () => {
   const { trafficModel } = await load();
   const tempo = {};
-  const pool = Array.from({ length: 72 }, () => trafficModel(tempo));
+  const pool = Array.from({ length: 78 }, () => trafficModel(tempo));
   assert.equal(pool.filter((o) => o === tempo).length, 3);
-  assert.equal(pool.filter((o) => !o).length, 36);
+  assert.equal(pool.filter((o) => !o).length, 39);
   for (const name of names) {
     const copies = pool.filter((o) => o?.scene?.name === name);
     assert.equal(copies.length, 3);
@@ -165,4 +171,87 @@ test("Sea Link lorries stop clear of another truck and compact cars keep their p
   pool.takeover(truck);
   assert.ok(truck.half < 1);
   pool.takeover(truck);
+});
+
+test("open vehicles have measured clearances, no car doors and their own driving speeds", () => {
+  for (const [name, pose, count] of [
+    ["Tractor", "tractor", 4],
+    ["BullockCart", "cart", 2],
+  ]) {
+    const car = clone(name);
+    const { halfWidth, half, height, riderPose } = car.userData;
+    assert.equal(riderPose, pose);
+    assert.deepEqual(Object.keys(panelsOf(car)), []);
+    const bounds = new Box3().setFromObject(car);
+    assert.ok(Math.abs(bounds.min.y) < 0.006, name + " ground");
+    assert.ok(Math.abs(bounds.max.y - height) < 0.01, name + " clearance");
+    assert.ok(
+      Math.abs(bounds.max.z - bounds.min.z - 2 * (half + halfWidth)) < 0.02,
+      name + " length",
+    );
+    car.traverse((o) => {
+      if (o.isMesh)
+        for (const a of Object.values(o.geometry.attributes))
+          assert.ok(a.array.every(Number.isFinite), o.name);
+    });
+    const wheels = car.children.filter((o) => o.name.startsWith("Wheel"));
+    assert.equal(wheels.length, count);
+    const spec = specFor(car),
+      update = animateVehicle(car);
+    let speed = 0;
+    const keys = new Set(["KeyW"]);
+    for (let i = 0; i < 600; i++)
+      speed = drive(car, speed, 1 / 60, keys, () => true);
+    assert.ok(speed > spec.top * 0.8 && speed <= spec.top);
+    assert.ok(speed < (pose === "cart" ? 3 : 10));
+    car.userData.physics.steer = 0.32;
+    update(0.1);
+    for (const wheel of wheels) {
+      assert.ok(
+        Math.abs(wheel.rotation.x * wheel.position.y - car.position.z) < 0.0001,
+      );
+      assert.equal(wheel.rotation.y > 0, wheel.position.z < 0);
+    }
+    if (pose === "tractor") {
+      assert.ok(wheels[2].position.y > wheels[0].position.y * 1.6);
+      assert.ok(car.getObjectByName("TractorSteering").rotation.z > 0);
+    }
+  }
+});
+
+test("both bullocks plant their hooves, step independently and settle at rest", () => {
+  const cart = clone("BullockCart"),
+    update = animateVehicle(cart);
+  const hooves = [];
+  cart.traverse((o) => {
+    if (o.name.startsWith("Hoof")) hooves.push(o);
+  });
+  assert.equal(hooves.length, 8);
+  const raised = new Set(),
+    planted = new Set();
+  const points = () => hooves.map((h) => h.getWorldPosition(new Vector3()));
+  let previous = points();
+  for (let frame = 0; frame < 120; frame++) {
+    cart.position.z -= 1 / 60;
+    update(1 / 60);
+    const current = points();
+    for (const [i, p] of current.entries()) {
+      assert.ok(p.y > 0.054, "foot above ground");
+      if (p.y > 0.16) raised.add(i);
+      if (
+        frame > 45 &&
+        p.y < 0.05501 &&
+        previous[i].y < 0.05501 &&
+        Math.abs(p.z - previous[i].z) < 0.0001
+      )
+        planted.add(i);
+    }
+    previous = current;
+  }
+  assert.equal(raised.size, 8);
+  assert.equal(planted.size, 8);
+  for (let i = 0; i < 90; i++) update(1 / 60);
+  assert.ok(points().every((p) => Math.abs(p.y - 0.055) < 0.0001));
+  assert.equal(ignite(cart), false);
+  assert.equal(instruments(cart, 1.2).gear, "");
 });

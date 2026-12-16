@@ -427,6 +427,32 @@ for (const name of ["kabir", "mira"]) {
     assert.ok(stand.visible && lamp.material.emissiveIntensity < 1);
   });
   test(
+    name + " reaches the tractor wheel, cart reins and both footrests",
+    () => {
+      for (const [pose, hand, foot] of [
+        ["tractor", [0.194, 1.487, 0.341], [0.337, 0.829, 0.202]],
+        ["cart", [0.138, 1.422, -0.018], [0.228, 0.781, -0.093]],
+      ]) {
+        const rider = mountRider(model, pose);
+        for (const side of ["Right", "Left"]) {
+          for (const [bone, target] of [
+            ["Hand", hand],
+            ["Foot", foot],
+          ]) {
+            const p = rider
+              .getObjectByName(side + bone)
+              .getWorldPosition(new T.Vector3());
+            p.x = Math.abs(p.x);
+            assert.ok(
+              p.distanceTo(new T.Vector3(...target)) < 0.04,
+              pose + " " + side + bone,
+            );
+          }
+        }
+      }
+    },
+  );
+  test(
     name + " can use both riding positions without sharing a skeleton",
     () => {
       const bike = mountRider(model),

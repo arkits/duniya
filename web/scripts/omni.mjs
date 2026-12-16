@@ -568,8 +568,10 @@ const seat = [0x4a2523, 0.04, 0.83],
 box(vinyl, 0, 0.651, 0, 1.49, 0.066, 3.33);
 box(vinyl, 0, 0.997, -1.526, 1.421, 0.185, 0.347, 0.052);
 box(rubber, 0.349, 1.104, -1.514, 0.369, 0.143, 0.192, 0.058);
+const meterStart = trim.length;
 box(rubber, -0.215, 1.122, -1.503, 0.202, 0.14, 0.153, 0.026);
 box([0x733b25, 0.07, 0.48], -0.215, 1.126, -1.581, 0.153, 0.085, 0.011);
+const meterEnd = trim.length;
 rod(vinyl, [0.352, 0.928, -1.44], [0.352, 1.144, -1.192], 0.029);
 add(
   trim,
@@ -644,26 +646,43 @@ for (const z of axles)
     scene.add(wheel);
   }
 
-// GLTFExporter normally gets its PNG encoder and Blob reader from the browser.
-globalThis.document = { createElement: () => createCanvas(1, 1) };
-globalThis.ImageData = ImageData;
-globalThis.FileReader = class {
-  async readAsArrayBuffer(blob) {
-    this.result = await blob.arrayBuffer();
-    this.onloadend();
-  }
-};
-const glb = await new GLTFExporter().parseAsync(scene, {
-  binary: true,
-  trs: true,
-});
-writeFileSync(
-  new URL("../public/models/omni.glb", import.meta.url),
-  new Uint8Array(glb),
-);
-console.log(
-  "Omni",
-  glb.byteLength,
-  "bytes",
-  scene.children.map((o) => [o.name, o.geometry.index.count / 3]),
-);
+// The passenger variant shares the stampings, glazing, lights and cabin.
+export function omniBody() {
+  return {
+    paint: scene.getObjectByName("Omni").geometry,
+    glass: scene.getObjectByName("Windows").geometry,
+    brake: scene.getObjectByName("TailLamp").geometry,
+    trim: mergeGeometries([
+      ...trim.slice(0, meterStart),
+      ...trim.slice(meterEnd),
+    ]),
+    axles,
+    wheelY,
+    half,
+  };
+}
+if (import.meta.main) {
+  // GLTFExporter normally gets its PNG encoder and Blob reader from the browser.
+  globalThis.document = { createElement: () => createCanvas(1, 1) };
+  globalThis.ImageData = ImageData;
+  globalThis.FileReader = class {
+    async readAsArrayBuffer(blob) {
+      this.result = await blob.arrayBuffer();
+      this.onloadend();
+    }
+  };
+  const glb = await new GLTFExporter().parseAsync(scene, {
+    binary: true,
+    trs: true,
+  });
+  writeFileSync(
+    new URL("../public/models/omni.glb", import.meta.url),
+    new Uint8Array(glb),
+  );
+  console.log(
+    "Omni",
+    glb.byteLength,
+    "bytes",
+    scene.children.map((o) => [o.name, o.geometry.index.count / 3]),
+  );
+}

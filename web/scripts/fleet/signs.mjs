@@ -76,13 +76,15 @@ const numbers = [
   "MH 01 MA 1300",
   "MH 04 GX 4021",
   "MH 03 KA 2730",
+  "MH 14 DV 0575",
+  "MH 02 BG 8716",
 ];
 numbers.forEach((number, i) => {
   tile(
     "plate" + i,
-    (i % 6) * 340,
-    Math.floor(i / 6) * 128,
-    340,
+    (i % 7) * 290,
+    Math.floor(i / 7) * 128,
+    290,
     128,
     i === 5 || i === 6 ? gold : "#edece3",
     (w, h) => {
@@ -96,9 +98,9 @@ numbers.forEach((number, i) => {
     },
   );
 });
-tile("distance", 1700, 128, 340, 128, ink, (w, h) => {
+tile("distance", 1740, 128, 290, 128, ink, (w, h) => {
   border(w, h, gold);
-  text("KEEP  DISTANCE", 170, 68, 72, 312, ivory);
+  text("KEEP  DISTANCE", 145, 68, 72, 265, ivory);
 });
 for (const i of [0, 1]) {
   const bg = i ? red : blue,
@@ -224,21 +226,30 @@ tile("stop", 1536, 896, 512, 128, red, (w, h) => {
   border(w, h, ivory);
   text("S T O P", 256, 67, 96, 443, ivory, true);
 });
-["Nano", "Swift", "WagonR", "Esteem", "Thar", "Scorpio"].forEach((name, i) => {
+[
+  "Nano",
+  "Swift",
+  "WagonR",
+  "Esteem",
+  "Thar",
+  "Scorpio",
+  "Omni",
+  "575 DI",
+].forEach((name, i) => {
   tile(
     name,
     1024 + (i % 2) * 128,
-    896 + Math.floor(i / 2) * 42,
+    896 + Math.floor(i / 2) * 32,
     128,
-    42,
+    32,
     "#242729",
     (w, h) => {
       border(w, h, "#c0c4c8", 2, 2);
       text(
         name === "Nano" ? "nano" : name.toUpperCase(),
         64,
-        22,
-        30,
+        16,
+        25,
         109,
         "#edf1ee",
       );

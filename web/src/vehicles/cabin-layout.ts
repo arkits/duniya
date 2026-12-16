@@ -138,6 +138,13 @@ const layouts: Record<
   },
 };
 
+layouts.MarutiOmni = {
+  ...layouts.Omni,
+  seat: 0x37414a,
+  trim: 0x47515b,
+  accent: 0x9da8b2,
+  badge: "MARUTI",
+};
 for (const [model, layout] of Object.entries(layouts))
   Object.assign(layout, { model });
 

@@ -165,13 +165,16 @@ function wearParts(root: Vehicle, amount: number, x: number, z: number) {
     );
   // The engine sits in the nose, behind the cab of an auto rickshaw, and
   // mid-frame on a bike where any hit can reach it.
-  const engineShare = data.bike
-    ? 0.45
-    : data.auto ||
-        data.model === "Nano" ||
-        (!data.model && (data.half ?? 1.19) < 0.9)
-      ? w.rear / sum
-      : w.front / sum;
+  const engineShare =
+    data.riderPose === "cart"
+      ? 0
+      : data.bike
+        ? 0.45
+        : data.auto ||
+            data.model === "Nano" ||
+            (!data.model && (data.half ?? 1.19) < 0.9)
+          ? w.rear / sum
+          : w.front / sum;
   const engine = parts.engine + 1.5 * amount * engineShare;
   parts.engine = clamp01(engine);
   // Punishment past a dead engine: what sets it alight (fire.ts).
@@ -378,6 +381,7 @@ function dentBody(
       mesh.name.startsWith("Wheel") ||
       mesh.name === "Rider" ||
       mesh.isSkinnedMesh ||
+      mesh.userData.bullock ||
       mesh.userData.panel
     )
       return;

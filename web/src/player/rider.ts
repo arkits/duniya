@@ -111,6 +111,20 @@ const ridingPoses = {
     foot: [0.126, 0.337, 0.036],
     wrist: [0.289, 1.012, 0.232],
   },
+  tractor: {
+    seat: [0, 1.312, -0.725],
+    lean: 0.165,
+    neck: -0.14,
+    foot: [0.337, 0.829, -0.202],
+    wrist: [0.194, 1.487, -0.341],
+  },
+  cart: {
+    seat: [0, 1.212, -0.296],
+    lean: 0.148,
+    neck: -0.105,
+    foot: [0.228, 0.781, 0.093],
+    wrist: [0.138, 1.422, 0.018],
+  },
   auto: {
     seat: [0, 1.049, 0.24],
     lean: 0.13,
@@ -225,7 +239,7 @@ export function mountRider(
     }
   }
   const rider = new T.Group();
-  const helmet = auto || bicycle ? null : ridingHelmet();
+  const helmet = pose === "bike" || pose === "scooter" ? ridingHelmet() : null;
   if (bicycle) {
     rider.userData.pedal = (crank: T.Object3D) => {
       const facing = rider.getWorldQuaternion(new Q());

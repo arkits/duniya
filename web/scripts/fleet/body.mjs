@@ -163,6 +163,14 @@ export function body(name, color, dimensions) {
     rod(vinyl, [0, top, front + 0.4], [0, top - 0.12, front + 0.4], 0.008);
     box(rubber, 0, top - 0.12, front + 0.4, 0.21, 0.063, 0.036, 0.012);
   }
+  // Weld the hardware in a moving part separately from the fixed body.
+  function part(name, draw) {
+    const start = groups.trim.length;
+    draw();
+    const mesh = new T.Mesh(weld(groups.trim.splice(start)), shared.trim);
+    mesh.name = name;
+    return mesh;
+  }
   function finish() {
     for (const [key, parts] of Object.entries(groups)) {
       if (!parts.length) continue;
@@ -188,6 +196,7 @@ export function body(name, color, dimensions) {
     surface,
     sign,
     cabin,
+    part,
     finish,
   };
 }

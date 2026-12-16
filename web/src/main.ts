@@ -785,6 +785,9 @@ const cars = [
   vehicle(65.62, -46, 0, false, regional.parked.Bolero),
   vehicle(65.62, -56, 0, false, regional.parked.WagonR),
   vehicle(65.62, -65, 0, false, regional.parked.Esteem),
+  vehicle(65.62, -101, 0, false, regional.parked.MarutiOmni),
+  vehicle(65.62, -111, 0, false, regional.parked.Tractor),
+  vehicle(65.62, -121, 0, false, regional.parked.BullockCart),
   vehicle(78.45, 66, pi, false, regional.parked.Thar),
   vehicle(65.62, 54, 0, false, regional.parked.Scorpio),
   vehicle(65.9, 66, 0, false, regional.parked.Punjab),
@@ -820,13 +823,15 @@ const motorcycle = vehicle(
 cars.push(motorcycle);
 const riders = new Map<string, T.Group>();
 function attachRider(car: Vehicle) {
-  const pose = car.userData.bicycle
-    ? "bicycle"
-    : car.userData.scooter
-      ? "scooter"
-      : car.userData.auto
-        ? "auto"
-        : "bike";
+  const pose =
+    car.userData.riderPose ??
+    (car.userData.bicycle
+      ? "bicycle"
+      : car.userData.scooter
+        ? "scooter"
+        : car.userData.auto
+          ? "auto"
+          : "bike");
   const key = player.root.name + pose;
   if (!riders.has(key)) riders.set(key, mountRider(player.model, pose));
   car.add(riders.get(key)!);
@@ -1278,6 +1283,7 @@ const parkedModels = [
   omni,
   regional.parked.Scorpio,
   regional.parked.Maruti800,
+  regional.parked.MarutiOmni,
   bike,
   taxi,
 ];
@@ -1388,7 +1394,12 @@ function interact() {
     // Pick a toppled bike back up.
     if (active.userData.tip) righten(active);
     rideTime = scrapeTime = 0;
-    if (active.userData.bike || active.userData.auto) attachRider(active);
+    if (
+      active.userData.bike ||
+      active.userData.auto ||
+      active.userData.riderPose
+    )
+      attachRider(active);
     delete active.userData.physics;
     faceRoad();
     player.root.visible = false;
@@ -2609,7 +2620,13 @@ function hud(pos: XZ) {
                 : "Ride motorcycle"
             : nearest.userData.auto
               ? "Drive auto-rickshaw"
-              : "Enter vehicle")
+              : nearest.userData.riderPose === "tractor"
+                ? "Drive tractor"
+                : nearest.userData.riderPose === "cart"
+                  ? "Drive bullock cart"
+                  : nearest.userData.model === "MarutiOmni"
+                    ? "Drive Maruti Omni"
+                    : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   if (prompt) pinPrompt($("enter"), nearest!, camera);
@@ -3028,7 +3045,11 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
 
   audio.sirens(cops.map(heard));
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
-  if (active?.userData.bike || active?.userData.auto)
+  if (
+    active?.userData.bike ||
+    active?.userData.auto ||
+    active?.userData.riderPose
+  )
     active
       .getObjectByName("Rider")
       ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
@@ -3102,7 +3123,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   breakables.update(dt, pos);
   patrolLights.update(pos, camera.position);
   crashFx.shakeCamera(camera);
-  $("damage").hidden = !active;
+  $("damage").hidden = !active || active.userData.riderPose === "cart";
   drawDamage(active, dt);
   // Warn once when the player's engine starts to burn.
   const fire = active?.userData.fire;

@@ -258,7 +258,7 @@ export function createCabin(
     );
     column.rotation.x = truck
       ? -0.61
-      : layout.wall || layout.model === "Omni"
+      : layout.wall || layout.model === "Omni" || layout.model === "MarutiOmni"
         ? -0.52
         : -0.39;
     wheel.scale.setScalar(truck ? 1.12 : 1);

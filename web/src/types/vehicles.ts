@@ -87,6 +87,7 @@ export interface VehicleData {
   bicycle?: boolean;
   scooter?: boolean;
   auto?: boolean;
+  riderPose?: "tractor" | "cart";
   truck?: boolean;
   parkedBus?: boolean;
   physics?: DriveState;

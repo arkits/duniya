@@ -54,6 +54,8 @@ From the starting point in Fort, turn around and follow the taxi-side kerb to th
 
 Fort and the Sea Link also carry the [Hindustan Ambassador](docs/ambassador.jpg), Maruti 800, Mahindra Bolero and [six cars with modelled interiors](docs/indian-cars.jpg). From the starting taxi, head straight past the first junction for the yellow Tata Nano, blue Maruti Wagon R and silver Esteem on the left. The red Swift faces the Esteem. In the other direction, look for the white Scorpio and the red two-door Thar. To find the [Punjab Roadways truck](docs/punjab-truck.jpg) from the starting taxi, turn around and follow the opposite kerb past the cream saloon to the next crossing. The [Konkan Express lorry](docs/konkan-truck.jpg) parks on Mill Road. Both have a wider turning circle and a higher chase camera than the cars.
 
+Continue past the Esteem and cross the next junction to find the [white Maruti Omni, red tractor and bullock cart](docs/working-vehicles.jpg) parked in that order on the left. Press **E** to get in and **V** for the driver's view. The three-row Omni also appears in traffic. The tractor and the pair of bullocks have their own steering and speed limits.
+
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 
 Street furniture breaks when you hit it hard enough. Lamp posts, traffic signals and signs topple over. Fruit carts, kiosks, bus shelters, benches, crates and bins fly apart, and bullets wear down the lighter ones. What a thing weighs and how well it is fixed comes out of your speed: a bin barely slows a taxi, while a lamp post needs about 13 km/h to fell and takes that much off you. Hits that fall short leave it weaker. Cars can climb the kerbs to get at all this, in the Fort as well.
@@ -153,7 +155,7 @@ Optimized models, image-generated textures and gun recordings are included in `p
 
 From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus starts parked and cannot be driven.
 
-Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains eleven separate vehicle roots. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads and shared sign atlas. [The fleet selector](src/vehicles/fleet.ts) rotates paint colours and mixes these vehicles with the existing traffic.
+Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains fourteen separate vehicle roots. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads, tractor, jointed bullocks and shared sign atlas. [The fleet selector](src/vehicles/fleet.ts) rotates paint colours and mixes these vehicles with the existing traffic.
 
 Run `python3 scripts/gunfire.py <library> <reloads>` from `web/` to rebuild the gunshots and reloads in `public/audio`. It needs numpy, ffmpeg and the recordings linked in the credits.
 

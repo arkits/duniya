@@ -147,6 +147,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Scorpio",
     "Bolero",
     "Omni",
+    "MarutiOmni",
     "Tempo",
     "Punjab",
     "Konkan",

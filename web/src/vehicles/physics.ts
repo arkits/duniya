@@ -163,6 +163,32 @@ export function specFor(car: Vehicle): Spec {
           steerReturn: 2.6,
           grip: 0.79,
         });
+      if (u.riderPose === "tractor")
+        Object.assign(spec, {
+          accel: 2.7,
+          top: 9.2,
+          reverseTop: 3.6,
+          reverseAccel: 1.7,
+          engineBrake: 1.32,
+          brake: 5.2,
+          hardBrake: 7.1,
+          maxSteer: 0.68,
+          steerRate: 1.85,
+        });
+      if (u.riderPose === "cart")
+        Object.assign(spec, {
+          accel: 1.36,
+          top: 2.45,
+          reverseTop: 0.97,
+          reverseAccel: 1.04,
+          brake: 2.1,
+          hardBrake: 3.22,
+          rolling: 0.08,
+          engineBrake: 1.18,
+          maxSteer: 0.77,
+          steerRate: 1.54,
+          steerReturn: 2.16,
+        });
       regionalSpecs.set(u.model, spec);
     }
     return regionalSpecs.get(u.model)!;

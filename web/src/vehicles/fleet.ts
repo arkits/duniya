@@ -13,6 +13,7 @@ const colours: Record<string, number[]> = {
   Esteem: [0x702a37, 0xe9e7d9],
   Thar: [0x242528, 0x51594c],
   Scorpio: [0x23242b, 0x626972],
+  MarutiOmni: [0x9ba7ad, 0x567397],
   Bolero: [0x625d46, 0x414449],
 };
 
@@ -55,6 +56,7 @@ export function regionalFleet(scene: Object3D) {
     "Thar",
     "Konkan",
     "Scorpio",
+    "MarutiOmni",
     "tempo",
   ];
   let next = 0;

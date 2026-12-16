@@ -1,4 +1,5 @@
 import * as T from "three";
+import { animateBullocks } from "./bullocks.ts";
 import { fitCoachwork } from "./coachwork.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import type { Model } from "../types/people.ts";
@@ -169,6 +170,11 @@ const forward = new T.Vector3(),
 export function animateVehicle(root: Vehicle) {
   const wheels: T.Object3D[] = [],
     lights: T.MeshStandardMaterial[] = [];
+  const walk =
+    root.userData.riderPose === "cart" ? animateBullocks(root) : null;
+  const steering =
+    root.userData.riderPose === "tractor" &&
+    root.getObjectByName("TractorSteering");
   const fork = root.getObjectByName("Fork");
   const crank = root.userData.bicycle && root.getObjectByName("Crank");
   const stand =
@@ -214,6 +220,8 @@ export function animateVehicle(root: Vehicle) {
           )
         : 0;
     const steer = root.userData.physics?.steer ?? angle;
+    walk?.(dt, distance, turn, steer);
+    if (steering) steering.rotation.z = steer * 1.82;
     if (fork) {
       forkAngle = T.MathUtils.damp(forkAngle, steer, 13, dt);
       fork.quaternion.setFromAxisAngle(axis, forkAngle);
