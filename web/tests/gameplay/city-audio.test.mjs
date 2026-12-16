@@ -9,7 +9,12 @@ import {
   shift,
 } from "../../src/gameplay/engine-sound.ts";
 import { LOOPS, TAKES } from "../../src/gameplay/recordings.ts";
-import { cityAudio, honking, inTheWay } from "../../src/gameplay/city-audio.ts";
+import {
+  cityAudio,
+  honking,
+  inTheWay,
+  rideMix,
+} from "../../src/gameplay/city-audio.ts";
 
 const car = (userData = {}) => Object.assign(new Object3D(), { userData });
 
@@ -256,6 +261,28 @@ test("motorcycles and scooters have starts of their own", () =>
     }
     await frame({ active: car({ bike: true, stolen: true }) });
     assert.ok(!heard().includes("bike-start"));
+  }));
+
+test("speed trades the street's voices for wind and tyres", () => {
+  for (const shelter of ["shut", "car", "open"]) {
+    const still = rideMix(0, shelter),
+      fast = rideMix(25, shelter);
+    assert.equal(still.wind + still.road, 0);
+    assert.ok(fast.places < 0.1 * still.places);
+    assert.ok(fast.wind > 0.1 && fast.road > 0.1);
+  }
+  const [shut, car, open] = ["shut", "car", "open"].map((s) => rideMix(20, s));
+  assert.ok(shut.wind < car.wind && car.wind < open.wind);
+  assert.ok(shut.road > car.road);
+  assert.ok(rideMix(0, "shut").places < rideMix(0, "car").places);
+});
+
+test("wind is heard once under way, and tyres only on wheels", () =>
+  withAudio(async ({ frame, heard }) => {
+    await frame({ active: car(), speed: 0 });
+    assert.ok(!heard().includes("wind"));
+    await frame({ speed: 12 });
+    assert.deepEqual(heard(), ["wind", "road"]);
   }));
 
 test("only the nearest traffic is heard", () =>

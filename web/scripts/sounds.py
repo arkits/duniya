@@ -173,12 +173,51 @@ def start(turning, idle, drive, pitch):
     return y[:, None] * 0.85 / abs(y).max()
 
 
+def hiss(seconds, shape, unsteady, seed):
+    """Stereo noise that repeats without a seam. `shape` is the level in dB at
+    each Hz, `unsteady` how far it swells, in dB, at each rate in Hz."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * RATE)
+
+    def noise(shape):
+        f = np.fft.rfftfreq(n, 1 / RATE)
+        hz, db = zip(*shape)
+        level = 10 ** (np.interp(np.log(f + 1e-9), np.log(hz), db) / 20)
+        x = np.fft.irfft(level * np.exp(2j * np.pi * rng.random(len(f))), n)
+        return x / x.std()
+
+    both, left, right = (noise(shape) for _ in range(3))
+    swell = np.zeros(n)
+    for db, low, high in unsteady:
+        # Whole waves only, so that the swells repeat as well.
+        f = np.arange(np.ceil(low * seconds), high * seconds + 1)
+        t = np.arange(n) / n
+        w = sum(np.sin(2 * np.pi * (k * t + rng.random())) for k in f)
+        swell += db * w / w.std()
+    x = np.stack([both + 0.8 * left, both + 0.8 * right], 1)
+    return x * 10 ** (swell / 20)[:, None]
+
+
+# Air over a moving vehicle, and tyres on asphalt. Nothing here is recorded.
+WIND = (
+    [(20, -30), (60, -6), (180, 0), (500, -5), (1500, -16), (5000, -32), (20000, -60)],
+    [(1.6, 0.1, 0.8), (1.1, 2, 7)],
+)
+ROAD = (
+    [(20, -30), (45, -4), (90, 0), (200, -5), (500, -17), (900, -15), (2500, -34)]
+    + [(20000, -70)],
+    [(0.8, 0.2, 2), (0.6, 8, 20)],
+)
+
+
 def main(takes):
     takes = Path(takes)
     for name, take in ENGINES.items():
         save(name, loop(load(takes / f"{name}-{take}.mp3", 1), 0.14), "96k")
     for name, take in PLACES.items():
         save(name, loop(load(takes / f"{name}-{take}.mp3", 2), 0.1), "96k")
+    save("wind", loop(hiss(12, *WIND, 1), 0.1), "96k")
+    save("road", loop(hiss(8, *ROAD, 2), 0.1), "96k")
     y = skid(load(takes / "skid-1.mp3", 1))
     save("skid", loop(y, 0.14), "96k")
     print(f"skid loop: {len(y) / RATE:.3f} s")

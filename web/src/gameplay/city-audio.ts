@@ -81,6 +81,35 @@ const LOUDNESS: Record<Engine, number> = {
 export const honking = (waited: number, blocked: boolean) =>
   blocked && waited > 1 ? 0.5 : waited > 2 ? 0.05 : 0.012;
 
+/** A body with doors and windows, unlike a bike, an auto or a tractor. */
+const closed = ({ userData: u }: Vehicle) => !u.bike && !u.auto && !u.riderPose;
+
+/**
+ * What is heard besides engines at `v` m/s: the air going past, the tyres and
+ * what is left of the street. `shut` is sitting in a car with the windows up.
+ */
+export function rideMix(v: number, shelter: "shut" | "car" | "open") {
+  const air = clamp(v / 32),
+    rolling = ease(v / 20),
+    // A street goes by too fast to hear its voices.
+    passing = 1 - 0.95 * ease(v / 12);
+  return shelter === "shut"
+    ? {
+        wind: 0.3 * air ** 1.6,
+        windTop: 350 + 650 * air,
+        road: 0.6 * rolling,
+        places: 0.3 * passing,
+        placesTop: 700,
+      }
+    : {
+        wind: (shelter === "open" ? 0.9 : 0.55) * air ** 1.3,
+        windTop: 900 + 6000 * air,
+        road: (shelter === "open" ? 0.12 : 0.28) * rolling,
+        places: passing,
+        placesTop: 20000,
+      };
+}
+
 /** Is `at` on the road just ahead of `car`? */
 export function inTheWay(car: Vehicle, at: XZ) {
   const dx = at.x - car.position.x,
@@ -95,6 +124,8 @@ export function cityAudio<S extends Synth>(synth: S) {
   let ctx: AudioContext | undefined,
     out: AudioNode,
     running: GainNode, // all loops; closes when the frames stop
+    outdoors: BiquadFilterNode, // what the places come through
+    breeze: BiquadFilterNode,
     recordings: ReturnType<typeof createRecordings>;
 
   function unlock() {
@@ -113,6 +144,12 @@ export function cityAudio<S extends Synth>(synth: S) {
       running = ctx.createGain();
       running.gain.value = 0;
       running.connect(out);
+      [outdoors, breeze] = [0, 0].map(() => {
+        const filter = ctx!.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.connect(running);
+        return filter;
+      });
       recordings = createRecordings(ctx);
       recordings.fetchAll();
     }
@@ -274,7 +311,7 @@ export function cityAudio<S extends Synth>(synth: S) {
         m.dt,
         speed,
         throttle,
-        mine ? place : [place[0], 0.6 * place[1]],
+        mine ? place : [place[0], (m.inside ? 0.35 : 0.6) * place[1]],
         // Walls and distance take the top off, as the cabin does.
         (m.inside ? 1500 : 9000) * (mine ? 1 : 0.15 + 0.85 * place[1]),
       );
@@ -307,8 +344,9 @@ export function cityAudio<S extends Synth>(synth: S) {
       const blocked = waited > 0 && inTheWay(root, m.pos);
       if (Math.random() > honking(waited, blocked) * m.dt) continue;
       quiet = blocked ? 1 : 1.5 + 2.5 * Math.random();
-      const place = m.ear(root.position, 16);
-      const top = m.inside ? 2200 : 2500 + 12000 * place[1];
+      const [pan, near] = m.ear(root.position, 16),
+        place = [pan, m.inside ? 0.5 * near : near],
+        top = m.inside ? 1800 : 2500 + 12000 * near;
       beep(root, place, top);
       // Most people lean on it more than once.
       if (engineOf(root) !== "truck" && Math.random() < 0.55)
@@ -322,15 +360,13 @@ export function cityAudio<S extends Synth>(synth: S) {
     if (active === boarded) return;
     const left = boarded;
     boarded = active;
-    const door = (car: Vehicle) =>
-      !car.userData.bike && !car.userData.auto && !car.userData.riderPose;
     // Travelling away from a vehicle shuts no door.
-    if (left && door(left) && !active) {
+    if (left && closed(left) && !active) {
       if (left.position.distanceToSquared(pos as Vehicle["position"]) < 36)
         play("door", { gain: 0.45 });
     }
     if (!active) return;
-    if (door(active)) play("door", { gain: 0.45 });
+    if (closed(active)) play("door", { gain: 0.45 });
     // One taken from traffic is running already.
     const engine = engineOf(active);
     if (!engine || !runs(active) || active.userData.stolen) return;
@@ -341,7 +377,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     } else
       play("engine-start", {
         gain: 0.4,
-        delay: door(active) ? 0.25 : 0,
+        delay: closed(active) ? 0.25 : 0,
         rate: engine === "truck" ? 0.8 : 1,
       });
   }
@@ -406,12 +442,31 @@ export function cityAudio<S extends Synth>(synth: S) {
   const places: Partial<
     Record<keyof Surroundings, NonNullable<ReturnType<typeof strand>>>
   > = {};
-  function ambience({ around, inside }: Moment) {
+  let wind: ReturnType<typeof strand> = null,
+    road: ReturnType<typeof strand> = null;
+  function ambience({ around, inside, active, speed }: Moment) {
+    const v = active ? Math.abs(speed) : 0,
+      mix = rideMix(
+        v,
+        active && !closed(active) ? "open" : inside ? "shut" : "car",
+      ),
+      now = ctx!.currentTime;
+    if (v > 1) {
+      wind ??= strand("wind", breeze);
+      road ??= strand("road", running);
+    }
+    wind?.set(mix.wind, 0.85 + 0.3 * clamp(v / 32), 0.3);
+    // Afloat or on a bullock cart there are no tyres to hear.
+    const tyres = active && engineOf(active) && !active.userData.afloat;
+    road?.set(tyres ? mix.road : 0, 0.75 + 0.4 * clamp(v / 32), 0.15);
+    breeze.frequency.setTargetAtTime(mix.windTop, now, 0.3);
+    outdoors.frequency.setTargetAtTime(mix.placesTop, now, 0.15);
     for (const name of Object.keys(PLACES) as (keyof Surroundings)[]) {
-      const level = around[name] * PLACES[name] * (inside ? 0.45 : 1);
+      const level =
+        around[name] * PLACES[name] * (name === "rain" ? 1 : mix.places);
       if (level > 0.01 && !places[name])
-        places[name] = strand(`amb-${name}`, running) ?? undefined;
-      places[name]?.set(level, 1, 0.8);
+        places[name] = strand(`amb-${name}`, outdoors) ?? undefined;
+      places[name]?.set(level, 1, 0.5);
     }
   }
 

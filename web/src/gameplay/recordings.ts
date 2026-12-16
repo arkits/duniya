@@ -36,6 +36,8 @@ export const LOOPS = {
   "truck-idle": 4,
   "truck-drive": 5,
   skid: 1.25,
+  wind: 12,
+  road: 8,
   "amb-street": 20,
   "amb-market": 20,
   "amb-beach": 20,
