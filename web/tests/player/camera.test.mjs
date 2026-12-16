@@ -236,6 +236,24 @@ test("entering a vehicle eases the focus and FOV instead of snapping", () => {
   assert.ok(c.fov > 50 && c.fov <= 59);
 });
 
+test("speed widens the lens and keeps the car about the same size", () => {
+  const shot = (speed) => {
+    const car = vehicle(0, 0);
+    const c = cam();
+    const chase = createChaseCamera(c, { cars: [car] });
+    const frame = { pos: car.position, active: car, yaw: 0, pitch: 0.1, speed };
+    run(chase, 240, frame);
+    const dist = c.position.distanceTo(car.position);
+    return { fov: c.fov, size: 1 / (dist * Math.tan((c.fov * Math.PI) / 360)) };
+  };
+  const still = shot(0),
+    town = shot(14),
+    fast = shot(33);
+  assert.ok(still.fov < town.fov && town.fov < fast.fov);
+  assert.ok(fast.fov > 63 && fast.fov < 68, `${fast.fov}`);
+  assert.ok(fast.size > 0.75 * still.size);
+});
+
 test("reset snaps back to the configured shot", () => {
   const c = cam();
   const chase = createChaseCamera(c, {});

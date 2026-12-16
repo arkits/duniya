@@ -272,6 +272,8 @@ export function createFilm(
   // Resolves when everything within `reach` metres can draw without stalling.
   render.prepare = (reach = 2000) =>
     precompile(renderer, scene, camera, frame, reach);
+  /** 0..1, how fast the player feels they are going. */
+  render.setRush = (amount: number) => (lens.rush = amount);
   render.setScale = (share: number) => (scale = share);
   render.resetHistory = (reason: string) => taa?.reset(reason);
   return render;

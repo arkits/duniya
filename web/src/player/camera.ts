@@ -11,6 +11,7 @@
 // vehicle is never swept (the focus is inside it); instead the camera is kept
 // beyond the point where the boom exits that vehicle's box.
 
+import { rushOf } from "../vehicles/handling.ts";
 import type { TrafficEntry, Vehicle, Point } from "../types/vehicles.ts";
 import type { Post } from "../physics/props.ts";
 import type { Vector3 } from "three";
@@ -35,6 +36,11 @@ const RIDING = { height: 1.6, dist: 4.6 };
 const DRIVING = { height: 1.24, dist: 7.4 };
 const TRUCK = { height: 2.94, dist: 10.8 };
 const FOV = 50;
+// At speed the lens widens while the boom shortens: the vehicle keeps its
+// size on screen and the street rushes past it.
+const RUSH = { fov: 17, dist: 0.16, height: 0.22 };
+const KICK = 0.22; // degrees wider per m/s² of acceleration
+const TRAIL = 0.055; // m the boom is left behind per m/s²
 const NEAR_R = 0.2; // camera sphere: covers the near-plane corners with margin
 // Vehicles: on-foot focus may be 1.12 m from a taxi's axis (clearOnFoot), only
 // 7 cm off the mirrors, so their inflation must stay below that gap.
@@ -139,6 +145,7 @@ export function createChaseCamera(
     fx = 0,
     fz = 0,
     blend = 0, // >0 while easing the focus between player and vehicle
+    trail = 0, // m the vehicle has pulled ahead of the camera
     lastActive: Vehicle | null = null;
 
   const vehicles = (focus: Point, reach: number) => {
@@ -258,21 +265,36 @@ export function createChaseCamera(
     zoom = active
       ? 0
       : damp(zoom, armed ? Math.max(0.44, desiredZoom) : desiredZoom, 8, dt);
-    const ideal = mode.dist + (1.41 - mode.dist) * zoom + pullBack;
+    const rush = active ? rushOf(active, speed) : 0,
+      surge = (active && active.userData.physics?.surge) || 0;
+    trail = damp(
+      trail,
+      Math.max(-0.5, Math.min(0.5, surge * TRAIL * Math.sign(speed))),
+      3.5,
+      dt,
+    );
+    const ideal =
+      (mode.dist + (1.41 - mode.dist) * zoom) * (1 - RUSH.dist * rush) +
+      trail +
+      pullBack;
 
     if (active !== lastActive && !fresh) blend = 0.55;
     lastActive = active;
 
     // FOV
     const fov = active
-      ? FOV + Math.min(9, Math.abs(speed) * 0.31)
+      ? FOV + RUSH.fov * rush + Math.max(0, KICK * Math.min(9, surge)) * rush
       : FOV - 30 * zoom;
     camera.fov = fresh ? fov : damp(camera.fov, fov, 3, dt);
     camera.updateProjectionMatrix?.();
 
     // Focus: xz locked to the target (eased briefly across enter/exit), y follows
     // jumps and curbs with a light spring so landings don't jolt.
-    const ty = (pos.y ?? 0) + mode.height + (1.57 - mode.height) * zoom;
+    const ty =
+      (pos.y ?? 0) +
+      mode.height +
+      (1.57 - mode.height) * zoom -
+      RUSH.height * rush;
     if (fresh) {
       fx = pos.x;
       fz = pos.z;
@@ -387,7 +409,7 @@ export function createChaseCamera(
     fresh = true;
     zoom = desiredZoom = 0;
     lift = liftTarget = 0;
-    blend = 0;
+    blend = trail = 0;
   }
 
   function zoomBy(amount: number) {

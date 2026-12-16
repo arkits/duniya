@@ -21,11 +21,13 @@ import * as T from "three";
 import type { Spec } from "../physics/props.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 import { onImpact } from "./damage.ts";
+import { rushOf, specFor } from "./handling.ts";
 import { clearDebris, stepPanels } from "./panels.ts";
 import { engineAt, stepFire } from "./fire.ts";
 import { isTree } from "../physics/props.ts";
 import type { Crack, Smash } from "../physics/breakables.ts";
-import type { XZ } from "../types/vehicles.ts";
+import { rearTyres } from "../render/skid-marks.ts";
+import type { DriveState, XZ } from "../types/vehicles.ts";
 import type { createSpace } from "../physics/space.ts";
 
 /** How a body sits on its springs. */
@@ -641,6 +643,10 @@ export function createImpactFx(
     eyeAt: XZ | null = null;
   const fx = { shake: 0 } as ImpactFx;
   const flash = { x: 0, y: 0, z: 0, life: 0 };
+  const calm = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
+    .matches;
+  let rush = 0, // 0..1, how fast the player's vehicle feels
+    travelled = 0; // m
 
   function bodyOf(root: Vehicle): Sway {
     let b = bodies.get(root);
@@ -1005,6 +1011,31 @@ export function createImpactFx(
     return [pitch, roll];
   }
 
+  // Smoke off the back tyres of a car that slides.
+  let rubber = 0;
+  function burnRubber(root: Vehicle, { skid = 0 }: DriveState, dt: number) {
+    if (skid < 0.3 || root.userData.riderPose === "tractor") return;
+    rubber += dt * 75 * skid;
+    const { at } = rearTyres(root);
+    for (; rubber >= 1; rubber--) {
+      const tyre = at[Math.floor(Math.random() * at.length)];
+      root.localToWorld(local.set(tyre.x, 0.12, tyre.z));
+      smoke.spawn(
+        local.x + rand(-0.12, 0.12),
+        local.y,
+        local.z + rand(-0.12, 0.12),
+        rand(-0.5, 0.5),
+        rand(-0.5, 0.5),
+        -1.7, // pale and thin: it takes many to make a cloud
+        {
+          vy: rand(0.2, 0.5),
+          size: rand(0.4, 0.75) * (0.6 + 0.5 * skid),
+          life: rand(0.6, 1.2),
+        },
+      );
+    }
+  }
+
   // Add our offset to whatever posed the body this frame. If nothing
   // rewrote the angle since we last did, the base is the one we kept.
   function pose(root: Vehicle, b: Sway, pitch: number, roll: number) {
@@ -1027,6 +1058,14 @@ export function createImpactFx(
   ) => {
     activeRoot = active;
     if (!(dt > 0)) return;
+    const driven =
+      active && !active.userData.roll && !active.userData.afloat
+        ? active.userData.physics
+        : null;
+    if (driven) bodyOf(active!);
+    rush = driven ? rushOf(active!, speed) : 0;
+    travelled += Math.abs(speed) * dt;
+    if (driven) burnRubber(active!, driven, dt);
     const eye = camera?.position;
     eyeAt = eye ?? eyeAt;
     for (const [root, b] of bodies) {
@@ -1034,15 +1073,29 @@ export function createImpactFx(
         bodies.delete(root);
         continue;
       }
-      // Springs: stiff and fairly well damped, like road car suspension.
-      const k = 170,
-        c = 9;
-      b.pitchV += (-k * b.pitch - c * b.pitchV) * dt;
-      b.rollV += (-k * b.roll - c * b.rollV) * dt;
+      const { ride } = specFor(root);
+      // Squat, dive and lean of the car being driven, and the road under it.
+      let squat = 0,
+        lean = 0;
+      if (root === active && driven) {
+        const jiggle = ride.rough * rush;
+        squat =
+          ((driven.surge ?? 0) / 9.81) * ride.pitch +
+          jiggle * Math.sin(travelled * 1.3) * Math.sin(travelled * 0.47);
+        lean =
+          (-(driven.sway ?? 0) / 9.81) * ride.roll +
+          jiggle * Math.sin(travelled * 0.9 + 2);
+      }
+      b.pitchV +=
+        (ride.spring * (squat - b.pitch) - ride.damping * b.pitchV) * dt;
+      b.rollV += (ride.spring * (lean - b.roll) - ride.damping * b.rollV) * dt;
       b.pitch = Math.max(-0.16, Math.min(0.16, b.pitch + b.pitchV * dt));
       b.roll = Math.max(-0.16, Math.min(0.16, b.roll + b.rollV * dt));
       const [sp, sr] = sag(root);
       pose(root, b, b.pitch + sp, b.roll + sr);
+      const tilt = (root.userData.sway ??= { pitch: 0, roll: 0 });
+      tilt.pitch = b.pitch;
+      tilt.roll = b.roll;
       const moved = b.last
         ? Math.hypot(root.position.x - b.last.x, root.position.z - b.last.z) /
           dt
@@ -1182,11 +1235,13 @@ export function createImpactFx(
         1e-3;
       if (
         resting &&
+        root !== active &&
         !root.userData.parts &&
         !root.userData.tip &&
         !root.userData.fire
       ) {
         pose(root, b, 0, 0);
+        tilt.pitch = tilt.roll = 0;
         bodies.delete(root);
       }
     }
@@ -1274,6 +1329,14 @@ export function createImpactFx(
 
   // Jitter the camera after the chase camera placed it.
   fx.shakeCamera = (camera: T.Camera) => {
+    // The road coming up through the car, stronger the faster it goes.
+    if (rush > 0.2 && activeRoot && !calm) {
+      const a = (rush - 0.2) ** 1.5 * (specFor(activeRoot).ride.rough / 0.004),
+        t = travelled;
+      camera.position.y +=
+        0.014 * a * Math.sin(t * 1.1) * Math.sin(t * 0.37 + 1);
+      camera.rotation.z += 0.0022 * a * Math.sin(t * 0.83 + 2);
+    }
     if (!fx.shake) return;
     const a = fx.shake * fx.shake;
     camera.position.x += rand(-1, 1) * 0.12 * a;

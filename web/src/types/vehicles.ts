@@ -27,6 +27,15 @@ export interface DriveState {
   trapTravel?: number; // m moved while overlapping something
   wobble?: number;
   pedalling?: boolean;
+  yaw?: number; // rad/s from steering
+  throttle?: number; // 0..1, what the engine has made of the pedal
+  drift?: number; // 0..1, rear tyres broken loose by the handbrake
+  way?: number; // 1 or -1, the way it was going when the slide began
+  gear?: number; // from 0
+  shift?: number; // s left of a gear change
+  skid?: number; // 0..1, how hard the tyres slide over the road
+  surge?: number; // m/s² forward
+  sway?: number; // m/s² toward the car's left
 }
 
 /** A two-wheeler falling over or lying down (physics/tipping.ts). */
@@ -97,6 +106,8 @@ export interface VehicleData {
   parts?: Parts;
   panels?: Record<string, Panel>;
   rollBody?: Object3D;
+  /** Lean of the body on its springs, rad (vehicles/impact-fx.ts). */
+  sway?: { pitch: number; roll: number };
   // In the water (physics/flotation.ts).
   flood?: number; // 0..1, how full it is
   soaked?: number; // s of drying before the engine runs again

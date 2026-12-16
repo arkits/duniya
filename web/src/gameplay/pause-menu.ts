@@ -138,6 +138,7 @@ const GRAPHICS: [
   ["puddles", "Puddle reflections"],
   ["ao", "Ambient occlusion"],
   ["bloom", "Bloom"],
+  ["blur", "Speed blur"],
 ];
 const graphicsRow = ([key, label, choices, note]: GraphicsRow) =>
   choices

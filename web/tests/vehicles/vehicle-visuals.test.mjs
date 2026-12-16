@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
-import { SPECS } from "../../src/vehicles/physics.ts";
+import { SPECS } from "../../src/vehicles/handling.ts";
 import { parkedMotorbike } from "../../src/world/street-dress.ts";
 
 for (const [file, count] of [

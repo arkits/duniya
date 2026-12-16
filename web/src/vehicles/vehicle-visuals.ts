@@ -163,6 +163,7 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
       ],
     );
 }
+const DROOP = 0.045; // m a wheel hangs down when its side lifts
 const forward = new T.Vector3(),
   delta = new T.Vector3(),
   // From front axle to top yoke in motorbike.py, after glTF axis conversion.
@@ -211,6 +212,11 @@ export function animateVehicle(root: Vehicle) {
       lights.push(o.material);
     }
   });
+  const hubs = wheels.map((wheel) => wheel.position.y);
+  // The contact shadow stays flat on the road.
+  const contact = root.children.find(
+    (o) => o.userData.groundShadow && !o.userData.shadowOnly,
+  );
   const last = root.position.clone();
   let heading = root.rotation.y;
   return (dt: number, braking?: boolean) => {
@@ -269,9 +275,18 @@ export function animateVehicle(root: Vehicle) {
         }
       }
     }
-    const parts = root.userData.parts;
-    for (const wheel of wheels) {
-      wheel.rotation.x -= distance / wheel.position.y;
+    const parts = root.userData.parts,
+      tilt = root.userData.sway;
+    if (tilt && contact) contact.rotation.set(-tilt.pitch, 0, -tilt.roll);
+    for (const [i, wheel] of wheels.entries()) {
+      wheel.rotation.x -= distance / hubs[i];
+      // The springs take up the lean of the body. A wheel that would leave
+      // the road only drops as far as its travel allows.
+      if (tilt && !fork) {
+        const { x, z } = wheel.position;
+        wheel.position.y =
+          hubs[i] + Math.max(-DROOP, tilt.pitch * z - tilt.roll * x);
+      }
       // A bent wheel leans on its hub (Z before the spin in YXZ order), so
       // it visibly wobbles as it turns.
       if (!fork) {

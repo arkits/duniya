@@ -1,33 +1,28 @@
-import { specFor, SPECS } from "./physics.ts";
+import { revs, shiftGear } from "./gearbox.ts";
+import { specFor } from "./handling.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
-// Display-only estimate. The arcade driveline has a continuous torque
-// curve, so derive the dial from wheel speed without changing acceleration.
-const ratios = [0.21, 0.39, 0.59, 0.79, 1];
+/** What the dial and the gear readout show. */
 export function instruments(
-  car: any,
+  car: Pick<Vehicle, "userData">,
   speed: number,
   lastGear: number | string = 0,
 ) {
   const spec = specFor(car);
   const fraction = Math.min(1, Math.abs(speed) / spec.top);
-  if (spec === SPECS.bicycle || car.userData?.riderPose === "cart")
-    return { gear: "", dial: fraction };
+  if (!spec.gears) return { gear: "", dial: fraction };
   if (Math.abs(speed) < 0.14) return { gear: "N", dial: 0.12 };
   if (speed < 0)
     return {
       gear: "R",
       dial: 0.12 + 0.6 * Math.min(1, -speed / spec.reverseTop),
     };
-  if (spec === SPECS.scooter)
+  if (spec.gears === 1)
     return { gear: "D", dial: 0.15 + 0.72 * Math.sqrt(fraction) };
-  let gear = Number(lastGear) || 1;
-  while (gear < ratios.length && fraction > ratios[gear - 1] * 0.92) gear++;
-  // Overlap shift points so creeping around a threshold doesn't hunt.
-  while (gear > 1 && fraction < ratios[gear - 2] * 0.81) gear--;
+  const gear = shiftGear(spec, (Number(lastGear) || 1) - 1, speed);
   return {
-    gear: String(gear),
-    dial: Math.max(0.12, (0.94 * fraction) / ratios[gear - 1]),
+    gear: String(gear + 1),
+    dial: Math.min(1, Math.max(0.12, 0.94 * revs(spec, gear, speed))),
   };
 }
 

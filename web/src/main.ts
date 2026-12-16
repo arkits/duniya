@@ -167,7 +167,9 @@ import { createImpactFx } from "./vehicles/impact-fx.ts";
 import { createDamageHud } from "./vehicles/damage-hud.ts";
 import { createInstruments } from "./vehicles/instruments.ts";
 import { righten } from "./physics/tipping.ts";
-import { drive, specFor } from "./vehicles/physics.ts";
+import { drive } from "./vehicles/physics.ts";
+import { rushOf, specFor } from "./vehicles/handling.ts";
+import { createSkidMarks } from "./render/skid-marks.ts";
 import { createPhysics } from "./physics/solver.ts";
 import { createBreakables } from "./physics/breakables.ts";
 import { isPole, isTree } from "./physics/props.ts";
@@ -2208,6 +2210,9 @@ const physics = createPhysics({
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
 // Fallen bumpers and doors tumble in the same world as the cars.
 const crashFx = createImpactFx(scene, physics.space);
+const skidMarks = createSkidMarks(scene, (x, z) => coast.footing(x, z, 0));
+const stillness = matchMedia("(prefers-reduced-motion: reduce)");
+let rush = 0; // 0..1, how fast it feels
 // Where a sound is relative to the camera: [pan, gain], with the gain halved
 // `reach` metres away.
 const earAt = new V();
@@ -2667,6 +2672,7 @@ function resetWorld() {
   breakables.reset();
   masonry.clear();
   crashFx.clear();
+  skidMarks.clear();
   // Stolen cars go. The others are where they were parked.
   for (const car of cars.filter((c) => c.userData.stolen)) scrap(car);
   parking.reset();
@@ -2935,7 +2941,12 @@ function hud(pos: XZ) {
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
   }
-  drawInstruments(active, speed);
+  // Sideways, the needle shows the speed over the ground.
+  const st = active?.userData.physics;
+  drawInstruments(
+    active,
+    st?.drift ? Math.hypot(speed, st.lat) * (st.way ?? 1) : speed,
+  );
   const streetLabel =
     {
       sealink: "Bandra–Worli Sea Link",
@@ -3231,13 +3242,11 @@ function drivePlayer(dt: number) {
   // Out of breath, out of the car.
   if (!active) return;
   if (active?.userData.bike) {
-    const lateral =
-      (speed * speed * Math.tan(active.userData.physics!.steer)) /
-      specFor(active).wheelbase;
+    const { lean, turnIn } = specFor(active);
     active.rotation.z = T.MathUtils.damp(
       active.rotation.z,
-      Math.atan(lateral / 9.81) * 0.47,
-      6,
+      Math.atan((active.userData.physics!.sway ?? 0) / 9.81) * lean,
+      0.8 * turnIn,
       dt,
     );
   }
@@ -3245,7 +3254,15 @@ function drivePlayer(dt: number) {
   if (!drag && lookTime < 0) {
     // While seated, recenter relative to the car. Add its full turn after
     // contacts, so a steering input never makes the dashboard lag behind.
-    const target = firstPerson.inCabin(active) ? heading : active!.rotation.y;
+    // From outside, look round the corner the car is turning into.
+    const target = firstPerson.inCabin(active)
+      ? heading
+      : active!.rotation.y +
+        T.MathUtils.clamp(
+          (speed > 1 ? 0.34 : 0) * (active!.userData.physics?.yaw ?? 0),
+          -0.5,
+          0.5,
+        );
     yaw +=
       Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)) *
       (1 - Math.exp(-5 * dt));
@@ -3783,6 +3800,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     root: player.root,
     enabled: !currentArena && !arrest,
     sight: sidearms.focusing && !active,
+    speed,
   });
   if (firstPerson.on && swim.on && !swim.under) {
     // Keep the eyes out of the wave one is riding.
@@ -3817,9 +3835,18 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     );
   }
   crashFx.update(dt, { camera, active, speed });
+  skidMarks.update(active);
   breakables.update(dt, pos);
   patrolLights.update(pos, camera.position);
   crashFx.shakeCamera(camera);
+  const pace = active && !active.userData.afloat ? rushOf(active, speed) : 0;
+  rush = T.MathUtils.damp(rush, pace, 4, dt);
+  // Streaks would smear the dashboard.
+  render.setRush(
+    graphics.values.blur && !stillness.matches && !firstPerson.inCabin(active)
+      ? Math.max(0, rush - 0.12)
+      : 0,
+  );
   $("damage").hidden = !active || active.userData.riderPose === "cart";
   drawDamage(active, dt);
   // Warn once when the player's engine starts to burn.

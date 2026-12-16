@@ -9,6 +9,7 @@
 
 import * as T from "three";
 import { cabinFor } from "../vehicles/cabin-layout.ts";
+import { rushOf } from "../vehicles/handling.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
 interface EyeFrame {
@@ -18,6 +19,8 @@ interface EyeFrame {
   active: Vehicle | null;
   root: T.Object3D;
   enabled?: boolean;
+  /** m/s of the active vehicle. */
+  speed?: number;
   /** Eye view only while the iron sights are up. */
   sight?: boolean;
   [detail: string]: any;
@@ -26,6 +29,7 @@ interface EyeFrame {
 const DURATION = 0.5; // seconds for a full move in or out
 const SIGHT_DURATION = 0.16; // snapping up to the iron sights from third person
 const FP_FOV = 72; // vertical; the chase camera's ~50 feels zoomed in first person
+const RUSH_FOV = 13; // wider at full speed in a vehicle
 const ZOOM_FOV = 18; // fully zoomed in with the mouse wheel
 const ray = new T.Raycaster(),
   down = new T.Vector3();
@@ -93,7 +97,9 @@ export function createFirstPerson(camera: T.PerspectiveCamera) {
     desiredZoom = 0;
   const inCabin = (active: Vehicle | null) => on && !hood && !!cabinFor(active);
   const headTurn = new T.Euler(0, 0, 0, "YXZ");
-  const fpFov = () => FP_FOV + (ZOOM_FOV - FP_FOV) * zoom;
+  let rush = 0;
+  const wide = () => FP_FOV + RUSH_FOV * rush;
+  const fpFov = () => wide() + (ZOOM_FOV - wide()) * zoom;
   const hidden: (
       | [T.Object3D, "scale", number]
       | [T.Object3D, "visible", boolean]
@@ -159,7 +165,9 @@ export function createFirstPerson(camera: T.PerspectiveCamera) {
     root,
     enabled = true,
     sight,
+    speed = 0,
   }: EyeFrame) {
+    rush = T.MathUtils.damp(rush, active ? rushOf(active, speed) : 0, 3, dt);
     restore();
     if (!active) hood = false;
     const cabin = enabled && inCabin(active);

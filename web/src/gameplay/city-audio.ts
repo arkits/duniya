@@ -12,7 +12,10 @@
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
 // frames stop (pause menu, hidden tab) the loops fade by themselves.
 import { createRecordings } from "./recordings.ts";
-import { engineOf, revs, runs, shift } from "./engine-sound.ts";
+import { engineOf, runs } from "./engine-sound.ts";
+import { revs, shiftGear } from "../vehicles/gearbox.ts";
+import { specFor } from "../vehicles/handling.ts";
+import type { Spec } from "../vehicles/handling.ts";
 import type { Engine } from "./engine-sound.ts";
 import type { Loop, Sound } from "./recordings.ts";
 import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
@@ -238,7 +241,7 @@ export function cityAudio<S extends Synth>(synth: S) {
   }
 
   // Ticking over and pulling, mixed and pitched by the revs.
-  function engineVoice(engine: Engine, small: boolean) {
+  function engineVoice(engine: Engine, spec: Spec) {
     const filter = ctx!.createBiquadFilter(),
       pan = ctx!.createStereoPanner();
     filter.type = "lowpass";
@@ -263,13 +266,13 @@ export function cityAudio<S extends Synth>(synth: S) {
         top: number,
       ) {
         const v = Math.abs(speed);
-        gear = shift(engine, gear, v);
+        gear = shiftGear(spec, gear, v);
         // Blipped at a standstill, it revs against the clutch.
-        const want = Math.max(revs(engine, gear, v), 0.35 * throttle);
+        const want = Math.max(revs(spec, gear, v), 0.35 * throttle);
         rev += (want - rev) * (1 - Math.exp(-9 * dt));
         load += (throttle - load) * (1 - Math.exp(-7 * dt));
         const pulling = ease((rev - 0.08) / 0.3),
-          pitch = small ? 1.22 : 1,
+          pitch = spec.voice,
           gain = LOUDNESS[engine] * place[1];
         idle.set(gain * 0.75 * (1 - pulling), pitch * (1 + 0.7 * rev));
         pull.set(
@@ -325,13 +328,17 @@ export function cityAudio<S extends Synth>(synth: S) {
     for (const [root, { speed, place }] of wanted) {
       let voice = engines.get(root);
       if (!voice) {
-        const made = engineVoice(engineOf(root)!, !!root.userData.scooter);
+        const made = engineVoice(engineOf(root)!, specFor(root));
         if (!made) continue;
         engines.set(root, (voice = made));
       }
       const mine = root === m.active,
-        // Reversing takes the throttle too.
-        throttle = mine ? (m.brake ? 0 : Math.abs(m.gas)) : 0.45;
+        // Reversing takes the throttle too, and a gear change lets go of it.
+        throttle = !mine
+          ? 0.45
+          : m.brake || root.userData.physics?.shift
+            ? 0
+            : Math.abs(m.gas);
       voice.update(
         m.dt,
         speed,
@@ -408,16 +415,12 @@ export function cityAudio<S extends Synth>(synth: S) {
       });
   }
   let squeal: ReturnType<typeof strand> = null;
-  function skid({ active, speed, brake, inside }: Moment) {
-    const u = active?.userData,
-      v = Math.abs(speed);
+  function skid({ active, inside }: Moment) {
+    const u = active?.userData;
     const slide =
-      !u || u.afloat || u.roll || u.bicycle || u.riderPose || v < 3
+      !u || u.afloat || u.roll || u.riderPose === "tractor"
         ? 0
-        : Math.max(
-            clamp((Math.abs(u.physics?.lat ?? 0) - 1.2) / 3),
-            brake ? 0.6 * clamp((v - 6) / 8) : 0,
-          );
+        : (u.physics?.skid ?? 0);
     if (slide) squeal ??= strand("skid", running);
     squeal?.set((inside ? 0.3 : 0.5) * slide, 0.9 + 0.2 * slide, 0.05);
   }

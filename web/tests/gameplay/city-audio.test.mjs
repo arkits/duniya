@@ -2,12 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { Object3D } from "three";
-import {
-  engineOf,
-  revs,
-  runs,
-  shift,
-} from "../../src/gameplay/engine-sound.ts";
+import { engineOf, runs } from "../../src/gameplay/engine-sound.ts";
 import { LOOPS, TAKES } from "../../src/gameplay/recordings.ts";
 import {
   cityAudio,
@@ -43,25 +38,6 @@ test("burnt, wrecked and drowned engines are silent", () => {
   assert.ok(!runs(car({ fire: { t: 1 } })));
   assert.ok(!runs(car({ parts: { engine: 1 } })));
   assert.ok(!runs(car({ soaked: 3 })));
-});
-
-test("the revs drop at each gear change and gears do not hunt", () => {
-  let gear = 0,
-    changes = 0;
-  for (let v = 0; v < 36; v += 0.1) {
-    const next = shift("car", gear, v);
-    if (next !== gear) {
-      changes++;
-      assert.ok(revs("car", next, v) < revs("car", gear, v));
-    }
-    gear = next;
-  }
-  assert.equal(changes, 4);
-  // Wavering about a change-up point keeps the gear.
-  gear = shift("car", 0, 5.1);
-  assert.equal(gear, 1);
-  assert.equal(shift("car", gear, 4.6), 1);
-  assert.equal(shift("car", gear, 0), 0);
 });
 
 test("drivers honk at whoever stands in front of them", () => {

@@ -180,6 +180,7 @@ export function headingError(
 
 export const TOP = 24; // m/s on a clear run (~86 km/h)
 const TURN_SPEED = 9; // m/s through a junction
+const EASY = 6; // m/s² of braking to stop beside the player
 const STUCK = 1.1; // s pushing without moving before backing out
 const BACK = 1.3; // s of reversing
 
@@ -217,10 +218,10 @@ export function steerKeys(
   else if (err < -0.05) keys.add("KeyD");
   // A planned route (pursuit-route.ts) says how fast this stretch may be taken.
   let target = final
-    ? Math.min(TOP, Math.max(0, d - 4) * 0.85)
+    ? Math.min(TOP, Math.sqrt(2 * EASY * Math.max(0, d - 4.5)))
     : (aim.speed ?? Math.min(TOP, TURN_SPEED + Math.max(0, d - 14) * 0.6));
   if (Math.abs(err) > 0.5) target = Math.min(target, 7);
-  if (v > target + 1.5) keys.add("KeyS");
+  if (v > target + (final ? 0.5 : 1.5)) keys.add("KeyS");
   else if (v < target) keys.add("KeyW");
   // Pushing against something without moving: back out.
   if (keys.has("KeyW") && Math.abs(v) < 0.6 && target > 2) {

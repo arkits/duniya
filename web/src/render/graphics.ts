@@ -14,6 +14,7 @@ export interface GraphicsOptions {
   ao: boolean;
   bloom: boolean;
   puddles: boolean;
+  blur: boolean; // streaks at the edges of the frame at speed
 }
 
 /** The values each option can take. */
@@ -26,6 +27,7 @@ export const CHOICES: Readonly<Record<string, (string | number | boolean)[]>> =
     ao: [true, false],
     bloom: [true, false],
     puddles: [true, false],
+    blur: [true, false],
   });
 
 /** Saved choices that are still valid; options never chosen are left out. */
@@ -54,6 +56,7 @@ export function graphicsDefaults(quality: Detail): GraphicsOptions {
     ao: true,
     bloom: true,
     puddles: true,
+    blur: quality === "high",
   };
 }
 

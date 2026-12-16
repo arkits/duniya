@@ -2,7 +2,7 @@
 //
 // drive(car, speed, dt, keys, roadClear) -> new signed forward speed (m/s)
 //   car        THREE.Object3D; local -Z is forward, rotation.y is heading.
-//              car.userData.half (0.65 rickshaw, 1.19 taxi) picks the handling.
+//              Its userData picks the handling (handling.ts).
 //   speed      signed forward speed from the previous frame (m/s).
 //   keys       Set of KeyboardEvent.code values currently held.
 //   roadClear  (car, nextPosition) => boolean, evaluated with car's current
@@ -29,14 +29,21 @@
 //     back (forward speed, lateral slip) and adds an external yaw rate
 //     (userData.physics.spin, rad/s) that the tyres then scrub off.
 //
-// Model: kinematic bicycle steering with smoothed, speed-sensitive steering
-// angle about the rear axle, grip-limited yaw rate, a decaying lateral (slip)
-// velocity for traction, an engine curve with aero/rolling drag, and
-// sub-stepped movement that slides along surfaces at any angle, sweeps to the
-// contact point on a head-on hit and depenetrates when already overlapping. Per-car state lives in
-// car.userData.physics.
+// Model: bicycle steering about the rear axle. Full lock asks for a little
+// more than the tyres can hold at any speed, the body answers with a lag, and
+// the yaw rate is limited by grip. A lateral (slip) velocity decays with
+// traction. The handbrake unloads the rear tyres: steering swings the tail
+// round, and power feeds part of the slide back into forward speed. An engine
+// with gears eases off at the limit of grip, so holding W does not push a car
+// out of its corner. Movement is sub-stepped, slides along surfaces at any
+// angle, sweeps to the contact point on a head-on hit and depenetrates when
+// already overlapping. handling.ts has the numbers of each vehicle, and
+// per-car state lives in car.userData.physics.
 
 import { condition, damageVehicle } from "./damage.ts";
+import { revs, shiftGear } from "./gearbox.ts";
+import { specFor } from "./handling.ts";
+import type { Spec } from "./handling.ts";
 import type { Vector3 } from "three";
 import type {
   DriveState,
@@ -47,201 +54,53 @@ import type {
 
 const G = 9.81;
 
-export const SPECS = {
-  taxi: {
-    accel: 7.4, // m/s² at low speed
-    top: 36, // m/s (~130 km/h)
-    reverseAccel: 3.2,
-    reverseTop: 7.5,
-    brake: 8.5, // S / opposing W
-    hardBrake: 11.5, // Space
-    engineBrake: 0.9,
-    rolling: 0.25,
-    aero: 0.0016, // * v²
-    wheelbase: 2.6,
-    maxSteer: 0.58, // rad at standstill
-    steerSpeed: 11, // m/s at which steering lock halves
-    steerRate: 2.6, // rad/s toward target
-    steerReturn: 4.2, // rad/s back to centre
-    grip: 0.95, // friction coefficient
-    slipRecovery: 7.5, // 1/s lateral slip decay
-  },
-  bike: {
-    accel: 8.95,
-    top: 40,
-    reverseAccel: 1.6,
-    reverseTop: 2.2,
-    brake: 9.2,
-    hardBrake: 11.2,
-    engineBrake: 1.34,
-    rolling: 0.21,
-    aero: 0.00165,
-    wheelbase: 1.35,
-    maxSteer: 0.55,
-    steerSpeed: 7.8,
-    steerRate: 2.85,
-    steerReturn: 5,
-    grip: 0.91,
-    slipRecovery: 9,
-  },
-  bicycle: {
-    accel: 2.6,
-    top: 10.4,
-    reverseAccel: 1.1,
-    reverseTop: 1.35,
-    brake: 4.2,
-    hardBrake: 6.6,
-    engineBrake: 0, // Freewheel when the rider stops pedalling.
-    rolling: 0.17,
-    aero: 0.008,
-    wheelbase: 1.1,
-    maxSteer: 0.61,
-    steerSpeed: 4.2,
-    steerRate: 3.25,
-    steerReturn: 4.6,
-    grip: 0.78,
-    slipRecovery: 9,
-  },
-  scooter: {
-    accel: 5.6,
-    top: 23,
-    reverseAccel: 1.45,
-    reverseTop: 1.8,
-    brake: 7.5,
-    hardBrake: 9.4,
-    engineBrake: 1.2,
-    rolling: 0.23,
-    aero: 0.0026,
-    wheelbase: 1.16,
-    maxSteer: 0.63,
-    steerSpeed: 6,
-    steerRate: 3.25,
-    steerReturn: 5,
-    grip: 0.83,
-    slipRecovery: 8,
-  },
-  rickshaw: {
-    accel: 5.4,
-    top: 19.5, // ~70 km/h
-    reverseAccel: 2.6,
-    reverseTop: 5,
-    brake: 7,
-    hardBrake: 9,
-    engineBrake: 1.3,
-    rolling: 0.35,
-    aero: 0.0045,
-    wheelbase: 1.95,
-    maxSteer: 0.68,
-    steerSpeed: 8,
-    steerRate: 3.6,
-    steerReturn: 5.5,
-    grip: 0.78, // narrow tyres, high centre of mass
-    slipRecovery: 5,
-  },
-};
-
-// Short hatchbacks and autos have similar capsule lengths. A modeled
-// wheelbase takes precedence over the old length-based classification.
-export type Spec = typeof SPECS.taxi;
-const regionalSpecs = new Map<string, Spec>();
-export function specFor(car: Vehicle): Spec {
-  const u = car.userData;
-  if (u?.bicycle) return SPECS.bicycle;
-  if (u?.scooter) return SPECS.scooter;
-  if (u?.bike && u.riderPose !== "cruiser") return SPECS.bike;
-  if (u?.model) {
-    if (!regionalSpecs.has(u.model)) {
-      const spec = {
-        ...(u.bike ? SPECS.bike : SPECS.taxi),
-        wheelbase: u.wheelbase!,
-      };
-      if (u.riderPose === "cruiser")
-        Object.assign(spec, {
-          accel: 6.15,
-          top: 34.5,
-          maxSteer: 0.51,
-          steerRate: 2.55,
-        });
-      if (u.model === "Ambulance")
-        Object.assign(spec, {
-          accel: 4.12,
-          top: 29.8,
-          brake: 7.2,
-          reverseTop: 5.2,
-          grip: 0.83,
-          steerRate: 2.09,
-        });
-      if (u.model === "Padmini")
-        Object.assign(spec, {
-          accel: 4.61,
-          top: 30.5,
-          brake: 7.26,
-          grip: 0.82,
-        });
-      if (u.truck)
-        Object.assign(spec, {
-          accel: 3.4,
-          top: 25,
-          brake: 6.3,
-          hardBrake: 8.7,
-          reverseTop: 4.8,
-          steerRate: 1.65,
-          steerReturn: 2.6,
-          grip: 0.79,
-        });
-      if (u.riderPose === "tractor")
-        Object.assign(spec, {
-          accel: 2.7,
-          top: 9.2,
-          reverseTop: 3.6,
-          reverseAccel: 1.7,
-          engineBrake: 1.32,
-          brake: 5.2,
-          hardBrake: 7.1,
-          maxSteer: 0.68,
-          steerRate: 1.85,
-        });
-      if (u.riderPose === "cart")
-        Object.assign(spec, {
-          accel: 1.36,
-          top: 2.45,
-          reverseTop: 0.97,
-          reverseAccel: 1.04,
-          brake: 2.1,
-          hardBrake: 3.22,
-          rolling: 0.08,
-          engineBrake: 1.18,
-          maxSteer: 0.77,
-          steerRate: 1.54,
-          steerReturn: 2.16,
-        });
-      regionalSpecs.set(u.model, spec);
-    }
-    return regionalSpecs.get(u.model)!;
-  }
-  return (u?.half ?? 1.19) < 0.9 ? SPECS.rickshaw : SPECS.taxi;
-}
-
 const has = (keys: Set<string>, ...codes: string[]) =>
   codes.some((c) => keys.has(c));
 const toward = (v: number, target: number, step: number) =>
   v < target ? Math.min(target, v + step) : Math.max(target, v - step);
 
+/** Acceleration of the engine at full throttle, after `load` of cornering. */
+function pull(
+  v: number,
+  s: Spec,
+  st: DriveState,
+  load: number,
+  cond: ReturnType<typeof condition>,
+) {
+  if (!cond.power) return 0;
+  const share = (v / (s.top * cond.top)) ** 2,
+    band = 1 + s.torque * 0.5 * (revs(s, st.gear ?? 0, v) - 0.5),
+    changing = (st.shift ?? 0) > 0 ? 0.08 : 1;
+  return (
+    s.accel *
+      cond.power *
+      band *
+      changing *
+      (1 - EASE * load * load) *
+      Math.max(0, 1 - share) +
+    // Carries its own drag, so that the top speed really is the top speed.
+    (s.rolling + s.aero * v * v) * Math.max(0, 1 - Math.abs(1 - share))
+  );
+}
+
 function longitudinal(
   v: number,
   h: number,
   s: Spec,
+  st: DriveState,
+  load: number,
   gas: boolean,
   rev: boolean,
   hard: boolean,
   cond: ReturnType<typeof condition>,
 ) {
-  if (hard) return toward(v, 0, s.hardBrake * h);
+  // Locked rear wheels alone stop a sliding car far less.
+  if (hard) return toward(v, 0, s.hardBrake * (1 - 0.75 * st.drift!) * h);
   if (gas && rev) return toward(v, 0, s.brake * h);
   let a = 0;
   if (gas) {
     if (v < -0.2) return toward(v, 0, s.brake * h);
-    a = s.accel * cond.power * Math.max(0, 1 - (v / (s.top * cond.top)) ** 2);
+    a = st.throttle! * pull(v, s, st, load, cond);
   } else if (rev) {
     if (v > 0.2) return toward(v, 0, s.brake * h);
     a =
@@ -257,6 +116,11 @@ function longitudinal(
   return v;
 }
 
+const EASE = 0.75; // share of the power held back at the limit of grip
+const DEMAND = 1.15; // full lock asks for this much of the grip
+const TRAIL = 1.14; // braking into a corner loads the front tyres
+const SCRUB = 0.2; // speed lost to cornering at the limit
+const CARRY = 0.55; // of a slide's energy that power turns into speed
 const DEFLECT = [10, 20, 30, 40, 50, 60, 70].map((d) => (d * Math.PI) / 180);
 const SCRAPE = 2.5; // m/s² of friction while sliding along a surface
 const ALIGN = 1.6; // rad/s the body swings parallel to a surface it scrapes
@@ -269,6 +133,11 @@ const parked = (): DriveState => ({
   lat: 0,
   speed: 0,
   contact: false,
+  yaw: 0,
+  throttle: 0,
+  drift: 0,
+  gear: 0,
+  shift: 0,
 });
 
 export function drive(
@@ -294,7 +163,14 @@ export function drive(
     st.contact = false;
     st.pinned = false;
     st.spin = 0;
+    st.yaw = st.throttle = st.drift = 0;
+    st.gear = shiftGear(s, 0, speed);
+    st.shift = 0;
   }
+  // The state may have been made elsewhere, with only some of it.
+  st.yaw ??= 0;
+  st.throttle ??= 0;
+  st.drift ??= 0;
 
   const gas = has(keys, "KeyW", "ArrowUp");
   const rev = has(keys, "KeyS", "ArrowDown");
@@ -353,11 +229,33 @@ export function drive(
   const grip = s.grip * cond.grip;
 
   for (let i = 0; i < n; i++) {
-    v = longitudinal(v, h, s, gas, rev, hard, cond);
+    // Share of the grip that cornering uses already.
+    const edge = grip * G; // m/s²
+    const load = Math.min(1, Math.abs(st.yaw * v) / edge);
+    const pressed = gas && !rev && !hard;
+    st.throttle = pressed
+      ? 1 - (1 - st.throttle) * Math.exp(-s.spool * h)
+      : st.throttle * Math.exp(-14 * h);
+    // Space while steering breaks the back loose; it grips again by degrees.
+    const loose = hard && input !== 0 && Math.hypot(v, st.lat) > 2.5;
+    st.drift = toward(st.drift, loose ? 1 : 0, (loose ? 7 : 3.2) * h);
+    st.shift = Math.max(0, (st.shift ?? 0) - h);
+    const gear = shiftGear(s, st.gear ?? 0, Math.max(0, v));
+    if (gear > (st.gear ?? 0) && pressed) st.shift = s.shift;
+    st.gear = gear;
+    v = longitudinal(v, h, s, st, load, gas, rev, hard, cond);
     if (trapped) v = Math.max(-TRAPPED_TOP, Math.min(TRAPPED_TOP, v));
 
-    // Speed-sensitive steering lock, smoothed.
-    const lock = s.maxSteer / (1 + (v / s.steerSpeed) ** 2);
+    // Full lock at a crawl; at speed, just past what the tyres can hold. It
+    // takes as long to wind on at any speed, so a tap stays a small correction.
+    const swing = 1 + st.drift * (0.45 + 1.1 * s.tail);
+    const lock = Math.min(
+      s.maxSteer,
+      Math.atan(
+        (s.wheelbase * edge * DEMAND * swing) /
+          Math.max(v * v + st.drift * st.lat ** 2, 1),
+      ),
+    );
     const rolling = Math.min(1, Math.abs(v) / 6);
     st.wobble = (st.wobble ?? 0) + Math.abs(v) * h * 1.7;
     const target =
@@ -367,14 +265,34 @@ export function drive(
       Math.abs(target) < Math.abs(st.steer) || target * st.steer < 0
         ? s.steerReturn
         : s.steerRate;
-    st.steer = toward(st.steer, target, rate * h);
+    st.steer = toward(
+      st.steer,
+      target,
+      rate * Math.max(0.12, lock / s.maxSteer) * h,
+    );
 
-    // Bicycle yaw rate, capped by available lateral grip.
-    let yawRate = (v * Math.tan(st.steer)) / s.wheelbase;
-    const maxYaw = (grip * G * (hard ? 0.7 : 1)) / Math.max(Math.abs(v), 1);
-    yawRate = Math.max(-maxYaw, Math.min(maxYaw, yawRate));
+    // Bicycle yaw rate, capped by available lateral grip. Power washes a
+    // front-driven nose wide, and braking tucks it in.
+    const maxYaw =
+      ((edge * swing * (rev && v > 0.2 ? TRAIL : 1)) /
+        Math.max(Math.hypot(v, st.drift * st.lat), 1)) *
+      (1 - s.push * st.throttle * load);
+    // A tail swinging round keeps swinging by the speed of the slide, also
+    // past the point where the car no longer moves forwards.
+    if (!st.drift || !st.way) st.way = v < 0 ? -1 : 1;
+    const pace = v + (st.way * Math.hypot(v, st.lat) - v) * st.drift;
+    const wanted = Math.max(
+      -maxYaw,
+      Math.min(maxYaw, (pace * Math.tan(st.steer)) / s.wheelbase),
+    );
+    // Weight takes time to turn, and time to stop turning.
+    st.yaw +=
+      (wanted - st.yaw) *
+      (1 -
+        Math.exp(-s.turnIn * Math.max(1, 6 / Math.max(0.1, Math.abs(v))) * h));
+    let yawRate = st.yaw;
     // Tyre scrub: cornering load costs some forward speed.
-    v = toward(v, 0, Math.abs(yawRate * v) * 0.1 * h);
+    v = toward(v, 0, Math.abs(yawRate * v) * SCRUB * load * h);
     // Spin from a collision rides on top of steering; the tyres scrub it off
     // (faster with more grip and more speed over the ground).
     if (st.spin) {
@@ -395,9 +313,16 @@ export function drive(
     const vz = -Math.cos(yaw0) * v - Math.sin(yaw0) * st.lat;
     let fwd = -Math.sin(yaw1) * vx - Math.cos(yaw1) * vz;
     let lat = Math.cos(yaw1) * vx - Math.sin(yaw1) * vz;
-    const recover = s.slipRecovery * (hard ? 0.55 : 1);
-    lat *= Math.exp(-recover * h);
-    lat = toward(lat, 0, grip * G * 0.25 * h);
+    const slid0 = lat;
+    const recover =
+      s.slipRecovery *
+      (1 - 0.75 * st.drift) *
+      (1 - 0.5 * s.tail * st.throttle * load);
+    const held = toward(lat * Math.exp(-recover * h), 0, edge * 0.2 * h);
+    // However hard it slides, the tyres only have so much to give.
+    lat = toward(lat, held, edge * (1.7 - 1.05 * st.drift) * h);
+    if (pressed && fwd > 1)
+      fwd = Math.sqrt(fwd * fwd + CARRY * (slid0 * slid0 - lat * lat));
     if (!gas && !rev && Math.abs(fwd) < 0.05) fwd = 0;
 
     // The rear axle follows the velocity; the nose swings around it, so a
@@ -477,10 +402,11 @@ export function drive(
     if ((yaw1 !== yaw0 || lat) && attempt(yaw0, fx, fz)) {
       v = toward(fwd, 0, 3 * h);
       st.lat = 0;
+      st.yaw *= 0.5;
       if (Math.abs(fwd) > 0.5) st.pinned = false;
       continue;
     }
-    st.lat = 0;
+    st.lat = st.yaw = 0;
     // Slide along the surface: deflect the motion by the smallest angle that
     // is free, keeping only the along-surface share (cos) of it. Works for
     // walls, posts and other cars at any orientation.
@@ -576,6 +502,23 @@ export function drive(
   // feels it, and may come off.
   st.impact = Math.max(st.impact, shock);
   st.speed = v;
+  // For the body on its springs (impact-fx.ts) and the cameras.
+  st.surge = Math.max(-1.3 * G, Math.min(1.3 * G, (v - speed) / dt));
+  st.sway = st.yaw * v;
+  // Squeal, smoke and rubber on the road.
+  const ground = Math.hypot(v, st.lat);
+  st.skid =
+    !s.gears || ground < 2
+      ? 0
+      : Math.min(
+          1,
+          Math.max(
+            (Math.abs(st.lat) - 1.6) / 3.5,
+            hard ? 0.8 * Math.min(1, Math.max(0, (ground - 4) / 7)) : 0,
+            rev && v > 8 ? 0.35 * Math.min(1, (v - 8) / 8) : 0,
+            0,
+          ),
+        );
   return v;
 }
 

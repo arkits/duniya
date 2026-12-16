@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Object3D, Vector3 } from "three";
-import { drive, SPECS } from "../../src/vehicles/physics.ts";
+import { drive } from "../../src/vehicles/physics.ts";
+import { SPECS, specFor } from "../../src/vehicles/handling.ts";
 
 const DT = 1 / 60;
 const car = (small = false, z = 0) => {
@@ -150,4 +151,111 @@ test("external speed reset clears slip state", () => {
   run(c, 30, 0.6, ["KeyA", "Space"]);
   drive(c, 0, DT, new Set(), clearOf());
   assert.equal(c.userData.physics.lat, 0);
+});
+
+// --- Character: each vehicle from standstill, round a corner, sideways ------
+const FLEET = {
+  Ambassador: 2.46,
+  Maruti800: 2.175,
+  Bolero: 2.68,
+  Nano: 2.23,
+  Swift: 2.45,
+  WagonR: 2.4,
+  Esteem: 2.365,
+  Thar: 2.45,
+  Scorpio: 2.68,
+  Punjab: 4.362,
+  Konkan: 4.119,
+  MarutiOmni: 2.175,
+  Padmini: 2.34,
+  Ambulance: 3.35,
+  PatrolSUV: 2.73,
+};
+const model = (name) => {
+  const c = car();
+  Object.assign(c.userData, { model: name, wheelbase: FLEET[name] });
+  return c;
+};
+// Seconds and metres of road to turn through 90°.
+const corner = (c, v, keys) => {
+  let t = 0;
+  for (; c.rotation.y < Math.PI / 2 && t < 6; t += DT)
+    v = drive(c, v, DT, new Set(keys), clearOf());
+  return { t, far: -c.position.z };
+};
+const others = {
+  taxi: () => car(),
+  auto: () => car(true),
+  tempo: () =>
+    Object.assign(car(), { userData: { half: 1.19, cabin: "Tempo" } }),
+  bike: () => Object.assign(car(), { userData: { half: 0.65, bike: true } }),
+  scooter: () =>
+    Object.assign(car(), {
+      userData: { half: 0.5, bike: true, scooter: true },
+    }),
+};
+const everyone = [
+  ...Object.keys(FLEET).map((name) => [name, () => model(name)]),
+  ...Object.entries(others),
+];
+
+test("no two vehicles accelerate, corner and answer the wheel alike", () => {
+  const seen = everyone.map(([name, make]) => {
+    const c = make(),
+      k = make();
+    const pace = run(c, 0, 4, ["KeyW"]);
+    run(k, 12, 0.35, ["KeyA"]);
+    return { name, pace, turned: k.rotation.y };
+  });
+  for (const a of seen)
+    for (const b of seen)
+      assert.ok(
+        a === b ||
+          Math.abs(a.pace - b.pace) > 0.15 ||
+          Math.abs(a.turned - b.turned) > 0.006,
+        `${a.name} drives like ${b.name}`,
+      );
+});
+
+test("a street corner fits its street with the throttle held", () => {
+  for (const [name, make] of everyone) {
+    const { t, far } = corner(make(), 8, ["KeyW", "KeyA"]);
+    assert.ok(far < 11 && t < 2.2, `${name}: ${far.toFixed(1)} m, ${t} s`);
+  }
+});
+
+test("the handbrake brings the tail round, and lets go of it again", () => {
+  for (const [name, make] of everyone) {
+    const c = make();
+    const { t, far } = corner(c, 14, ["Space", "KeyA"]);
+    assert.ok(t < 2 && far < 16, `${name}: ${far.toFixed(1)} m, ${t} s`);
+    const st = c.userData.physics;
+    assert.ok(st.drift > 0.9 && Math.abs(st.lat) > 2);
+    run(c, st.speed, 2.5, ["KeyW"]);
+    assert.ok(Math.abs(st.lat) < 0.5 && st.drift === 0, `${name} still slides`);
+  }
+});
+
+test("a lorry takes longer to turn in and to wind up than a hatchback", () => {
+  const start = (name) => {
+    const c = model(name);
+    run(c, 12, 0.2, ["KeyA"]);
+    return c.userData.physics.yaw;
+  };
+  assert.ok(start("Swift") > 2.5 * start("Punjab"));
+  const spool = (name) => {
+    const c = model(name);
+    run(c, 0, 0.3, ["KeyW"]);
+    return c.userData.physics.throttle;
+  };
+  assert.ok(spool("Swift") > 0.9 && spool("Scorpio") < 0.5);
+});
+
+test("every vehicle reaches its top speed and no more", () => {
+  for (const [name, make] of everyone) {
+    const c = make(),
+      { top } = specFor(c),
+      v = run(c, 0, 70, ["KeyW"]);
+    assert.ok(v > 0.94 * top && v <= top * 1.001, `${name}: ${v} of ${top}`);
+  }
 });

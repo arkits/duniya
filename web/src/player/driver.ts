@@ -28,6 +28,7 @@ const HOLD = 0.3; // rad above the spokes, about ten to two
 // Less than the cabin's 1.82, so that both arms still reach at full lock. The
 // wheels of the exterior models are fixed and don't give it away.
 const TURN = 1.1;
+const LOCK = 0.68; // rad of front wheel the arms can follow
 const X = new V(1, 0, 0);
 
 interface Arm {
@@ -227,7 +228,7 @@ export function seatDriver(model: Model) {
     steering: number,
   ) => {
     elapsed += dt;
-    steer(steering * TURN);
+    steer(T.MathUtils.clamp(steering, -LOCK, LOCK) * TURN);
     expression(elapsed, 0, 1, T.MathUtils.clamp(steering * 2, -1, 1));
   };
   return driver;
