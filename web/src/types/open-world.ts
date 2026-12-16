@@ -100,6 +100,8 @@ export interface Held {
   distance?: number;
   abort?: AbortController | null;
   pending?: Promise<unknown> | null;
+  /** How many arrivals are waiting for it. */
+  primed?: number;
   failed?: number;
   retryAt?: number;
 }

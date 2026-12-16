@@ -5,6 +5,7 @@ import { cabinFor } from "./vehicles/cabin-layout.ts";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.ts";
 import { frameRate } from "./render/frame-rate.ts";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.ts";
+import { nearestSpot, roomyHeading } from "./gameplay/arrival.ts";
 import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
 import { pinPrompt } from "./gameplay/prompt-chip.ts";
@@ -1543,6 +1544,9 @@ let yaw = 0.518,
 const keys = new Set<string>();
 function clearOnFoot(next: XZ & { y?: number }) {
   if (currentArena) return currentArena.instance!.clear(next, 0.32);
+  return clearInCity(next);
+}
+function clearInCity(next: XZ & { y?: number }) {
   return (
     coast.clear(next, 0.32) &&
     !cars.some((car) => overlapsVehicle(next, car)) &&
@@ -2469,6 +2473,7 @@ const cityMap = createCityMap({
   ],
   where: () => $("place").querySelector("strong")?.textContent,
   onTravel: (code) => (code === "Digit1" ? restart() : travel(code)),
+  onVisit: visit,
   onOpen() {
     mapHadMouse = mouseLocked();
     document.exitPointerLock?.();
@@ -2521,7 +2526,9 @@ function openPause() {
 }
 const loaded = () => !$("load") || $("load").classList.contains("done");
 const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
+let trips = 0; // a later choice overrules one still loading
 async function travel(code: string) {
+  const trip = ++trips;
   const arena = places[code].arena;
   if (arena && !arena.instance) {
     arena.loading ??= arena.create(arenaContext).then(async (i) => {
@@ -2533,20 +2540,49 @@ async function travel(code: string) {
   // The ground and buildings must be there before the player is.
   const { sight } = places[code];
   if (sight) await open.prime(sight.x, sight.z);
+  if (trip !== trips) return;
   teleport(code);
   noteStage(places[code].key ?? code);
 }
-function teleport(code: string) {
+/** Where the feet of a swimmer at a point are, or null if it is not for one. */
+function afloatAt(x: number, z: number) {
+  const top = coast.plane(x, z),
+    bed = coast.footing(x, z);
+  return top !== null && top - bed > OUT_OF_DEPTH && coast.swim({ x, z }, 0.32)
+    ? top - DRAFT
+    : null;
+}
+// To wherever the map was clicked: on foot, or swimming if that is water. A
+// building or anywhere else out of reach gives the nearest place that is not.
+async function visit(at: XZ) {
+  const trip = ++trips;
+  await open.prime(at.x, at.z);
+  if (trip !== trips) return;
+  // Stands the buildings of the tile underneath up, so they can be avoided.
+  open.update(at.x, at.z, 0, 0);
+  const stands = (x: number, z: number) =>
+    clearInCity({ x, y: coast.height(x, z), z });
+  const fits = (x: number, z: number) =>
+    stands(x, z) || afloatAt(x, z) !== null;
+  const spot = nearestSpot(at, fits, VISIT_REACH) ?? open.kerbside(at.x, at.z);
+  if (!spot) return;
+  const { x, z } = spot,
+    afloat = stands(x, z) ? null : afloatAt(x, z);
+  yaw = roomyHeading(spot, yaw, fits);
+  pitch = 0.079;
+  setOut();
+  p.set(x, afloat ?? coast.height(x, z), z);
+  resetMotion();
+  if (afloat !== null) swimmer().enter();
+  player.root.rotation.y = yaw + pi;
+  chase.reset();
+  render.resetHistory("teleport");
+  noteStage("map");
+}
+const VISIT_REACH = 2500; // m: from the far corner of the bay to its swimmers
+// On foot and done with whatever was going on, ready to be put somewhere else.
+function setOut() {
   sidearms.clear();
-  const place = places[code],
-    s = place.sight
-      ? place.sight
-      : place.arena
-        ? place.arena.instance?.spawn
-        : place.drive
-          ? bikeStart
-          : sites[place.key as keyof typeof sites]?.spawn;
-  if (!s) return;
   clearWanted();
   arrest = null;
   dying = 0;
@@ -2556,11 +2592,21 @@ function teleport(code: string) {
   fares.reset();
   lookTime = 0;
   nearest = null;
-  if (active) {
-    active = null;
-    player.root.visible = true;
-  }
+  active = null;
+  player.root.visible = true;
   speed = 0;
+}
+function teleport(code: string) {
+  const place = places[code],
+    s = place.sight
+      ? place.sight
+      : place.arena
+        ? place.arena.instance?.spawn
+        : place.drive
+          ? bikeStart
+          : sites[place.key as keyof typeof sites]?.spawn;
+  if (!s) return;
+  setOut();
   yaw = s.yaw - (place.key === "gateway" ? 0.08 : 0);
   pitch =
     (s as { pitch?: number }).pitch ??
@@ -2695,6 +2741,7 @@ function resetWorld() {
 }
 // Back to the starting taxi in Fort (R, 1, or after being busted or wasted).
 function restart() {
+  trips++;
   render.resetHistory("restart");
   sidearms.reset();
   arrest = null;

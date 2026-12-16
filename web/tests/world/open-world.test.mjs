@@ -302,6 +302,25 @@ test("prime loads the ground at a destination before it resolves", async () => {
   assert.equal(streamer.tileAt(BOUNDS.x0 * 9, 0), null);
 });
 
+test("priming survives updates from where the player still is", async () => {
+  const arrived = [];
+  const { streamer } = rig({
+    fetchTile: (key, signal) =>
+      new Promise((done, fail) => {
+        arrived.push(() => done({ key }));
+        signal.addEventListener("abort", () => fail(new Error("aborted")));
+      }),
+  });
+  const primed = streamer.prime(5000, 300);
+  streamer.update(0, 0);
+  for (const arrive of arrived) arrive();
+  await primed;
+  assert.ok(streamer.tileAt(5000, 300));
+  // Nobody went there after all.
+  streamer.update(0, 0);
+  assert.equal(streamer.tileAt(5000, 300), null);
+});
+
 // --- Traffic --------------------------------------------------------------
 test("street traffic keeps left, on the asphalt, and never overlaps", () => {
   const open = {

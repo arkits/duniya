@@ -1,7 +1,7 @@
 // Full-screen city map (M). North is up: screen x is world x, screen y is
 // world z. The game is paused underneath while it is open. Drag to pan, wheel
-// to zoom about the cursor, click a numbered pin (or press its digit) to
-// travel there, Space to find yourself again, M or Esc to close.
+// to zoom about the cursor, click anywhere to travel there (or press a numbered
+// pin's digit), Space to find yourself again, M or Esc to close.
 
 import { BOUNDS } from "../world/open/geo.ts";
 import type { XZ } from "../types/vehicles.ts";
@@ -21,6 +21,8 @@ interface CityMapOptions {
   where: () => string | undefined;
   /** Takes the code of the pin picked. */
   onTravel: (code: string) => void;
+  /** Takes the world point picked, where there is no pin. */
+  onVisit: (at: XZ) => void;
   onOpen: () => void;
   /** Travelling: closed to send the player somewhere. */
   onClose: (state: { travelling: boolean }) => void;
@@ -69,6 +71,10 @@ export function toWorld(
   };
 }
 
+/** False in the margins round the map, seen when it is zoomed right out. */
+export const onChart = ({ x, z }: XZ) =>
+  x >= BOUNDS.x0 && x <= BOUNDS.x1 && z >= BOUNDS.z0 && z <= BOUNDS.z1;
+
 // Region names, in world space. `min` hides a label until zoomed in that far.
 const LABELS: Label[] = [
   { text: "Fort", x: 108, z: -300, size: 30, min: 0.3 },
@@ -98,6 +104,7 @@ export function createCityMap({
   pins,
   where,
   onTravel,
+  onVisit,
   onOpen,
   onClose,
 }: CityMapOptions) {
@@ -397,7 +404,9 @@ export function createCityMap({
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY, moved: 0 };
+    // A second finger is a gesture, never a click.
+    const moved = e.isPrimary ? 0 : Infinity;
+    drag = { x: e.clientX, y: e.clientY, moved };
   });
   canvas.addEventListener("pointermove", (e) => {
     if (drag) {
@@ -420,11 +429,13 @@ export function createCityMap({
     const click = drag && drag.moved <= 4;
     drag = null;
     root.classList.remove("dragging");
-    const pin = click && pinAt(e.clientX, e.clientY);
-    if (pin) {
-      hide(true);
-      onTravel(pin.code);
-    }
+    if (!click) return;
+    const pin = pinAt(e.clientX, e.clientY),
+      at = toWorld(e.clientX, e.clientY, view, w, h);
+    if (!pin && !onChart(at)) return;
+    hide(true);
+    if (pin) onTravel(pin.code);
+    else onVisit(at);
   });
   canvas.addEventListener("pointercancel", () => (drag = null));
   canvas.addEventListener(

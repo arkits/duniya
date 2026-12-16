@@ -116,6 +116,7 @@ export function createStreamer({
       cz = Math.floor(z / TILE);
     for (const entry of held.values()) {
       entry.distance = tileDistance(entry.tx, entry.tz, x, z);
+      if (entry.primed) continue;
       if (!wantedLevel(entry.distance, Math.max(1, entry.level), limits))
         release(entry);
     }
@@ -160,9 +161,12 @@ export function createStreamer({
 
   return {
     update,
-    /** Fetch and build everything within `radius` before the player arrives. */
+    /**
+     * Fetch everything within `radius` before the player arrives. Updates from
+     * where the player still is leave these tiles alone until all are here.
+     */
     async prime(x: number, z: number, radius = 420) {
-      const list = [];
+      const list: Held[] = [];
       const r = Math.ceil(radius / TILE) + 1;
       for (let dz = -r; dz <= r; dz++)
         for (let dx = -r; dx <= r; dx++) {
@@ -170,9 +174,11 @@ export function createStreamer({
             tz = Math.floor(z / TILE) + dz;
           if (tileDistance(tx, tz, x, z) > radius) continue;
           const entry = entryFor(tx, tz);
-          if (entry && !entry.tile) list.push(entry.pending ?? load(entry));
+          if (entry) list.push(entry);
         }
-      await Promise.all(list);
+      for (const entry of list) entry.primed = (entry.primed ?? 0) + 1;
+      await Promise.all(list.map((e) => e.tile ?? e.pending ?? load(e)));
+      for (const entry of list) entry.primed!--;
     },
     /** The decoded tile under a point, or null while it is not loaded. */
     tileAt(x: number, z: number) {

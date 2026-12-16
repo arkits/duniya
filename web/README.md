@@ -129,7 +129,7 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 ## The Mumbai map
 
-The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 182 km of main roads, 10 lakes and about 39,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click a pin to travel to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
+The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 182 km of main roads, 10 lakes and about 39,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click anywhere to travel there. You arrive on foot, or swimming if you pick water, and a click on a building puts you beside it. The pins take you to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
 
 Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Haji Ali Dargah, Mount Mary Basilica, Bandra Railway Station, the airport control tower, Gilbert Hill, Kanheri Caves, Global Vipassana Pagoda and a flamingo lookout on Thane Creek. Zoom in to separate nearby pins. Each arrival faces the site.
 
