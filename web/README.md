@@ -30,7 +30,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | G                          | Wave while standing still and unarmed outside an arena                                                                                          |
 | E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic, or get out |
 | F                          | Kick while unarmed or holding the kukri, or request or cancel a fare in a taxi or auto-rickshaw                                                 |
-| H while driving            | Sound the horn. Bicycles and the bullock cart have none                                                                                         |
+| H while driving            | Sound the horn, or a bicycle's bell. The bullock cart has none                                                                                  |
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or brake hard while driving                                                 |
 | X and Space in the water   | Dive and come back up. WASD and Shift swim, and under water you go where you look                                                               |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |

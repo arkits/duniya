@@ -47,7 +47,7 @@ import { applyImpulse, inverseMassAlong, massOf } from "./rigid.ts";
 import type { RigidBody } from "./rigid.ts";
 import type { Space } from "./space.ts";
 import type { Part, Prop, Spec, Yard } from "./props.ts";
-import { isTree, specOf } from "./props.ts";
+import { isPole, isTree, specOf } from "./props.ts";
 import { FLOAT } from "./buoyancy.ts";
 import { createWreckage } from "../render/wreckage.ts";
 import { rubble } from "../render/rubble.ts";
@@ -110,6 +110,7 @@ export interface Crack extends Point {
   speed: number; // m/s lost
   mass: number;
   tree: boolean;
+  pole: boolean;
 }
 
 interface Piece {
@@ -655,6 +656,7 @@ export function createBreakables({
       speed,
       mass,
       tree: !!prop && isTree(prop),
+      pole: isPole(spec),
     });
   }
 

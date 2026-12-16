@@ -156,6 +156,7 @@ async function withAudio(run, ok = true) {
     walker: null,
     sand: false,
     around: { street: 0, market: 0, beach: 0, rain: 0 },
+    rail: null,
     earned: 0,
   };
   try {
@@ -188,7 +189,8 @@ test("recordings take over from the synthesised sounds", () =>
     audio.smash("metal", 0.9);
     audio.smash("metal", 0.2);
     audio.smash("glass", 0.5);
-    audio.smash("wood", 0.5);
+    audio.smash("wood", 0.9);
+    audio.smash("wood", 0.2);
     audio.boom([0, 1]);
     assert.deepEqual(heard(), [
       "punch",
@@ -196,6 +198,7 @@ test("recordings take over from the synthesised sounds", () =>
       "crash",
       "bump",
       "glass",
+      "smash-wood",
       "explosion",
     ]);
     assert.deepEqual(synth, ["wood"]);
@@ -205,8 +208,18 @@ test("running into someone is a thud, and nudging them is not", () =>
   withAudio(({ audio, heard }) => {
     audio.struck(0.5);
     assert.deepEqual(heard(), []);
-    audio.struck(6);
-    assert.deepEqual(heard(), ["punch-heavy", "bump"]);
+    audio.struck(4);
+    assert.deepEqual(heard(), ["hit-person"]);
+    audio.struck(8);
+    assert.deepEqual(heard(), ["hit-person", "bump"]);
+  }));
+
+test("trees and lamp posts are heard breaking and coming down", () =>
+  withAudio(({ audio, synth, heard }) => {
+    const all = ["tree", "tree-fall", "pole", "pole-fall"];
+    for (const what of all) audio.smash(what, 0.3);
+    assert.deepEqual(heard(), all);
+    assert.deepEqual(synth, []);
   }));
 
 test("the whoosh plays once", () =>
@@ -219,9 +232,10 @@ test("the synthesised sounds stay when the recordings do not load", () =>
   withAudio(({ audio, synth, heard }) => {
     audio.punch(0.3);
     audio.smash("metal", 0.9);
+    audio.smash("tree-fall", 0.9);
     audio.boom([0, 1]);
     assert.deepEqual(heard(), []);
-    assert.deepEqual(synth, ["punch", "metal", "boom"]);
+    assert.deepEqual(synth, ["punch", "metal", "wood", "boom"]);
   }, false));
 
 test("getting in starts the engine and getting out stops it", () =>
@@ -247,7 +261,8 @@ test("the player's horn is their vehicle's, and a wreck has none", () =>
     audio.horn(car({ model: "Punjab" }), true);
     audio.horn(car({ parts: { engine: 1 } }), false);
     audio.horn(car({ bike: true, bicycle: true }), false);
-    assert.deepEqual(heard(), ["horn-auto", "horn-truck"]);
+    audio.horn(car({ riderPose: "cart" }), false);
+    assert.deepEqual(heard(), ["horn-auto", "horn-truck", "horn-bicycle"]);
   }));
 
 test("motorcycles and scooters have starts of their own", () =>
@@ -294,11 +309,45 @@ test("the street never plays the same recording twice running", () =>
       played = [];
     for (let t = 0; t < 400; t += 1) {
       await frame({ around, dt: 0.5 });
-      played.push(...FakeAudio.last.files());
+      const files = FakeAudio.last.files();
+      played.push(...files.filter((f) => f.includes("amb-street")));
     }
     assert.ok(played.length > 20 && played.length < 60, `${played.length}`);
     assert.equal(new Set(played).size, 4);
     assert.ok(played.every((f, i) => f !== played[i - 1]));
+  }));
+
+test("a wall grinds along the car only while they touch", () =>
+  withAudio(async ({ frame, heard }) => {
+    const taxi = car({ physics: { scrape: null } });
+    await frame({ active: taxi, speed: 9 });
+    assert.ok(!heard().includes("scrape"));
+    taxi.userData.physics.scrape = { x: 1, z: 0, speed: 9 };
+    await frame();
+    assert.deepEqual(heard(), ["scrape"]);
+  }));
+
+test("trains go by on a railway near, not one underfoot", () =>
+  withAudio(async ({ frame, heard }) => {
+    const wait = async (change) => {
+      await frame(change);
+      for (let t = 0; t < 130; t++) await frame({ dt: 0.5 });
+      return heard();
+    };
+    assert.deepEqual(await wait({ rail: null }), []);
+    assert.deepEqual(await wait({ rail: { x: 10, z: 0 } }), []);
+    const heardFar = await wait({ rail: { x: 120, z: 0 } });
+    assert.ok(heardFar.includes("train"));
+  }));
+
+test("crows call over the streets and not in the hills", () =>
+  withAudio(async ({ frame, heard }) => {
+    const places = { street: 0, market: 0, beach: 0, rain: 0 };
+    for (let t = 0; t < 80; t++) await frame({ dt: 0.5, around: places });
+    assert.deepEqual(heard(), []);
+    const around = { ...places, street: 1 };
+    for (let t = 0; t < 80; t++) await frame({ dt: 0.5, around });
+    assert.ok(heard().includes("crow"));
   }));
 
 test("only the nearest traffic is heard", () =>

@@ -166,6 +166,7 @@ import { righten } from "./physics/tipping.ts";
 import { drive, specFor } from "./vehicles/physics.ts";
 import { createPhysics } from "./physics/solver.ts";
 import { createBreakables } from "./physics/breakables.ts";
+import { isPole, isTree } from "./physics/props.ts";
 import { createMasonry } from "./gameplay/masonry.ts";
 import { createCityCast } from "./gameplay/shot-world.ts";
 import { ready as rapierReady } from "./physics/rapier.ts";
@@ -2177,7 +2178,7 @@ const breakables: ReturnType<typeof createBreakables> = createBreakables({
     const { prop, spec, nx, nz, speed } = smash;
     crashFx.smash(smash);
     audio.smash(
-      spec.stuff,
+      isTree(prop) ? "tree" : isPole(spec) ? "pole" : spec.stuff,
       0.25 + spec.mass / 400 + speed / 30,
       earshot(smash, 14),
     );
@@ -2187,7 +2188,7 @@ const breakables: ReturnType<typeof createBreakables> = createBreakables({
   onCrack(crack) {
     crashFx.crack(crack);
     audio.smash(
-      crack.stuff,
+      crack.tree ? "tree-fall" : crack.pole ? "pole-fall" : crack.stuff,
       Math.min(0.8, crack.speed / 22 + crack.mass / 500),
       earshot(crack, 10),
     );
@@ -3572,6 +3573,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
           rain: currentArena.key === "tempest" ? 1 : 0,
         }
       : surroundings.around(dt, pos, agents),
+    rail: currentArena ? null : surroundings.rail(dt, pos),
     earned: fares.state.earned,
   });
   for (const h of [player, ...people])

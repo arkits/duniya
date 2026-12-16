@@ -136,6 +136,9 @@ export function specOf(prop: Prop): Spec | undefined {
   if (!own) sized.set(prop, (own = spec(prop)));
   return own;
 }
+/** Steel that rings and comes down whole: a lamp post, not a bus shelter. */
+export const isPole = (spec: Spec) =>
+  spec.stuff === "metal" && spec.pieces === 1;
 export const isTree = (prop: Prop) =>
   prop.kind === "tree" || prop.kind === "palm";
 

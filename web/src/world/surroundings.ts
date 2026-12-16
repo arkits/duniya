@@ -10,12 +10,24 @@ import type { Point, XZ } from "../types/vehicles.ts";
 const SHORE = -50; // x where the bay beside the Fort is open water
 const CROWD = 25; // m within which voices carry
 const FULL = 18; // people who make a market of it
+const RAIL = 300; // m within which a railway is looked for
 
 export function createSurroundings(
   open: Pick<OpenWorld, "covers" | "dry" | "coverAt" | "streets">,
 ) {
   const sea = (x: number, z: number) =>
     open.covers(x, z) ? !open.dry(x, z) : x < SHORE;
+  let wait = 0,
+    track: XZ | null = null;
+  function nearestRail(x: number, z: number) {
+    for (let r = 0; r <= RAIL; r += 12)
+      for (let i = 0; i < 48; i++) {
+        const a = (i * Math.PI) / 24,
+          at = { x: x + r * Math.cos(a), z: z + r * Math.sin(a) };
+        if (open.coverAt(at.x, at.z) === COVER.rail) return at;
+      }
+    return null;
+  }
   let rest = 0,
     shore = 0,
     voices = 0;
@@ -27,6 +39,15 @@ export function createSurroundings(
       return (
         open.coverAt(x, z) === COVER.beach && !open.streets.surfaceAt(x, z)
       );
+    },
+    /** Where a railway is closest, if there is one near. Call it every frame. */
+    rail(dt: number, { x, z }: XZ) {
+      wait -= dt;
+      if (wait <= 0) {
+        wait = 3;
+        track = nearestRail(x, z);
+      }
+      return track;
     },
     /** Looks about twice a second; call it every frame. */
     around(dt: number, { x, y, z }: Point, people: XZ[]): Surroundings {

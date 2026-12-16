@@ -6,6 +6,7 @@
 //   audio.city(moment)                       every frame
 //   audio.fell(who, down, at, ear)           every frame, for each person
 //   audio.horn(vehicle, inside)              when the player presses it
+//   audio.smash(stuff, strength, place)      also "tree", "pole" and their falls
 //   audio.whoosh()                           as the busted screen clears
 //
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
@@ -52,11 +53,13 @@ export interface Moment {
   walker: Object3D | null;
   sand: boolean; // under the walker's feet
   around: Surroundings; // 0..1 each
+  rail: XZ | null; // the nearest railway
   earned: number; // ₹ from fares
 }
 
 const VOICES = 5; // traffic engines heard at once, besides the player's
 const EARSHOT = 55; // m to the furthest of them
+const TRACKSIDE = 35; // m
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 
@@ -79,6 +82,21 @@ const SCENES: Record<keyof Surroundings, Loop[]> = {
   market: ["amb-market"],
   beach: ["amb-beach"],
   rain: ["amb-rain"],
+};
+
+// What a blow sounds like by what took it, and what the synthesiser calls it.
+// Small bits of wood, plastic and stone are left to the synthesiser: they
+// land by the dozen.
+const BLOWS: Record<string, { hard: Sound; soft?: Sound; stuff?: string }> = {
+  metal: { hard: "crash", soft: "bump" },
+  glass: { hard: "glass", soft: "glass" },
+  wood: { hard: "smash-wood" },
+  plastic: { hard: "smash-plastic" },
+  stone: { hard: "smash-stone" },
+  pole: { hard: "pole", soft: "pole", stuff: "metal" },
+  "pole-fall": { hard: "pole-fall", soft: "pole-fall", stuff: "metal" },
+  tree: { hard: "tree", soft: "tree", stuff: "wood" },
+  "tree-fall": { hard: "tree-fall", soft: "tree-fall", stuff: "wood" },
 };
 
 /**
@@ -329,7 +347,8 @@ export function cityAudio<S extends Synth>(synth: S) {
   const waits = new WeakMap<Vehicle, number>();
   let quiet = 2; // s before anyone may honk again
   function beep(root: Vehicle, place: Place, top: number, delay = 0) {
-    const engine = engineOf(root);
+    // A bullock cart has nothing to sound.
+    const engine = root.userData.bicycle ? "bicycle" : engineOf(root);
     if (engine)
       play(`horn-${engine}`, {
         gain: 0.5,
@@ -380,7 +399,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     if (engine === "bike") {
       const name = active.userData.scooter ? "scooter-start" : "bike-start";
       // Its engine takes over as the recording settles.
-      if (play(name, { gain: 0.5 })) cranking = 1.1;
+      if (play(name, { gain: 0.6 })) cranking = 1.2;
     } else
       play("engine-start", {
         gain: 0.4,
@@ -401,6 +420,18 @@ export function cityAudio<S extends Synth>(synth: S) {
           );
     if (slide) squeal ??= strand("skid", running);
     squeal?.set((inside ? 0.3 : 0.5) * slide, 0.9 + 0.2 * slide, 0.05);
+  }
+
+  let grind: ReturnType<typeof strand> = null;
+  function scrape({ active, inside }: Moment) {
+    const { speed = 0 } = active?.userData.physics?.scrape ?? {},
+      s = clamp((speed - 1.5) / 14);
+    if (s) grind ??= strand("scrape", running);
+    grind?.set(
+      s && (inside ? 0.35 : 0.6) * (0.35 + 0.65 * s),
+      0.85 + 0.3 * s,
+      s ? 0.03 : 0.09,
+    );
   }
 
   // --- On foot -------------------------------------------------------------
@@ -505,6 +536,82 @@ export function cityAudio<S extends Synth>(synth: S) {
     }
   }
 
+  // --- Out of sight: trains and crows --------------------------------------
+  interface Far {
+    at: Point;
+    reach: number;
+    gain: number;
+    level: GainNode;
+    pan: StereoPannerNode;
+    filter: BiquadFilterNode;
+  }
+  const far = new Set<Far>();
+  /** Play a take at a spot that stays put while the player moves. */
+  function beyond(
+    name: Sound,
+    at: Point,
+    { reach, gain, delay = 0 }: { reach: number; gain: number; delay?: number },
+  ) {
+    const take = recordings.take(name);
+    if (!take) return;
+    const level = ctx!.createGain(),
+      pan = ctx!.createStereoPanner(),
+      filter = ctx!.createBiquadFilter(),
+      one = { at, reach, gain, level, pan, filter };
+    filter.type = "lowpass";
+    level.gain.value = 0;
+    take.source.connect(filter).connect(level).connect(pan).connect(outdoors);
+    take.source.onended = () => {
+      pan.disconnect();
+      far.delete(one);
+    };
+    take.source.start(ctx!.currentTime + delay, take.offset);
+    far.add(one);
+  }
+  const between = (a: number, b: number) => a + (b - a) * Math.random();
+  let train = between(8, 25), // s until the next
+    caw = between(4, 12);
+  function distance(m: Moment) {
+    const { pos, rail, around, active, speed, dt } = m,
+      now = ctx!.currentTime,
+      // As with the rest of the street, speed drowns them.
+      passing = active ? 1 - 0.8 * ease(Math.abs(speed) / 16) : 1;
+    train -= rail ? dt : 0;
+    if (rail && train <= 0) {
+      // Nothing runs on the rails, so none is heard by someone beside them.
+      const near = Math.hypot(rail.x - pos.x, rail.z - pos.z) < TRACKSIDE;
+      train = near ? 5 : between(45, 110);
+      if (!near) {
+        const at = { x: rail.x, y: pos.y, z: rail.z },
+          warned = Math.random() < 0.6;
+        if (warned) beyond("train-horn", at, { reach: 110, gain: 0.5 });
+        beyond("train", at, { reach: 90, gain: 0.9, delay: warned ? 1.5 : 0 });
+      }
+    }
+    // A city bird: few by the sea, none in the hills.
+    caw -= around.street > 0.2 ? dt * around.street : 0;
+    if (caw <= 0) {
+      caw = between(7, 26);
+      const a = 2 * Math.PI * Math.random(),
+        r = between(12, 40);
+      beyond(
+        Math.random() < 0.2 ? "crows" : "crow",
+        {
+          x: pos.x + r * Math.cos(a),
+          y: pos.y + between(5, 12),
+          z: pos.z + r * Math.sin(a),
+        },
+        { reach: 18, gain: 0.35 },
+      );
+    }
+    for (const { at, reach, gain, level, pan, filter } of far) {
+      const [side, near] = m.ear(at, reach);
+      level.gain.setTargetAtTime(gain * near * passing, now, 0.1);
+      pan.pan.setTargetAtTime(side, now, 0.1);
+      filter.frequency.setTargetAtTime(900 + 13000 * near, now, 0.1);
+    }
+  }
+
   let paid: number | null = null;
   return {
     ...synth,
@@ -517,15 +624,9 @@ export function cityAudio<S extends Synth>(synth: S) {
         synth.punch(strength);
     },
     smash(stuff: string, strength: number, place: Place = [0, 1]) {
-      const s = Math.min(1, strength);
-      const name =
-        stuff === "glass"
-          ? "glass"
-          : stuff !== "metal"
-            ? null
-            : s > 0.45
-              ? "crash"
-              : "bump";
+      const s = Math.min(1, strength),
+        blow = BLOWS[stuff],
+        name = s > 0.45 ? blow?.hard : blow?.soft;
       if (
         !name ||
         !play(name, {
@@ -534,15 +635,15 @@ export function cityAudio<S extends Synth>(synth: S) {
           top: 3000 + 17000 * place[1],
         })
       )
-        synth.smash(stuff, strength, place);
+        synth.smash(blow?.stuff ?? stuff, strength, place);
     },
     /** A vehicle ran into someone, who leaves at `speed` m/s. */
     struck(speed: number, place: Place = [0, 1]) {
       const s = clamp(speed / 10);
       if (s < 0.1) return;
-      // The body, then the panel giving under it.
-      play("punch-heavy", { gain: 0.35 + 0.65 * s, rate: 0.75, place });
-      play("bump", { gain: 0.1 + 0.4 * s, rate: 0.8, place, top: 5000 });
+      play("hit-person", { gain: 0.35 + 0.65 * s, place });
+      // Harder, the panel gives as well.
+      if (s > 0.5) play("bump", { gain: 0.4 * s, rate: 0.8, place, top: 5000 });
     },
     splash(strength: number, place: Place = [0, 1]) {
       const s = Math.min(1, strength);
@@ -594,8 +695,10 @@ export function cityAudio<S extends Synth>(synth: S) {
       hum(m);
       horns(m);
       skid(m);
+      scrape(m);
       footsteps(m);
       ambience(m);
+      distance(m);
       if (paid !== null && m.earned > paid) play("fare-paid", { gain: 0.5 });
       paid = m.earned;
     },
