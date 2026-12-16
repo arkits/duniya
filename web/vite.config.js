@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { publicAssetUrls } from "./build/public-assets.mjs";
+import { serviceWorkerPlugin } from "./build/service-worker.mjs";
 
 // Vercel sets VERCEL_* during its builds. Source maps are only generated and
 // uploaded when the Sentry build credentials are present, then deleted from
@@ -33,17 +34,17 @@ export default defineConfig(({ command }) => {
       },
     },
     build: { sourcemap: upload ? "hidden" : false },
-    plugins: upload
-      ? [
-          sentryVitePlugin({
-            org: env.SENTRY_ORG,
-            project: env.SENTRY_PROJECT,
-            authToken: env.SENTRY_AUTH_TOKEN,
-            release: { name: release },
-            sourcemaps: { filesToDeleteAfterUpload: ["dist/**/*.map"] },
-            telemetry: false,
-          }),
-        ]
-      : [],
+    plugins: [
+      upload &&
+        sentryVitePlugin({
+          org: env.SENTRY_ORG,
+          project: env.SENTRY_PROJECT,
+          authToken: env.SENTRY_AUTH_TOKEN,
+          release: { name: release },
+          sourcemaps: { filesToDeleteAfterUpload: ["dist/**/*.map"] },
+          telemetry: false,
+        }),
+      serviceWorkerPlugin(urls),
+    ],
   };
 });

@@ -46,6 +46,12 @@ Select the kukri at the bottom of the weapon wheel. Chain three presses for a sw
 
 Each firearm keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. All three models share a [generated texture atlas](docs/arcade-finishes.md).
 
+### Install and play offline
+
+The production build is a web app you can install from the browser's menu (Add to Home Screen on iOS). It opens full screen in landscape where the system allows it.
+
+A service worker (`build/sw.js`) keeps the game's code and every model, texture and map tile you have used, so the game starts without a connection. Places you have not visited still need one. Nothing downloads the other files ahead of time, because `public/` is over 80 MB. A new release replaces only the files that changed, and the old worker stays until every tab of the game is closed. `npm run dev` has no service worker, so test it with `npm run build` and `npm run preview`.
+
 ## Riding and collisions
 
 Press E to enter the starting taxi in Fort. Press V for the [driver’s seat](docs/taxi-cabin.jpg), again for the hood and once more to return to chase view. Drag to look around the cabin. The [Swift](docs/swift-cabin.jpg), [Punjab truck](docs/punjab-cabin.jpg) and other cars, vans and trucks use the same controls. Each model has its own seating position, steering wheel and dashboard. The mirrors share a live rear camera. Cargo vehicles have a rear monitor, and taxis display the current fare.
@@ -182,6 +188,8 @@ Append `&expression` to either character lab URL to inspect the in-game gaze, ey
 Both heads use the same facial UV layout. When editing [complexion.py](scripts/kabir/complexion.py), leave the iris free of painted highlights. [skin.ts](src/player/skin.ts) uses the surface normals, camera direction and scene lights to place them at runtime. Orbit the frozen face in the lab to check that the reflections move across the iris. When repacking the hair atlas, keep each strand triangle on one side of the 780 px boundary between the crown and loose fibres in [wardrobe.ts](src/player/wardrobe.ts).
 
 The secondary pedestrian rig uses `scripts/character.py` and `scripts/source/resident.glb`. The Mira lab uses the game materials and retargeted clips.
+
+`node scripts/icons.mjs` redraws the app icons in `public/icons` from `public/favicon.svg`.
 
 ## Verification
 

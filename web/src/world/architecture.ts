@@ -208,6 +208,8 @@ async function loadLettering() {
     if (!link) {
       link = document.createElement("link");
       link.rel = "stylesheet";
+      // Without this the page cannot see which fonts to keep (offline.ts).
+      link.crossOrigin = "anonymous";
       link.href = fontSheet;
       link.dataset.shopFonts = "";
       document.head.append(link);

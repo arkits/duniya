@@ -14,7 +14,14 @@
       content="black-translucent"
     />
     <title>Duniya • Mumbai</title>
+    <meta
+      name="description"
+      content="Drive, walk and take taxi fares across a fictional Mumbai."
+    />
+    <meta name="theme-color" content="#152329" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link
       rel="preload"
       as="image"
@@ -30,8 +37,10 @@
     <link rel="stylesheet" href="/src/gameplay/touch.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- crossorigin lets src/offline.ts see which fonts to keep. -->
     <link
       rel="stylesheet"
+      crossorigin
       href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Rozha+One&display=swap"
     />
     <style>

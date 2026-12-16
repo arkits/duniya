@@ -141,6 +141,7 @@ import { ready as rapierReady } from "./physics/rapier.ts";
 import { stepsFor } from "./physics/timestep.ts";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.ts";
 import { stage, track, finishLoading } from "./loading.ts";
+import { keepOffline } from "./offline.ts";
 import * as T from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 
@@ -3196,6 +3197,7 @@ function frame(now: number) {
     render.setScale(adapt(now, width, height));
   }
   finishLoading();
+  void keepOffline();
 }
 // The next frame is only asked for once this one is through, so an error stops
 // the game rather than repeating every frame.
