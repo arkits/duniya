@@ -183,6 +183,7 @@ import {
   posts,
   propHeight,
   yard,
+  fronts,
 } from "./world/world.ts";
 import type { GridCar, PathPoint, StreetCar } from "./types/traffic.ts";
 import type { Arena } from "./types/arenas.ts";
@@ -2203,9 +2204,11 @@ const masonry = createMasonry({
   }),
   ground: coast.height,
   breakables,
-  onHit(point, normal, force) {
-    crashFx.crumble(point, normal, force);
-    audio.smash("stone", 0.3 + 0.7 * force, earshot(point, 16));
+  frontAt: (point) =>
+    open.covers(point.x, point.z) ? open.frontAt(point) : fronts.at(point),
+  onHit(point, normal, force, stuff) {
+    crashFx.crumble(point, normal, force, stuff);
+    audio.smash(stuff, 0.3 + 0.7 * force, earshot(point, 16));
   },
 });
 onImpact((e) => void masonry.knock(e));

@@ -4,6 +4,14 @@ import { righten } from "../physics/tipping.ts";
 import { restoreGlass } from "./glass.ts";
 import { blowPanels, clearPanels, shedWheel, wearPanels } from "./panels.ts";
 import { checkIgnition, clearFire } from "./fire.ts";
+import {
+  boundsIn,
+  freeShape,
+  measure,
+  ownShape,
+  placed,
+  smoothOver,
+} from "./shell.ts";
 import { stalled } from "../physics/flotation.ts";
 import type { Impact } from "../types/vehicles.ts";
 import type { Mesh } from "three";
@@ -59,7 +67,7 @@ export function repair(root: Vehicle) {
   const saved = originals.get(root);
   if (saved)
     for (const [mesh, geometry] of saved) {
-      mesh.geometry.dispose();
+      freeShape(mesh.geometry);
       mesh.geometry = geometry;
     }
   originals.delete(root);
@@ -363,7 +371,7 @@ function keep(root: Vehicle, mesh: Mesh) {
   originals.set(root, saved);
   if (saved.has(mesh)) return;
   saved.set(mesh, mesh.geometry);
-  mesh.geometry = mesh.geometry.clone();
+  mesh.geometry = ownShape(mesh.geometry);
 }
 
 function dentBody(
@@ -379,12 +387,13 @@ function dentBody(
     { half } = sizeOf(data);
   const reach = data.bike ? 0.72 : half < 1 ? 1.03 : 1.45,
     hy = at?.y ?? 0.68;
-  const saved = originals.get(root) ?? new Map();
-  originals.set(root, saved);
   root.updateWorldMatrix(true, true);
   // Body space is the roll group's when the car lies on its side or roof.
   const local = (data.rollBody ?? root).matrixWorld.clone().invert(),
-    p = new Vector3();
+    middle = new Vector3(x, hy, z),
+    p = new Vector3(),
+    // A roof blow spreads along the car.
+    far = at?.roof ? 2 * reach : reach;
   function dent(mesh: Vehicle) {
     if (
       mesh.name.startsWith("Wheel") ||
@@ -396,44 +405,49 @@ function dentBody(
       return;
     if (mesh.isMesh && mesh.material.isMeshStandardMaterial) {
       const toBody = new Matrix4().multiplyMatrices(local, mesh.matrixWorld);
-      const back = toBody.clone().invert();
-      let attr = mesh.geometry.attributes.position,
-        changed = false;
-      for (let i = 0; i < attr.count; i++) {
-        p.fromBufferAttribute(attr, i).applyMatrix4(toBody);
-        const d =
-          ((p.x - x) ** 2 +
-            (at?.roof ? 0.25 : 1) * (p.z - z) ** 2 +
-            (p.y - hy) ** 2) /
-          reach ** 2;
-        if (d >= 1 || p.y < 0.13) continue;
-        if (!saved.has(mesh)) {
-          saved.set(mesh, mesh.geometry);
-          mesh.geometry = mesh.geometry.clone();
-          attr = mesh.geometry.attributes.position;
-        }
-        // Shared coordinates at UV seams must receive identical displacements.
-        // Panels crumple: the push follows the impact, with a ripple so a
-        // flat panel buckles instead of moving as one sheet.
-        const crush = reach * 0.5 * amount * (1 - d) ** 2;
-        const ripple = 0.75 + 0.25 * Math.sin(17 * p.x + 11 * p.z + 7 * p.y);
-        p.y += at?.roof
-          ? -crush * (0.8 + 0.2 * Math.sin(9 * p.z))
-          : crush * (0.2 + 0.2 * Math.sin(23 * p.y + 6 * p.z));
-        p.x += dx * crush * ripple;
-        p.z += dz * crush * ripple;
-        p.applyMatrix4(back);
-        attr.setXYZ(i, p.x, p.y, p.z);
-        changed = true;
-      }
-      if (changed) {
-        attr.needsUpdate = true;
-        mesh.geometry.computeVertexNormals();
-        mesh.geometry.computeBoundingSphere();
-        mesh.geometry.computeBoundingBox();
-      }
+      if (boundsIn(mesh.geometry, toBody).distanceToPoint(middle) < far)
+        press(mesh as Vehicle & Mesh, toBody);
     }
     for (const child of mesh.children) dent(child);
+  }
+  function press(mesh: Mesh, toBody: Matrix4) {
+    const all = placed(mesh.geometry, toBody),
+      back = toBody.clone().invert();
+    let moved: Uint8Array | null = null;
+    for (let i = 0, k = 0; k < all.length; i++, k += 3) {
+      const px = all[k],
+        py = all[k + 1],
+        pz = all[k + 2];
+      const d =
+        ((px - x) ** 2 +
+          (at?.roof ? 0.25 : 1) * (pz - z) ** 2 +
+          (py - hy) ** 2) /
+        reach ** 2;
+      if (d >= 1 || py < 0.13) continue;
+      if (!moved) {
+        keep(root, mesh);
+        moved = new Uint8Array(all.length / 3);
+      }
+      // Shared coordinates at UV seams must receive identical displacements.
+      // Panels crumple: the push follows the impact, with a ripple so a
+      // flat panel buckles instead of moving as one sheet.
+      const crush = reach * 0.5 * amount * (1 - d) ** 2;
+      const rise = at?.roof
+        ? -crush * (0.8 + 0.2 * Math.sin(9 * pz))
+        : crush * (0.2 + 0.2 * Math.sin(23 * py + 6 * pz));
+      const ripple = 0.75 + 0.25 * Math.sin(17 * px + 11 * pz + 7 * py);
+      p.set(
+        px + dx * crush * ripple,
+        py + rise,
+        pz + dz * crush * ripple,
+      ).applyMatrix4(back);
+      mesh.geometry.attributes.position.setXYZ(i, p.x, p.y, p.z);
+      moved[i] = 1;
+    }
+    if (!moved) return;
+    mesh.geometry.attributes.position.needsUpdate = true;
+    smoothOver(mesh.geometry, moved);
+    measure(mesh.geometry);
   }
   dent(root);
 }

@@ -499,13 +499,19 @@ test("a falling trunk knocks down who stands under it", () => {
 test("rubble falls at the foot of the wall and is cleared away", () => {
   const world = street([]);
   const { breakables, physics } = world;
-  breakables.crumble(
+  const lump = {
+    shape: "chunk",
+    size: [0.2, 0.2, 0.2],
+    mass: 9,
+    tint: new T.Color(1, 1, 1),
+    stuff: "stone",
+  };
+  breakables.spill(
     { x: 0, y: 0.6, z: -20 },
     new T.Vector3(0, 0, 1),
     14,
-    9,
-    0.25,
-    new T.Color(1, 1, 1),
+    Array.from({ length: 9 }, () => lump),
+    { wide: 0.5, low: -0.3, high: 0.9 },
   );
   assert.equal(breakables.pieces.length, 9);
   for (let i = 0; i < 300; i++) {
@@ -519,4 +525,37 @@ test("rubble falls at the foot of the wall and is cleared away", () => {
   for (let i = 0; i < 40; i++) breakables.update(1, null);
   assert.equal(breakables.pieces.length, 0);
   assert.equal(physics.space.loose.size, 0);
+});
+
+test("fruit rolls on where a box stays put", () => {
+  const world = street([]);
+  const { breakables, physics } = world;
+  const ware = (shape) => ({
+    shape,
+    size: [0.2, 0.2, 0.2],
+    mass: 1,
+    tint: new T.Color(1, 1, 1),
+    stuff: "plastic",
+  });
+  breakables.spill(
+    { x: 0, y: 0.3, z: -20 },
+    new T.Vector3(0, 0, 1),
+    0,
+    [ware("ball"), ware("box")],
+    { wide: 0, low: 0, high: 0 },
+  );
+  const [ball, box] = breakables.pieces.map((p) => p.body);
+  ball.setTranslation({ x: -3, y: 0.15, z: -20 }, true);
+  box.setTranslation({ x: 3, y: 0.15, z: -20 }, true);
+  for (const body of [ball, box]) {
+    body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    body.setLinvel({ x: 0, y: 0, z: 3 }, true);
+  }
+  for (let i = 0; i < 120; i++) {
+    physics.step(DT, { active: world.cars[0], speed: 0 });
+    breakables.update(DT, null);
+  }
+  const went = (body) => body.translation().z + 20;
+  assert.ok(went(ball) > 2 * went(box), `${went(ball)} and ${went(box)}`);
 });

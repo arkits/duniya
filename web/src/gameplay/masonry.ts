@@ -1,8 +1,11 @@
 // Walls that show what hit them. A car driven into a building, or a tank
 // going up beside one, knocks plaster and brick out of it: a scar stays on
 // the wall and the rubble lies at its foot. The wall itself stands.
+// A shop front gives way as what it is: shutters buckle, panes star, and an
+// open shop's stock lands on the pavement until there is none left.
 //
-//   const masonry = createMasonry({ scene, cast, ground, breakables, onHit });
+//   const masonry = createMasonry({ scene, cast, ground, breakables, frontAt,
+//                                   onHit });
 //   masonry.knock(impact)          a vehicle hit something (damage.ts)
 //   masonry.blast(x, y, z, reach)  an explosion
 //   masonry.clear()
@@ -10,6 +13,10 @@
 import * as T from "three";
 import { createScars } from "../render/scars.ts";
 import type { createBreakables } from "../physics/breakables.ts";
+import type { Spec } from "../physics/props.ts";
+import type { Mark } from "../render/scars.ts";
+import type { Front, Trade } from "../world/storefronts.ts";
+import { goodsOf, rubbleOf } from "./shop-goods.ts";
 import type { CityCast } from "../types/shooting.ts";
 import type { Impact } from "../types/vehicles.ts";
 
@@ -18,24 +25,36 @@ const SPAN = 0.35; // m either side of the blow that has to be wall too
 const FLAT = 0.07; // m the surface may stray from flat between them
 const AGAIN = 0.4; // s before the same stretch gives way again
 
-const PLASTER = new T.Color(0x9c907f),
-  BRICK = new T.Color(0x6b483a);
+const MARKS: Partial<Record<Trade, [Mark, Spec["stuff"]]>> = {
+  shutter: ["shutter", "metal"],
+  glass: ["glass", "glass"],
+};
+const SOLD = 0.45; // share of the stock still there after each blow
 
 export function createMasonry({
   scene,
   cast,
   ground,
   breakables,
+  frontAt = () => null,
   onHit = () => {},
 }: {
   scene: T.Object3D;
   /** Finds the walls alone: no vehicles, people or street furniture. */
   cast: CityCast;
   ground: (x: number, z: number) => number;
-  breakables: Pick<ReturnType<typeof createBreakables>, "crumble">;
-  onHit?: (point: T.Vector3, normal: T.Vector3, force: number) => void;
+  breakables: Pick<ReturnType<typeof createBreakables>, "spill">;
+  /** The shop whose front is there (world/storefronts.ts). */
+  frontAt?: (point: T.Vector3) => Front | null;
+  onHit?: (
+    point: T.Vector3,
+    normal: T.Vector3,
+    force: number,
+    stuff: Spec["stuff"],
+  ) => void;
 }) {
-  const scars = createScars(scene);
+  const scars = createScars(scene),
+    left = new Map<string, number>(); // share of its stock a shop still has
   const from = new T.Vector3(),
     to = new T.Vector3(),
     side = new T.Vector3(),
@@ -88,18 +107,44 @@ export function createMasonry({
     force: number, // 0..1
     speed: number,
   ) {
-    const size = 0.7 + 1.5 * force;
-    scars.wall(point, normal, size);
-    const tint = Math.random() < 0.5 ? BRICK : PLASTER;
-    breakables.crumble(
-      point,
+    const size = 0.7 + 1.5 * force,
+      front = frontAt(point);
+    if (!front) {
+      scars.wall(point, normal, size);
+      breakables.spill(point, normal, speed, rubbleOf(force), {
+        wide: 0.2 + 0.3 * force,
+        low: -0.3,
+        high: 0.9,
+      });
+      onHit(point, normal, force, "stone");
+      return;
+    }
+    // Keep the mark between the shop's pillars.
+    const [mark, stuff] = MARKS[front.trade] ?? ["counter", "wood"],
+      wide = Math.min(
+        (mark === "shutter" ? 1.6 : 1.2) * size,
+        1.5 * front.half,
+      );
+    side.set(-normal.z, 0, normal.x);
+    const along = (point.x - front.x) * side.x + (point.z - front.z) * side.z,
+      room = Math.max(0, front.half - 0.65 * wide);
+    a.copy(point).addScaledVector(
+      side,
+      Math.max(-room, Math.min(room, along)) - along,
+    );
+    scars.wall(a, normal, wide, mark);
+    const stock = left.get(front.key) ?? 1,
+      goods = goodsOf(front, force);
+    left.set(front.key, stock * SOLD);
+    breakables.spill(
+      a,
       normal,
       speed,
-      Math.round(3 + 9 * force),
-      0.1 + 0.16 * force,
-      tint,
+      goods.slice(0, Math.ceil(goods.length * stock)),
+      // Off the shelves, over the counter.
+      { wide: 0.5 + force, low: 0.1, high: 1.2 },
     );
-    onHit(point, normal, force);
+    onHit(point, normal, force, stuff);
   }
 
   return {
@@ -148,6 +193,9 @@ export function createMasonry({
       }
       return found.length;
     },
-    clear: scars.clear,
+    clear() {
+      scars.clear();
+      left.clear();
+    },
   };
 }

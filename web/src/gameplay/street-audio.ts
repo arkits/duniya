@@ -8,7 +8,8 @@
 //   audio.whiff()                  a punch that met nothing
 //   audio.block()                  a blow taken on the forearms
 //   audio.smash(stuff, strength, [pan, gain])   something breaks: "metal",
-//                                  "wood", "plastic" or "stone", 0..1
+//                                  "wood", "plastic", "stone" or "glass",
+//                                  0..1
 //   audio.splash(strength, [pan, gain])   something falls in the water, 0..1
 //   audio.boom([pan, gain])        an explosion; distant ones are duller
 //   audio.sirens(patrol)           every frame: what each patrol SUV's siren
@@ -16,8 +17,33 @@
 
 import { createSirens } from "./siren.ts";
 
+// An explosion beside three shops is a dozen sounds at once. Up to KNEE they
+// pass as they are; beyond it they are rounded off below full scale, where
+// the sound card would cut them flat and crackle.
+const KNEE = 0.6,
+  LOUDEST = 6; // times full scale, all sounds together
+export const rounded = (v: number) => {
+  const a = Math.abs(v),
+    room = 0.98 - KNEE;
+  return a <= KNEE
+    ? v
+    : Math.sign(v) * (KNEE + room * Math.tanh((a - KNEE) / room));
+};
+function limiter(ctx: AudioContext): AudioNode {
+  // A shaper's curve spans -1..1: bring everything into it first.
+  const into = ctx.createGain(),
+    shaper = ctx.createWaveShaper(),
+    curve = new Float32Array(4097);
+  into.gain.value = 1 / LOUDEST;
+  for (let i = 0; i < curve.length; i++)
+    curve[i] = rounded(LOUDEST * ((2 * i) / (curve.length - 1) - 1));
+  shaper.curve = curve;
+  into.connect(shaper).connect(ctx.destination);
+  return into;
+}
+
 export function streetAudio() {
-  let ctx: AudioContext, noise: AudioBuffer, sirens;
+  let ctx: AudioContext, bus: AudioNode, noise: AudioBuffer, sirens;
   function burst(
     now: number,
     {
@@ -50,7 +76,7 @@ export function streetAudio() {
     hiss
       .connect(filter)
       .connect(env)
-      .connect(out ?? ctx.destination);
+      .connect(out ?? bus);
     env.gain.setValueAtTime(gain, now);
     env.gain.exponentialRampToValueAtTime(0.0001, now + length);
     hiss.start(now);
@@ -91,7 +117,7 @@ export function streetAudio() {
       level = ctx.createGain();
     side.pan.value = pan;
     level.gain.value = gain;
-    side.connect(level).connect(ctx.destination);
+    side.connect(level).connect(bus);
     setTimeout(() => level.disconnect(), 1000 * length + 200);
     return side;
   }
@@ -100,6 +126,7 @@ export function streetAudio() {
       if (!globalThis.AudioContext) return;
       if (!ctx) {
         ctx = new AudioContext();
+        bus = limiter(ctx);
         noise = ctx.createBuffer(
           1,
           Math.floor(ctx.sampleRate * 0.3),
@@ -128,7 +155,7 @@ export function streetAudio() {
       thump.type = "sine";
       thump.frequency.setValueAtTime(120 + 40 * strength, now);
       thump.frequency.exponentialRampToValueAtTime(48, now + 0.14);
-      thump.connect(env).connect(ctx.destination);
+      thump.connect(env).connect(bus);
       env.gain.setValueAtTime(0.5 + 0.45 * strength, now);
       env.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
       thump.start(now);
@@ -175,7 +202,8 @@ export function streetAudio() {
         from: stuff === "metal" ? 130 : 190,
         to: 45,
         length: 0.12 + 0.1 * s,
-        gain: 0.3 + 0.4 * s,
+        // A pane has little weight behind it.
+        gain: (0.3 + 0.4 * s) * (stuff === "glass" ? 0.3 : 1),
         out,
       });
       if (stuff === "metal") {
@@ -196,6 +224,28 @@ export function streetAudio() {
             gain: 0.045 + 0.06 * s,
             out,
           });
+      } else if (stuff === "glass") {
+        // The pane goes, then the pieces come down.
+        burst(now, {
+          gain: 0.4 + 0.5 * s,
+          from: 8200,
+          to: 3400,
+          length: 0.14 + 0.16 * s,
+          type: "bandpass",
+          q: 0.7,
+          out,
+        });
+        for (let i = 0; i < 5 + 8 * s; i++) {
+          const f = 2300 + 4200 * Math.random();
+          ring(now + 0.03 + 0.6 * Math.random() ** 1.5, {
+            type: "triangle",
+            from: f,
+            to: 0.94 * f,
+            length: 0.06 + 0.14 * Math.random(),
+            gain: 0.03 + 0.07 * s * Math.random(),
+            out,
+          });
+        }
       } else if (stuff === "stone") {
         // A dull blow, then rubble pattering down.
         burst(now, { gain: 0.6 * s, from: 900, to: 90, length: 0.3, out });
@@ -280,7 +330,7 @@ export function streetAudio() {
     },
     sirens(patrol: { on: boolean; distance: number; pan: number }[]) {
       if (!ctx) return;
-      sirens ??= createSirens(ctx, ctx.destination);
+      sirens ??= createSirens(ctx, bus);
       sirens.update(patrol);
     },
   };

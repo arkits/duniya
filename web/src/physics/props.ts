@@ -52,9 +52,10 @@ export interface Spec {
   mass: number; // kg
   hold: number; // N·s a blow needs to break it off or apart
   pieces: number; // bodies it comes apart into; 1 stays whole
-  stuff: "metal" | "wood" | "plastic" | "stone";
+  stuff: "metal" | "wood" | "plastic" | "stone" | "glass";
   slabs?: Slab[]; // its shape, where the drawn parts don't give it away
   stump?: number; // m, radius of what stays in the ground: a trunk snaps
+  round?: boolean; // rolls
   fuel?: boolean; // gas under pressure: goes up when it is holed
 }
 

@@ -9,7 +9,7 @@
 //                                              (physics/breakables.ts)
 //   fx.crack(crack)                            its pieces breaking up, or a
 //                                              felled lamp or tree landing
-//   fx.crumble(point, normal, force)           dust out of a struck wall
+//   fx.crumble(point, normal, force, stuff)    dust and bits out of a wall
 //   fx.explode(x, y, z, size?)                 a fuel tank going up
 //   fx.shake                                   0..1 camera shake for the
 //                                              player's vehicle
@@ -18,6 +18,7 @@
 // or the contact solver charges shows up here without extra plumbing.
 
 import * as T from "three";
+import type { Spec } from "../physics/props.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 import { onImpact } from "./damage.ts";
 import { stepPanels } from "./panels.ts";
@@ -46,7 +47,12 @@ interface ImpactFx {
   shake: number;
   smash(smash: Smash): void;
   crack(crack: Crack): void;
-  crumble(point: T.Vector3, normal: T.Vector3, force: number): void;
+  crumble(
+    point: T.Vector3,
+    normal: T.Vector3,
+    force: number,
+    stuff?: Spec["stuff"],
+  ): void;
   explode(x: number, y: number, z: number, size?: number): void;
   shakeCamera(camera: T.Camera): void;
   update(
@@ -751,6 +757,7 @@ export function createImpactFx(
     plastic: 0x4c6f86,
     metal: 0x8d9193,
     stone: 0xa59a8a,
+    glass: 0xc4dfe4,
   };
   const LEAVES = [0x3f5a22, 0x55702c, 0x6d7f35, 0x2f4a1e];
   // Leaves and twigs shaken out of a crown `wide` metres across.
@@ -853,25 +860,35 @@ export function createImpactFx(
     );
   };
 
-  // Plaster and brick dust bursting out of a wall; force 0..1.
-  fx.crumble = (p: T.Vector3, n: T.Vector3, force: number) => {
-    const count = 8 + 22 * force;
+  // Dust and bits bursting out of a wall or a shop front; force 0..1.
+  fx.crumble = (
+    p: T.Vector3,
+    n: T.Vector3,
+    force: number,
+    stuff: Spec["stuff"] = "stone",
+  ) => {
+    const stone = stuff === "stone",
+      count = (8 + 22 * force) * (stuff === "glass" ? 2 : 1);
+    if (stuff === "metal")
+      burst(p.x, p.y, p.z, n.x, n.z, 12 + 20 * force, 3, p.y - 0.6);
     for (let i = 0; i < count; i++) {
       const out = rand(0.6, 2.2 + 3 * force),
         along = rand(-1.8, 1.8);
-      smoke.spawn(
-        p.x + n.x * 0.15 - n.z * rand(-0.5, 0.5),
-        p.y + rand(-0.4, 0.8),
-        p.z + n.z * 0.15 + n.x * rand(-0.5, 0.5),
-        n.x * out - n.z * along,
-        n.z * out + n.x * along,
-        -0.8,
-        {
-          vy: rand(0, 0.9),
-          size: rand(0.25, 0.4 + 0.5 * force),
-          life: rand(0.9, 2.4),
-        },
-      );
+      // Only masonry raises a cloud.
+      if (stone || i % 5 === 0)
+        smoke.spawn(
+          p.x + n.x * 0.15 - n.z * rand(-0.5, 0.5),
+          p.y + rand(-0.4, 0.8),
+          p.z + n.z * 0.15 + n.x * rand(-0.5, 0.5),
+          n.x * out - n.z * along,
+          n.z * out + n.x * along,
+          -0.8,
+          {
+            vy: rand(0, 0.9),
+            size: rand(0.25, 0.4 + 0.5 * force),
+            life: rand(0.9, 2.4),
+          },
+        );
       debris.spawn(
         p.x + n.x * 0.1,
         p.y + rand(-0.3, 0.6),
@@ -880,7 +897,7 @@ export function createImpactFx(
         rand(0.5, 3),
         n.z * out * 1.3 + n.x * along,
         p.y - 0.6,
-        i % 3 ? CHIPS.stone : 0x8d5840,
+        stone && i % 3 === 0 ? 0x8d5840 : CHIPS[stuff],
         rand(0.04, 0.1),
       );
     }

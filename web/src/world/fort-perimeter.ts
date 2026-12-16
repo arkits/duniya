@@ -1,5 +1,6 @@
 import type * as T from "three";
 import type { shops } from "./architecture.ts";
+import type { createFronts } from "./storefronts.ts";
 import type { Lot } from "./street-layout.ts";
 import type { BoxPut, Face } from "../types/dressing.ts";
 
@@ -90,6 +91,7 @@ export function perimeter({
   box,
   faceAt,
   shopfront,
+  fronts,
   surfaces,
   art,
   frontage,
@@ -99,6 +101,7 @@ export function perimeter({
   /** A wall of the building at (a, b), facing yaw r. */
   faceAt: (a: number, b: number, r: number) => Face;
   shopfront: Awaited<ReturnType<typeof shops>>;
+  fronts: Pick<ReturnType<typeof createFronts>, "add">;
   surfaces: T.Material[];
   art?: any;
   frontage: Lot[];
@@ -138,14 +141,11 @@ export function perimeter({
         for (const u of [-3, 3]) shopfront(face, u, 0, 0, true);
         continue;
       }
-      for (const u of [-3, 3])
-        shopfront(
-          face,
-          u,
-          (2 * index + (u > 0 ? 1 : 0)) % 4,
-          index >> 1,
-          garden || heritage,
-        );
+      for (const u of [-3, 3]) {
+        const shop = (2 * index + (u > 0 ? 1 : 0)) % 4;
+        shopfront(face, u, shop, index >> 1, garden || heritage);
+        if (!garden && !heritage) fronts.add(a, b, yaw, u, shop);
+      }
       for (const u of [-5.86, 5.86])
         face(u, height / 2, 6, 0.24, height, 0.22, finish);
     }

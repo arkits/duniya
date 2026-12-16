@@ -3,6 +3,7 @@ import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createGrid } from "../physics/grid.ts";
 import { ownInstances } from "../physics/props.ts";
 import { createYard } from "./yard.ts";
+import { createFronts } from "./storefronts.ts";
 import { tieSolids } from "./grounding.ts";
 import { walls } from "./coast.ts";
 import {
@@ -46,6 +47,8 @@ export const blocks: number[][] = [],
 // above head height. Posts of a prop that broke no longer stand (props.ts).
 export const posts: Post[] = [];
 export const yard = createYard(posts);
+/** The Fort's shops, for what is driven into them. */
+export const fronts = createFronts();
 // One entry per street-facing lot wall, for the signage and clutter layout.
 export const frontage: Lot[] = [];
 // Kerb stones alternate black and yellow; the paint is chipped and faded
@@ -851,6 +854,8 @@ export async function world(
                 canvas as boolean,
                 cafe ? TEA_HOUSE.depth : 0,
               );
+              // The tea house is a room one can walk into.
+              if (!arcade && !cafe) fronts.add(a, b, r, u, shop);
               if (canvas)
                 hangAwning!(
                   a,
@@ -914,6 +919,7 @@ export async function world(
     box,
     faceAt,
     shopfront,
+    fronts,
     surfaces,
     art,
     frontage,

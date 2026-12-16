@@ -1,9 +1,9 @@
-// What broken masonry and felled trees are made of: chunks of wall and the
-// jagged stump a trunk leaves. Drawn through render/wreckage.ts like every
-// other piece.
+// What broken masonry, looted shops and felled trees are made of. Drawn
+// through render/wreckage.ts like every other piece.
 //
-//   const { chunk, stump } = rubble();      { geometry, material }, unit sized
-//   chunk   about 1 m across; tinted per instance
+//   const { lumps, stump } = rubble();      { geometry, material }, unit sized
+//   lumps   by shape, 1 m across each way, tinted per instance: a chunk of
+//           wall, a box, a ball, a tin, a shard of glass, a bent slat
 //   stump   1 m in radius and 1 m to its highest splinter, foot at y = 0
 
 import * as T from "three";
@@ -84,14 +84,62 @@ function stumpGeometry() {
   return g;
 }
 
-export function rubble(): { chunk: Stock; stump: Stock } {
+/** A slat of a roller shutter, folded where it was hit. */
+function slatGeometry() {
+  const g = new T.BoxGeometry(1, 1, 0.14, 10, 2, 1),
+    { position } = g.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i);
+    // A sharp fold off centre, and the curve a slat is rolled with.
+    position.setZ(
+      i,
+      position.getZ(i) + 2.2 * Math.abs(x + 0.1) - 0.7 + 0.5 * (0.25 - y * y),
+    );
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A sliver with three corners, lying flat. */
+function shardGeometry() {
+  const g = new T.CylinderGeometry(0.5, 0.5, 1, 3),
+    { position } = g.attributes;
+  for (let i = 0; i < position.count; i++)
+    if (position.getX(i) > 0.2) position.setX(i, position.getX(i) * 1.5);
+  return g.toNonIndexed();
+}
+
+export type Shape = "chunk" | "box" | "ball" | "tin" | "shard" | "slat";
+
+export function rubble(): { lumps: Record<Shape, Stock>; stump: Stock } {
+  // Packaging, fruit and crockery can all share one finish.
+  const goods = new T.MeshStandardMaterial({ roughness: 0.55 }),
+    sheet = new T.MeshStandardMaterial({ roughness: 0.42, metalness: 0.45 });
   return {
-    chunk: {
-      geometry: chunkGeometry(),
-      material: new T.MeshStandardMaterial({
-        roughness: 0.96,
-        flatShading: true,
-      }),
+    lumps: {
+      chunk: {
+        geometry: chunkGeometry(),
+        material: new T.MeshStandardMaterial({
+          roughness: 0.96,
+          flatShading: true,
+        }),
+      },
+      box: { geometry: new T.BoxGeometry(1, 1, 1), material: goods },
+      ball: { geometry: new T.SphereGeometry(0.5, 14, 10), material: goods },
+      tin: {
+        geometry: new T.CylinderGeometry(0.5, 0.5, 1, 14),
+        material: goods,
+      },
+      shard: {
+        geometry: shardGeometry(),
+        material: new T.MeshStandardMaterial({
+          roughness: 0.06,
+          metalness: 0.1,
+          envMapIntensity: 1.6,
+        }),
+      },
+      slat: { geometry: slatGeometry(), material: sheet },
     },
     stump: {
       geometry: stumpGeometry(),

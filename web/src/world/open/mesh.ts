@@ -4,6 +4,7 @@ import { createBandraAutos } from "./bandra-autos.ts";
 import { stayTower } from "./sea-link.ts";
 import { JUHU_SURF, WORLI_ROAD } from "./surf.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
+import { SHOP_BAYS, washOf } from "../storefronts.ts";
 import { SAND_PRINTS } from "../../render/sand.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -503,10 +504,7 @@ function materials({
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap;${FRONTAGES}
-        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}
-        vec3 oTint(float t){
-          vec3 c=.5+.5*cos(6.2832*(t*vec3(1.,1.3,1.7)+vec3(.02,.12,.28)));
-          return mix(vec3(.95,.9,.8),vec3(.55)+.5*c,.55);}`,
+        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}`,
       color: `
         float style=floor(vLook.x+.5),seed=floor(vLook.y*255.+.5)/255.,tint=vLook.z;
         bool roof=abs(vSide.y)>.5;
@@ -516,14 +514,11 @@ function materials({
         float wide=floor((abs(vSide.x)>.5?vSize.z:vSize.x)*2.+.5)*.5;
         vec3 paint=oTint(tint),base=paint*.5;
         float fp=fwidth(u)+fwidth(v),height=floor(vSize.y+.5)-${SUNK.toFixed(1)};
-        float bayCount=max(1.,floor(wide/4.8+.5));
+        float bayCount=oBays(wide);
         float bay=(across/wide+.5)*bayCount;
-        float storey=min(3.5,height-.15);
+        float storey=oStorey(height);
         vec2 shop=vec2(bay,v/storey);
         vec2 sx=dFdx(shop),sy=dFdy(shop);
-        // Coprime steps vary the shop order without repeats on a frontage.
-        float stride=seed<.25?1.:seed<.5?3.:seed<.75?7.:9.;
-        float lot=floor(seed*255.+.5)+floor(min(bay,bayCount-.001))*stride;
         vec2 room=vec2((across/wide+.5)*floor(wide/2.9+.5),v/height*max(1.,floor(height/2.8+.5)));
         vec2 rx=dFdx(room)*.5,ry=dFdy(room)*.5;
         if(style<1.5||style>4.5&&style<5.5){
@@ -559,23 +554,9 @@ function materials({
         }else base=vec3(.34,.32,.29);
         // The bake points local +Z at the street. Shops occupy whole bays
         // here. Tower podiums wrap in glass; workshops get a loading door.
-        if(!roof&&v<storey+.13&&style<4.5){
-          bool front=vSide.z>.5;
-          float id=mod(lot,10.);
-          bool show=front;
-          if(style<1.5){
-            if(!front) id=11.;
-            show=front||vSide.z<-.5;
-          }else if(style<2.5){
-            if(!front||mod(lot,4.)<3.) id=10.;
-            show=true;
-          }else if(style<3.5){
-            show=front&&mod(floor(bay)+floor(seed*255.+.5),3.)<2.;
-          }else{
-            show=front&&mod(lot,2.)<1.;
-            id=11.;
-          }
-          if(show){
+        if(!roof&&v<storey+.13){
+          float id=oShop(style,seed,bay,bayCount,vSide);
+          if(id>-.5){
             vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
             vec3 retail=oFront(id,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
@@ -1336,7 +1317,7 @@ export function createKit({
           h,
           d,
         );
-        mesh.setColorAt(k, tone.setRGB(style, seed, (seed * 13.7) % 1));
+        mesh.setColorAt(k, tone.setRGB(style, seed, washOf(b.tint)));
       },
       fine,
     );

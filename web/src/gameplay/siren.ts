@@ -89,11 +89,7 @@ const LEVEL = 0.12,
   AHEAD = 0.25, // s of pitch scheduled beyond the current frame
   HORN = 0.3; // chance of the air horn at a change of pattern, close in
 
-function createVoice(
-  ctx: AudioContext,
-  out: AudioDestinationNode,
-  index: number,
-) {
+function createVoice(ctx: AudioContext, out: AudioNode, index: number) {
   const tune = [1, 0.94, 1.05][index % 3];
   const tone = ctx.createOscillator(),
     edge = ctx.createOscillator(),
@@ -216,7 +212,7 @@ function createVoice(
   };
 }
 
-export function createSirens(ctx: AudioContext, out: AudioDestinationNode) {
+export function createSirens(ctx: AudioContext, out: AudioNode) {
   const voices: (ReturnType<typeof createVoice> | undefined)[] = [];
   return {
     update(patrol: Heard[]) {

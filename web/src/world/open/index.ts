@@ -7,6 +7,7 @@
 //   open.height(x, z)             ground or street height
 //   open.clear(q, r, drive)       may a disc stand here?
 //   open.ray(o, d, reach)         distance to a building, or Infinity
+//   open.frontAt(point)           the shop in a wall there, or null
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
@@ -38,6 +39,7 @@ import {
   prepareLandmarks,
 } from "./landmarks.ts";
 import { LAMPS, scatter } from "./scatter.ts";
+import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
 import { lift, lower } from "../../render/owned.ts";
 import type {
@@ -460,6 +462,12 @@ export async function createOpenWorld(
     return best <= reach ? best : Infinity;
   }
 
+  /** The shop whose front a point on a wall is part of, or null. */
+  function frontAt(point: Point) {
+    const b = building(point.x, point.z, 0.06);
+    return b && cityFront(b as Box, point);
+  }
+
   // --- Names ---------------------------------------------------------------
   let label = { x: Infinity, z: 0, text: "" };
   function place(x: number, z: number) {
@@ -580,6 +588,7 @@ export async function createOpenWorld(
     lake,
     clear,
     ray,
+    frontAt,
     place,
     /** Land rather than sea, anywhere on the map, to within a block. */
     dry: (x: number, z: number) => far.height(x, z) > -1,

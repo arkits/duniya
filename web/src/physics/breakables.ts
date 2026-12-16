@@ -6,8 +6,10 @@
 //                                      returns the velocity it has left
 //   breakables.blast(x, y, z, reach, power)
 //   breakables.hit(point, dir, power)  a bullet; returns the prop it hit
-//   breakables.crumble(point, normal, speed, count, tint)
-//                                      masonry knocked out of a wall
+//   breakables.spill(point, normal, speed, lumps, { wide, low, high })
+//                                      brick out of a wall, stock off shelves
+//                                      (gameplay/shop-goods.ts), from that
+//                                      far along and above the point
 //   breakables.update(dt, focus)       draw the pieces, age them, mend what
 //                                      was left far behind
 //   breakables.reset()                 everything stands again
@@ -49,6 +51,7 @@ import { isTree, specOf } from "./props.ts";
 import { FLOAT } from "./buoyancy.ts";
 import { createWreckage } from "../render/wreckage.ts";
 import { rubble } from "../render/rubble.ts";
+import type { Shape } from "../render/rubble.ts";
 import { damageVehicle } from "../vehicles/damage.ts";
 import type { Point, Vehicle, XZ } from "../types/vehicles.ts";
 
@@ -63,7 +66,13 @@ const AWAY = 170, // m from the player at which broken props are put back,
 const FELLS = 12, // kg and
   SWING = 2.5, // m/s a piece needs to break what it lands on
   BITE = 0.5; // share of its mass behind one end of it
-const CRACK = { wood: 5, plastic: 7, metal: 10, stone: Infinity }; // m/s lost
+const CRACK = {
+  wood: 5,
+  plastic: 7,
+  metal: 10,
+  stone: Infinity,
+  glass: Infinity,
+}; // m/s lost
 // at once that pulls a piece apart
 const DOWN = 2; // s a tree takes to come down
 const SLOW = 3; // m/s below which a post tips over rather than flies
@@ -219,7 +228,32 @@ export function cluster(centres: T.Vector3[], n: number): number[] {
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-const MASONRY: Spec = { mass: 0, hold: 0, pieces: 1, stuff: "stone" };
+/** Something out of a wall or off a shelf: its size in m, its mass in kg. */
+export interface Lump {
+  shape: Shape;
+  size: [x: number, y: number, z: number];
+  mass: number;
+  tint: T.Color;
+  stuff: Spec["stuff"];
+}
+const loose = (round: boolean) => {
+  const spec = (stuff: Spec["stuff"]): Spec => ({
+    mass: 0,
+    hold: 0,
+    pieces: 1,
+    stuff,
+    round,
+  });
+  return {
+    metal: spec("metal"),
+    wood: spec("wood"),
+    plastic: spec("plastic"),
+    stone: spec("stone"),
+    glass: spec("glass"),
+  };
+};
+const LOOSE = loose(false),
+  ROUND = loose(true);
 const holdOf = (prop: Prop, spec: Spec) =>
   spec.hold * (1 - 0.8 * (prop.worn ?? 0));
 
@@ -241,8 +275,9 @@ export function createBreakables({
   onBurst?: (at: Point) => void;
 }) {
   const wreckage = createWreckage(scene),
-    { chunk, stump } = rubble();
-  wreckage.stock({ ...chunk, color: new T.Color() });
+    { lumps, stump } = rubble();
+  for (const lump of Object.values(lumps))
+    wreckage.stock({ ...lump, color: new T.Color() });
   wreckage.stock({ ...stump, color: null });
   const pieces: Piece[] = [];
   const broken = new Map<
@@ -417,7 +452,7 @@ export function createBreakables({
         .setRotation(_q)
         .setLinearDamping(0.05)
         // Branches catch the air and the ground.
-        .setAngularDamping(spec.stump ? 0.6 : 0.35)
+        .setAngularDamping(spec.stump ? 0.6 : spec.round ? 1.1 : 0.35)
         .setCcdEnabled(fast),
       _p.x,
       _p.y,
@@ -460,10 +495,13 @@ export function createBreakables({
     for (const [p, h, q] of shapes) {
       reach = Math.max(reach, p.length() + h.length());
       space.world.createCollider(
-        RAPIER.ColliderDesc.cuboid(
-          Math.max(h.x, 0.02),
-          Math.max(h.y, 0.02),
-          Math.max(h.z, 0.02),
+        (spec.round
+          ? RAPIER.ColliderDesc.ball(size(h) ** (1 / 3) / 0.9)
+          : RAPIER.ColliderDesc.cuboid(
+              Math.max(h.x, 0.02),
+              Math.max(h.y, 0.02),
+              Math.max(h.z, 0.02),
+            )
         )
           .setTranslation(p.x, p.y, p.z)
           .setRotation(q)
@@ -940,61 +978,64 @@ export function createBreakables({
      * Chunks of a wall fly off `point` the way its surface faces. `size` is
      * that of the largest, in metres.
      */
-    crumble(
+    spill(
       point: Point,
       normal: T.Vector3,
       speed: number,
-      count: number,
-      size: number,
-      tint: T.Color,
+      list: Lump[],
+      { wide, low, high }: { wide: number; low: number; high: number },
     ) {
       _w.set(-normal.z, 0, normal.x);
-      for (let i = 0; i < count; i++) {
-        const big = size * rand(0.35, 1),
-          side = rand(-1, 1) * size * 2,
-          box = new T.Box3().setFromCenterAndSize(
-            new T.Vector3(),
-            new T.Vector3(big, 0.7 * big, 0.85 * big),
-          );
+      for (const { shape, size, mass, tint, stuff } of list) {
+        const [x, y, z] = size,
+          out = 0.5 * Math.max(x, y, z) + 0.05,
+          along = rand(-wide, wide),
+          scale = new T.Matrix4().makeScale(x, y, z);
         const frame = new T.Matrix4().compose(
           _p
             .copy(point as T.Vector3)
-            .addScaledVector(normal, 0.6 * big + 0.05)
-            .addScaledVector(_w, side)
-            .setY(Math.max(point.y - 0.3, point.y + rand(-0.3, 0.9))),
+            .addScaledVector(normal, out)
+            .addScaledVector(_w, along)
+            .setY(point.y + rand(low, high)),
+          // Long things come out lengthways along the wall.
           _q.setFromEuler(
-            new T.Euler(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)),
+            x > 0.4
+              ? new T.Euler(
+                  rand(-0.5, 0.5),
+                  Math.atan2(normal.x, normal.z) + rand(-0.4, 0.4),
+                  rand(-0.5, 0.5),
+                )
+              : new T.Euler(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)),
           ),
           _one,
         );
         const piece = add(
-          [
-            {
-              ...chunk,
-              matrix: new T.Matrix4().makeScale(big, big, big),
-              color: tint.clone().multiplyScalar(rand(0.75, 1.1)),
-            },
-          ],
-          box,
-          Math.max(0.3, 1100 * big ** 3),
+          [{ ...lumps[shape], matrix: scale, color: tint }],
+          new T.Box3().setFromCenterAndSize(
+            new T.Vector3(),
+            new T.Vector3(x, shape === "chunk" ? 0.7 * y : y, z),
+          ),
+          Math.max(0.3, mass),
           frame,
-          MASONRY,
+          (shape === "ball" ? ROUND : LOOSE)[stuff],
           null,
           false,
           false,
         );
-        piece.life = rand(22, 34);
-        const out = speed * rand(0.15, 0.5);
+        piece.life = rand(26, 40);
+        // Some of it only drops.
+        const away = speed * 0.5 * Math.random() ** 1.6;
         piece.body.setLinvel(
           {
-            x: normal.x * out + _w.x * rand(-1.5, 1.5),
+            x: normal.x * away + _w.x * rand(-1.5, 1.5),
             y: rand(0.3, 2.2),
-            z: normal.z * out + _w.z * rand(-1.5, 1.5),
+            z: normal.z * away + _w.z * rand(-1.5, 1.5),
           },
           true,
         );
+        const spin = x > 0.4 ? 2 : 8;
         piece.body.setAngvel(
-          { x: rand(-8, 8), y: rand(-8, 8), z: rand(-8, 8) },
+          { x: rand(-spin, spin), y: rand(-spin, spin), z: rand(-spin, spin) },
           true,
         );
         piece.was.copy(piece.body.linvel());

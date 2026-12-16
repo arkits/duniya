@@ -39,13 +39,15 @@ import RAPIER, {
   WALL,
   groups,
 } from "../physics/rapier.ts";
+import { boundsIn, placed } from "./shell.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 import { FLOAT } from "../physics/buoyancy.ts";
 import type { Space } from "../physics/space.ts";
 import type { RigidBody, Collider } from "@dimforge/rapier3d-compat";
 import type { Wheel, XZ } from "../types/vehicles.ts";
 
-type Region = (x: number, y: number, z: number) => boolean;
+/** What a panel is cut from: everything inside a box in body space. */
+type Region = T.Box3;
 /** Called before a body mesh loses triangles, so repair() can restore it. */
 type Save = (mesh: T.Mesh) => void;
 /** A bumper or door, and how far gone it is. */
@@ -105,6 +107,14 @@ const recessMaterial = new T.MeshStandardMaterial({
   side: T.DoubleSide,
 });
 
+/** A box open towards the sides left out. */
+const region = (from: Partial<XYZ>, to: Partial<XYZ>): Region =>
+  new T.Box3(
+    new T.Vector3(from.x ?? -1e3, from.y ?? -1e3, from.z ?? -1e3),
+    new T.Vector3(to.x ?? 1e3, to.y ?? 1e3, to.z ?? 1e3),
+  );
+type XYZ = Record<"x" | "y" | "z", number>;
+
 const isBody = (o: T.Object3D) =>
   o.isMesh &&
   !o.isSkinnedMesh &&
@@ -144,12 +154,10 @@ function layout(root: Vehicle): Panel[] {
   root.updateWorldMatrix(true, true);
   const toBody = frame.matrixWorld.clone().invert(),
     m = new T.Matrix4(),
-    box = new T.Box3(),
-    piece = new T.Box3();
+    box = new T.Box3();
   for (const mesh of bodyMeshes(root)) {
-    mesh.geometry.computeBoundingBox();
-    piece.copy(mesh.geometry.boundingBox!);
-    box.union(piece.applyMatrix4(m.multiplyMatrices(toBody, mesh.matrixWorld)));
+    m.multiplyMatrices(toBody, mesh.matrixWorld);
+    box.union(boundsIn(mesh.geometry, m));
   }
   if (box.isEmpty()) return [];
   const { min, max } = box;
@@ -168,16 +176,14 @@ function layout(root: Vehicle): Panel[] {
     {
       key: "bumperF",
       kind: "bumper",
-      region: (x: number, y: number, z: number) =>
-        z < min.z + 0.3 && y > low && y < bumperTop,
+      region: region({ y: low }, { y: bumperTop, z: min.z + 0.3 }),
       centre: [0, min.z],
       reach: [1.15, 0.65],
     },
     {
       key: "bumperR",
       kind: "bumper",
-      region: (x: number, y: number, z: number) =>
-        z > max.z - 0.28 && y > low && y < bumperTop,
+      region: region({ y: low, z: max.z - 0.28 }, { y: bumperTop }),
       centre: [0, max.z],
       reach: [1.15, 0.65],
     },
@@ -209,12 +215,10 @@ function layout(root: Vehicle): Panel[] {
           key: "door" + end + side,
           kind: "door",
           side: s,
-          region: (x: number, y: number, z: number) =>
-            s * x > s * edge - 0.24 &&
-            y > min.y + 0.22 &&
-            y < top &&
-            z > z0 &&
-            z < z1,
+          region: region(
+            { x: s > 0 ? edge - 0.24 : undefined, y: min.y + 0.22, z: z0 },
+            { x: s < 0 ? edge + 0.24 : undefined, y: top, z: z1 },
+          ),
           centre: [edge, (z0 + z1) / 2],
           reach: [0.55, 0.55],
           hinge: [edge, (min.y + top) / 2, z0],
@@ -241,38 +245,43 @@ export function panelsOf(root: Vehicle): Record<string, Panel> {
 
 // Move the triangles of `region` out of every body mesh into a new group of
 // meshes in body space, leaving an inset dark copy behind.
-function carve(root: Vehicle, region: Region, save: Save) {
+// `known` holds the positions read for the other panels of the same blow.
+function carve(
+  root: Vehicle,
+  region: Region,
+  save: Save,
+  known: Map<T.Mesh, Float32Array>,
+) {
   const frame = frameOf(root);
   root.updateWorldMatrix(true, true);
   const toFrame = frame.matrixWorld.clone().invert();
   const piece = new T.Group(),
     recess = new T.Group();
   piece.userData.panel = recess.userData.panel = true;
-  const a = new T.Vector3(),
-    b = new T.Vector3(),
-    c = new T.Vector3(),
-    n = new T.Vector3();
+  const n = new T.Vector3(),
+    { min, max } = region;
   for (const mesh of bodyMeshes(root)) {
     const toBody = new T.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld);
     let g = mesh.geometry;
-    const pos = g.attributes.position,
+    if (!boundsIn(g, toBody).intersectsBox(region)) continue;
+    const all = known.get(mesh) ?? placed(g, toBody),
       index = g.index;
-    const count = index ? index.count / 3 : pos.count / 3;
+    const count = (index ? index.count : all.length / 3) / 3;
     const vertex = (t: number, k: number) =>
       index ? index.getX(t * 3 + k) : t * 3 + k;
+    known.set(mesh, all);
     const taken: number[] = [];
+    // Three times the centre of a triangle against three times the box.
     for (let t = 0; t < count; t++) {
-      a.fromBufferAttribute(pos, vertex(t, 0)).applyMatrix4(toBody);
-      b.fromBufferAttribute(pos, vertex(t, 1)).applyMatrix4(toBody);
-      c.fromBufferAttribute(pos, vertex(t, 2)).applyMatrix4(toBody);
-      if (
-        region(
-          (a.x + b.x + c.x) / 3,
-          (a.y + b.y + c.y) / 3,
-          (a.z + b.z + c.z) / 3,
-        )
-      )
-        taken.push(t);
+      const a = 3 * vertex(t, 0),
+        b = 3 * vertex(t, 1),
+        c = 3 * vertex(t, 2);
+      const z = all[a + 2] + all[b + 2] + all[c + 2];
+      if (z <= 3 * min.z || z >= 3 * max.z) continue;
+      const y = all[a + 1] + all[b + 1] + all[c + 1];
+      if (y <= 3 * min.y || y >= 3 * max.y) continue;
+      const x = all[a] + all[b] + all[c];
+      if (x > 3 * min.x && x < 3 * max.x) taken.push(t);
     }
     if (!taken.length) continue;
     // The piece: taken triangles, unindexed, in body space.
@@ -318,31 +327,33 @@ function carve(root: Vehicle, region: Region, save: Save) {
     // Remove the taken triangles from the shell.
     save(mesh);
     g = mesh.geometry;
-    const drop = new Set(taken);
     if (g.index) {
-      const keep = [];
-      for (let t = 0; t < count; t++)
-        if (!drop.has(t))
-          keep.push(
-            g.index.getX(t * 3),
-            g.index.getX(t * 3 + 1),
-            g.index.getX(t * 3 + 2),
-          );
-      g.setIndex(keep);
+      const from = g.index.array,
+        keep = from.slice(0, from.length - 3 * taken.length);
+      // Copy the runs between the taken triangles, which are in order.
+      let at = 0,
+        next = 0;
+      for (const t of taken.concat(count)) {
+        keep.set(from.subarray(next, 3 * t), at);
+        at += 3 * t - next;
+        next = 3 * t + 3;
+      }
+      g.setIndex(new T.BufferAttribute(keep, 1));
       g.clearGroups(); // single material: groups only clip the draw
     } else {
       // Collapse removed triangles to a point; they draw nothing.
       const p2 = g.attributes.position;
-      for (const t of drop) {
+      for (const t of taken) {
         const x = p2.getX(t * 3),
           y = p2.getY(t * 3),
           z = p2.getZ(t * 3);
         p2.setXYZ(t * 3 + 1, x, y, z);
         p2.setXYZ(t * 3 + 2, x, y, z);
+        all.copyWithin(9 * t + 3, 9 * t, 9 * t + 3);
+        all.copyWithin(9 * t + 6, 9 * t, 9 * t + 3);
       }
       p2.needsUpdate = true;
     }
-    g.computeBoundingSphere();
   }
   if (!piece.children.length) return null;
   frame.add(recess);
@@ -439,7 +450,8 @@ export function wearPanels(
   save: Save,
 ) {
   if (!(amount > 0) || !root.traverse) return;
-  const panels = panelsOf(root);
+  const panels = panelsOf(root),
+    known = new Map<T.Mesh, Float32Array>();
   const c = Math.cos(root.rotation.y),
     s = Math.sin(root.rotation.y);
   const lx = c * nx - s * nz; // body-space normal, x
@@ -452,7 +464,7 @@ export function wearPanels(
     const hit = 2.6 * amount * (1 - d);
     p.wear = Math.min(1, p.wear + hit);
     if (p.state === "on" && p.wear >= LOOSE) {
-      const cut = carve(root, p.region, save);
+      const cut = carve(root, p.region, save, known);
       if (!cut) {
         p.state = "off"; // nothing to cut (no such panel on this body)
         continue;
@@ -471,12 +483,13 @@ export function wearPanels(
 
 export function blowPanels(root: Vehicle, save: Save) {
   if (!root.traverse || !root.parent) return;
+  const known = new Map<T.Mesh, Float32Array>();
   const c = Math.cos(root.rotation.y),
     s = Math.sin(root.rotation.y);
   for (const p of Object.values(panelsOf(root))) {
     if (p.state === "off") continue;
     if (p.state === "on") {
-      const cut = carve(root, p.region, save);
+      const cut = carve(root, p.region, save, known);
       if (cut) Object.assign(p, cut);
     }
     p.state = "off";

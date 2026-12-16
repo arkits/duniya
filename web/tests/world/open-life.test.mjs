@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
 import { walks } from "../../src/world/open/walks.ts";
-import { SIGHTS, isOpen } from "../../src/world/open/geo.ts";
+import { FORT, SIGHTS, isOpen } from "../../src/world/open/geo.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { createFootpaths } from "../../src/world/open/footpaths.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
@@ -84,9 +84,9 @@ function crowd(count = 50) {
       clear,
     },
   });
-  const step = (pos, n, dt = 1 / 30) => {
+  const step = (pos, n, dt = 1 / 30, look = { x: 0, z: -1 }) => {
     for (let k = 0; k < n; k++) {
-      street.update(pos, { x: 0, z: -1 });
+      street.update(pos, look);
       sim.update(dt, pos);
     }
   };
@@ -139,6 +139,48 @@ test("the pool keeps up with a drive and nobody appears in plain view", () => {
     }
   }
   assert.ok(around(sim.agents, pos).length > 20);
+});
+
+test("crossing between the hand-built city and the streamed map replaces nobody in view", () => {
+  for (const { outer } of GATES) {
+    const ox = outer.x > FORT.x1 ? 1 : 0,
+      oz = ox ? 0 : Math.sign(outer.z);
+    const edge = { x: outer.x - ox * 12, z: outer.z - oz * 12 };
+    const { sim, step } = crowd(),
+      was = new Map();
+    const at = (d) => ({ x: edge.x + ox * d, z: edge.z + oz * d });
+    const pos = at(-200);
+    const walk = (dir) => {
+      for (let d = -200; d <= 200; d += 0.25) {
+        for (const a of sim.agents) was.set(a, [a.x, a.z]);
+        Object.assign(pos, at(d * dir));
+        step(pos, 1, 1 / 30, { x: ox * dir, z: oz * dir });
+        for (const a of sim.agents) {
+          const [x, z] = was.get(a);
+          if (Math.hypot(a.x - x, a.z - z) < 3) continue;
+          for (const [px, pz] of [
+            [x, z],
+            [a.x, a.z],
+          ]) {
+            const dx = px - pos.x,
+              dz = pz - pos.z,
+              l = Math.hypot(dx, dz);
+            if ((dx * ox + dz * oz) * dir > 0.5 * l)
+              assert.ok(
+                l > 80,
+                `${l.toFixed(0)} m ahead, ${d} m past the edge`,
+              );
+            else assert.ok(l > 33, `${l.toFixed(0)} m behind`);
+          }
+        }
+        if (d === 0 && dir > 0)
+          assert.ok(around(sim.agents, pos).length > 5, "nobody at the edge");
+      }
+    };
+    walk(1);
+    walk(-1);
+    walk(1);
+  }
 });
 
 test("someone shot comes back as a new walker further on", () => {

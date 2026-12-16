@@ -131,15 +131,31 @@ export function createStreetCrowd({
     open.clear(x, z, 0.3) &&
     !sim.active.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 0.8);
 
+  // Part of the surroundings on the streamed map. Near a hand-built place only
+  // that share of the pool is out, or everyone would crowd into the rest.
+  function shareOf(pos: XZ) {
+    let all = 0,
+      on = 0;
+    for (let u = -EDGE[1]; u <= EDGE[1]; u += EDGE[1] / 5)
+      for (let v = -EDGE[1]; v <= EDGE[1]; v += EDGE[1] / 5) {
+        if (Math.hypot(u, v) > EDGE[1]) continue;
+        all++;
+        if (open.covers(pos.x + u, pos.z + v)) on++;
+      }
+    return on / all;
+  }
+
   // Pieces of street within reach of where the player last was.
   let pieces: Segment[] = [],
     nearby: (typeof walks)[number][] = [],
-    surveyed: XZ | null = null;
+    surveyed: XZ | null = null,
+    room = 0; // parties there is space for
   function survey(pos: XZ) {
     if (surveyed && Math.hypot(pos.x - surveyed.x, pos.z - surveyed.z) < SURVEY)
       return;
     surveyed = { x: pos.x, z: pos.z };
     pieces = [];
+    room = Math.ceil(shareOf(pos) * parties.length);
     nearby = walks.filter((w) => Math.hypot(w.x - pos.x, w.z - pos.z) < 132);
     const reach = EDGE[1] + SURVEY + 15,
       i1 = Math.floor((pos.x + reach) / TILE),
@@ -260,30 +276,32 @@ export function createStreetCrowd({
     return true;
   }
 
-  let before: XZ | null = null,
-    idle = true;
+  let before: XZ | null = null;
+  // Runs in the hand-built places too: the streets beyond their edge fill up
+  // before the player gets there, so crossing over is not an arrival.
   function update(pos: XZ, look: XZ) {
-    const here = open.covers(pos.x, pos.z);
-    if (!here && idle) return;
+    if (!parties.length) return;
     const jumped =
       !before || Math.hypot(pos.x - before.x, pos.z - before.z) > 60;
     before = { x: pos.x, z: pos.z };
-    const arriving = here && jumped && open.ready(pos.x, pos.z);
-    if (here && jumped && !arriving) before = null; // still loading
+    const loading = open.covers(pos.x, pos.z) && !open.ready(pos.x, pos.z);
+    const arriving = jumped && !loading;
+    if (jumped && loading) before = null; // arrive once the ground is there
     for (const party of parties)
       if (
         !party.out &&
         party.members.every((a) => Math.hypot(a.x - pos.x, a.z - pos.z) > GONE)
       )
         park(party);
-    idle = !here && parties.every((q) => q.out);
-    if (!here) return;
     survey(pos);
+    let out = 0;
+    for (const party of parties) if (!party.out) out++;
     let left = arriving ? parties.length * 12 : PER_FRAME;
     for (const party of parties)
-      while (party.out && left > 0) {
+      while (party.out && out < room && left > 0) {
         left--;
-        if (place(party, pos, look, arriving) || !arriving) break;
+        if (place(party, pos, look, arriving)) out++;
+        else if (!arriving) break;
       }
   }
   return { update, parties };
