@@ -601,7 +601,8 @@ export async function world(
         }
       }
   const paint = 0xede5ce;
-  // Markings run on through the exits. Leave the junctions clear.
+  // Markings run on through the exits. Leave the junctions clear. Zebras and
+  // stop lines lie over the lines they cross.
   const cut = (strips: number[][]) => cutStrips(strips, exits);
   const reach = open ? FORT.z1 : KERB.z,
     between = (v: number) => Math.abs(v % 84) >= 10 && Math.abs(v % 84) <= 74;
@@ -626,7 +627,7 @@ export async function world(
       for (const s of [-1, 1])
         if (Math.abs(z + s * 9) < reach)
           for (let l = -6; l <= 6; l++)
-            box(x + l, 0.012, z + s * 9, 0.52, 0.015, 2.35, paint);
+            box(x + l, 0.013, z + s * 9, 0.52, 0.016, 2.35, paint);
   }
   for (const s of [-1, 1])
     for (const [a, b, w, d] of cut([
@@ -689,7 +690,7 @@ export async function world(
       const x = i * 72 + 36,
         z = j * 84 + 42;
       blocks.push([x - 24, z - 30, 48, 60]);
-      box(x, 0.054, z, 56, 0.11, 68, 0xb4a898);
+      box(x, 0.052, z, 56, 0.106, 68, 0xb4a898);
       if (art) ground(x, 0.11, z, 55.98, 67.98, art.pavement);
       for (const s of [-1, 1]) {
         for (let k = -34; k < 34; k++)
@@ -752,7 +753,7 @@ export async function world(
               "hospital",
               x + 12,
               z - 18,
-              24,
+              24.02, // clear of the wall next door
               47,
               24,
               pi / 2,
@@ -935,7 +936,7 @@ export async function world(
   }
   blocks.push(...(open ? openBlocks(open.bounds, exits) : outerBlocks));
   for (const [x, z, w, d] of pavements(exits)) {
-    box(x, 0.054, z, w, 0.11, d, 0xb4a898);
+    box(x, 0.052, z, w, 0.106, d, 0xb4a898);
     if (art) ground(x, 0.11, z, w, d, art.pavement);
   }
   for (const [x, z, w, d] of kerbs(exits)) {

@@ -233,7 +233,7 @@ export function fitJunctions(
             );
         });
         // As with the original markings the exporter flattens this in Y.
-        put(box, bands, 0xe2d9bd, 4.49, 0.012, 0.05, 6.92, 0.015, 0.232);
+        put(box, bands, 0xe2d9bd, 4.49, 0.013, 0.05, 6.92, 0.016, 0.232);
       }
     }
   const heads: {

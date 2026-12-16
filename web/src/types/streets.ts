@@ -46,6 +46,8 @@ export interface Street {
   length: number;
   segments: Segment[];
   crossings: number[];
+  /** Differs from that of every street near it. Sets their meshes apart. */
+  layer: number;
 }
 
 /** A place on the network. */

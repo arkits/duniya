@@ -14,6 +14,10 @@ const STRIDE = 12;
 // The pieces overlap by this much, to hide that their edges are not quite
 // straight between vertices: near, then far, where there are fewer of them.
 const LAPS = [0.09, 0.2];
+// Where they do, each is a hair above the one before, or both would be drawn in
+// the same plane and flicker. One that comes round to its own start sinks half
+// of that on the way.
+const LAYER = 0.004;
 const COVERED = 0.04; // m of asphalt over the ground, at least
 
 type Vertex = number[];
@@ -128,6 +132,7 @@ export function paveStreets(
       range = zebras(street);
     }
     const { half } = street,
+      sink = street.a === street.b ? 0.5 / street.length : 0,
       n0 = across(street, k),
       n1 = across(street, k + 1),
       long = street.s[k + 1] - street.s[k];
@@ -208,7 +213,9 @@ export function paveStreets(
         return {
           v: [
             x - ox,
-            y + (c.lift > 0 ? c.lift * kerbLeft(x, z) : c.lift),
+            y +
+              (street.layer - sink * p.s) * LAYER +
+              (c.lift > 0 ? c.lift * kerbLeft(x, z) : c.lift),
             z - oz,
             p.nx * c.skirt,
             c.skirt ? 0.35 : 1,

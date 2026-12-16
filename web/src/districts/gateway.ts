@@ -357,14 +357,34 @@ function worldUV(g: T.BufferGeometry) {
   }
 }
 
+// Boxes of different materials often end in one plane, where the two would
+// flicker through each other. Each material stands 2 mm prouder than the one
+// before it, so the finer work is always the one that shows.
+const LAYERS = [
+  "lobby",
+  "window",
+  "dark",
+  "facade",
+  "basalt",
+  "stone",
+  "trim",
+  "carve",
+];
+const proud = (material: string) =>
+  0.002 * Math.max(0, LAYERS.indexOf(material));
+
 class Batch {
   declare parts: T.BufferGeometry[];
+
+  /** How far its boxes stand out beyond their size, in metres. */
+  declare proud: number;
 
   declare world: boolean;
   declare colors: boolean;
 
-  constructor({ world = true, colors = false } = {}) {
+  constructor({ world = true, colors = false, proud = 0 } = {}) {
     this.parts = [];
+    this.proud = proud;
     this.world = world;
     this.colors = colors;
   }
@@ -407,7 +427,8 @@ class Batch {
     F?: T.Matrix4,
     opt?: { world?: boolean; color?: number },
   ) {
-    const g = new T.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    const more = 2 * this.proud;
+    const g = new T.BoxGeometry(x1 - x0 + more, y1 - y0 + more, z1 - z0 + more);
     const m = M((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     return this.add(g, F ? mul(F, m) : m, opt);
   }
@@ -1277,7 +1298,7 @@ function buildGateway(B: Record<string, Batch>) {
       B.stone.box(uL, uR, 14.3, 15.15, SK - 0.55, SK - 0.05, F);
       B.carve.add(
         scaleUV(new T.PlaneGeometry(uR - uL - 0.2, 0.6), (uR - uL) / 3.2, 0.75),
-        mul(F, M((uL + uR) / 2, 14.72, SK - 0.04)),
+        mul(F, M((uL + uR) / 2, 14.72, SK - 0.03)),
         { world: false },
       );
       B.trim.box(uL, uR, 15.1, 15.25, SK - 0.6, SK + 0.12, F);
@@ -2883,7 +2904,10 @@ export async function createGateway(scene: T.Scene) {
   root.rotation.y = GATEWAY.yaw;
   const B: Record<string, Batch> = {};
   for (const k of Object.keys(mat))
-    B[k] = new Batch({ world: !["carve", "jali"].includes(k) });
+    B[k] = new Batch({
+      world: !["carve", "jali"].includes(k),
+      proud: proud(k),
+    });
   const instanced = [];
   const inst = (
     matName: string,

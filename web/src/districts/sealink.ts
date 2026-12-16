@@ -1409,7 +1409,7 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
     for (const s of [-1, 1]) {
       steel.box(x, h + 0.75, s * 9.32, 0.1, 0.86, 0.15, DARK_STEEL);
       for (const yc of [0.62, 0.98])
-        steel.box(x, h + yc, s * 9.2, 0.1, 0.2, 0.18, DARK_STEEL);
+        steel.box(x, h + yc, s * 9.2, 0.106, 0.2, 0.18, DARK_STEEL);
     }
     // Retro-reflective delineators every fourth post, amber on the outer
     // barriers, white on the median.
@@ -1423,7 +1423,7 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
           refl.box(x, h + 0.78, sd * 0.515, 0.09, 0.14, 0.012, [1, 1, 0.95]);
       steel.box(x, h + 0.7, 0, 0.1, 0.9, 0.15, DARK_STEEL);
       for (const yc of [0.6, 0.96])
-        steel.box(x, h + yc, 0, 0.1, 0.2, 0.75, DARK_STEEL);
+        steel.box(x, h + yc, 0, 0.106, 0.2, 0.75, DARK_STEEL);
     }
   }
   // Flared terminal ends on the median.

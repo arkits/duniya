@@ -307,6 +307,59 @@ test("the sides of a road deck are concrete, clear of the footpath behind them",
   }
 });
 
+test("a road deck's parapet runs up to a junction and stops where the other street begins", () => {
+  // Where the sea link meets the coastal road, over the water.
+  const node = map.nodes.findIndex(
+    ([x, , z]) => Math.hypot(x + 416, z + 2944) < 3,
+  );
+  const [nx, , nz] = map.nodes[node],
+    key = tileKey(Math.floor(nx / TILE), Math.floor(nz / TILE)),
+    tile = readTile(key),
+    kit = createKit({
+      textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+      streets,
+      seaMaterial: new T.MeshBasicMaterial(),
+    });
+  Object.assign(tile, scatter(tile, streets, key, free));
+  const group = kit.build(tile, 2, key),
+    walls = group.children.filter((m) => m.material === kit.materials.concrete),
+    ray = new T.Raycaster(),
+    down = new T.Vector3(0, -1, 0);
+  group.updateMatrixWorld(true);
+  const arms = streets.at(node);
+  assert.equal(arms.length, 3);
+  let built = 0,
+    clear = 0;
+  for (const street of arms)
+    for (let s = 0.75; s < 20; s += 0.5) {
+      const p = streets.along(
+        street,
+        street.a === node ? s : street.length - s,
+      );
+      for (const side of [-1, 1])
+        for (const inside of [0.15, 0.8]) {
+          const off = (street.half + FOOTPATH - inside) * side,
+            x = p.x - p.dz * off,
+            z = p.z + p.dx * off;
+          ray.set(new T.Vector3(x, p.y + 3, z), down);
+          ray.far = 2.5; // down to the paving, but not under it
+          const wall = ray.intersectObjects(walls, false).length > 0;
+          // Well in on another street, or clear of them all.
+          const deep = streets.paved(x, z, street, FOOTPATH - 0.8),
+            alone = !streets.paved(x, z, street, FOOTPATH + 0.8);
+          if (deep || inside > 0.5) {
+            assert.ok(!wall || !deep, `${street.name} is blocked ${s} m in`);
+            if (deep) clear++;
+          } else if (alone) {
+            assert.ok(wall, `${street.name} has a gap ${s} m in`);
+            built++;
+          }
+        }
+    }
+  assert.ok(built > 60 && clear > 20, `${built}, ${clear}`);
+  kit.retire(group);
+});
+
 test("fine blocks build once on approach, hide at distance and retire with the tile", () => {
   const key = "0_-9",
     tile = readTile(key);

@@ -218,7 +218,7 @@ export function marketStreet({
       for (const s of [-1, 1]) {
         box(x + s * 0.49, 0.915, z, 0.045, 0.13, 1.97, wood);
         box(x, 0.918, z + s * 0.951, 1, 0.14, 0.053, wood);
-        box(x + s * 0.49, 0.971, z, 0.052, 0.019, 1.971, 0xc19765);
+        box(x + s * 0.49, 0.973, z, 0.052, 0.019, 1.971, 0xc19765);
         box(x, 0.918, z + s * 0.981, 0.98, 0.065, 0.012, accent);
         for (const v of [-0.93, -0.305, 0.305, 0.93]) {
           box(x + s * 0.517, 0.89, z + v, 0.017, 0.177, 0.046, ink);
@@ -301,7 +301,7 @@ export function marketStreet({
               0xffffff,
               centre,
               2.89,
-              z + 0.025 * side,
+              z + 0.027 * side,
               0.82,
               0.692,
               1,

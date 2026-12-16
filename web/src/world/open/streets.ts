@@ -96,6 +96,22 @@ export function createStreets(map: MapData) {
     return street;
   });
 
+  // Streets meet on one level, and their meshes run on a little into each other.
+  // A layer that no street nearby shares keeps two of them out of one plane.
+  const near: Set<Street>[] = streets.map(() => new Set());
+  for (const list of cells.values()) {
+    const here = new Set(list.map((seg) => seg.street));
+    for (const street of here)
+      for (const other of here) near[street.id].add(other);
+  }
+  for (const street of streets) {
+    const taken = new Set<number>();
+    for (const other of near[street.id])
+      if (other.id < street.id) taken.add(other.layer);
+    street.layer = 0;
+    while (taken.has(street.layer)) street.layer++;
+  }
+
   /**
    * Visit the streets whose carriageway or footpath may cover a point:
    * fn(street, distance from its centre line, height there, distance along).

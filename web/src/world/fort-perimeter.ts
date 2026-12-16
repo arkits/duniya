@@ -221,7 +221,9 @@ export function perimeter({
       const face = faceAt(a, b, angle);
       for (let level = 0; level < levels; level++) {
         face(0, 8.15 + 9 * level, 6.01, 11.98, 9, 1, 0xffffff, wall);
-        face(0, 3.68 + 9 * level, 6.08, 11.99, 0.22, 0.37, finish);
+        // A hair higher on every other lot, as the neighbours' overlap.
+        const ledge = 3.68 + 9 * level + 0.004 * (index % 2);
+        face(0, ledge, 6.08, 11.99, 0.22, 0.37, finish);
       }
       if (angle !== yaw) {
         // The side walls behind garden railings continue the arcade.

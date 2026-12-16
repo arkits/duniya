@@ -1262,48 +1262,79 @@ export function createKit({
         e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
       if (Math.max(gap(a), gap(b)) < 1.6) continue;
       // On a deck: parapets, fascia, soffit and a pier at every other point.
+      const long = street.s[k + 1] - street.s[k];
       for (const side of [-1, 1]) {
         const at = (e: number[], off: number, lift: number) => [
           e[0] + e[3] * off * side,
           e[1] + lift,
           e[2] + e[4] * off * side,
         ];
+        // The way is open where another street runs in, footpaths and all.
         const open = (e: number[]) =>
           streets.paved(
             e[0] + tile.ox + e[3] * edge * side,
             e[2] + tile.oz + e[4] * edge * side,
             street,
-            1,
+            FOOTPATH,
           );
-        const low = open(a) || open(b) ? 0 : 1.05;
-        quad(
-          at(a, face, -1.3),
-          at(b, face, -1.3),
-          at(b, face, low),
-          at(a, face, low),
-          a[3] * side,
-          0,
-          a[4] * side,
-        );
-        if (low) {
+        // Its parapet takes over from this one there, so stop right at it.
+        const pieces = open(a) || open(b) ? Math.ceil(long / 0.5) : 1,
+          along = (t: number) => a.map((n, i) => n + (b[i] - n) * t);
+        let from = 0,
+          shut = !open(along(0.5 / pieces));
+        for (let piece = 1; piece <= pieces; piece++) {
+          const next =
+            piece < pieces ? !open(along((piece + 0.5) / pieces)) : !shut;
+          if (next === shut) continue;
+          const p = along(from / pieces),
+            q = along(piece / pieces),
+            low = shut ? 1.05 : 0;
           quad(
-            at(a, edge - 0.3, 0),
-            at(b, edge - 0.3, 0),
-            at(b, edge - 0.3, low),
-            at(a, edge - 0.3, low),
-            -a[3] * side,
+            at(p, face, -1.3),
+            at(q, face, -1.3),
+            at(q, face, low),
+            at(p, face, low),
+            a[3] * side,
             0,
-            -a[4] * side,
+            a[4] * side,
           );
-          quad(
-            at(a, edge - 0.3, low),
-            at(b, edge - 0.3, low),
-            at(b, face, low),
-            at(a, face, low),
-            0,
-            1,
-            0,
-          );
+          if (shut) {
+            quad(
+              at(p, edge - 0.3, 0),
+              at(q, edge - 0.3, 0),
+              at(q, edge - 0.3, low),
+              at(p, edge - 0.3, low),
+              -a[3] * side,
+              0,
+              -a[4] * side,
+            );
+            quad(
+              at(p, edge - 0.3, low),
+              at(q, edge - 0.3, low),
+              at(q, face, low),
+              at(p, face, low),
+              0,
+              1,
+              0,
+            );
+            // The ends at an opening.
+            for (const [end, way] of [
+              [from > 0 && p, -1],
+              [piece < pieces && q, 1],
+            ] as const)
+              if (end)
+                quad(
+                  at(end, edge - 0.3, 0),
+                  at(end, face, 0),
+                  at(end, face, low),
+                  at(end, edge - 0.3, low),
+                  ((b[0] - a[0]) / long) * way,
+                  0,
+                  ((b[2] - a[2]) / long) * way,
+                );
+          }
+          from = piece;
+          shut = next;
         }
         quad(
           at(a, 0, -1.3),

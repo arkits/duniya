@@ -129,7 +129,7 @@ function boat(launch: boolean) {
     }
   }
   for (let i = -4; i <= 4; i++)
-    box(i * 0.22, 0.333, 0, 0.012, 0.01, 5.6, 0x653e28);
+    box(i * 0.22, 0.333, 0, 0.012, 0.016, 5.6, 0x653e28);
   box(0, 0.68, -2.85, 1.77, 0.11, 0.54, cream);
   box(0, 0.68, 3.21, 2.12, 0.11, 0.58, cream);
   for (const s of [-1, 1]) {
@@ -146,7 +146,7 @@ function boat(launch: boolean) {
   }
   if (launch) {
     // Wheelhouse with wraparound glazing and a projecting sun visor.
-    box(0, 0.76, -0.37, 1.96, 0.86, 2.54, cream);
+    box(0, 0.75, -0.37, 1.96, 0.88, 2.54, cream);
     box(0, 1.08, -0.37, 2, 0.16, 2.58, "paint");
     box(0, 1.58, -0.37, 1.92, 0.84, 2.48, 0x224454);
     for (const side of [-1, 1]) {

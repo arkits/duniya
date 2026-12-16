@@ -3,6 +3,7 @@
 import * as T from "three";
 import type { Tile } from "../../types/open-world.ts";
 import type { Point } from "../../types/vehicles.ts";
+import { settler } from "../settle.ts";
 
 const FENCE = 1,
   NET = 2,
@@ -63,7 +64,9 @@ export function createSkyline(material: T.Material) {
       rotation = new T.Quaternion(),
       size = new T.Vector3(),
       colour = new T.Color();
+    const placed = settler();
     const origin = (p: Frame) => {
+      placed.reset();
       base.makeRotationY(p.yaw).setPosition(p.x - tile.ox, p.y, p.z - tile.oz);
     };
     function add(tint: number, finish = 0) {
@@ -81,6 +84,7 @@ export function createSkyline(material: T.Material) {
       tint: number,
       finish = 0,
     ) {
+      [x, y, z, w, h, d] = placed.add([x, y, z, w, h, d]);
       matrix.makeScale(w, h, d).setPosition(x, y, z);
       add(tint, finish);
     }

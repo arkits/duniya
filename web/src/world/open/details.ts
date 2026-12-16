@@ -9,6 +9,7 @@ import { STYLE, TILE } from "./geo.ts";
 import { FACADE, type createFacades } from "./facades.ts";
 import { marketStall } from "./market.ts";
 import { hash } from "./scatter.ts";
+import { settler, type Solid } from "../settle.ts";
 import type { Box, Furniture, Tile } from "../../types/open-world.ts";
 import type { Stock } from "./market.ts";
 import type { createGroundCover } from "./groundcover.ts";
@@ -152,8 +153,20 @@ function handcart(
     for (const face of [-1, 1]) {
       const z = face * 0.451;
       wheel(x, 0.34, z, 1, 1, 1, 0x292729);
+      // Spokes cross at the hub, each a little deeper than the last.
       for (let i = 0; i < 6; i++)
-        box(x, 0.34, z, 0.012, 0.614, 0.012, 0xb1a99a, 0, 0, (i * Math.PI) / 6);
+        box(
+          x,
+          0.34,
+          z,
+          0.012,
+          0.614,
+          0.012 + i * 0.004,
+          0xb1a99a,
+          0,
+          0,
+          (i * Math.PI) / 6,
+        );
       box(x, 0.515, face * 0.36, 0.088, 0.39, 0.08, paint);
     }
     box(0, 0.724, side * 0.39, 2, 0.145, 0.082, paint);
@@ -438,7 +451,7 @@ function streetProp(
         x,
         0.35 + h,
         0.15,
-        0.412,
+        0.416,
         0.443,
         0.016,
         CREAM,
@@ -466,7 +479,7 @@ function streetProp(
         0.395,
         0.034,
         0.62,
-        0.033,
+        0.033 + i * 0.004,
         0xc73421,
         0,
         0,
@@ -740,6 +753,8 @@ export function createDetails(
   function build(tile: Tile, hosts: Host[]) {
     // Accumulate transforms, then allocate exactly one instance buffer per shape.
     let host: any;
+    const placed = settler(),
+      solid: Solid = [0, 0, 0, 0, 0, 0];
     const batches: {
       geometry: T.BufferGeometry;
       transforms: number[];
@@ -750,6 +765,7 @@ export function createDetails(
     function batch(
       geometry: T.BufferGeometry,
       surface: T.Material = material,
+      flat = "", // the axes across its flat sides
     ): Piece {
       const transforms: number[] = [],
         colours: number[] = [],
@@ -769,6 +785,21 @@ export function createDetails(
         spin = 0,
       ) => {
         const { cos, sin, yaw } = host;
+        if (flat && !roll && !spin && (!pitch || flat === "xyz")) {
+          // Tilted, it takes up more room but keeps its two ends.
+          const c = Math.abs(Math.cos(pitch)),
+            s = Math.abs(Math.sin(pitch));
+          solid[0] = u;
+          solid[1] = y;
+          solid[2] = v;
+          solid[3] = w;
+          solid[4] = h * c + d * s;
+          solid[5] = d * c + h * s;
+          placed.add(solid, pitch ? "x" : flat);
+          u = solid[0];
+          w = solid[3];
+          if (!pitch) [, y, v, , h, d] = solid;
+        }
         position.set(
           host.x - tile.ox + u * cos + v * sin,
           host.y + y,
@@ -783,18 +814,23 @@ export function createDetails(
         owners.push(host.prop ?? (host.kind ? host : null));
       };
     }
-    const box = batch(block),
-      drum = batch(tank),
+    const box = batch(block, material, "xyz"),
+      drum = batch(tank, material, "y"),
       roof = batch(hip),
       fruit = batch(orange),
       wheel = batch(tyre),
       cloth = batch(panel, fabric);
     for (host of hosts) {
+      placed.reset();
       if (host.kind === "plate") districtPlate(host, box, drum);
       else if (host.kind === "cart")
         handcart(host, box, drum, fruit, wheel, cloth);
       else if (host.kind) streetProp(host, box, drum, fruit, wheel);
-      else building(host, box, drum, roof, facadeFor(host));
+      else {
+        // The walls, which mesh.ts draws.
+        placed.add([0, host.h / 2, 0, host.w, host.h, host.d]);
+        building(host, box, drum, roof, facadeFor(host));
+      }
     }
     return batches
       .filter((b) => b.colours.length)
