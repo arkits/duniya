@@ -11,7 +11,7 @@
   justify-content: space-between;
   gap: 24px;
   padding: 5vh 4vw;
-  background: #11151b;
+  background: #000;
   transition: opacity 0.65s ease-in 0.2s;
 }
 
@@ -21,6 +21,7 @@
 }
 
 .load-art,
+.load-art::before,
 .load-art::after,
 #load::after {
   position: absolute;
@@ -28,40 +29,68 @@
   z-index: -1;
 }
 
+.load-art,
+.load-art::before,
+.load-art::after {
+  background-position: center bottom;
+  background-size: contain;
+  background-repeat: no-repeat;
+}
+
 .load-art {
-  background: url("/loading/kabir.webp") 76% top / cover;
-  transform-origin: 76% top;
-  animation: load-zoom 12s ease-in-out infinite alternate;
+  background-image: url("/loading/kabir.webp");
+  transform-origin: center bottom;
+  animation: load-zoom 9s ease-in-out infinite alternate;
+}
+
+.load-art::before {
+  content: "";
+  background-image: url("/loading/mira.webp");
+  opacity: 0;
+  animation: load-mira 18s ease-in-out infinite;
 }
 
 .load-art::after {
   content: "";
-  background: url("/loading/mira.webp") 76% top / cover;
+  background-image: url("/loading/shinde.webp");
   opacity: 0;
-  animation: load-fade 12s ease-in-out infinite;
+  animation: load-shinde 18s ease-in-out infinite;
 }
 
 @keyframes load-zoom {
   to {
-    transform: scale(1.07);
+    transform: scale(1.045);
   }
 }
 
-@keyframes load-fade {
+@keyframes load-mira {
   0%,
-  43%,
+  28%,
+  72%,
   100% {
     opacity: 0;
   }
-  50%,
-  93% {
+  33.33%,
+  68% {
+    opacity: 1;
+  }
+}
+
+@keyframes load-shinde {
+  0%,
+  61.33%,
+  100% {
+    opacity: 0;
+  }
+  66.67%,
+  94.67% {
     opacity: 1;
   }
 }
 
 #load::after {
   content: "";
-  background: linear-gradient(transparent 62%, #05050942 78%, #050509eb);
+  background: linear-gradient(transparent 62%, #00000042 78%, #000000d9);
 }
 
 #load h1 {
@@ -202,6 +231,17 @@
     padding: 5vh 6vw;
   }
 
+  .load-art {
+    bottom: 24vh;
+    mask-image: linear-gradient(#000 82%, transparent);
+  }
+
+  .load-art,
+  .load-art::before,
+  .load-art::after {
+    background-size: auto min(68vh, 92vw);
+  }
+
   #load h1 {
     width: min(56vw, 40vh);
   }
@@ -217,11 +257,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .load-art,
+  .load-art::before,
   .load-art::after,
   .load-status::before {
     animation: none;
   }
 
+  .load-art::before,
   .load-art::after {
     content: none;
   }
