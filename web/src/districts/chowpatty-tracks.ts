@@ -38,6 +38,17 @@ float washHeight(float z,float t){
   return .05+max(0.,.087+.102*sin(t*.91+z*.13+sin(z*.259))+.033*sin(t*1.1+z*1.12))+.012*sin(2.4*z+.57*t);
 }`;
 
+/** The same wash for JavaScript. */
+export const washHeight = (z: number, t: number) =>
+  0.05 +
+  0.012 * Math.sin(2.4 * z + 0.57 * t) +
+  Math.max(
+    0,
+    0.087 +
+      0.102 * Math.sin(t * 0.91 + z * 0.13 + Math.sin(z * 0.259)) +
+      0.033 * Math.sin(t * 1.1 + z * 1.12),
+  );
+
 export const WAKES = `
 uniform vec4 steps[${rings}];
 vec3 stepWaves(vec2 p,float t){
@@ -84,18 +95,7 @@ export function beachTracks({
     value: Array.from({ length: rings }, () => new T.Vector4(0, 0, 0, 0)),
   };
   function waterLevel(z: number) {
-    const t = time.value;
-    return (
-      sea +
-      0.05 +
-      0.012 * Math.sin(2.4 * z + 0.57 * t) +
-      Math.max(
-        0,
-        0.087 +
-          0.102 * Math.sin(t * 0.91 + z * 0.13 + Math.sin(z * 0.259)) +
-          0.033 * Math.sin(t * 1.1 + z * 1.12),
-      )
-    );
+    return sea + washHeight(z, time.value);
   }
   // The same contacts drive the rings and the airborne spray. Keep the
   // point of release at the waterline even while the swash is receding.

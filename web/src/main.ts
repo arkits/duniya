@@ -22,7 +22,11 @@ import { fitTextures, keepFullSize } from "./render/texture-budget.ts";
 import { cullGroup, splitBatches } from "./render/culling.ts";
 import { setAerialCity } from "./render/aerial.ts";
 import { upgradeGroundFiltering } from "./render/filtering.ts";
-import { createChowpatty } from "./districts/chowpatty.ts";
+import {
+  createChowpatty,
+  surfCover,
+  surfLevel,
+} from "./districts/chowpatty.ts";
 import { createSeaLink } from "./districts/sealink.ts";
 import { createGateway } from "./districts/gateway.ts";
 import { loadArenas, arenaAt } from "./arenas/registry.ts";
@@ -123,6 +127,10 @@ import {
   fallHarm,
   knockHarm,
 } from "./gameplay/health.ts";
+import { createWater } from "./gameplay/water.ts";
+import { createFlotation, stalled } from "./physics/flotation.ts";
+import { wade } from "./vehicles/wading.ts";
+import { createSwim, DRAFT, OUT_OF_DEPTH } from "./player/swim.ts";
 import { streetAudio } from "./gameplay/street-audio.ts";
 import { cityAudio } from "./gameplay/city-audio.ts";
 import { createSurroundings } from "./world/surroundings.ts";
@@ -503,6 +511,11 @@ function fineDetail(mesh: T.Object3D) {
   mesh.userData.fine = size;
   mesh.frustumCulled = true;
 }
+// What the player stands on, down to the bed of the sea.
+const footingAt = (x: number, z: number, r?: number) => {
+  const a = arenaAt(arenas, x, z);
+  return a ? a.instance!.height(x, z) : coast.footing(x, z, r);
+};
 function human(x: number, z: number, model: Model = person): Human {
   const root = new T.Group(),
     body = clone(model.scene);
@@ -581,20 +594,23 @@ player.root.rotation.y = pi + 0.36;
 let jump = createJump(player.root);
 const locomotion = createLocomotion();
 function resetMotion() {
+  swimmer().leave();
   physics.knocks.reset(player.root);
   locomotion.reset();
   jump.reset();
 }
 let alternate: Human | undefined;
 async function changePlayer() {
-  if (active || jump.airborne || physics.busy(player.root)) return;
+  if (active || jump.airborne || swimmer().on || physics.busy(player.root))
+    return;
   if (!alternate) {
     const model = await loader.loadAsync("/mira.glb");
     keepFullSize(model.scene);
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
-  if (active || jump.airborne || physics.busy(player.root)) return;
+  if (active || jump.airborne || swimmer().on || physics.busy(player.root))
+    return;
   resetMotion();
   alternate.root.position.copy(p);
   alternate.root.rotation.copy(player.root.rotation);
@@ -641,7 +657,7 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
 // The body uses its collision disc for support. The two boot probes can
 // still read different heights at the edge of a crate or kerb.
 function footSupport(x: number, z: number, r?: number) {
-  const floor = groundAt(x, z, r);
+  const floor = footingAt(x, z, r);
   if (p.y <= 0.3 || currentArena || locationAt(x, z)) return floor;
   const radius = r ?? 0.32;
   return Math.max(
@@ -1372,7 +1388,7 @@ const parking = createStreetParking(
 );
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(gateway.blocks ?? []),
-  ground: coast.height,
+  ground: coast.footing,
   cars,
   traffic: movers,
   posts,
@@ -1390,7 +1406,9 @@ function faceRoad() {
 const clampPitch = (v: number) =>
   firstPerson.on
     ? T.MathUtils.clamp(v, -1.2, 1.25)
-    : T.MathUtils.clamp(v, -0.065, 0.85);
+    : swimmer().under || carUnder()
+      ? T.MathUtils.clamp(v, -0.75, 0.95)
+      : T.MathUtils.clamp(v, -0.065, 0.85);
 const roadClear = makeRoadClear({
   cars,
   traffic: movers,
@@ -1398,6 +1416,16 @@ const roadClear = makeRoadClear({
   canStand: (q, r) => coast.clear(q, r),
   // Lamp posts, stalls and bins give way to a hard enough hit.
   smash: (car, next, v) => breakables.strike(car, next, v),
+});
+// The player alone may drive into the water, or be pushed there. Bullocks won't.
+const carClear = makeRoadClear({
+  cars,
+  traffic: movers,
+  canMove: (q, r) =>
+    coast.clear({ x: q.x, z: q.z }, r, true) ||
+    (active?.userData.riderPose !== "cart" && coast.ford(q, r)),
+  canStand: (q, r) => coast.clear(q, r) || coast.swim(q, r),
+  smash: roadClear.smash,
 });
 const pursuit = createPursuit(cops, {
   drive,
@@ -1425,6 +1453,15 @@ function clearOnFoot(next: XZ & { y?: number }) {
     )
   );
 }
+// The player alone can also go where it takes swimming.
+function clearForPlayer(next: XZ & { y?: number }) {
+  if (clearOnFoot(next)) return true;
+  return (
+    !currentArena &&
+    coast.swim(next, 0.32) &&
+    !cars.some((car) => overlapsVehicle(next, car))
+  );
+}
 function interact() {
   if (arrest) return;
   if (active) {
@@ -1435,20 +1472,42 @@ function interact() {
       [-1.62, door],
       [0, end],
       [0, -end],
+      [0, 0], // up through the roof, in the water only
     ]) {
+      if (!x && !z && !active.userData.flood) continue;
       const dest = new V(x, 0, z)
-        .applyQuaternion(active.quaternion)
+        .applyAxisAngle(new V(0, 1, 0), active.rotation.y)
         .add(active.position);
+      // Out of one's depth: through the window, at the depth the car is at.
+      const top = water.height(dest.x, dest.z),
+        bed = coast.footing(dest.x, dest.z),
+        deep = top !== null && top - bed > OUT_OF_DEPTH - 0.1;
+      if (top !== null) dest.y = bed;
+      if (deep)
+        dest.y = Math.max(
+          bed,
+          Math.min(
+            top - DRAFT,
+            active.position.y + Math.max(0.3, z === 0 && x === 0 ? 2.3 : 0),
+          ),
+        );
       if (
-        !clearOnFoot(dest) ||
+        !(top === null ? clearOnFoot(dest) : clearForPlayer(dest)) ||
         physics.people.some(
           (q) => (q.x - dest.x) ** 2 + (q.z - dest.z) ** 2 < 0.6 ** 2,
         )
       )
         continue;
-      p.set(dest.x, coast.height(dest.x, dest.z), dest.z);
+      const air = swimmer().breath;
+      p.set(
+        dest.x,
+        top === null ? coast.height(dest.x, dest.z) : dest.y,
+        dest.z,
+      );
       resetMotion();
       player.root.visible = true;
+      player.root.rotation.y = active.rotation.y + pi;
+      if (deep) swimmer().enter(0, 0, 0, air, top - dest.y > DRAFT + 0.4);
       dismount();
       active = null;
       speed = 0;
@@ -1481,6 +1540,7 @@ function interact() {
 // crate vaults it instead of jumping into it.
 function tryVault() {
   if (
+    swimmer().on ||
     active ||
     currentArena ||
     jump.airborne ||
@@ -1497,7 +1557,7 @@ function tryVault() {
     {
       ledge: ledgeTop,
       clear: (x, z, y) => clearOnFoot({ x, y, z }),
-      ground: (x: number, z: number) => groundAt(x, z),
+      ground: (x: number, z: number) => footingAt(x, z),
     },
   );
   if (!plan) return false;
@@ -1541,7 +1601,7 @@ function carjack(entry: TrafficEntry): Vehicle {
 // Stolen cars, vans and tempos are not taxis: only taxis and autos take fares.
 function forHire() {
   const u = active?.userData;
-  if (!u || u.bike || u.model) return null;
+  if (!u || u.bike || u.model || u.afloat || stalled(u)) return null;
   return u.stolen && !u.sedan && !u.auto ? null : active;
 }
 const fugitives: Evicted[] = [];
@@ -1994,8 +2054,8 @@ function settle(car: Vehicle) {
   const wheelbase = car.userData.wheelbase ?? 2.6;
   const dx = (-Math.sin(car.rotation.y) * wheelbase) / 2,
     dz = (-Math.cos(car.rotation.y) * wheelbase) / 2,
-    front = coast.height(x + dx, z + dz, 0),
-    back = coast.height(x - dx, z - dz, 0);
+    front = coast.footing(x + dx, z + dz, 0),
+    back = coast.footing(x - dx, z - dz, 0);
   car.position.y = (front + back) / 2 + 0.015;
   car.rotation.x = Math.atan2(front - back, wheelbase);
 }
@@ -2004,9 +2064,11 @@ settle(motorcycle);
 const physics = createPhysics({
   cars,
   movers,
-  roadClear,
+  roadClear: carClear,
+  clear: roadClear.point,
   settle,
-  ground: (x: number, z: number) => coast.height(x, z, 0),
+  ground: (x: number, z: number) => coast.footing(x, z, 0),
+  wet: (x: number, z: number, r: number) => coast.swim({ x, z }, r),
   crowd: () => updateCrowd, // .agents / .impact from crowd.ts populate()
   walkers: () => people,
   pedClear: (x: number, z: number) => coast.clear({ x, z }, 0.25),
@@ -2029,6 +2091,32 @@ function earshot(
     (0.8 * (earAt.x * e[0] + earAt.y * e[1] + earAt.z * e[2])) / d,
     1 / (1 + (d / reach) ** 2),
   ];
+}
+// The sea and the lakes: ripples, splashes and what floats on them.
+const water = createWater({
+  scene,
+  sea: sun.userData.sea.material,
+  coast,
+  beach: { cover: surfCover, level: surfLevel },
+  space: physics.space,
+  low: resolveQuality() === "low",
+  heard: (strength, at) => audio.splash(strength, earshot(at, 12)),
+});
+physics.immerse(createFlotation(water));
+// Swimming (player/swim.ts), one set of limbs for each character.
+const swims: Map<T.Object3D, ReturnType<typeof createSwim>> = new Map();
+function swimmer() {
+  const { root } = player;
+  if (!swims.has(root))
+    swims.set(
+      root,
+      createSwim(root, water, {
+        footing: footingAt,
+        clear: clearForPlayer,
+        stand: clearOnFoot,
+      }),
+    );
+  return swims.get(root)!;
 }
 // Street furniture that breaks, in the Fort and on the streamed map.
 const breakables: ReturnType<typeof createBreakables> = createBreakables({
@@ -2099,13 +2187,14 @@ function explode(
   source: Vehicle | null = null,
 ) {
   const { x, y, z } = at;
-  crashFx.explode(x, y, z, size);
+  const drowned = water.blast(at, size);
+  if (!drowned) crashFx.explode(x, y, z, size);
   audio.boom(earshot(at, 45 * size));
   if (!active)
     hurt(blastHarm(p.distanceTo(at as T.Vector3), charge.reach, size));
   physics.blast({ x, y: y + 0.4, z, ...charge, source });
   breakables.blast(x, y, z, charge.reach, 0.5 * charge.power);
-  masonry.blast(x, y, z, charge.reach);
+  if (!drowned) masonry.blast(x, y, z, charge.reach);
   // Burning fuel: the vehicle next to it may well catch fire too.
   for (const other of cars.concat(movers.map((m) => m.root))) {
     const d = other.position.distanceTo(at as T.Vector3);
@@ -2177,7 +2266,8 @@ const sidearms = createSidearms({
     rig.end();
   },
   objects: cityScenery,
-  ground: coast.height,
+  ground: coast.footing,
+  water,
   walls: open.ray,
   cars,
   movers,
@@ -2196,6 +2286,7 @@ const wheelReady = () =>
   !arrest &&
   !active &&
   !currentArena &&
+  !swimmer().on &&
   !physics.busy(player.root) &&
   !jump.vaulting;
 stage("Switching on the street lights");
@@ -2404,7 +2495,7 @@ onkeydown = (e) => {
     switching = true;
     changePlayer().finally(() => (switching = false));
   }
-  if (!active && !currentArena) {
+  if (!active && !currentArena && !swimmer().on) {
     if (e.code === "KeyQ" && !physics.busy(player.root) && !jump.vaulting)
       sidearms.switch();
     if (e.code === "KeyH") sidearms.holster();
@@ -2421,7 +2512,8 @@ onkeydown = (e) => {
     render.resetHistory("view");
     pitch = clampPitch(pitch);
   }
-  if (e.code === "Space" && !active) {
+  if (e.code === "Space" && swimmer().on) e.preventDefault();
+  else if (e.code === "Space" && !active) {
     e.preventDefault();
     if (!tryVault()) jump.request();
   }
@@ -2454,6 +2546,7 @@ function restart(full: boolean) {
   player.root.visible = true;
 
   physics.reset();
+  water.reset();
   breakables.reset();
   masonry.clear();
   p.set(76.74, 0, 31);
@@ -2532,6 +2625,7 @@ function attack() {
 const canMelee = () =>
   !active &&
   !currentArena &&
+  !swimmer().on &&
   !arrest &&
   !sidearms.firearm &&
   !jump.airborne &&
@@ -2602,6 +2696,7 @@ const touchState = () => ({
   aiming: sidearms.focusing,
   near: !active && !!nearest && !jump.airborne && !sidearms.equipped,
   fare: !!forHire(),
+  swimming: swimmer().on,
 });
 const axis = (a: string, b: string) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
@@ -2626,52 +2721,63 @@ function hud(pos: XZ) {
     (active ? "Exit" : nearest ? "Drive" : "") +
     nextView +
     (sidearms.slot ?? (currentArena ? "arena" : "")) +
+    (swimmer().on ? "swim" : "") +
     (mouseLocked() ? "locked" : "");
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
     $("keys").innerHTML = (
-      sidearms.equipped
+      swimmer().on
         ? [
-            ["Tab", "Weapons"],
-            ...(sidearms.knife
-              ? [
-                  ["LMB", "Slash"],
-                  ["RMB", "Block"],
-                  ["F", "Kick"],
-                ]
-              : [
-                  ["RMB", "Iron sights"],
-                  ["LMB", "Fire"],
-                  ["R", "Reload"],
-                ]),
-            ["H", "Holster"],
-            ["V", nextView],
-          ]
-        : [
-            ["WASD", active ? "Drive" : "Move"],
-            active ? ["Space", "Brake"] : ["Shift", "Sprint"],
-            ...(active ? [["H", "Horn"]] : []),
-            ...(!active
-              ? [
-                  ["Space", "Jump"],
-                  ["C", "Character"],
-                  ...(!currentArena ? [["M", "Map"]] : []),
-                  ...(!currentArena
-                    ? [
-                        ["LMB", "Punch"],
-                        ["F", "Kick"],
-                        ["RMB", "Block"],
-                        ["Tab", "Weapons"],
-                      ]
-                    : [["J", "Attack"]]),
-                ]
-              : []),
+            ["WASD", "Swim"],
+            ["Shift", "Faster"],
+            ["X", "Dive"],
+            ["Space", "Surface"],
             [mouseLocked() ? "Mouse" : "Click", "Look"],
-            ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
-            ...(!currentArena ? [["V", nextView]] : []),
-            ...(active ? [["E", "Exit"]] : []),
-            ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
+            ["V", nextView],
+            ["M", "Map"],
           ]
+        : sidearms.equipped
+          ? [
+              ["Tab", "Weapons"],
+              ...(sidearms.knife
+                ? [
+                    ["LMB", "Slash"],
+                    ["RMB", "Block"],
+                    ["F", "Kick"],
+                  ]
+                : [
+                    ["RMB", "Iron sights"],
+                    ["LMB", "Fire"],
+                    ["R", "Reload"],
+                  ]),
+              ["H", "Holster"],
+              ["V", nextView],
+            ]
+          : [
+              ["WASD", active ? "Drive" : "Move"],
+              active ? ["Space", "Brake"] : ["Shift", "Sprint"],
+              ...(active ? [["H", "Horn"]] : []),
+              ...(!active
+                ? [
+                    ["Space", "Jump"],
+                    ["C", "Character"],
+                    ...(!currentArena ? [["M", "Map"]] : []),
+                    ...(!currentArena
+                      ? [
+                          ["LMB", "Punch"],
+                          ["F", "Kick"],
+                          ["RMB", "Block"],
+                          ["Tab", "Weapons"],
+                        ]
+                      : [["J", "Attack"]]),
+                  ]
+                : []),
+              [mouseLocked() ? "Mouse" : "Click", "Look"],
+              ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
+              ...(!currentArena ? [["V", nextView]] : []),
+              ...(active ? [["E", "Exit"]] : []),
+              ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
+            ]
     )
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
@@ -2693,7 +2799,21 @@ function hud(pos: XZ) {
     "crossing",
     locationAt(pos.x, pos.z) === "sealink" && fares.state.stage === "idle",
   );
+  const air = swimmer().on || active ? swimmer().breath : 1;
+  $("breath").hidden = air > 0.98;
+  $("breath").style.setProperty("--air", air.toFixed(3));
+  $("breath").classList.toggle("low", air < 0.25);
   const objective =
+    (swimmer().on
+      ? swimmer().submerged
+        ? "Under water"
+        : "Swimming"
+      : null) ??
+    (active?.userData.afloat || carUnder()
+      ? (carUnder() ? "Under water" : "Sinking") + " · get out and swim"
+      : active && stalled(active.userData)
+        ? "The engine has drowned"
+        : null) ??
     {
       chowpatty: "Explore the Chowpatty night market",
       gateway: "Visit the Gateway of India",
@@ -2870,15 +2990,85 @@ function readInput() {
     ? { x: -stick.x, y: stick.y }
     : { x: axis("A", "D"), y: axis("W", "S") };
 }
+const bedAt = (x: number, z: number) => coast.footing(x, z, 0);
+// Water over the roof of the player's car.
+function carUnder() {
+  if (!active) return false;
+  const { x, y, z } = active.position,
+    top = water.height(x, z);
+  return top !== null && top - y > (active.userData.height ?? 1.55) + 0.1;
+}
+// Wake, bubbles and what is left to breathe in a car that has gone adrift.
+function sitInWater(dt: number, car: Vehicle) {
+  const { afloat, flood = 0 } = car.userData,
+    { x, y, z } = car.position,
+    under = carUnder();
+  if (afloat && !under)
+    water.plough(dt, car.position, car.rotation.y, speed, {
+      depth: afloat.depth,
+      half: car.userData.half ?? 1.19,
+      wide: car.userData.halfWidth ?? 0.9,
+    });
+  if (afloat && flood > 0.1 && flood < 1 && Math.random() < 9 * dt)
+    water.spray.bubbles(
+      x + Math.random() - 0.5,
+      y + 1,
+      z + 2 * Math.random() - 1,
+      12,
+      0.5,
+    );
+  const swim = swimmer();
+  swim.sit(dt, under && flood > 0.5);
+  if (swim.breath === 0) interact();
+}
+// Off a bike and into the water, with the speed it had.
+function spillRider() {
+  const bike = active!,
+    y = bike.rotation.y,
+    v = { x: -Math.sin(y) * speed, z: -Math.cos(y) * speed };
+  dismount();
+  active = null;
+  bike.userData.physics && (bike.userData.physics.speed = speed);
+  physics.topple(bike, 0, 1.5);
+  p.copy(bike.position);
+  resetMotion();
+  player.root.visible = true;
+  player.root.rotation.y = y + pi;
+  speed = 0;
+  locomotion.carry(0.8 * v.x, 0.8 * v.z);
+}
 function drivePlayer(dt: number) {
   const heading = active!.rotation.y;
   // Rolling over (or lying on its side or roof) the car is out of the
   // driver's hands; the contact solver moves it.
-  if (active!.userData.roll) speed = 0;
+  const car = active!;
+  if (car.userData.afloat) sitInWater(dt, car);
+  else if (car.userData.roll) speed = 0;
   else {
-    speed = drive(active!, speed, dt, keys, roadClear);
-    settle(active!);
+    speed = drive(car, speed, dt, keys, carClear);
+    const ford = wade(car, speed, dt, water, bedAt);
+    speed = ford.speed;
+    if (car.userData.physics) car.userData.physics.speed = speed;
+    if (ford.adrift || (car.userData.bike && ford.depth > 0.8)) {
+      // Nothing holds a rider on a bike that goes under.
+      if (car.userData.bike) return spillRider();
+      car.userData.afloat = {
+        lift: 0,
+        depth: ford.depth,
+        vy: speed * Math.sin(car.rotation.x),
+      };
+    } else {
+      settle(car);
+      water.plough(dt, car.position, car.rotation.y, speed, {
+        depth: ford.depth,
+        half: car.userData.half ?? 1.19,
+        wide: car.userData.halfWidth ?? 0.9,
+      });
+    }
+    sitInWater(dt, car);
   }
+  // Out of breath, out of the car.
+  if (!active) return;
   if (active?.userData.bike) {
     const lateral =
       (speed * speed * Math.tan(active.userData.physics!.steer)) /
@@ -2903,8 +3093,14 @@ function drivePlayer(dt: number) {
 // Returns true at the moment an arrest ends in "Busted".
 function walkPlayer(dt: number, input: { x: number; y: number }) {
   let busted = false;
+  const swim = swimmer();
+  swim.restore();
   yaw +=
     (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * 1.9 * dt;
+  if (swim.on) {
+    swimPlayer(dt, input);
+    return false;
+  }
   // A blow or a raised guard slows you to a shuffle; the cuffs stop you dead.
   const punching = combo.busy,
     blocking = shield.up;
@@ -2914,6 +3110,12 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
     .normalize()
     .applyAxisAngle(new V(0, 1, 0), yaw)
     .multiplyScalar(punching ? 0.35 : blocking ? 0.5 : 1);
+  // Water to the knees is hard going, to the waist harder.
+  const tide = currentArena ? null : water.height(p.x, p.z),
+    deep = tide === null ? 0 : tide - p.y;
+  if (deep > 0.2)
+    v.multiplyScalar(1 - 0.58 * T.MathUtils.smoothstep(deep, 0.2, 1.25));
+  const from = { x: p.x, y: p.y, z: p.z };
   let distance = 0;
   const vault = jump.vaulting ? jump.lastVault : null;
   if (physics.busy(player.root) || arrest) locomotion.reset();
@@ -2926,7 +3128,7 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
       dt,
       run,
       jump.airborne,
-      clearOnFoot,
+      clearForPlayer,
       !!currentArena,
     );
   if ((punching || blocking) && !arrest && !physics.busy(player.root)) {
@@ -2989,12 +3191,93 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
   // Run on out of a vault with the speed it carried.
   if (vault && !jump.vaulting)
     locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);
+  if (!arrest && !currentArena) {
+    meetWater(dt, from);
+    // Waist-deep against a quay: haul yourself out as a swimmer would.
+    if (deep > 0.45 && !swim.on && (input.x || input.y) && distance < 0.3 * dt)
+      swim.enter();
+  }
   return busted;
+}
+const PLAYER_MASS = 74; // kg
+let wasWet = false; // the feet were in the water a step ago
+// Wading in, falling in, and the moment the bottom is out of reach.
+function meetWater(dt: number, from: { x: number; y: number; z: number }) {
+  const top = water.height(p.x, p.z),
+    depth = top === null ? 0 : top - p.y;
+  const vx = (p.x - from.x) / dt,
+    vy = (p.y - from.y) / dt,
+    vz = (p.z - from.z) / dt;
+  if (depth > 0 && !wasWet && vy < -1.6)
+    water.enter(p.x, p.z, PLAYER_MASS, -vy, 0.5);
+  wasWet = depth > 0;
+  if (depth <= 0 || physics.busy(player.root) || jump.vaulting) return;
+  const bed = footingAt(p.x, p.z);
+  if (depth > OUT_OF_DEPTH - 0.1 && top! - bed > OUT_OF_DEPTH) {
+    const { x, z } = locomotion.velocity;
+    resetMotion();
+    sidearms.holster();
+    combo.cancel();
+    shield.reset();
+    guard = cover = 0;
+    nearest = null;
+    chase.zoomBy(-1);
+    swimmer().enter(vy, x, z);
+  } else if (!jump.airborne) water.wade(dt, p, { x: vx, z: vz }, { depth });
+}
+function swimPlayer(dt: number, input: { x: number; y: number }) {
+  const swim = swimmer();
+  // Nothing knocks a swimmer over; the blast has thrown the water instead.
+  if (physics.busy(player.root)) physics.knocks.reset(player.root);
+  const { x, z } = p;
+  const event = swim.step(
+    dt,
+    {
+      ...input,
+      sprint: keys.has("ShiftLeft") || keys.has("ShiftRight"),
+      rise: keys.has("Space"),
+      dive: keys.has("KeyX"),
+    },
+    { yaw, pitch },
+  );
+  if (event === "stand") {
+    const { x: vx, z: vz } = swim.velocity;
+    swim.leave();
+    jump.reset();
+    locomotion.reset();
+    locomotion.carry(0.7 * vx, 0.7 * vz);
+    wasWet = true;
+    pitch = clampPitch(pitch);
+    player.update(dt, 0, false);
+    return;
+  }
+  // Breathe while the mixer idles below the strokes.
+  player.update(dt, 0, false);
+  swim.pose();
+  const top = water.height(p.x, p.z);
+  if (top === null) return;
+  const v = { x: (p.x - x) / dt, z: (p.z - z) / dt };
+  if (!swim.submerged) water.wade(dt, p, v, { depth: 0.6, swimming: true });
+  if (event === "gasp") {
+    water.spray.flick(p.x, top, p.z, 0, 2.2, 0, 26);
+    audio.splash(0.3);
+    pitch = clampPitch(pitch);
+  }
+  if (event === "dive") {
+    water.enter(p.x, p.z, PLAYER_MASS, 1.1, 0.4);
+    water.spray.bubbles(p.x, p.y + 1.2, p.z, 40, 0.35);
+  }
+  // Breath let go a little at a time.
+  if (swim.submerged && Math.random() < 1.6 * dt) {
+    const mouth = swim.head!.getWorldPosition(new V());
+    water.spray.bubbles(mouth.x, mouth.y + 0.1, mouth.z, 7, 0.05);
+  }
 }
 // The vehicle E would get into.
 function findVehicle() {
   if (active) return;
-  nearest = null;
+  nearest = jack = null;
+  if (swimmer().on) return;
   let best = 4.7 ** 2;
   for (const car of cars) {
     const d = car.position.distanceToSquared(p);
@@ -3080,7 +3363,12 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
   else busted = walkPlayer(dt, input);
   const pos = active?.position ?? p;
   // Gravity along the grade: slower up Malabar Hill, quicker down it.
-  if (active && Math.abs(speed) > 0.5 && open.covers(pos.x, pos.z)) {
+  if (
+    active &&
+    !active.userData.afloat &&
+    Math.abs(speed) > 0.5 &&
+    open.covers(pos.x, pos.z)
+  ) {
     speed -= 9.81 * Math.sin(active.rotation.x) * 0.7 * dt;
     if (active.userData.physics) active.userData.physics.speed = speed;
   }
@@ -3092,6 +3380,7 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
     active,
     speed,
     foot: active ? null : { root: player.root },
+    gas: active ? input.y : 0,
   });
   if (active && firstPerson.inCabin(active)) yaw += active.rotation.y - heading;
   stepRide(dt);
@@ -3234,9 +3523,30 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
     );
   for (const a of agents) audio.fell(a, a.mode === "fallen", a, earshot);
 }
+const chaseAt = new V();
+// The chase camera stays on the side of the surface that the player's head is
+// on, so waves never wash back and forth over the lens.
+function floatCamera(focus: XZ & { y: number }) {
+  const top = water.height(camera.position.x, camera.position.z);
+  if (top === null) return;
+  const swim = swimmer(),
+    { position } = camera,
+    // With the car, once it is well under.
+    down = active ? focus.y < top - 0.5 : swim.under && swim.submerged;
+  if (down) {
+    const bed = coast.floor(position.x, position.z);
+    if (position.y <= top - 0.3) return;
+    position.y = Math.max(bed + 0.25, top - 0.3);
+  } else if ((!active && swim.under) || position.y >= top + 0.2) return;
+  else position.y = top + 0.2;
+  camera.lookAt(focus.x, focus.y, focus.z);
+}
 function present(dt: number, now: number, input: { x: number; y: number }) {
   const pos = active?.position ?? p;
   findVehicle();
+  water.update(dt, now / 1000, pos, !!currentArena);
+  const swim = swimmer();
+  water.body(swim.on ? swim.head! : null, swim.foot);
   if (currentArena)
     currentArena.instance!.update?.(dt, now / 1000, {
       pos,
@@ -3294,7 +3604,9 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   );
   const boom = chase.update({
     dt,
-    pos,
+    // Over the swimmer's head rather than level with the waves.
+    pos: swim.on && !swim.under ? chaseAt.copy(pos).setY(pos.y + 0.42) : pos,
+    lowest: swim.under || carUnder() ? -0.75 : undefined,
     active,
     yaw,
     pitch,
@@ -3302,6 +3614,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     pullBack: reveal * 1.85,
     armed: sidearms.equipped && !firstPerson.on,
   });
+  if (!currentArena) floatCamera(boom.focus);
   currentArena?.instance!.frameCamera?.(camera, pos, boom);
   const eyeBlend = firstPerson.update({
     dt,
@@ -3312,17 +3625,27 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     enabled: !currentArena && !arrest,
     sight: sidearms.focusing && !active,
   });
+  if (firstPerson.on && swim.on && !swim.under) {
+    // Keep the eyes out of the wave one is riding.
+    const top = water.height(camera.position.x, camera.position.z);
+    if (top !== null)
+      camera.position.y = Math.max(camera.position.y, top + 0.14);
+  }
   sidearms.update(
     dt,
     player.root,
-    !!active || !!currentArena || jump.vaulting || physics.busy(player.root),
+    swim.on ||
+      !!active ||
+      !!currentArena ||
+      jump.vaulting ||
+      physics.busy(player.root),
     eyeBlend,
   );
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active);
   for (const a of updateCrowd.blows)
     if (Math.abs(a.y - p.y) < 1) struck(a, a.mood.power);
-  if (!active && !currentArena && !jump.airborne)
+  if (!active && !currentArena && !jump.airborne && !swim.on)
     chowpatty.playerFootfalls(player.root);
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);
@@ -3349,6 +3672,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   fares.update(dt, forHire(), speed);
   hud(pos);
   const evening = currentArena?.instance!.evening ?? sun.userData.evening.value;
+  water.look(camera, evening);
   if (relit) {
     // Hold the last picture while the shaders for the new lights compile.
     relit = false;

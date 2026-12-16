@@ -33,6 +33,7 @@ import type {
   LooseFruit,
 } from "../types/shooting.ts";
 import type { ColliderDesc, RigidBody } from "@dimforge/rapier3d-compat";
+import { FLOAT } from "../physics/buoyancy.ts";
 import type { Space } from "../physics/space.ts";
 import type { Prop } from "../physics/props.ts";
 import type { Point, XZ } from "../types/vehicles.ts";
@@ -194,7 +195,14 @@ export function createProps(
         .setCollisionGroups(groups(FRUIT, ON_CART)),
       body,
     );
-    const b = { body, reach: r, r, color: it.color, out: false };
+    const b = {
+      body,
+      reach: r,
+      float: FLOAT.fruit,
+      r,
+      color: it.color,
+      out: false,
+    };
     bodies.push(b);
     space.loose.add(b);
   }

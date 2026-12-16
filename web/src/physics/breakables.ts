@@ -46,6 +46,7 @@ import type { RigidBody } from "./rigid.ts";
 import type { Space } from "./space.ts";
 import type { Part, Prop, Spec, Yard } from "./props.ts";
 import { isTree, specOf } from "./props.ts";
+import { FLOAT } from "./buoyancy.ts";
 import { createWreckage } from "../render/wreckage.ts";
 import { rubble } from "../render/rubble.ts";
 import { damageVehicle } from "../vehicles/damage.ts";
@@ -105,6 +106,7 @@ export interface Crack extends Point {
 interface Piece {
   body: RapierBody;
   reach: number;
+  float: number;
   mass: number;
   spec: Spec;
   prop: Prop | null; // null for masonry
@@ -475,6 +477,7 @@ export function createBreakables({
     const piece: Piece = {
       body,
       reach,
+      float: spec.stump ? 0.72 : FLOAT[spec.stuff],
       mass,
       spec,
       prop,

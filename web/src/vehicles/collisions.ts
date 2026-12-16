@@ -139,7 +139,7 @@ export function makeRoadClear({
 }: RoadOptions) {
   const ax = { x: 0, z: 0 },
     bx = { x: 0, z: 0 },
-    pt = { x: 0, z: 0 };
+    pt = { x: 0, y: 0, z: 0 };
   function width(o: Vehicle, solid = false) {
     const u = o.userData;
     if (u?.model) return u.halfWidth;
@@ -149,6 +149,7 @@ export function makeRoadClear({
 
   function samples(car: Vehicle, next: Point, fn: (q: XZ) => boolean | void) {
     axisOf(car, ax);
+    pt.y = next.y ?? 0;
     const half = car.userData?.half ?? 1.19;
     const n = Math.max(2, Math.ceil((2 * half) / SAMPLE)) + 1;
     for (let i = 0; i < n; i++) {

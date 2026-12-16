@@ -207,6 +207,18 @@ export function clear(x: number, z: number, r = 0.35) {
   return true;
 }
 
+/** Nothing solid in the way of a swimmer, or of stepping off the quay. */
+export function swim(x: number, z: number, r = 0.35) {
+  for (const [x0, x1, z0, z1] of solidRects) {
+    const dx = Math.max(x0 - x, 0, x - x1),
+      dz = Math.max(z0 - z, 0, z - z1);
+    if (dx * dx + dz * dz < r * r) return false;
+  }
+  return !solidCircles.some(
+    ([cx, cz, cr]) => (x - cx) ** 2 + (z - cz) ** 2 < (r + cr) ** 2,
+  );
+}
+
 const yawTo = (x: number, z: number, tx: number, tz: number) =>
   Math.atan2(-(tx - x), -(tz - z));
 export const SPAWN = {
@@ -3406,6 +3418,7 @@ export async function createGateway(scene: T.Scene) {
     root,
     height,
     clear,
+    swim,
     update,
     // Chase boom blockers. Ignore low rails, steps, and furniture.
     blocks: [...solidRects.slice(0, 4), TAJ, ANNEX, BOOTH].map(

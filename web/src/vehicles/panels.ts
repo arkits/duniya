@@ -40,6 +40,7 @@ import RAPIER, {
   groups,
 } from "../physics/rapier.ts";
 import type { Vehicle } from "../types/vehicles.ts";
+import { FLOAT } from "../physics/buoyancy.ts";
 import type { Space } from "../physics/space.ts";
 import type { RigidBody, Collider } from "@dimforge/rapier3d-compat";
 import type { Wheel, XZ } from "../types/vehicles.ts";
@@ -83,6 +84,7 @@ interface Debris {
   body: RigidBody;
   collider: Collider | null;
   reach: number;
+  float?: number;
   wheel?: { radius: number; width: number };
 }
 
@@ -643,6 +645,8 @@ function enter(d: Debris, space: Space) {
       .setCollisionGroups(groups(PART, STILL)),
     d.body,
   );
+  // Tyres hold air. Steel doors and bonnets go down.
+  d.float = wheel ? 0.7 : FLOAT.panel;
   space.loose.add(d);
 }
 function drop(d: Debris) {

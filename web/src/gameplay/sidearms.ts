@@ -16,6 +16,7 @@ import type { Human } from "../types/people.ts";
 import type { TrafficEntry, Vehicle } from "../types/vehicles.ts";
 import type { createPhysics } from "../physics/solver.ts";
 import type { createWanted } from "./police.ts";
+import type { Water } from "./water.ts";
 import type { createBreakables } from "../physics/breakables.ts";
 
 interface SidearmOptions {
@@ -33,6 +34,7 @@ interface SidearmOptions {
   physics: ReturnType<typeof createPhysics>;
   /** Street furniture that gives way when shot. */
   breakables?: ReturnType<typeof createBreakables> | null;
+  water?: Pick<Water, "height" | "strike" | "plip"> | null;
   wanted: Pick<ReturnType<typeof createWanted>, "raise">;
   hud: HTMLElement;
   targets?: () => Iterable<Balloon>;
@@ -55,6 +57,7 @@ export function createSidearms({
   crowd,
   physics,
   breakables = null,
+  water = null,
   wanted,
   hud,
   targets,
@@ -63,7 +66,10 @@ export function createSidearms({
   pop = (_balloon) => false,
 }: SidearmOptions) {
   const surface = (x: number, z: number) => ground(x, z, 0);
-  const matter = createShotMatter(scene, { ground: surface });
+  const matter = createShotMatter(scene, {
+    ground: surface,
+    water: water?.height,
+  });
   const props = createProps(scene, {
     space: physics.space,
     onBurst(point: T.Vector3, dir: T.Vector3, color: T.Color) {
@@ -85,6 +91,7 @@ export function createSidearms({
     agents: crowd.agents!,
     targets,
     props,
+    water: water?.height,
   });
   const fx = shotEffects(scene),
     audio = shotAudio();
@@ -102,6 +109,7 @@ export function createSidearms({
       Math.min(1, 1 / (1 + Math.max(0, d - 3) / 9)),
     ];
   }
+  matter.onPlip = (x, z, speed) => water?.plip(x, z, speed);
   matter.onLand = (kind, point: T.Vector3, speed: number) => {
     if (kind !== "casing") return;
     const [pan, gain] = heard(point);
@@ -218,6 +226,10 @@ export function createSidearms({
     const dir = shot.velocity.clone().setY(0).normalize();
     // Momentum the ragdoll takes where the bullet lands (m/s at the joint).
     const power = shot.slot === "pistol" ? 4.4 : 3.4;
+    if (kind === "water") {
+      water!.strike(point, travel, shot.slot === "pistol" ? 1 : 0.82);
+      return;
+    }
     if (kind === "wall" || kind === "ground") {
       fx.burst(point, spec.color);
       // No hole in what may fall over and leave it hanging in the air.

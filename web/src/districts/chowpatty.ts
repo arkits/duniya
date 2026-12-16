@@ -16,10 +16,12 @@ import * as T from "three";
 import {
   beachTracks,
   SWASH,
+  washHeight,
   WAKES,
   SHORE_REFLECTIONS,
 } from "./chowpatty-tracks.ts";
 import { TWILIGHT, CITY_REFLECTIONS } from "../render/coastal-water.ts";
+import { WATER_GLSL, waterUniforms } from "../render/water-surface.ts";
 import { palmFrond } from "../world/trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createCarouselHorses } from "./chowpatty-horses.ts";
@@ -432,6 +434,56 @@ function clearWith(
   for (const [a, b, c, d] of L.boxes)
     if (x > a - r && x < b + r && z > c - r && z < d + r) return false;
   return true;
+}
+
+/** Anything solid standing in the water, for someone swimming past it. */
+function swimWith(
+  L: ReturnType<typeof buildLayout>,
+  x: number,
+  z: number,
+  r: number,
+) {
+  if (x + r > KERB_X) return false;
+  for (const [cx, cz, cr] of L.circles)
+    if ((cx - x) ** 2 + (cz - z) ** 2 < (r + cr) ** 2) return false;
+  for (const [a, b, c, d] of L.boxes)
+    if (x > a - r && x < b + r && z > c - r && z < d + r) return false;
+  return true;
+}
+
+// The breakers of the surf mesh below, so that what floats there rides them.
+const breaker = (o: number, z: number, t: number) => {
+  const ph =
+    o * 0.83 -
+    t * 1.26 +
+    Math.sin(z * 0.099) * 1.55 +
+    Math.sin(z * 0.24 + t * 0.34) * 0.6 +
+    Math.sin(z * 0.59 - o * 0.23 + t * 0.47) * 0.26 +
+    0.12 * Math.sin(z * 1.91 + t * 0.53) +
+    0.42 * Math.sin(o * 0.49 + z * 0.17 - t * 0.43);
+  return (
+    (0.5 + 0.5 * Math.sin(ph)) ** 5 *
+    sstep(-21, -9, o) *
+    (1 - sstep(-2.5, 0.5, o))
+  );
+};
+/** m seaward of which the surf mesh has faded into the open sea. */
+const SURF = -22;
+/** How far the surf mesh, rather than the open sea, draws the water: 0..1. */
+export function surfCover(x: number, z: number) {
+  const o = x - shoreX(z);
+  return z < 1 || z > 250 || o > 6 ? 0 : sstep(SURF, -15, o);
+}
+/** Height of the breaking surf at a point of the beach. */
+export function surfLevel(x: number, z: number, t: number) {
+  const o = x - shoreX(z);
+  const sea =
+    SEA_Y +
+    0.055 +
+    breaker(o, z, t) * 0.46 +
+    0.03 * Math.sin(o * 1.7 + z * 0.6 + t * 1.4) +
+    0.012 * Math.sin(o * 4.1 - z * 2.3 + t * 2.6);
+  return lerp(sea, SEA_Y + washHeight(z, t), sstep(-2.5, 0.5, o));
 }
 
 export const layout = buildLayout();
@@ -1221,6 +1273,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     surfMat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, tracks.reflections, { afterglow });
       shader.uniforms.steps = tracks.steps;
+      Object.assign(shader.uniforms, waterUniforms);
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader =
         `attribute float off;attribute float ground;uniform float time;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
@@ -1232,6 +1285,13 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           return c*zone;
         }
         ${SWASH}
+        ${WATER_GLSL}
+        // Ripples from whoever wades here (water-surface.ts).
+        vec4 stirred(vec3 w){
+          if(!inSquare(w))return vec4(0.);
+          vec2 uv=squareUv(w.xz);
+          return ripplesAt(uv)*squareFade(uv);
+        }
         float surfY(float o,float z,float t){
           float sea=${SEA_Y.toFixed(2)}+.055+swell(o,z,t)*.46+.03*sin(o*1.7+z*.6+t*1.4)+.012*sin(o*4.1-z*2.3+t*2.6);
           return mix(sea,${SEA_Y.toFixed(2)}+washHeight(z,t),smoothstep(-2.5,.5,o));
@@ -1241,7 +1301,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         [
           "#include <beginnormal_vertex>",
           `float zz=position.z;
-          float yC=surfY(off,zz,time);
+          float yC=surfY(off,zz,time)+stirred(vec3(position.x,${SEA_Y.toFixed(2)},zz)).x;
           float yA=surfY(off+.35,zz,time),yB=surfY(off,zz+.35,time);
           vec3 objectNormal=normalize(vec3(-(yA-yC)/.35,1.,-(yB-yC)/.35));
           #ifdef USE_TANGENT
@@ -1262,6 +1322,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         ${CITY_REFLECTIONS}
         ${WAKES}
         ${SHORE_REFLECTIONS}
+        ${WATER_GLSL}
         uniform float time,night;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
         float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -1298,6 +1359,12 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           foam=max(foam,armourWash(vW.xz,time)*cover);
           vec3 wake=stepWaves(vW.xz,time);
           foam=max(foam,wake.z*(.36+.64*cells));
+          vec4 stir=vec4(0.);
+          if(inSquare(vec3(vW.x,${SEA_Y.toFixed(2)},vW.z))){
+            vec2 sq=squareUv(vW.xz);
+            stir=ripplesAt(sq)*squareFade(sq);
+          }
+          foam=max(foam,smoothstep(.06,.7,stir.w*(.5+l))*mix(.45,1.,cells)*cover);
           float shallow=1.-smoothstep(0.,.9,vDepth);
           // sunlit turquoise over the sand, deepening offshore; suspended sand
           // browns the water where the waves stir the bed
@@ -1308,6 +1375,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
           // Fade to the wet sand on the landward side of the sea plane.
           float veil=mix(.53,1.,1.-smoothstep(.02,.92,vOff));
+          veil*=1.-.85*bodySight(vW,normalize(vW-cameraPosition));
           diffuseColor.a=cover*mix(veil*smoothstep(-22.,-15.,vOff),1.,foam);
           if(diffuseColor.a<.004)discard;
           `,
@@ -1325,7 +1393,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           vec2 waveUV=vW.xz*vec2(3.4,1.6)-vec2(.97,.25)*time;
           float ripple=n2(waveUV+l*.4);
           vec2 slope=vec2(ripple-.5,n2(waveUV*1.5+1.7)-.5);
-          slope+=wake.xy*1.12;
+          slope+=wake.xy*1.12-stir.yz*3.4;
           surface=normalize(surface+vec3(slope.x,0.,slope.y)*.19);
           vec3 reflected=reflect(-eye,surface);
           reflected.y=max(.012,reflected.y);
@@ -3282,6 +3350,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     splash: tracks.splash,
     playerFootfalls: tracks.playerFootfalls,
     clear: beachClear,
+    swim: (x: number, z: number, r: number) => swimWith(layout, x, z, r),
     update,
     spawn: { ...SPAWN },
     people: L.people.map((p) => ({ ...p })),

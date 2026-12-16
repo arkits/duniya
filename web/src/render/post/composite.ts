@@ -7,6 +7,7 @@
 import * as T from "three";
 import { depthDefines, fullscreen, VIEW_POS_GLSL } from "./pass.ts";
 import { aerial } from "../aerial.ts";
+import { underwater, UNDERWATER_GLSL } from "../underwater.ts";
 
 const SHAFT_STEPS = 10;
 
@@ -96,6 +97,8 @@ export function createComposite(renderer: T.WebGLRenderer) {
     vignette: { value: 0.2 },
     aspect: { value: 16 / 9 },
     debugView: { value: 0 }, // 1 = ambient occlusion only
+    under: { value: new T.Vector4() }, // on, level, green, light
+    underTime: { value: 0 },
   };
   const pass = fullscreen(
     u,
@@ -151,6 +154,7 @@ float sunOpen(vec2 uv){
   }
   return open/float(STEPS);
 }
+${UNDERWATER_GLSL}
 // three.js ACESFilmicToneMapping (Hill's RRT+ODT fit), identical look.
 vec3 RRTAndODTFit(vec3 v){vec3 a=v*(v+.0245786)-.000090537;vec3 b=v*(.983729*v+.4329510)+.238081;return a/b;}
 vec3 aces(vec3 color){
@@ -174,8 +178,16 @@ void main(){
     if(debugView>.5){gl_FragColor=vec4(vec3(a),1.);return;}
     c*=aoTint(a,c,aoStrength);
   }
-  // Aerial perspective: exponential height fog, warm toward the sun.
   vec3 dir=normalize((camWorld*vec4(vp,0.)).xyz);
+  // The surface can cut across the lens: judge each pixel a little way out.
+  float wet=0.,line_=0.;
+  if(under.x>.5){
+    float lap=camY+dir.y*.13+.004*sin(dot(dir.xz,vec2(9.,7.))*3.+underTime*3.)-under.y;
+    wet=1.-smoothstep(-.002,.002,lap);
+    line_=1.-smoothstep(0.,.006,abs(lap));
+  }
+  vec3 sunk=wet>0.?submerge(c,camWorld[3].xyz,dir,dist,sky,sunDir):c;
+  // Aerial perspective: exponential height fog, warm toward the sun.
   float ry=dir.y*max(dist-haze.z,0.);
   float fall=haze.y*ry;
   float line=abs(fall)>.001?(1.-exp(-fall))/fall:1.-.5*fall;
@@ -201,6 +213,7 @@ void main(){
     vec3 veil=mix(vec3(luma(c)),c,.55);
     c=mix(c,mix(veil,fogCol,.35),far*.6);
   }
+  c=mix(c,sunk,wet)*(1.-.5*line_);
   // Bloom: energy-conserving mix of the blurred chain.
   c=mix(c,texture2D(bloom,v).rgb/bloomLevels,bloomMix);
   // Exposure and white balance in scene-linear, then the filmic curve.
@@ -235,6 +248,9 @@ void main(){
     } else sun.facing = 0;
     u.shafts.value = city * aerial.shafts * sun.facing;
     u.aerialDepth.value = city * aerial.depth;
+    const { on, level, green, light, time } = underwater;
+    u.under.value.set(city && on ? 1 : 0, level, green, light);
+    u.underTime.value = time;
     pass.render(renderer);
   }
   return { uniforms: u, render };

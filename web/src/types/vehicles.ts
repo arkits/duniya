@@ -97,6 +97,10 @@ export interface VehicleData {
   parts?: Parts;
   panels?: Record<string, Panel>;
   rollBody?: Object3D;
+  // In the water (physics/flotation.ts).
+  flood?: number; // 0..1, how full it is
+  soaked?: number; // s of drying before the engine runs again
+  afloat?: { lift: number; depth: number; vy?: number } | null;
   groundShadow?: boolean;
   [detail: string]: any;
 }

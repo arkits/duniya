@@ -1028,7 +1028,7 @@ export function createImpactFx(
       const down = tip
         ? tip.angle > 1
         : roll && roll.angle > 1 && Math.abs(roll.angle - 2 * Math.PI) > 0.4;
-      if (near && down && moved > 1.2 && moved < 40) {
+      if (near && down && !root.userData.afloat && moved > 1.2 && moved < 40) {
         const n = Math.min(
           roll ? 10 : 6,
           Math.round(moved * dt * (roll ? 45 : 30) + Math.random()),
@@ -1118,7 +1118,7 @@ export function createImpactFx(
       }
       // Engine smoke once it is badly hurt.
       const engine = root.userData.parts?.engine ?? 0;
-      if (near && engine > 0.45 && !fire?.heat) {
+      if (near && engine > 0.45 && !fire?.heat && !root.userData.soaked) {
         const rate = 4 + 26 * ((engine - 0.45) / 0.55);
         b.smokeT += dt * rate;
         const data = root.userData,

@@ -204,6 +204,7 @@ export function createBridgeTraffic(
     if (
       root.userData.roll ||
       root.userData.tip ||
+      root.userData.flood ||
       Math.abs(off) > 3.2 ||
       Math.abs(yawOff) > 1.1
     ) {

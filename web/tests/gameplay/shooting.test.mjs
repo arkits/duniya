@@ -152,3 +152,21 @@ test("balloons are shootable targets in front of the far wall but ignored when o
   const miss = cast(new T.Vector3(1, 2, 0), new T.Vector3(1, 2, -20));
   assert.equal(miss, null);
 });
+
+test("a bullet meets the water before the bed, and the ground where it is dry", () => {
+  const cast = createCityCast({
+    objects: [],
+    ground: (x) => (x < 0 ? 0.5 : -4),
+    water: (x) => (x < 0 ? null : -1.55),
+    cars: [],
+    movers: [],
+    walkers: [],
+    agents: [],
+  });
+  const wet = cast(new T.Vector3(3, 2, 0), new T.Vector3(5, -6, 0));
+  assert.equal(wet.kind, "water");
+  assert.ok(Math.abs(wet.point.y + 1.55) < 0.02);
+  const dry = cast(new T.Vector3(-3, 2, 0), new T.Vector3(-5, -6, 0));
+  assert.equal(dry.kind, "ground");
+  assert.ok(Math.abs(dry.point.y - 0.5) < 0.02);
+});

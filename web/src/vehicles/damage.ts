@@ -4,6 +4,7 @@ import { righten } from "../physics/tipping.ts";
 import { restoreGlass } from "./glass.ts";
 import { blowPanels, clearPanels, shedWheel, wearPanels } from "./panels.ts";
 import { checkIgnition, clearFire } from "./fire.ts";
+import { stalled } from "../physics/flotation.ts";
 import type { Impact } from "../types/vehicles.ts";
 import type { Mesh } from "three";
 import type { BufferGeometry } from "three";
@@ -67,6 +68,9 @@ export function repair(root: Vehicle) {
   unroll(root);
   if (root.userData.tip) righten(root);
   restoreGlass(root);
+  delete root.userData.flood;
+  delete root.userData.soaked;
+  delete root.userData.afloat;
   delete root.userData.damage;
   delete root.userData.parts;
 }
@@ -243,6 +247,11 @@ const HEALTHY = Object.freeze({
 
 // Handling consequences of the current parts.
 export function condition(root: Vehicle) {
+  const now = dryCondition(root);
+  // A drowned engine turns nothing.
+  return stalled(root.userData) ? { ...now, power: 0 } : now;
+}
+function dryCondition(root: Vehicle) {
   const data = root.userData,
     parts = data?.parts;
   if (!parts) {

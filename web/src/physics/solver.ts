@@ -30,6 +30,8 @@
 //     (tyres.ts), kerbs, walls and poles (terrain.ts), and each other. They
 //     can climb a kerb, trip, roll (rollover.ts) and land on the roof. A
 //     two-wheeler stays upright until a shove topples it (tipping.ts).
+//   * A vehicle in deep water is such a loose body too (flotation.ts), the
+//     player's own included, until its wheels carry it on the bed.
 //
 // Only vehicles close to a driven or loose one are put into the world, and
 // nothing is simulated while there are none.
@@ -58,6 +60,7 @@ import {
 import { createGrid } from "./grid.ts";
 import { createKnockdown } from "./knockdown.ts";
 import { createSpace } from "./space.ts";
+import { stalled } from "./flotation.ts";
 import { tyres } from "./tyres.ts";
 import { IDLE, THROWN, UPRIGHT, rollShape, vehicleBody } from "./hull.ts";
 import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.ts";
@@ -70,6 +73,7 @@ import {
 } from "./tipping.ts";
 import { rollGroup, rollKick, rolled, unroll } from "./rollover.ts";
 import { setVelocity } from "../vehicles/physics.ts";
+import type { Flotation } from "./flotation.ts";
 import type { createBreakables } from "./breakables.ts";
 import type { Object3D } from "three";
 import type { Cuboid } from "@dimforge/rapier3d-compat";
@@ -125,6 +129,8 @@ export interface PhysicsOptions {
   settle?: (root: Vehicle) => void;
   ground?: (x: number, z: number) => number;
   clear?: RoadClear["point"] | null;
+  /** Where loose things may lie in the water (physics/terrain.ts). */
+  wet?: RoadClear["point"] | null;
   crowd?: () => CrowdApi | null | undefined;
   /** People drawn as their own rigs, or just their roots. */
   walkers?: () => (Object3D | { root: Object3D })[];
@@ -222,12 +228,13 @@ export function createPhysics({
   settle = () => {},
   ground = () => 0,
   clear = roadClear.point ?? null,
+  wet = null,
   crowd = () => null,
   walkers = () => [],
   pedClear = () => true,
   footClear = null,
 }: PhysicsOptions = {}) {
-  const space = createSpace({ ground, clear });
+  const space = createSpace({ ground, clear, wet });
   const bodies = new Map<Vehicle, Body>(); // root -> body
   const owners = new Map<number, Placed>(); // collider handle -> body
   const knocks = createKnockdown();
@@ -358,9 +365,10 @@ export function createPhysics({
     b.kick = null;
     b.good = null;
     const lean = tip ? -tip.side * tip.angle : 0;
-    const pitch = b.root.rotation.x;
+    const pitch = b.root.rotation.x,
+      level = u.afloat ? 1.2 : 0.4;
     _q.setFromEuler(
-      _euler.set(Math.abs(pitch) < 0.4 ? pitch : 0, b.yaw, lean, "YXZ"),
+      _euler.set(Math.abs(pitch) < level ? pitch : 0, b.yaw, lean, "YXZ"),
     );
     _pos.copy(b.root.position);
     const g = u.rollBody;
@@ -379,7 +387,7 @@ export function createPhysics({
     ang.z = _fwd.z * spin;
     rb.setAngvel(ang, true);
     lin.x = b.vx;
-    lin.y = kick?.lift ?? 0;
+    lin.y = kick?.lift ?? u.afloat?.vy ?? 0;
     lin.z = b.vz;
     rb.setLinvel(lin, true);
     sent(b);
@@ -486,7 +494,13 @@ export function createPhysics({
     }
     _com.copy(_up).multiplyScalar(hc).add(_pos);
     place(b, _com.x, _com.z, yaw);
-    settle(root);
+    if (u.afloat) {
+      // Nothing under the wheels: the root goes where the body does.
+      root.rotation.order = "YXZ";
+      root.position.y = _com.y - hc;
+      root.rotation.x = flat > 0.25 ? Math.atan2(_fwd.y, flat) : 0;
+      root.rotation.z = 0;
+    } else settle(root);
     if (tilt > LEANING && !u.roll) u.roll = { side: 1, angle: 0, done: false };
     if (u.roll) {
       u.roll.angle = tilt;
@@ -507,7 +521,7 @@ export function createPhysics({
     }
     // Shadows fade as the body leaves its wheels.
     for (const o of root.children)
-      if (o.userData.groundShadow) o.visible = tilt < 0.5;
+      if (o.userData.groundShadow) o.visible = tilt < 0.5 && !u.afloat?.lift;
   }
 
   // Back on its wheels and nothing left to model. A car left with two wheels
@@ -531,7 +545,12 @@ export function createPhysics({
   }
 
   function comeToRest(b: Placed, dt: number) {
-    const { tip, roll } = b.root.userData;
+    const { tip, roll, afloat } = b.root.userData;
+    // Bobbing about is no rest: it will fill and go down.
+    if (afloat && afloat.lift > 0.5) {
+      b.rest = 0;
+      return;
+    }
     // Down on its side, if still sliding.
     if (tip && b.tilt > LYING && (b.wt ?? 0) < 1) tip.down = true;
     // Panels hold still sooner than springs do.
@@ -543,6 +562,7 @@ export function createPhysics({
     if (b.rest <= SLEEP_T) return;
     b.vx = b.vz = b.w = b.vy = b.wt = 0;
     b.free = false;
+    delete b.root.userData.afloat;
     b.rest = 0;
     if (b.mode === THROWN) {
       b.hull.rb.sleep();
@@ -1010,6 +1030,8 @@ export function createPhysics({
         for (const b of on) {
           if (b.mode === THROWN) {
             if (!b.free) continue;
+            flotation?.hold(b.root, b.hull, b, h, space.origin);
+            const { afloat, tip } = b.root.userData;
             b.wheels = tyres(
               b.hull,
               b.mass,
@@ -1021,8 +1043,9 @@ export function createPhysics({
             );
             // Panels crumple and dig in: a tumble soon dies down.
             b.hull.rb.setAngularDamping(
-              b.wheels ? 0.2 : b.root.userData.tip?.down ? 2 * DIG : DIG,
+              b.wheels || afloat ? 0.2 : tip?.down ? 2 * DIG : DIG,
             );
+            if (b.root === lastActive && afloat) paddle(b, h);
             continue;
           }
           if (!b.free) continue;
@@ -1064,6 +1087,22 @@ export function createPhysics({
     chargeDamage();
   }
 
+  // What the driver can still do in the water: wheels that touch something
+  // pull, and spinning ones paddle a little.
+  let pedal = 0, // -1 reverse .. 1 forward
+    flotation: Flotation | null = null;
+  function paddle(b: Placed, h: number) {
+    if (!pedal || stalled(b.root.userData)) return;
+    const { rb } = b.hull,
+      push = pedal * b.mass * h * (b.wheels ? 3.2 : 0.35);
+    rb.rotation(rot);
+    _fwd.set(0, 0, -1).applyQuaternion(_q.copy(rot));
+    lin.x = _fwd.x * push;
+    lin.y = _fwd.y * push;
+    lin.z = _fwd.z * push;
+    rb.applyImpulse(lin, true);
+  }
+
   // The vehicle is gone for good: give its bodies back.
   function forget(b: Body) {
     owners.delete(b.hull!.driven.handle);
@@ -1096,7 +1135,7 @@ export function createPhysics({
       { x, y, z } = rb.worldCom(tra),
       wx = x + space.origin.x,
       wz = z + space.origin.z;
-    if (clear(wx, wz, 0, y)) {
+    if (clear(wx, wz, 0, y) || wet?.(wx, wz, 0, y)) {
       b.good = { x: wx, z: wz };
       return;
     }
@@ -1430,16 +1469,20 @@ export function createPhysics({
       active = null,
       speed = 0,
       foot = null,
+      gas = 0,
     }: {
       active?: Vehicle | null;
       speed?: number;
       foot?: Foot | null;
+      /** Throttle, -1 reverse .. 1, for a car that is afloat. */
+      gas?: number;
     } = {},
   ) {
     if (!(dt > 0)) return speed;
     dt = Math.min(dt, 0.1);
     clock += dt;
     frame++;
+    pedal = gas;
     const crowdApi = crowd?.() ?? null;
     const focus = active?.position ?? foot?.root?.position ?? { x: 0, z: 0 };
     foot = footVelocity(foot, dt);
@@ -1455,6 +1498,12 @@ export function createPhysics({
         Math.abs(p.z - focus.z) > RANGE ||
         p.y < -100 // traffic.ts hides dead cars far below
       ) {
+        // Left behind in the water: it has gone down by the time one returns.
+        if (root.userData.afloat) {
+          delete root.userData.afloat;
+          root.userData.flood = 1;
+          if (p.y > -100) p.y = ground(p.x, p.z) + 0.015;
+        }
         // Left behind mid-slide: hand it back to its AI as it lies.
         if (entry?.knocked) {
           entry.knocked = false;
@@ -1502,9 +1551,18 @@ export function createPhysics({
       const { tip } = root.userData;
       if (tip && !tip.down && !b.free && root !== active) loosen(b, 5, 6);
       b.hitV = null;
+      // Over the edge of a quay, or the water has lifted it: off its wheels.
+      if (root.userData.afloat && !b.free) {
+        const st = root.userData.physics,
+          v = root === active ? speed : (st?.speed ?? 0),
+          lat = st?.lat ?? 0;
+        loosen(b, 1.2);
+        b.vx = -Math.sin(b.yaw) * v + Math.cos(b.yaw) * lat;
+        b.vz = -Math.cos(b.yaw) * v - Math.sin(b.yaw) * lat;
+      }
       // The player's car is driven, unless it is rolling over or lies on
       // its side or roof: then it is a free body like any other.
-      if (root === active && !rolled(root)) {
+      if (root === active && !rolled(root) && !root.userData.afloat) {
         b.kind = "player";
         b.free = false;
         const st = root.userData.physics ?? ({} as DriveState);
@@ -1673,16 +1731,21 @@ export function createPhysics({
         if (
           b.root === active &&
           b.wheels > 2 &&
+          !((b.root.userData.afloat?.lift ?? 0) > 0.6) &&
           b.tilt < LANDED &&
           Math.abs(b.vy) < 0.6 &&
           b.wt < 0.5
         ) {
           upright(b);
+          delete b.root.userData.afloat;
           b.free = false;
           b.kind = "player";
           out = setVelocity(b.root, b.vx, b.vz, b.w);
           continue;
         }
+        // Carried along: what the camera and the dials go by.
+        if (b.root === active && b.root.userData.afloat)
+          out = -Math.sin(b.yaw) * b.vx - Math.cos(b.yaw) * b.vz;
       }
       if (b.free) {
         comeToRest(b, dt);
@@ -1742,6 +1805,10 @@ export function createPhysics({
     knocks,
     furnish(breakables: Breakables | null) {
       furniture = breakables;
+    },
+    /** What water does to the vehicles in it (flotation.ts). */
+    immerse(water: Flotation) {
+      flotation = water;
     },
     blast(boom: Blast) {
       blasts.push(boom);

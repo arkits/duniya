@@ -259,7 +259,8 @@ export function createPursuit(
       if (!c.live) continue;
       c.lastSpeed = c.v;
       // Knocked about, or overturned for good.
-      if (c.knocked || c.root.userData.roll || c.root.userData.fire) {
+      const { roll, fire, flood } = c.root.userData;
+      if (c.knocked || roll || fire || flood) {
         c.v = c.speed = 0;
         continue;
       }

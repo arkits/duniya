@@ -33,6 +33,8 @@ interface CastOptions {
   /** Only what can't be broken: no street furniture. */
   fixed?: boolean;
   walls?: ((from: Vector3, dir: Vector3, reach: number) => number) | null;
+  /** Height of the water, or null on dry land (gameplay/water.ts). */
+  water?: ((x: number, z: number) => number | null) | null;
 }
 
 // Index solid scenery once. Query the swept envelope of a bolt instead
@@ -105,6 +107,7 @@ export function createCityCast({
   props = null,
   fixed = false,
   walls = null, // (origin, direction, reach) => distance, beyond the city
+  water = null,
 }: CastOptions): CityCast {
   let cells: Map<number, Solid[]> | undefined;
   const ray = new Ray(),
@@ -282,9 +285,13 @@ export function createCityCast({
       if (h) h.prop = prop;
     }
     // Follow the same sloped bridge and beach surfaces as player movement.
+    let wet = false;
     const above = (t: number) => {
       ray.at(t, point);
-      return point.y - Math.max(SEA_LEVEL, ground(point.x, point.z, 0));
+      const land = ground(point.x, point.z, 0),
+        sea = water ? water(point.x, point.z) : SEA_LEVEL;
+      wet = !!water && sea !== null && sea > land;
+      return point.y - (sea === null ? land : Math.max(sea, land));
     };
     if (above(nearest) <= 0) {
       let lo = 0,
@@ -294,7 +301,8 @@ export function createCityCast({
         if (above(mid) > 0) lo = mid;
         else hi = mid;
       }
-      accept(ray.at(hi, point), "ground", undefined, new Vector3(0, 1, 0));
+      above(hi);
+      accept(point, wet ? "water" : "ground", undefined, new Vector3(0, 1, 0));
     }
     return hit;
   };

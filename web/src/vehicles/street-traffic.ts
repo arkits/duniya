@@ -291,7 +291,8 @@ export function createStreetTraffic(
       !found ||
       found.d > found.street.half ||
       root.userData.roll ||
-      root.userData.tip
+      root.userData.tip ||
+      root.userData.flood
     ) {
       car.wreck = true;
       return;

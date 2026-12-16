@@ -5,6 +5,7 @@ import * as T from "three";
 import { TWILIGHT, CITY_REFLECTIONS } from "./coastal-water.ts";
 import { JUHU_SURF } from "../world/open/surf.ts";
 import { windTime } from "./breeze.ts";
+import { WATER_GLSL, WATER_LIFT, waterUniforms } from "./water-surface.ts";
 import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.ts";
 import { armourWashGLSL } from "../districts/tetrapod.ts";
 import { aerial, aerialWeights } from "./aerial.ts";
@@ -146,16 +147,25 @@ void main(){
 }
 
 function seaMaterial() {
-  return new T.ShaderMaterial({
+  const material = new T.ShaderMaterial({
     fog: true,
     uniforms: T.UniformsUtils.merge([
       T.UniformsLib.fog,
       { time: { value: 0 }, shoreX: { value: SHORE_X } },
     ]),
+    // PATCH is the finer square around the player (water-surface.ts).
     vertexShader: `varying vec3 wPos;
 #include <fog_pars_vertex>
+#ifdef PATCH
+${WATER_GLSL}
+${WATER_LIFT}
+#endif
 void main(){
-  vec4 w=modelMatrix*vec4(position,1.);wPos=w.xyz;
+  vec4 w=modelMatrix*vec4(position,1.);
+  #ifdef PATCH
+  w.y+=waterLift(w.xz);
+  #endif
+  wPos=w.xyz;
   vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }`,
@@ -164,6 +174,7 @@ void main(){
 ${SKY_GLSL}
 ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
 ${CITY_REFLECTIONS}
+${WATER_GLSL}
 ${JUHU_SURF}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 s=f*f*(3.-2.*f);
@@ -180,6 +191,13 @@ float height(vec2 p,float fp){
   return h;
 }
 void main(){
+  vec2 sq=squareUv(wPos.xz);
+  vec3 ground=bedAt(sq);
+  #ifdef PATCH
+  if(ground.y<.5)discard;
+  #else
+  if(inSquare(wPos)&&ground.y>=.5)discard;
+  #endif
   vec3 toEye=cameraPosition-wPos;float dist=length(toEye);vec3 eye=toEye/dist;
   vec2 p=wPos.xz;
   // footprint along the stretched (depth) axis of a grazing view
@@ -188,7 +206,39 @@ void main(){
   float e=.25+fp*.5;
   float h0=height(p,fp);
   vec2 g=vec2(height(p+vec2(e,0),fp)-h0,height(p+vec2(0,e),fp)-h0)/e;
-  vec3 n=normalize(vec3(-g.x*amp,1.,-g.y*amp));
+  float still=wPos.y;
+  vec4 stir=vec4(0.);
+  #ifdef PATCH
+  still=square.w;
+  float within=squareFade(sq);
+  // Ripples finer than a pixel only sparkle.
+  // Drawn steeper than they are: rings have to read among the wind waves.
+  stir=ripplesAt(sq)*within*vec4(1.,vec2(1.9*(1.-smoothstep(.15,.7,fp))),1.);
+  #endif
+  vec2 roll=swell(p,swellTime,fp).yz*swellScale(still);
+  #ifdef PATCH
+  roll*=shoal(ground.x);
+  #endif
+  vec3 n=normalize(vec3(-g.x*amp-roll.x-stir.y,1.,-g.y*amp-roll.y-stir.z));
+  #ifdef PATCH
+  if(!gl_FrontFacing){
+    // From below: the whole sky fits into a round window overhead. Outside it
+    // the surface is a mirror of the murk.
+    vec3 up=refract(-eye,-n,1.333);
+    float open=0.;
+    vec3 above=vec3(0.);
+    if(dot(up,up)>.5){
+      up.y=max(up.y,.02);
+      open=1.-pow(1.-clamp(dot(up,n),0.,1.),4.);
+      vec3 u=normalize(up);
+      above=mix(skyBase(u),twilight(u),evening)*.8+(1.-evening)*${v3(SUN_TINT)}*pow(max(dot(u,SUN),0.),220.)*9.;
+    }
+    vec3 murk=mix(vec3(.02,.1,.12),vec3(.012,.03,.05),evening)*(.55+.6*max(SUN.y,0.));
+    float froth=stir.w*smoothstep(.2,.7,noise(p*3.1+time*.4));
+    gl_FragColor=vec4(mix(mix(murk,above,open),vec3(.5,.62,.62)*(1.-.8*evening),.6*froth),mix(1.,.62,open));
+    return;
+  }
+  #endif
   vec3 r=reflect(-eye,n);r.y=max(r.y,.015);
   float cosT=max(dot(n,eye),0.);
   float F=.02+.98*pow(1.-cosT,5.);
@@ -243,12 +293,30 @@ void main(){
   float near=(1.-smoothstep(${WALL_FACE + 2}.,${WALL_FACE + 11}.,abs(p.y)))*step(-${(-CAUSEWAYS[0][0]).toFixed(0)}.,p.x)*step(p.x,${CAUSEWAYS[0][1]});
   col=mix(col,col*vec3(1.25,1.5,1.45)+vec3(.01,.025,.025),near*.6*(1.-F));
   col=mix(col,vec3(.78,.81,.8)*(.6+.5*max(SUN.y,0.))*(1.-evening*.6),aw);
-  gl_FragColor=vec4(col,1.);
+  float alpha=1.;
+  #ifdef PATCH
+  // Froth whipped up by whatever broke the surface, in patches of bubbles.
+  vec2 fizz=p+.5*stir.yz+.12*vec2(noise(p*1.7+time*.2),noise(p*1.9-time*.2));
+  // Ridges of noise make a net of bubbles; the finest fade with distance.
+  float net=1.-abs(2.*noise(fizz*3.4)-1.);
+  float lather=net*net*.5+.3*noise(fizz*9.3-time*.25)+.28*mix(.5,noise(fizz*27.),oct(27.,fp));
+  float churned=smoothstep(.92-.8*stir.w,1.12-.55*stir.w,lather+.12)*smoothstep(.02,.16,stir.w);
+  col=mix(col,vec3(.8,.84,.83)*(.62+.5*max(SUN.y,0.))*(1.-evening*.72),churned*.9);
+  // What lies below shows through, less of it the longer the way there.
+  vec3 sunk=refract(-eye,n,.75);
+  float way=max(ground.x+wPos.y-still,0.)/max(-sunk.y,.2);
+  float clear=mix(exp(-.95*way),0.,smoothstep(1.6,4.5,ground.x));
+  clear=max(clear,bodySight(wPos,-eye));
+  alpha=1.-(1.-F)*clear*(1.-churned)*within;
+  #endif
+  gl_FragColor=vec4(col,alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
 }`,
   });
+  Object.assign(material.uniforms, waterUniforms);
+  return material;
 }
 
 /**

@@ -19,6 +19,8 @@
 //     of clear() samples, each crossing refined by bisection. The trace runs
 //     a little outside the solids, where even a thin pole spans a lattice
 //     cell, and is pulled back onto them afterwards.
+//   * wet(x, z, r, y), where given, says where a thing may lie in the water.
+//     Nothing stands along the bank, so whatever slides that far falls in.
 
 import RAPIER, { GROUND, WALL, groups } from "./rapier.ts";
 import type { RigidBody, World } from "@dimforge/rapier3d-compat";
@@ -273,10 +275,12 @@ export function createTerrain(
   {
     ground,
     clear,
+    wet = null,
     origin,
   }: {
     ground: (x: number, z: number) => number;
     clear?: Clear | null;
+    wet?: Clear | null;
     origin: XZ;
   },
 ) {
@@ -319,9 +323,37 @@ export function createTerrain(
         .setCollisionGroups(groups(GROUND, 0xffff)),
       body,
     );
+    if (clear) {
+      let bank = false;
+      if (wet)
+        for (let c = 0; c <= 8 && !bank; c++)
+          for (let r = 0; r <= 8 && !bank; r++) {
+            const x = x0 + c,
+              z = z0 + r;
+            bank = !clear(x, z, PAD) && wet(x, z, PAD);
+          }
+      raise(
+        body,
+        bank ? (x, z, r, y) => clear(x, z, r, y) || wet!(x, z, r, y) : clear,
+        x0,
+        z0,
+        low,
+      );
+    }
+    return { body, idle: 0 };
+  }
+
+  /** Stand walls along the outline of everything `free` keeps out. */
+  function raise(
+    body: RigidBody,
+    free: Clear,
+    x0: number,
+    z0: number,
+    low: number,
+  ) {
     const vertices: number[] = [],
       indices: number[] = [];
-    for (const line of clear ? traceWalls(clear, x0, z0) : []) {
+    for (const line of traceWalls(free, x0, z0)) {
       // Judge the height just inside the solid.
       const [ax, az] = line[0],
         [bx, bz] = line[1],
@@ -331,7 +363,7 @@ export function createTerrain(
       const floor = Math.max(DEEP, ground(mx, mz));
       const height =
         (floor > DEEP &&
-          TOPS.find(([over]) => clear!(mx, mz, PAD, floor + over))?.[1]) ||
+          TOPS.find(([over]) => free(mx, mz, PAD, floor + over))?.[1]) ||
         TALL;
       const top = height + Math.max(floor, low);
       const base = vertices.length / 3;
@@ -354,7 +386,6 @@ export function createTerrain(
           .setCollisionGroups(groups(WALL, 0xffff)),
         body,
       );
-    return { body, idle: 0 };
   }
 
   function over(

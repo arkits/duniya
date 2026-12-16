@@ -23,6 +23,7 @@ interface TouchState {
   aiming: boolean;
   near: boolean; // a vehicle to get into
   fare: boolean; // one that can take passengers
+  swimming?: boolean;
 }
 interface TouchActions {
   look(dx: number, dy: number): void;
@@ -79,7 +80,7 @@ export function stickKeys(
 // Each button sends `code`, or calls `act(actions, down)`. `at` is its place
 // in touch.css and `show` the situation it belongs to.
 const onFoot = (s: TouchState) => !s.driving && !s.arena;
-const fists = (s: TouchState) => onFoot(s) && !s.armed;
+const fists = (s: TouchState) => onFoot(s) && !s.armed && !s.swimming;
 const armed = (s: TouchState) => onFoot(s) && s.armed && !s.knife;
 const melee = (s: TouchState) => fists(s) || (onFoot(s) && s.knife);
 export const BUTTONS: TouchButton[] = [
@@ -162,7 +163,21 @@ export const BUTTONS: TouchButton[] = [
     label: "Jump",
     at: "left",
     code: "Space",
-    show: (s) => !s.driving,
+    show: (s) => !s.driving && !s.swimming,
+  },
+  {
+    id: "dive",
+    label: "Dive",
+    at: "main",
+    code: "KeyX",
+    show: (s) => !!s.swimming,
+  },
+  {
+    id: "rise",
+    label: "Rise",
+    at: "left",
+    code: "Space",
+    show: (s) => !!s.swimming,
   },
   { id: "enter", label: "Enter", at: "use", code: "KeyE", show: (s) => s.near },
   {
@@ -184,7 +199,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Weapons",
     at: "row",
     act: (a, down) => down && a.weapons(),
-    show: onFoot,
+    show: (s) => onFoot(s) && !s.swimming,
   },
   { id: "view", label: "View", at: "row", code: "KeyV", show: (s) => !s.arena },
   {
@@ -192,7 +207,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Swap",
     at: "row",
     code: "KeyC",
-    show: (s) => !s.driving && !s.armed,
+    show: (s) => !s.driving && !s.armed && !s.swimming,
   },
   {
     id: "leave",

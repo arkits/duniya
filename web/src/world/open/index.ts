@@ -10,6 +10,7 @@
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import * as T from "three";
 import {
   BOUNDS,
@@ -328,7 +329,21 @@ export async function createOpenWorld(
       ground(x, z, tile)
     );
   }
-  function clear({ x, z, y }: XZ & { y?: number }, r = 0.3, drive = false) {
+  /** The lake over a point, if one is drawn there: its still level. */
+  function lake(x: number, z: number) {
+    for (const l of streamer.tileAt(x, z)?.lakes ?? [])
+      if (x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1) return l.y;
+    return null;
+  }
+  // `wet` is for someone who can swim: only solid things stop them. With
+  // `drive` as well it is for a car, which may go down a bank near the water
+  // that it could not climb.
+  function clear(
+    { x, z, y }: XZ & { y?: number },
+    r = 0.3,
+    drive = false,
+    wet = false,
+  ) {
     const edge = 40;
     if (
       x < BOUNDS.x0 + edge ||
@@ -340,17 +355,26 @@ export async function createOpenWorld(
     const tile = streamer.tileAt(x, z);
     // Hold everyone at the edge of what has arrived, so nobody ends up
     // standing inside a building that loads around them.
-    if (!tile?.ready) return false;
+    if (!tile?.ready) return wet && !streamer.has(x, z);
+    // Over the railings of a pier at the top of a jump, not through them. The
+    // water under a deck is closed.
+    const past = (floor: number) => wet && (y ?? floor) > floor + 0.35,
+      below = (floor: number) => wet && (y ?? floor) < floor - 0.9;
     const on = streets.surfaceAt(x, z);
     if (on) {
+      if (below(on.y)) return false;
       // Parapets line the decks.
-      if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3) return false;
+      if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3)
+        return past(on.y);
     } else if (promenade(x, z) !== null) {
-      if (drive) return false;
+      if (drive || below(promenade(x, z)!)) return false;
     } else if (onPier(x, z)) {
-      if (drive || !onPier(x, z, r + 0.1)) return false;
+      if (drive || below(pier.y)) return false;
+      if (!onPier(x, z, r + 0.1) && !past(pier.y)) return false;
     } else if (islandHeight(x, z) !== null) {
-      if (drive || islandHeight(x, z, r) === null) return false;
+      const deck = islandHeight(x, z)!;
+      if (drive || below(deck)) return false;
+      if (islandHeight(x, z, r) === null && !past(deck)) return false;
     } else {
       const stair = hillHeight(tile, x, z);
       if (
@@ -361,15 +385,23 @@ export async function createOpenWorld(
       )
         return false;
       const here = groundAt(tile, x, z);
-      if (here < WADE) return false;
+      if (here < WADE && !wet) return false;
       const i = Math.round((x - tile.ox) / 8),
         j = Math.round((z - tile.oz) / 8);
-      if (tile.cover[coverAt(i, j)] === COVER.lake) return false;
+      if (tile.cover[coverAt(i, j)] === COVER.lake && !wet) return false;
       const rise = Math.hypot(
         ground(x + 1, z) - ground(x - 1, z),
         ground(x, z + 1) - ground(x, z - 1),
       );
-      if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) return false;
+      // Steep banks are nothing to someone the water carries.
+      if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) {
+        if (!wet) return false;
+        if (
+          drive &&
+          (here > (y ?? here) + 0.5 || here > (lake(x, z) ?? SEA_LEVEL) + 4)
+        )
+          return false;
+      }
     }
     const feet = y ?? -Infinity;
     return !solid(
@@ -540,6 +572,9 @@ export async function createOpenWorld(
     yard,
     covers: isOpen,
     height,
+    /** The earth itself, whatever is built over it: a bed, under water. */
+    ground: (x: number, z: number) => ground(x, z),
+    lake,
     clear,
     ray,
     place,

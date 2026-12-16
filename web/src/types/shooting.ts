@@ -64,7 +64,7 @@ export type Hit = {
   /** Carries on through it. */
   pass?: boolean;
 } & (
-  | { kind: "wall" | "ground"; ref?: undefined }
+  | { kind: "wall" | "ground" | "water"; ref?: undefined }
   | { kind: "vehicle"; ref: Vehicle; mesh?: Object3D }
   | {
       kind: "glass";

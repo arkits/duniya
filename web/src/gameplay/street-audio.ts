@@ -9,6 +9,7 @@
 //   audio.block()                  a blow taken on the forearms
 //   audio.smash(stuff, strength, [pan, gain])   something breaks: "metal",
 //                                  "wood", "plastic" or "stone", 0..1
+//   audio.splash(strength, [pan, gain])   something falls in the water, 0..1
 //   audio.boom([pan, gain])        an explosion; distant ones are duller
 //   audio.sirens(patrol)           every frame: what each patrol SUV's siren
 //                                  is doing (gameplay/siren.ts)
@@ -219,6 +220,47 @@ export function streetAudio() {
             q: stuff === "wood" ? 1.6 : 0.9,
             out,
           });
+    },
+    splash(strength: number, place = [0, 1]) {
+      if (!ctx || place[1] * strength < 0.006) return;
+      const now = ctx.currentTime,
+        s = Math.min(1, strength),
+        out = from(place, 1.8);
+      // The slap, the hole closing with a gulp, then drops raining back.
+      burst(now, {
+        gain: 0.12 + 0.6 * s,
+        from: 2600 + 2200 * s,
+        to: 380,
+        length: 0.1 + 0.3 * s,
+        type: "bandpass",
+        q: 0.5,
+        out,
+      });
+      ring(now + 0.05 + 0.1 * s, {
+        from: 420 - 260 * s,
+        to: 820 - 480 * s,
+        length: 0.07 + 0.12 * s,
+        gain: 0.05 + 0.3 * s,
+        out,
+      });
+      if (s < 0.1) return;
+      burst(now + 0.1, {
+        gain: 0.05 + 0.2 * s,
+        from: 6200,
+        to: 2400,
+        length: 0.4 + 0.9 * s,
+        type: "bandpass",
+        q: 0.6,
+        out,
+      });
+      for (let i = 0; i < 3 + 9 * s; i++)
+        ring(now + 0.2 + (0.3 + 0.7 * s) * Math.random(), {
+          from: 700 + 900 * Math.random(),
+          to: 1500 + 900 * Math.random(),
+          length: 0.03 + 0.03 * Math.random(),
+          gain: 0.015 + 0.03 * Math.random(),
+          out,
+        });
     },
     boom(place = [0, 1]) {
       if (!ctx || place[1] < 0.01) return;

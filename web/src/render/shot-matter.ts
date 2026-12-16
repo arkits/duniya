@@ -225,7 +225,12 @@ export function createShotMatter(
   scene: T.Scene,
   {
     ground = (_x, _z) => 0,
-  }: { ground?: (x: number, z: number) => number } = {},
+    water = null,
+  }: {
+    ground?: (x: number, z: number) => number;
+    /** Height of the water, or null where there is none. */
+    water?: ((x: number, z: number) => number | null) | null;
+  } = {},
 ) {
   // ── droplets (liquid) and bits (solid) ──
   const dropMesh = new T.InstancedMesh(
@@ -283,7 +288,17 @@ export function createShotMatter(
     return m.compose(p, q, s);
   }
 
+  /** Gone into the water, if that is where it came down. */
+  function drowned(b: Speck) {
+    const level = b.vy < 0 && water ? water(b.x, b.z) : null;
+    if (level === null || b.y > level) return false;
+    if (b.kind !== "mist") api.onPlip?.(b.x, b.z, -b.vy);
+    return true;
+  }
+
   const api = {
+    /** Something small fell in the water. */
+    onPlip: null as ((x: number, z: number, speed: number) => void) | null,
     onLand: null as
       | ((kind: string, point: T.Vector3, speed: number) => void)
       | null,
@@ -419,6 +434,10 @@ export function createShotMatter(
         d.x += d.vx * dt;
         d.y += d.vy * dt;
         d.z += d.vz * dt;
+        if (drowned(d)) {
+          drops.splice(i, 1);
+          continue;
+        }
         const floor = ground(d.x, d.z);
         if (d.y <= floor || d.life <= 0) {
           if (d.y <= floor + 0.02 && d.kind !== "mist") {
@@ -474,6 +493,10 @@ export function createShotMatter(
           b.rx += b.wx * dt;
           b.ry += b.wy * dt;
           b.rz += b.wz * dt;
+          if (drowned(b)) {
+            bits.splice(i, 1);
+            continue;
+          }
           const floor = ground(b.x, b.z) + b.size * 0.5;
           if (b.y <= floor) {
             b.y = floor;

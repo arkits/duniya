@@ -24,6 +24,8 @@ export interface Loose {
   body: RigidBody;
   /** m from its centre to its furthest corner. */
   reach: number;
+  /** Density against water's (physics/buoyancy.ts). */
+  float?: number;
   /** Where it was when last asked, and in which step that was. */
   seen?: { x: number; y?: number; z: number; moving: boolean; step: number };
 }
@@ -36,13 +38,16 @@ const DROWNED = -15; // m below the ground: nothing to hold it up
 export function createSpace({
   ground = () => 0,
   clear = null,
+  wet = null,
 }: {
   ground?: (x: number, z: number) => number;
   clear?: RoadClear["point"] | null;
+  /** Where loose things may lie in the water (physics/terrain.ts). */
+  wet?: RoadClear["point"] | null;
 } = {}) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const origin = { x: 0, z: 0 };
-  const terrain = createTerrain(world, { ground, clear, origin });
+  const terrain = createTerrain(world, { ground, clear, wet, origin });
   const loose = new Set<Loose>();
   const p = { x: 0, y: 0, z: 0 };
   let steps = 0;
@@ -72,6 +77,8 @@ export function createSpace({
     ground,
     clear,
     origin,
+    /** Water holding up one loose thing, every substep. */
+    soak: null as ((thing: Loose, h: number) => void) | null,
     add(desc: RigidBodyDesc, x: number, y: number, z: number) {
       return world.createRigidBody(
         desc.setTranslation(x - origin.x, y, z - origin.z),
@@ -146,6 +153,9 @@ export function createSpace({
       world.timestep = h;
       for (let i = 0; i < n; i++) {
         before?.(h);
+        if (space.soak)
+          for (const thing of loose)
+            if (thing.seen!.moving) space.soak(thing, h);
         world.step();
         after?.(h);
       }

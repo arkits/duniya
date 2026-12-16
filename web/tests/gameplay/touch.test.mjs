@@ -57,3 +57,14 @@ test("buttons follow the situation", () => {
   assert.ok(buttonsFor(situations.arena).includes("leave"));
   assert.deepEqual(buttonsFor({ wheel: true }), []);
 });
+
+test("a swimmer gets dive and rise in place of fists and jumping", () => {
+  const ids = buttonsFor({ ...situations.walking, swimming: true });
+  for (const id of ["dive", "rise"]) assert.ok(ids.includes(id), id);
+  for (const id of ["punch", "kick", "jump", "weapons"])
+    assert.ok(!ids.includes(id), id);
+  const places = ids
+    .map((id) => BUTTONS.find((b) => b.id === id).at)
+    .filter((a) => a !== "row");
+  assert.equal(new Set(places).size, places.length);
+});

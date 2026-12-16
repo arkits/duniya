@@ -231,6 +231,7 @@ export function createChaseCamera(
     speed = 0,
     armed = false,
     pullBack = 0,
+    lowest = -0.2,
   }: {
     dt?: number;
     pos: Vector3;
@@ -240,6 +241,8 @@ export function createChaseCamera(
     speed?: number;
     armed?: boolean;
     pullBack?: number;
+    /** How far up from below one may look: further under water. */
+    lowest?: number;
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     const mode = active?.userData?.truck
@@ -294,7 +297,7 @@ export function createChaseCamera(
     // Boom lift over low obstacles
     liftTarget = chooseLift(o, yaw, pitch, ideal, near, active);
     const pitchAt = (L: number) =>
-      Math.min(MAX_PITCH, Math.max(-0.2, pitch + L));
+      Math.min(MAX_PITCH, Math.max(lowest, pitch + L));
     // A lift is "blocked" when a vehicle (not a wall) would shorten the boom
     // below what it currently is: moving there would pop the camera inward.
     const blockedAt = (L: number) => {
