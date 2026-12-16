@@ -1,4 +1,4 @@
-import { wader } from "./render/breeze.ts";
+import { BERTH, createWading } from "./world/open/wading.ts";
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
 import { riderJoints } from "./player/rider-fall.ts";
 import { mountRider } from "./player/rider.ts";
@@ -3525,6 +3525,19 @@ function poseBrawlers() {
     rig.end(h.guard);
   }
 }
+// Ferns part round people's legs, and further round a car.
+const wading = createWading((x, z) => !!open.streets.surfaceAt(x, z));
+function partFerns(pos: T.Vector3) {
+  const { person, car } = BERTH;
+  wading.begin(pos, active ? car : person);
+  for (const a of updateCrowd.agents) wading.add(a, person);
+  for (const m of force.foot.members)
+    if (force.foot.out(m)) wading.add(m.h.root.position, person);
+  for (const f of fugitives)
+    if (f.root.visible) wading.add(f.root.position, person);
+  for (const c of cars)
+    if (c.visible && c !== active) wading.add(c.position, car);
+}
 // Switch arenas and stream the map around the player.
 function followPlayer(pos: T.Vector3) {
   // The reflector draws the city a second time. Skip it when none of the
@@ -3552,8 +3565,7 @@ function followPlayer(pos: T.Vector3) {
       -Math.sin(course) * pace,
       -Math.cos(course) * pace,
     );
-    // Ferns part round the legs, and further round a car.
-    wader.value.set(pos.x, pos.y, pos.z, active ? 1.5 : 0.6);
+    partFerns(pos);
     parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
     for (const l of landmarks)

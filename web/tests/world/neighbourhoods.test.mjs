@@ -801,3 +801,18 @@ test("sheets behind the Borivali sellers are solid", async (t) => {
       for (const d of [-1.3, 1.3])
         assert.ok(!standing(open, station, u - side * 1.9, v + d));
 });
+
+test("the Borivali yard meets the highway's footpath at a kerb", async (t) => {
+  const open = await loadMap(t);
+  await visit(open, station);
+  for (let v = -38; v <= 45; v += 1) {
+    let u = -16,
+      on = null;
+    while (!on && u < -12) {
+      u += 0.05;
+      on = open.streets.surfaceAt(station.x + u, station.z + v);
+    }
+    const drop = on.y - open.height(station.x + u - 0.3, station.z + v);
+    assert.ok(drop > 0.1 && drop < 0.3, `${drop} at ${v}`);
+  }
+});

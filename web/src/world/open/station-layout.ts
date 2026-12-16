@@ -10,7 +10,8 @@ export const stationSpan = { x: -10.75, length: 60.5, height: 6.86 };
 export const crossing = { u: -22.7, v: 17.8, width: 4.8, depth: 6 };
 export const yard = { left: -40, right: -14, back: -40, front: 46 };
 /** Ground height in the yard, relative to the pin. Falls with the road. */
-export const yardLevel = (v: number) => -0.06 + 0.006 * v;
+// It climbs with the highway, a kerb's height below the footpath beside it.
+export const yardLevel = (v: number) => 0.17 + 0.0102 * v;
 
 /** Poles that carry the cables, and the one with a street light. */
 export const poles = [40, 14.35, -12, -38];
@@ -108,16 +109,18 @@ type Walls = (u: number, v: number, w: number, d: number, top: number) => void;
 export function yardWalls(box: Walls) {
   box(stationSpan.x - stationSpan.length / 2 + 0.6, 0, 1.2, 2.6, 6.6);
   for (const s of marketStalls) {
-    box(s.u, s.v, STALL.d, STALL.w, 1.2);
+    const y = yardLevel(s.v);
+    box(s.u, s.v, STALL.d, STALL.w, y + 1.2);
     // Crates behind the seller, and the posts of the awning.
-    box(s.u - s.side * 2.15, s.v + 0.05, 0.5, 1.75, 0.9);
-    if (backdrop(s.i)) box(s.u - s.side * 1.9, s.v, 0.08, STALL.w + 0.4, 2.6);
+    box(s.u - s.side * 2.15, s.v + 0.05, 0.5, 1.75, y + 0.9);
+    if (backdrop(s.i))
+      box(s.u - s.side * 1.9, s.v, 0.08, STALL.w + 0.4, y + 2.6);
     for (const end of [-1, 1])
       for (const off of [-1.9, 1.6])
-        box(s.u + s.side * off, s.v + end * 1.95, 0.12, 0.12, 2.6);
+        box(s.u + s.side * off, s.v + end * 1.95, 0.12, 0.12, y + 2.6);
   }
-  for (const v of poles) box(-31.6, v, 0.3, 0.3, 9);
+  for (const v of poles) box(-31.6, v, 0.3, 0.3, yardLevel(v) + 9);
   const { u, from, to } = barrier;
-  box(u, (from + to) / 2, 0.07, to - from + 0.07, 0.9);
-  box(mast.u, mast.v, 0.26, 0.26, 8.9);
+  box(u, (from + to) / 2, 0.07, to - from + 0.07, yardLevel(to) + 0.95);
+  box(mast.u, mast.v, 0.26, 0.26, yardLevel(mast.v) + 8.9);
 }
