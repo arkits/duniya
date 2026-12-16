@@ -4,6 +4,11 @@ import { CELL, CELLS, COVER, TILE } from "./geo.ts";
 import { coverAt, groundAt, heightAt, type decodeTile } from "./tile.ts";
 import type { Tile, Tree } from "../../types/open-world.ts";
 
+/** The Trombay docks in their own frame. Water starts at the quay. */
+export const HARBOUR = { width: 165, quay: -60, far: -340, reach: 400 };
+export const stacks = [13, 39, 65];
+export const flare = { u: 104, v: 30, h: 42 };
+
 type Rect = [x: number, z: number, halfWidth: number, halfDepth: number];
 type View = [x: number, z: number, turn?: number, pitch?: number];
 function site(
@@ -93,7 +98,7 @@ export const districts = [
   hill,
   site("works", "Trombay Tank Farm", 3510, 9, -3060, 0, [[0, 0, 70, 52]]),
   site("harbour", "Trombay Harbour", 3685, 0.3, -2940, -2.356, [
-    [0, 0, 96, 64],
+    [0, 4, HARBOUR.width, 66],
   ]),
   dharavi,
   site(
@@ -148,7 +153,7 @@ function local(s: ReturnType<typeof site>, x: number, z: number) {
 }
 export function inDistrict(x: number, z: number, r = 0) {
   for (const s of districts) {
-    if (Math.abs(x - s.x) > 130 + r || Math.abs(z - s.z) > 130 + r) continue;
+    if (Math.abs(x - s.x) > 180 + r || Math.abs(z - s.z) > 180 + r) continue;
     const { u, v } = local(s, x, z);
     for (const [a, b, w, d] of s.clearings)
       if (Math.abs(u - a) < w + r && Math.abs(v - b) < d + r) return true;
@@ -165,11 +170,50 @@ export function promenade(x: number, z: number) {
   return null;
 }
 
+// Open the tidal flat in front of the Trombay docks to the creek, with a
+// ship channel through the far bank. The sea already runs below the map.
+// Depends only on world position, so neighbouring tiles agree at the seam.
+const docks = districts.find((s) => s.id === "harbour")!;
+const inChannel = (u: number, v: number) =>
+  Math.abs(u - 40) < 62 && v < -150 && v > -520;
+function dredge(tile: ReturnType<typeof decodeTile>) {
+  if (Math.hypot(tile.ox + 256 - docks.x, tile.oz + 256 - docks.z) > 950)
+    return;
+  const { quay, far, reach } = HARBOUR,
+    cover = tile.cover.slice();
+  // Heights carry one extra row on every side for the slopes at the seams.
+  for (let j = -1; j <= CELLS + 1; j++)
+    for (let i = -1; i <= CELLS + 1; i++) {
+      const { u, v } = local(docks, tile.ox + i * CELL, tile.oz + j * CELL);
+      const k = heightAt(i, j);
+      // A cell in the margin takes the cover of its nearest neighbour.
+      const c = coverAt(
+        Math.min(CELLS, Math.max(0, i)),
+        Math.min(CELLS, Math.max(0, j)),
+      );
+      const flat =
+        v < quay &&
+        v > far &&
+        Math.abs(u) < reach &&
+        (cover[c] === COVER.mangrove || tile.heights[k] < 0.2);
+      if (!flat && !inChannel(u, v)) continue;
+      if (tile.heights[k] > 3) continue;
+      const edge = Math.min(1, (quay - v) / 9, (reach - Math.abs(u)) / 30);
+      tile.heights[k] = Math.min(tile.heights[k], -1.2 - 4.6 * edge);
+      tile.cover[c] = COVER.sea;
+    }
+  tile.buildings = tile.buildings.filter((b) => {
+    const { u, v } = local(docks, b.x, b.z);
+    return !inChannel(u, v) && groundAt(tile, b.x, b.z) > -1;
+  });
+}
+
 export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
   const sites = districts.filter(
     (s) =>
       Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
   );
+  dredge(tile);
   // Extend the sand to the stalls and level a small shelf at the lookout.
   // Both transitions finish before the edge of the owning tile.
   for (const s of sites) {
@@ -202,6 +246,8 @@ export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
           );
           if (fade < 1)
             tile.heights[k] = hill.y + fade * (tile.heights[k] - hill.y);
+          // Trodden earth where people stop for the view.
+          if (fade < 0.2) tile.cover[c] = COVER.beach;
         }
       }
   }

@@ -78,6 +78,30 @@ export const GRADES = Object.freeze({
     bloom: 0.1,
   },
 
+  // The hour before sunset on the west coast: amber haze, long shadows.
+  golden: {
+    exposure: 0.17,
+    whiteTemp: 6950,
+    tint: 0.01,
+    contrast: 1.06,
+    saturation: 0.9,
+    lift: [0.016, 0.013, 0.016],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.02, 1.0, 0.97],
+    shadowTint: 0x353446,
+    highlightTint: 0xffcf94,
+    haze: {
+      color: 0xe0b48a,
+      sun: 0xff9a4e,
+      density: 0.0009,
+      falloff: 0.02,
+      start: 70,
+      sunPower: 5,
+      opacity: 0.8,
+    },
+    bloom: 0.085,
+  },
+
   // Hazy warm harbour light around the Gateway.
   harbour: {
     exposure: 0.08,
@@ -118,11 +142,24 @@ export const LENS = Object.freeze({
  * night = Chowpatty dusk, bridge = Sea Link, harbour = Gateway; Fort is the
  * remainder. The weights always sum to 1.
  */
-export function zoneWeights({ night = 0, bridge = 0, harbour = 0 } = {}) {
+export function zoneWeights({
+  night = 0,
+  bridge = 0,
+  harbour = 0,
+  golden = 0,
+} = {}) {
   const n = clamp01(night),
     b = clamp01(bridge) * (1 - n),
     h = clamp01(harbour) * (1 - clamp01(bridge)) * (1 - n);
-  return { night: n, bridge: b, harbour: h, fort: Math.max(0, 1 - n - b - h) };
+  // Only used on the streamed map, where the others are zero.
+  const g = clamp01(golden) * (1 - n - b - h);
+  return {
+    night: n,
+    bridge: b,
+    harbour: h,
+    golden: g,
+    fort: Math.max(0, 1 - n - b - h - g),
+  };
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));

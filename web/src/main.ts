@@ -54,7 +54,7 @@ import {
 import { waterfront, locationAt } from "./world/coast.ts";
 import { createOpenWorld } from "./world/open/index.ts";
 import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.ts";
-import { forestDepth } from "./world/open/planting.ts";
+import { moodAt } from "./world/open/moods.ts";
 import {
   autoRank,
   buses,
@@ -3021,7 +3021,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       pos,
       sites.chowpatty,
       T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
-      forestDepth(pos.x, pos.z),
+      moodAt(pos.x, pos.y, pos.z),
     );
   for (const site of Object.values(sites as Record<string, Site>))
     site.update?.(dt, now / 1000, pos);

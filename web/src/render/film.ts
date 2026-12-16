@@ -160,7 +160,12 @@ export function createFilm(
     u.highlightTint.value.fromArray(g.highlightTint);
     u.hazeColor.value.fromArray(g.hazeColor);
     u.hazeSun.value.fromArray(g.hazeSun);
-    u.haze.value.set(g.density, g.falloff, g.start, g.sunPower);
+    u.haze.value.set(
+      g.density * (1 - 0.62 * (z.lookout ?? 0)),
+      g.falloff,
+      g.start,
+      g.sunPower,
+    );
     u.hazeOpacity.value = g.opacity;
     if (bloomOn) u.bloomMix.value = g.bloom;
     u.vignette.value = LENS.vignette;

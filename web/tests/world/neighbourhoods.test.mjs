@@ -9,6 +9,12 @@ import {
   parkingBays,
 } from "../../src/vehicles/street-parking.ts";
 import { districts } from "../../src/world/open/district-layout.ts";
+import { HARBOUR } from "../../src/world/open/district-layout.ts";
+import { ships } from "../../src/world/open/docks.ts";
+import { moodAt } from "../../src/world/open/moods.ts";
+import { plumes } from "../../src/world/open/plumes.ts";
+import { flocks } from "../../src/world/open/gulls.ts";
+import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import { animals } from "../../src/world/open/fauna.ts";
 import { prepareLandmarks } from "../../src/world/open/landmarks.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
@@ -22,7 +28,7 @@ import {
   yardLevel,
 } from "../../src/world/open/station-layout.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
-import { decodeTile } from "../../src/world/open/tile.ts";
+import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
@@ -224,4 +230,75 @@ test("distant woods trade leaf cards for solid crowns", () => {
   for (const n of ["planting-bamboo", "planting-fern", "animal-cow"])
     assert.ok(names.has(n), n);
   kit.retire(group);
+});
+
+test("the low sun belongs to the west coast and Powai, and fades before Fort", () => {
+  const mood = (id, y = 2) => moodAt(find(id).x, y, find(id).z);
+  for (const id of ["juhu", "carter", "worli", "powai"])
+    assert.ok(mood(id).golden > 0.7, id);
+  for (const id of ["dharavi", "aarey", "borivali", "malabar", "trombay"])
+    assert.equal(mood(id).golden, 0, id);
+  assert.deepEqual(moodAt(0, 0, 0), { forest: 0, golden: 0, lookout: 0 });
+  assert.equal(mood("trombay", 118).lookout, 1);
+  assert.equal(mood("trombay", 20).lookout, 0);
+  // No visible jump anywhere on the way out.
+  const { x, z } = find("juhu");
+  for (let d = 0; d < 600; d += 4)
+    assert.ok(
+      Math.abs(moodAt(x + d, 2, z).golden - moodAt(x + d + 4, 2, z).golden) <
+        0.02,
+    );
+});
+
+test("the Trombay docks open onto deep water without a tear between tiles", () => {
+  const docks = find("harbour"),
+    tiles = new Map();
+  const load = (x, z) => {
+    const key = keyAt({ x, z });
+    if (!tiles.has(key)) tiles.set(key, readTile(key));
+    return tiles.get(key);
+  };
+  for (let u = -140; u <= 140; u += 20)
+    for (let v = HARBOUR.quay - 18; v > -210; v -= 20) {
+      const p = at(docks, u, v),
+        tile = load(p.x, p.z);
+      assert.ok(groundAt(tile, p.x, p.z) < SEA_LEVEL - 1.5, `${u},${v}`);
+      assert.ok(!streets.paved(p.x, p.z));
+    }
+  for (const s of ships)
+    for (let d = -0.5; d <= 0.5; d += 0.1) {
+      const p = at(
+        docks,
+        s.u + d * s.length * Math.cos(s.turn),
+        s.v - d * s.length * Math.sin(s.turn),
+      );
+      assert.ok(
+        groundAt(load(p.x, p.z), p.x, p.z) < SEA_LEVEL - 1,
+        `ship at ${s.u},${s.v}`,
+      );
+    }
+  // The apron behind the quay stays dry.
+  const apron = at(docks, 0, -40);
+  assert.ok(groundAt(load(apron.x, apron.z), apron.x, apron.z) > -0.3);
+  const [a, b] = [load(3583, -2900), load(3585, -2900)];
+  assert.notEqual(a, b);
+  for (let z = -3060; z < -2570; z += 8)
+    if (keyAt({ x: 3583, z }) === a.tx + "_" + a.tz)
+      assert.ok(
+        Math.abs(groundAt(a, 3584 - 1e-4, z) - groundAt(b, 3584, z)) < 0.02,
+        "seam at " + z,
+      );
+});
+
+test("spray breaks outside the sea walls and gulls keep to the shore", async (t) => {
+  const open = await loadMap(t);
+  const spray = plumes.filter((p) => p.kind === "spray");
+  assert.equal(spray.length, 12);
+  for (const p of spray) {
+    await visit(open, p);
+    assert.ok(!open.streets.surfaceAt(p.x, p.z));
+    assert.ok(open.height(p.x, p.z) < p.y + 1.6, `${p.x},${p.z}`);
+  }
+  for (const f of flocks) assert.ok(find(f.site) && f.y > 6);
+  assert.ok(plumes.some((p) => p.kind === "steam"));
 });

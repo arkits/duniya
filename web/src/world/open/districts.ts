@@ -4,8 +4,9 @@ import * as T from "three";
 import { borivali, dharavi, juhu } from "./bazaars.ts";
 import { stationYard } from "./station-yard.ts";
 import { hiranandani } from "./lakeside.ts";
+import { harbour, lookout } from "./docks.ts";
 import { banyan } from "./planting.ts";
-import { shores, lamps, tanks } from "./district-layout.ts";
+import { shores, lamps } from "./district-layout.ts";
 import { props, iron, cream, timber, tin } from "./district-props.ts";
 import { STONE, GLASS, TILE_ROOF, PAVING, type Workshop } from "./heritage.ts";
 
@@ -267,8 +268,7 @@ function aarey(w: Workshop) {
 function trombay(w: Workshop) {
   const { box, put, fine } = w,
     { bar } = props(w);
-  box(0, 0.24, -6, 31, 0.66, 0.63, 0x86775f, STONE);
-  box(0, 0.61, -6, 31, 0.12, 0.74, 0xbaa686);
+  lookout(w);
   if (fine) {
     for (let i = 0; i < 44; i++) {
       const x = (i % 2 ? 1 : -1) * (6 + 9 * Math.abs(Math.sin(i * 7.32))),
@@ -353,57 +353,6 @@ function works({ box, ring, fine }: Workshop) {
     box(0, 10, 33 + k * 2, 124, 1.43, 1.43, 0xaaa19a);
 }
 
-function harbour(w: Workshop) {
-  const { box, ring, fine } = w,
-    { bar } = props(w);
-  const rust = 0xb04c2e,
-    grey = 0x999893,
-    ochre = 0xda8229;
-  for (const x of tanks)
-    for (const z of [-20, 12, 43]) {
-      ring(x, -2, z, 10.7, 16, 0xd5ccba, 10.7, 0, 22);
-      ring(x, 9, z, 10.78, 1.31, rust, 10.78, 0, 22);
-      ring(x, 14, z, 10.9, 1.56, grey, 3, 0, 22);
-    }
-  for (const x of [13, 39, 65]) {
-    box(x, 5, 18, 20, 14, 51, grey, tin);
-    ring(x, 12, 3, 3.2, 36, 0xe2ded3, 1.96, 0, 12);
-    for (let y = 26; y < 48; y += 8)
-      ring(
-        x,
-        y,
-        3,
-        3.27 - 0.034 * (y - 12),
-        4,
-        rust,
-        3.16 - 0.034 * (y - 12),
-        0,
-        12,
-      );
-    for (let i = 0; i < 4; i++) {
-      ring(x - 6 + i * 4, 11, 26, 1.77, 14 + (i % 3) * 5, 0x756d61, 1.65, 0, 8);
-      if (fine)
-        for (let y = 14; y < 25; y += 3)
-          ring(x - 6 + i * 4, y, 26, 2, 0.32, cream, 2, 0, 8);
-    }
-  }
-  for (const x of [14, 55]) {
-    for (const s of [-1, 1])
-      for (const t of [-1, 1])
-        bar(
-          [x + s * 10, -2, -32 + t * 8],
-          [x + s * 4, 27, -32 + t * 4],
-          1.46,
-          ochre,
-        );
-    box(x, 27, -32, 15, 3, 13, ochre);
-    box(x, 31, -45, 2, 2.1, 61, ochre);
-    for (const s of [-1, 1]) {
-      bar([x, 44, -33], [x, 31, -33 + s * 17], 0.88, ochre);
-      bar([x, 44, -33], [x, 31, -33 + s * 29], 0.17, iron);
-    }
-  }
-}
 export const districtBuilders = {
   borivali(w: Workshop) {
     borivali(w);

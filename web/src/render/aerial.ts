@@ -11,6 +11,7 @@ export const AERIAL = Object.freeze({
   harbour: { shafts: 0.45, depth: 0.5 },
   bridge: { shafts: 0.3, depth: 0.45 },
   night: { shafts: 0, depth: 0.3 },
+  golden: { shafts: 0.5, depth: 0.5 },
 });
 
 /** Mutable state read by post/composite.ts every frame. */
@@ -26,12 +27,21 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
  * Pure: blend the district amounts with the atmosphere's location weights
  * (same zones the film grade uses). Night wins over the others.
  */
-export function aerialWeights({ night = 0, bridge = 0, harbour = 0 } = {}) {
+export function aerialWeights({
+  night = 0,
+  bridge = 0,
+  harbour = 0,
+  golden = 0,
+  lookout = 0,
+} = {}) {
   const out: Record<string, number> = {};
   for (const k of ["shafts", "depth"] as const) {
     let v = mix(AERIAL.fort[k], AERIAL.harbour[k], harbour);
     v = mix(v, AERIAL.bridge[k], bridge);
-    out[k] = mix(v, AERIAL.night[k], night);
+    v = mix(v, AERIAL.golden[k], golden);
+    v = mix(v, AERIAL.night[k], night);
+    // Distance stays legible from the hilltop.
+    out[k] = k === "depth" ? v * (1 - 0.6 * lookout) : v;
   }
   return out;
 }

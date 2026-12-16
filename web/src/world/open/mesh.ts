@@ -15,6 +15,8 @@ import { createMonuments, monumentShader } from "./monuments.ts";
 import { createFlock } from "./flamingos.ts";
 import { createFlora } from "./flora.ts";
 import { createFauna } from "./fauna.ts";
+import { createPlumes } from "./plumes.ts";
+import { createGulls } from "./gulls.ts";
 import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
 import { KERB } from "./streets.ts";
@@ -808,7 +810,9 @@ export function createKit({
     shrub,
     low,
   );
-  const fauna = createFauna();
+  const fauna = createFauna(),
+    plumes = createPlumes(low),
+    gulls = createGulls(low);
   const trunk = mergeGeometries([
     new T.CylinderGeometry(0.042, 0.078, 1, 6, 1, true).translate(0, 0.5, 0),
     ...[-1, 1].map((s) =>
@@ -1536,10 +1540,16 @@ export function createKit({
         houses(tile, fine),
         ...monuments(tile, fine),
         ...trees(tile, fine),
+        ...plumes(tile, fine),
       ];
       if (fine) {
         details.add(group, tile);
-        parts.push(...moorings(tile), ...flora(tile), ...fauna(tile));
+        parts.push(
+          ...moorings(tile),
+          ...flora(tile),
+          ...fauna(tile),
+          ...gulls(tile),
+        );
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
         parts.push(
@@ -1586,6 +1596,8 @@ export function createKit({
         if (o.material === mats.monument) continue; // cached per site and level
         if (o.isInstancedMesh) {
           woods.delete(o as T.InstancedMesh);
+          // These carry their own attributes on a copy of the model.
+          if (o.name === "plumes" || o.name === "gulls") o.geometry.dispose();
           o.dispose(); // its geometry is shared
           continue;
         }

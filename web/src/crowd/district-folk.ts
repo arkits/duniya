@@ -89,6 +89,17 @@ export function districtFolk(): Folk[] {
   circle("aarey", 12.5, 2.9, 2, "dairy");
   add("aarey", 17.1, 15.2, -2.4, "idle"); // with the cattle
 
+  // Evening company along the sea walls.
+  for (const [id, u, spots] of [
+    ["carter", -14.75, [-31, -24.5, -13, -3, 9, 21]],
+    ["worli", -16.95, [-26, -15, -4, 8, 24]],
+  ] as [string, number, number[]][])
+    for (const [i, v] of spots.entries())
+      if (i % 3 === 2) circle(id, u + 0.85, v, 3, id + v);
+      else
+        for (const k of [0, 1])
+          add(id, u, v + k * 0.66, -Math.PI / 2 + (k - 0.5) * 0.5, "idle");
+
   const rail = -lakeWalk.depth + 0.72;
   for (const [u, n] of [
     [-5.6, 2],
