@@ -193,15 +193,17 @@ for (const [model, layout] of Object.entries(layouts))
 export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   const data = car?.userData;
   if (!data || data.bike || data.auto || data.parkedBus) return null;
-  const key = data.cabin ?? data.model;
+  return cabinOf(data.cabin ?? data.model);
+}
+export function cabinOf(key = ""): CabinLayout | null {
   if (key === "PatrolSUV") return layouts.Bolero as CabinLayout;
   return Object.hasOwn(layouts, key) ? (layouts[key] as CabinLayout) : null;
 }
 
 /** The wheel a driver seen from outside holds on to. */
 export function steeringWheel({ eye, column }: CabinLayout) {
-  // Cars built from car-layouts.ts place theirs by the eye point, and the
-  // Premiers and the tempo, modelled without one, get the same.
+  // Cars built from car-layouts.ts place theirs by the eye point, as does
+  // coachwork.ts for the taxis and the tempo.
   const [x, y, z, radius, tilt] = column ?? [
     eye[0],
     eye[1] - 0.312,

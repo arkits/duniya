@@ -387,13 +387,6 @@ finishVehicles(renderer, scene, [
   fleet,
 ]);
 const regional = regionalFleet(fleet.scene);
-tempo.scene.traverse((o) => {
-  if (o.name === "Windows") {
-    o.material.metalness = 0.5;
-    o.material.roughness = 0.16;
-    o.material.envMapIntensity = 1.4;
-  }
-});
 const puddles = wetAsphalt(scene, camera);
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
