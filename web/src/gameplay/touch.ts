@@ -166,6 +166,13 @@ export const BUTTONS: TouchButton[] = [
   },
   { id: "enter", label: "Enter", at: "use", code: "KeyE", show: (s) => s.near },
   {
+    id: "horn",
+    label: "Horn",
+    at: "row",
+    code: "KeyH",
+    show: (s) => s.driving,
+  },
+  {
     id: "fare",
     label: "Fare",
     at: "row",

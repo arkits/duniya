@@ -5,6 +5,7 @@
 //   const audio = cityAudio(streetAudio())   all of streetAudio(), and:
 //   audio.city(moment)                       every frame
 //   audio.fell(who, down, at, ear)           every frame, for each person
+//   audio.horn(vehicle, inside)              when the player presses it
 //
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
 // frames stop (pause menu, hidden tab) the loops fade by themselves.
@@ -277,16 +278,16 @@ export function cityAudio<S extends Synth>(synth: S) {
   // --- Horns ---------------------------------------------------------------
   const waits = new WeakMap<Vehicle, number>();
   let quiet = 2; // s before anyone may honk again
-  function honk(root: Vehicle, place: Place, top: number) {
+  function beep(root: Vehicle, place: Place, top: number, delay = 0) {
     const engine = engineOf(root);
-    if (!engine) return;
-    const name = `horn-${engine}` as const,
-      gain = 0.5,
-      rate = root.userData.scooter ? 1.12 : 1;
-    play(name, { gain, rate, place, top });
-    // Most people lean on it more than once.
-    if (engine !== "truck" && Math.random() < 0.55)
-      play(name, { gain, rate, place, top, delay: 0.3 });
+    if (engine)
+      play(`horn-${engine}`, {
+        gain: 0.5,
+        rate: root.userData.scooter ? 1.12 : 1,
+        place,
+        top,
+        delay,
+      });
   }
   function horns(m: Moment) {
     quiet -= m.dt;
@@ -301,7 +302,11 @@ export function cityAudio<S extends Synth>(synth: S) {
       if (Math.random() > honking(waited, blocked) * m.dt) continue;
       quiet = blocked ? 1 : 1.5 + 2.5 * Math.random();
       const place = m.ear(root.position, 16);
-      honk(root, place, m.inside ? 2200 : 2500 + 12000 * place[1]);
+      const top = m.inside ? 2200 : 2500 + 12000 * place[1];
+      beep(root, place, top);
+      // Most people lean on it more than once.
+      if (engineOf(root) !== "truck" && Math.random() < 0.55)
+        beep(root, place, top, 0.3);
     }
   }
 
@@ -444,6 +449,10 @@ export function cityAudio<S extends Synth>(synth: S) {
         })
       )
         synth.boom(place);
+    },
+    /** The player's own horn. `inside` is as in Moment. */
+    horn(root: Vehicle, inside: boolean) {
+      if (runs(root)) beep(root, [0, 1], inside ? 5000 : 20000);
     },
     /** Someone is down or not. Heard when they hit the ground. */
     fell(

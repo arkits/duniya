@@ -221,6 +221,15 @@ test("getting in starts the engine and getting out stops it", () =>
     assert.deepEqual(heard(), []);
   }));
 
+test("the player's horn is their vehicle's, and a wreck has none", () =>
+  withAudio(({ audio, heard }) => {
+    audio.horn(car({ auto: true }), false);
+    audio.horn(car({ model: "Punjab" }), true);
+    audio.horn(car({ parts: { engine: 1 } }), false);
+    audio.horn(car({ bike: true, bicycle: true }), false);
+    assert.deepEqual(heard(), ["horn-auto", "horn-truck"]);
+  }));
+
 test("only the nearest traffic is heard", () =>
   withAudio(async ({ frame, heard }) => {
     const movers = Array.from({ length: 9 }, (_, i) => {

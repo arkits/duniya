@@ -2396,6 +2396,8 @@ onkeydown = (e) => {
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
   )
     return;
+  if (e.code === "KeyH" && active)
+    audio.horn(active, firstPerson.inCabin(active));
   // In a taxi F is the fare meter; on foot it kicks.
   if (e.code === "KeyF" && canMelee()) combo.press("kick");
   if (e.code === "KeyC" && !switching) {
@@ -2648,6 +2650,7 @@ function hud(pos: XZ) {
         : [
             ["WASD", active ? "Drive" : "Move"],
             active ? ["Space", "Brake"] : ["Shift", "Sprint"],
+            ...(active ? [["H", "Horn"]] : []),
             ...(!active
               ? [
                   ["Space", "Jump"],
