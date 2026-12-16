@@ -837,7 +837,8 @@ export function createDetails(
           cells.set(key, { x, z, hosts: [], tile, plants: [] });
         cells.get(key)!.hosts.push(b);
       };
-      tile.buildings.forEach(insert);
+      for (const b of tile.buildings)
+        if (!tile.skyline?.sites.has(b)) insert(b);
       tile.furniture.forEach(insert);
       for (const p of tile.posts)
         if (p.district >= 0)

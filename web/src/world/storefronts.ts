@@ -122,7 +122,8 @@ function shopAt(style: number, tint: number, bay: number, nz: number) {
 
 export function cityFront(b: Box, { x, y, z }: Point): Front | null {
   const { style, tint = 0 } = b;
-  if (style == null || style >= STYLE.bungalow) return null;
+  if (style == null || style >= STYLE.bungalow || b.tile?.skyline?.sites.has(b))
+    return null;
   const storey = Math.min(STOREY, b.h - EAVES);
   if (y - b.y > storey) return null;
   const dx = x - b.x,

@@ -39,6 +39,7 @@ import {
   foundations,
   prepareLandmarks,
 } from "./landmarks.ts";
+import { skyline } from "./skyline.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
@@ -118,6 +119,7 @@ export async function createOpenWorld(
     districts,
     frontages,
     displays,
+    hoardings,
     boards,
     chart,
   ] = await Promise.all([
@@ -135,6 +137,7 @@ export async function createOpenWorld(
     texture("/districts.webp"),
     texture("/shops/frontages.webp"),
     shopDisplays(),
+    texture("/hoardings.webp"),
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
@@ -155,6 +158,7 @@ export async function createOpenWorld(
       districts,
       frontages,
       displays,
+      hoardings,
       boards,
       wear,
     },
@@ -198,6 +202,8 @@ export async function createOpenWorld(
       b.tile = tile;
       add(b, b.x - ex, b.x + ex, b.z - ez, b.z + ez);
     };
+    tile.skyline ??= skyline(tile, streets);
+    tile.skyline.solids.forEach(addBox);
     tile.buildings.forEach(addBox);
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
@@ -211,7 +217,16 @@ export async function createOpenWorld(
     const free = (p: XZ) =>
       lights.every((s) => Math.hypot(s.x - p.x, s.z - p.z) > 2.2);
     tile.posts = tile.posts.filter(free);
-    tile.trees = tile.trees.filter(free);
+    const { boards, towers } = tile.skyline;
+    const panels = boards
+      .filter((b) => !b.roof)
+      .map((b) => ({ ...b, w: b.width, d: 2, h: 1 }));
+    tile.trees = tile.trees.filter(
+      (t) =>
+        free(t) &&
+        towers.every((p) => Math.hypot(p.x - t.x, p.z - t.z) > 6) &&
+        panels.every((p) => gap(p, t.x, t.z) > 2.5),
+    );
     tile.furniture = tile.furniture.filter(free);
     tile.furniture.forEach(addBox);
     for (const p of lights) {

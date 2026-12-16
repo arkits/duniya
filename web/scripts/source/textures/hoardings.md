@@ -1,0 +1,12 @@
+# Mumbai roadside hoardings
+
+The built-in image generator produced the artwork in `web/public/hoardings.webp`. The game uses the 12 panels directly on double-sided signs. The source was encoded as WebP at quality 93.
+
+## Prompt
+
+Create a flat 9:8 landscape advertising texture atlas for a photorealistic Mumbai driving game, EXACTLY 12 premium Indian outdoor ad designs, arranged as THREE equal columns by FOUR equal rows, edge to edge, absolutely zero spacing/margins, completely straight perfectly regular grid. Every rectangle is a different landscape 3:2 full-bleed graphic campaign, no perspective, no physical frames, no posts or environment. Like creative agency final print files. Saturated, sophisticated, punchy Indian art direction, iconic photoreal product hero shots, each with just one HUGE legible phrase as specified, deliberate different typography, high contrast, enough internal breathing room. No tiny copy; fictional brands only. Read left to right:
+Row 1: matte black, bold white block stacked headline "THINK BIG." with a curling golden ribbon and large yellow embossed circular seal right; mango yellow with condensation covered chilled glass bottle and exploding mango splash, large red script "AAM RUSH"; luxurious Indian adult woman in red sari wearing ornate gold necklace against deep burgundy, gold serif "TARA GOLD".
+Row 2: vivid blue and white, joyous Indian male cricket batsman in blue kit hitting a ball, italic "PLAY ON"; glowing modern luxury apartment towers at dusk with sea beyond, editorial cream "BAY HEIGHTS"; close up steaming masala chai in cutting glass on bold vermilion with stacked chunky white type "KADAK CHAI".
+Row 3: vibrant turquoise travel poster photograph of beaches palms and white sand, bold white "GO GOA"; black and silver futuristic smartphone pair against neon lavender with sharp black "NOVA 5G"; bold mustard yellow and navy, appetizing vada pav full of green chutney and fried chillies, large Devanagari "वडा पाव".
+Row 4: midnight blue moody Indian cinema movie poster, two fictional adult film stars back to back against rain and Mumbai lights, orange brush lettering "RAAT"; clean white and green milk splash and blue milk carton, retro bold blue "DAILY DAIRY"; vivid red sports car racing at dusk in red streaks of light, large condensed italic white "VOLT".
+No extra text, no people outside of printed ads, no watermarks. Absolutely precise 3 across 4 down grid.

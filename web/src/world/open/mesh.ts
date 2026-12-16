@@ -14,6 +14,7 @@ import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { hideBehind } from "../../render/occlusion.ts";
 import { createFacades, shopLook } from "./facades.ts";
+import { createSkyline, skylineShader } from "./skyline-mesh.ts";
 import { createDetails, detailShader } from "./details.ts";
 import { createMonuments, monumentShader } from "./monuments.ts";
 import { createFlock } from "./flamingos.ts";
@@ -46,6 +47,7 @@ type TextureName =
   | "districts"
   | "frontages"
   | "displays"
+  | "hoardings"
   | "boards";
 export interface KitOptions {
   textures: Record<TextureName, T.Texture> & { wear?: T.Texture };
@@ -251,6 +253,7 @@ function materials(
     districts,
     frontages,
     displays,
+    hoardings,
     boards,
     wear,
   }: KitOptions["textures"],
@@ -824,7 +827,17 @@ function materials(
     },
     maps,
   );
+  const skyline = shade(
+    new T.MeshStandardMaterial({ roughness: 0.84 }),
+    "skyline",
+    {
+      ...skylineShader,
+      head: skylineShader.pars + NOISE + "uniform sampler2D hoardings;",
+    },
+    { hoardings: { value: hoardings } },
+  );
   return {
+    skyline,
     ground,
     road,
     city,
@@ -1013,6 +1026,7 @@ export function createKit({
   const monuments = createMonuments(mats.monument);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
   const facadeFor = createFacades(streets);
+  const skyline = createSkyline(mats.skyline);
   const details = createDetails(
     facadeFor,
     mats.detail,
@@ -1372,6 +1386,7 @@ export function createKit({
       seed: number,
     ][] = [];
     for (const b of tile.buildings) {
+      if (tile.skyline?.sites.has(b)) continue;
       const seed = b.tint / 255;
       list.push([b, 0, 0, b.w, b.h + SUNK, b.d, b.y - SUNK, b.style, seed]);
       if (b.style === STYLE.tower && b.h > 34)
@@ -1676,6 +1691,7 @@ export function createKit({
         terrain(tile, fine ? 1 : 2),
         ...roads(tile, key, fine),
         houses(tile, fine),
+        skyline(tile, fine),
         ...monuments(tile, fine),
         ...trees(tile, fine),
       ];

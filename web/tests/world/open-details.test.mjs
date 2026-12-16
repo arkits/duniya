@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
-import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.ts";
+import {
+  CELL,
+  COVER,
+  SIGHTS,
+  FOOTPATH,
+  isOpen,
+} from "../../src/world/open/geo.ts";
 import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
@@ -33,7 +39,8 @@ import { createKit } from "../../src/world/open/mesh.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { groundPatches } from "../../src/world/open/groundcover.ts";
-import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
+import { skyline } from "../../src/world/open/skyline.ts";
+import { coverAt, decodeTile, groundAt } from "../../src/world/open/tile.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
 const map = JSON.parse(readFileSync(new URL("map.json", dir)));
@@ -309,6 +316,117 @@ function loadMap(t) {
     seaMaterial: new T.MeshBasicMaterial(),
   });
 }
+
+test("large hoardings and connected pylons stay on dry land and clear of streets and footpaths", () => {
+  const designs = new Set(),
+    towers = new Map();
+  let roadside = 0,
+    roofs = 0,
+    works = 0,
+    spans = 0;
+  const keyOf = (p) => p.x + "_" + p.z;
+  for (const key of map.tiles) {
+    const tile = prepareLandmarks(readTile(key));
+    const { boards, sites, solids, towers: here } = skyline(tile, streets);
+    function assertDry(x, z) {
+      const where = `${key} at (${x.toFixed(2)}, ${z.toFixed(2)})`;
+      const land =
+        tile.cover[
+          coverAt(
+            Math.round((x - tile.ox) / CELL),
+            Math.round((z - tile.oz) / CELL),
+          )
+        ];
+      assert.ok(land !== COVER.sea && land !== COVER.lake, where);
+      assert.ok(groundAt(tile, x, z) > SEA_LEVEL, where);
+      assert.ok(
+        !tile.lakes.some(
+          (l) => x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1,
+        ),
+        where,
+      );
+    }
+    works += sites.size;
+    for (const b of boards) {
+      designs.add(b.ad);
+      if (b.roof) roofs++;
+      else roadside++;
+      assert.ok(b.width > 11 && b.lift > 3);
+      assert.ok(isOpen(b.x, b.z));
+      // A dry centre line can still leave a corner hanging over water.
+      const steps = Math.ceil(b.width * 2);
+      for (let i = 0; i <= steps; i++) {
+        const u = (i / steps - 0.5) * (b.width + 0.32);
+        for (const v of [-1.34, 0, 1.34])
+          assertDry(b.x + u * b.cos + v * b.sin, b.z - u * b.sin + v * b.cos);
+      }
+    }
+    for (const p of here) {
+      assert.ok(Math.abs(p.y - groundAt(tile, p.x, p.z)) < 0.01, key);
+      assert.ok(!towers.has(keyOf(p)));
+      towers.set(keyOf(p), p);
+    }
+    for (const p of solids) {
+      if (p.overhead) continue;
+      for (const u of [-p.w / 2, 0, p.w / 2])
+        for (const v of [-p.d / 2, 0, p.d / 2]) {
+          const x = p.x + u * p.cos + v * p.sin,
+            z = p.z - u * p.sin + v * p.cos;
+          assert.ok(isOpen(x, z) && !streets.surfaceAt(x, z), key);
+          assertDry(x, z);
+        }
+    }
+  }
+  for (const p of towers.values()) {
+    if (!p.next) continue;
+    spans++;
+    const q = towers.get(keyOf(p.next));
+    assert.ok(q && p.next.y === q.y && p.next.yaw === q.yaw);
+    const length = Math.hypot(q.x - p.x, q.z - p.z);
+    assert.ok(length >= 98 && length <= 190);
+  }
+  assert.deepEqual(designs, new Set(Array.from({ length: 12 }, (_, k) => k)));
+  assert.ok(roadside > 120 && roofs > 700 && works > 400 && spans > 100);
+});
+
+test("skyline structures stream together and unfinished sites have no shop", async (t) => {
+  const open = await loadMap(t);
+  const x = 256,
+    z = -6912;
+  await open.streamer.prime(x, z, 1);
+  open.update(x, z, 0, 0);
+  const entry = open.streamer.held.get("0_-14");
+  const tile = entry.tile;
+  const { boards, solids, sites } = tile.skyline;
+  assert.ok(sites.size && boards.some((b) => !b.roof));
+  for (const b of sites) {
+    assert.equal(
+      open.frontAt({
+        x: b.x + (b.sin * b.d) / 2,
+        z: b.z + (b.cos * b.d) / 2,
+        y: b.y + 1,
+      }),
+      null,
+    );
+    assert.ok(!open.clear(b));
+  }
+  for (const p of solids)
+    if (!p.overhead) assert.ok(!open.clear({ x: p.x, z: p.z }));
+  for (const p of boards) if (!p.roof) assert.ok(open.clear(p));
+  const near = entry.handle.getObjectByName("skyline");
+  assert.ok(
+    near.isInstancedMesh && near.instanceMatrix.array.every(Number.isFinite),
+  );
+  let disposed = false;
+  near.addEventListener("dispose", () => (disposed = true));
+  open.update(x + 600, z, 0, 0);
+  assert.ok(disposed);
+  const far = entry.handle.getObjectByName("skyline");
+  assert.ok(far.count < near.count && far.geometry === near.geometry);
+  const art = (m) => Array.from(m.instanceColor.array).filter((v) => v >= 6);
+  assert.equal(art(near).length, boards.length);
+  assert.deepEqual(art(near), art(far));
+});
 
 test("street vendors serve customers on the pavement and stop when their stall breaks", async (t) => {
   const open = await loadMap(t);

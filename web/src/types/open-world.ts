@@ -1,6 +1,7 @@
 // What the tiles of the streamed map carry (world/open/).
 import type { Group } from "three";
 import type { createOpenWorld } from "../world/open/index.ts";
+import type { skyline } from "../world/open/skyline.ts";
 import type { createStreets } from "../world/open/streets.ts";
 import type { decodeTile } from "../world/open/tile.ts";
 import type { Signal, Street } from "./streets.ts";
@@ -79,6 +80,7 @@ export interface Site extends Point {
 export interface Tile extends ReturnType<typeof decodeTile> {
   /** Added by prepareLandmarks(). */
   landmarks: Site[];
+  skyline?: ReturnType<typeof skyline>;
   // Added by scatter() while the tile is built.
   trees: Tree[];
   posts: LampPost[];
