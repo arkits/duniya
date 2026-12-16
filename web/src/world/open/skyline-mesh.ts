@@ -45,6 +45,7 @@ const steel = 0x3c4144,
   iron = 0x62696a,
   concrete = 0xb3a998,
   rust = 0x8a4d2c;
+const SLAB = 0.38; // m, the thickness of a floor plate
 const up = new T.Vector3(0, 1, 0);
 type Frame = Point & { yaw: number };
 type Vec = [number, number, number];
@@ -192,20 +193,32 @@ export function createSkyline(material: T.Material) {
         step = h / floors;
       const cement = [0xafa794, 0xa59f95, 0xbdb5ab][seed % 3];
       // Fenced site follows the existing solid plot. Beyond it the lift
-      // core and open floor plates let the sky show through the frame.
+      // core and open floor plates let the sky show through the frame. It stops
+      // under the first floor plate, whose edges lie in the same planes: any
+      // overlap would flicker between concrete and stripes.
+      const foot = -3.15,
+        fence = step - SLAB;
       box(
         0,
-        0.1,
+        (foot + fence) / 2,
         0,
         w,
-        6.5,
+        fence - foot,
         d,
         [0x266c83, 0x63797a, 0x2c526e][seed % 3],
         FENCE,
       );
       box(-w * 0.12, h / 2, -d * 0.12, w * 0.27, h + 2.3, d * 0.29, 0x80786b);
       for (let j = 1; j <= floors; j++)
-        box(0, j * step - 0.19, 0, w, 0.38, d, j % 3 === 0 ? concrete : cement);
+        box(
+          0,
+          j * step - SLAB / 2,
+          0,
+          w,
+          SLAB,
+          d,
+          j % 3 === 0 ? concrete : cement,
+        );
       const nx = Math.ceil(w / 4.8),
         nz = Math.ceil(d / 4.8);
       for (let i = 0; i <= nx; i++)

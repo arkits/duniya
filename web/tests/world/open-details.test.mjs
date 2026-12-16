@@ -479,11 +479,38 @@ test("skyline structures stream together and unfinished sites have no shop", asy
   assert.ok(
     near.isInstancedMesh && near.instanceMatrix.array.every(Number.isFinite),
   );
+  // The fence and the floor plates share their side planes, so they may meet
+  // but never overlap, which would flicker.
+  const assertNoFlicker = (mesh) => {
+    const m = new T.Matrix4(),
+      at = new T.Vector3(),
+      size = new T.Vector3(),
+      turn = new T.Quaternion();
+    for (const b of sites) {
+      const layers = [];
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        m.decompose(at, turn, size);
+        if (
+          Math.hypot(at.x + tile.ox - b.x, at.z + tile.oz - b.z) < 0.01 &&
+          Math.abs(size.x - b.w) < 0.01 &&
+          Math.abs(size.z - b.d) < 0.01
+        )
+          layers.push([at.y - size.y / 2, at.y + size.y / 2]);
+      }
+      layers.sort((p, q) => p[0] - q[0]);
+      assert.equal(layers.length, Math.round(b.h / 3.35) + 1);
+      for (let i = 1; i < layers.length; i++)
+        assert.ok(layers[i][0] > layers[i - 1][1] - 1e-3);
+    }
+  };
+  assertNoFlicker(near);
   let disposed = false;
   near.addEventListener("dispose", () => (disposed = true));
   open.update(x + 600, z, 0, 0);
   assert.ok(disposed);
   const far = entry.handle.getObjectByName("skyline");
+  assertNoFlicker(far);
   assert.ok(far.count < near.count && far.geometry === near.geometry);
   const art = (m) => Array.from(m.instanceColor.array).filter((v) => v >= 6);
   assert.equal(art(near).length, boards.length);
