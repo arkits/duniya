@@ -1273,8 +1273,8 @@ function melee(dt: number) {
   rig.end(guard);
 }
 // A blow reaches the player: soaked up by the guard, or felt. Returns true
-// for a clean hit.
-function struck(from: XZ) {
+// for a clean hit. `power` is how hard they hit, 1 being an ordinary punch.
+function struck(from: XZ, power = 1) {
   const dx = p.x - from.x,
     dz = p.z - from.z,
     l = Math.hypot(dx, dz) || 1;
@@ -1298,9 +1298,10 @@ function struck(from: XZ) {
     player.root,
     dx / l,
     dz / l,
-    SWING.force * (result === "broken" ? 1.35 : 1),
+    // Short of what hurts by itself (knockHarm): the punch is counted below.
+    Math.min(3, SWING.force * power * (result === "broken" ? 1.35 : 1)),
   );
-  hurt(result === "broken" ? GUARD_BREAK : PUNCH);
+  hurt(power * (result === "broken" ? GUARD_BREAK : PUNCH));
   return true;
 }
 // What the player can take before they wake up with a hospital bill.
@@ -3133,7 +3134,7 @@ function stepWalkers(dt: number, pos: T.Vector3) {
             elbowRoom(h),
           )
         : null;
-    if (quarrel?.blow && Math.abs(q.y - p.y) < 1) struck(q);
+    if (quarrel?.blow && Math.abs(q.y - p.y) < 1) struck(q, h.mood.power);
     const walking =
       !quarrel &&
       !h.left &&
@@ -3316,7 +3317,8 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   );
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active);
-  for (const a of updateCrowd.blows) if (Math.abs(a.y - p.y) < 1) struck(a);
+  for (const a of updateCrowd.blows)
+    if (Math.abs(a.y - p.y) < 1) struck(a, a.mood.power);
   if (!active && !currentArena && !jump.airborne)
     chowpatty.playerFootfalls(player.root);
   sun.position.copy(pos).add(sun.userData.offset);

@@ -2,7 +2,14 @@ import type { Commuter } from "../types/people.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Object3D } from "three";
-import { createMood, PACE, provoke, stepFight, stepMood } from "./mood.ts";
+import {
+  chaseOf,
+  createMood,
+  PACE,
+  provoke,
+  stepFight,
+  stepMood,
+} from "./mood.ts";
 
 // The skinned commuters have longer routes than the instanced visitors.
 // Keep them on the Fort footpaths, yielding to both sets of pedestrians.
@@ -78,10 +85,10 @@ export function stepUpset(
   if (m.state === "angry") {
     const facing = Math.cos(bearing - root.rotation.y) > 0.8;
     const { advance, blow } = stepFight(m, dt, d, rank, open && facing);
-    const moved =
-      advance && run(h, bearing, Math.min(PACE, 1.8 * d) * dt, dt, clear);
+    const pace = Math.min(chaseOf(m), 1.8 * d);
+    const moved = advance && run(h, bearing, pace * dt, dt, clear);
     if (!moved) turn(root, bearing, dt);
-    return { pace: moved ? Math.min(PACE, 1.8 * d) : 0, blow };
+    return { pace: moved ? pace : 0, blow };
   }
   if (m.state === "afraid") {
     const moved = run(h, bearing + Math.PI, PACE * dt, dt, clear);

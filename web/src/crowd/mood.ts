@@ -6,15 +6,20 @@
 //   angry   squares up, gives chase and throws punches
 //   afraid  runs, then keeps their distance until it wears off
 //
-// A blow makes anyone angry. Each one also costs nerve, and whoever runs out
-// of it (or is a child) is afraid instead. Friends of the victim pile in, hot
-// heads among the onlookers may, and the timid clear off.
+// A blow makes most people angry. Each one also costs nerve, and whoever runs
+// out of it (or is a child, or a coward) is afraid instead. Friends of the
+// victim pile in, hot heads among the onlookers may, and the timid clear off.
+//
+// No two fight alike. The hotter the temper, the faster they come, the less
+// they wait between punches, the more they take and the longer they bear a
+// grudge. How hard they hit has nothing to do with it.
 
 import { createBrawler, SWING } from "../gameplay/melee.ts";
 
 export interface Mood {
   state: "calm" | "angry" | "afraid";
   temper: number; // 0 timid .. 1 hot-headed
+  power: number; // how hard they punch, 1 being an ordinary blow
   young: boolean;
   time: number; // s before they get over it
   nerve: number; // m/s of blows they can still take
@@ -27,11 +32,17 @@ export const FEAR = 8; // s of running
 export const LOSE = 20; // m at which the chase is as good as over
 export const ATTACKERS = 2; // swinging at once; the rest wait their turn
 export const MOB = 5; // onlookers stop joining at this many
-export const PACE = 3.1; // m/s giving chase or running away
+export const PACE = 3.1; // m/s running away
+export const COWARD = 0.15; // temper below which a blow only frightens
+export const HOT = 0.8; // and above which a stranger's fight is theirs too
 const ARM = 1.05, // m from the player to stop and swing
   RING = 2; // m at which the others wait
 
-const nerveOf = (m: Mood) => 9 + 14 * m.temper;
+const nerveOf = (m: Mood) => 4 + 24 * m.temper;
+/** m/s giving chase: a trudge for the half-hearted, a run for the furious. */
+export const chaseOf = (m: Mood) => 2.3 + 1.6 * m.temper;
+/** Further s between punches than a brawler leaves anyway. */
+const dawdleOf = (m: Mood) => 0.9 * (1 - m.temper);
 
 /** `seed` is any number; the same one always gives the same person. */
 export function createMood(seed: number, young = false): Mood {
@@ -42,12 +53,14 @@ export function createMood(seed: number, young = false): Mood {
   const m: Mood = {
     state: "calm",
     temper: part(37.71),
+    power: 0.7 + 0.7 * part(53.13),
     young,
     time: 0,
     nerve: 0,
     blows: 0,
     closing: false,
-    brawl: createBrawler(0.1 + 0.7 * part(91.37)),
+    // A little out of step with the next person, whatever their temper.
+    brawl: createBrawler(() => 0.3 * part(91.37) + dawdleOf(m)),
   };
   m.nerve = nerveOf(m);
   return m;
@@ -61,10 +74,10 @@ export function calm(m: Mood) {
   m.brawl.cancel();
 }
 export function enrage(m: Mood) {
-  if (m.young || m.nerve <= 0) return scare(m);
+  if (m.young || m.temper < COWARD || m.nerve <= 0) return scare(m);
   if (m.state !== "angry") m.brawl.cancel();
   m.state = "angry";
-  m.time = 12 + 10 * m.temper;
+  m.time = 7 + 20 * m.temper;
 }
 export function scare(m: Mood) {
   m.state = "afraid";
@@ -87,10 +100,15 @@ export function witness(
   { friend = false, distance = 0, room = true },
 ) {
   if (m.state !== "calm") return false;
-  if (m.young || m.temper < (friend ? 0.15 : 0.3)) {
+  if (m.young || m.temper < (friend ? COWARD : 2 * COWARD)) {
     if (distance > 5) return false;
     scare(m);
-  } else if (friend || (room && m.temper > 0.82 && distance < 6)) enrage(m);
+  } else if (
+    friend ||
+    // The hottest heads come from furthest off.
+    (room && m.temper > HOT && distance < 4 + 25 * (m.temper - HOT))
+  )
+    enrage(m);
   else return false;
   return true;
 }

@@ -44,6 +44,7 @@ import type {
 import type { XZ } from "../types/vehicles.ts";
 import {
   calm,
+  chaseOf,
   createMood,
   MOB,
   PACE,
@@ -874,7 +875,7 @@ export function createSim({ rnd = Math.random } = {}) {
       );
       if (blow) blows.push(a);
       if (advance) {
-        steer(a, player.x, player.z, PACE, dt);
+        steer(a, player.x, player.z, chaseOf(m), dt);
         // Others are in the way: wait behind them rather than walk off.
         if (d < 3 && Math.cos(a.detour) < 0) a.dvx = a.dvz = 0;
       }
@@ -978,7 +979,9 @@ export function createSim({ rnd = Math.random } = {}) {
         : a.mode === "yield"
           ? 1.08
           : HEATED.has(a.mode)
-            ? PACE
+            ? a.mode === "fight"
+              ? chaseOf(a.mood)
+              : PACE
             : Math.min(1.85, a.speed * 1.22);
     const spin = HEATED.has(a.mode) ? 2.4 : 1;
     const blend = 1 - Math.exp(-dt * (a.mode === "dodge" ? 18 : 8));

@@ -224,11 +224,13 @@ export const SWING_GAP = 0.55; // s between blows
 
 /**
  * A constable hitting back: one blow after another while willing. lag (s)
- * lengthens the gaps, so that several round the player fall out of step.
+ * lengthens the gaps, so that several round the player fall out of step. It
+ * may be a function, for someone whose pace changes.
  */
-export function createBrawler(lag = 0) {
+export function createBrawler(lag: number | (() => number) = 0) {
+  const wait = () => SWING_GAP + (typeof lag === "number" ? lag : lag());
   let t = -1, // s into the blow, -1 between blows
-    gap = lag;
+    gap = typeof lag === "number" ? lag : 0;
   return {
     step(dt: number, willing: boolean) {
       if (t < 0) {
@@ -241,13 +243,13 @@ export function createBrawler(lag = 0) {
       const hit = before < SWING.strike && t >= SWING.strike;
       if (t >= SWING.time) {
         t = -1;
-        gap = SWING_GAP + lag;
+        gap = wait();
       }
       return hit;
     },
     cancel() {
       t = -1;
-      gap = SWING_GAP + lag;
+      gap = wait();
     },
     get current() {
       return t < 0 ? null : SWING;

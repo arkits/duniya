@@ -10,7 +10,10 @@ import {
 import {
   ATTACKERS,
   calm,
+  chaseOf,
+  COWARD,
   createMood,
+  HOT,
   MOB,
   provoke,
   swingOf,
@@ -76,10 +79,13 @@ test("they cool down when the player gets away, and go back", () => {
   run(sim, 3, player);
   player.x = 38;
   player.z = -38;
-  run(sim, 25, player);
+  // Back in their place; later they may stroll off again.
+  let back = false;
+  run(sim, 25, player, () => {
+    back ||= a.mode === "idle" && distance(a, a.anchor) < 0.4;
+  });
   assert.equal(a.mood.state, "calm");
-  assert.equal(a.mode, "idle");
-  assert.ok(distance(a, a.anchor) < 0.4);
+  assert.ok(back);
 });
 
 test("someone floored gets up angry, and flees once they have had enough", () => {
@@ -194,7 +200,7 @@ test("gunfire scares off a fighter, and the dead stay out of it", () => {
 
 test("nerve runs out with the blows taken and returns with calm", () => {
   const m = createMood(3.3);
-  m.temper = 0;
+  m.temper = 0.2;
   calm(m);
   provoke(m, 5.6);
   assert.equal(m.state, "angry");
@@ -257,4 +263,76 @@ test("a chase steps round anything solid", () => {
   });
   assert.ok(blows > 0);
   assert.ok([POSE.talk, POSE.walk].includes(a.pose));
+});
+
+test("a street holds cowards, hotheads and everyone between", () => {
+  const people = Array.from({ length: 400 }, (_, i) => createMood(i * 0.618));
+  const share = (f) => people.filter(f).length / people.length;
+  const cowards = share((m) => m.temper < COWARD),
+    hot = share((m) => m.temper > HOT);
+  assert.ok(cowards > 0.08 && cowards < 0.25, cowards + " cowards");
+  assert.ok(hot > 0.12 && hot < 0.3, hot + " hotheads");
+  const powers = people.map((m) => m.power);
+  assert.ok(Math.min(...powers) < 0.75 && Math.max(...powers) > 1.35);
+  // Strength is not a matter of temper.
+  const mean = (list) => list.reduce((n, m) => n + m.power, 0) / list.length;
+  const meek = mean(people.filter((m) => m.temper < 0.5)),
+    fierce = mean(people.filter((m) => m.temper >= 0.5));
+  assert.ok(Math.abs(meek - fierce) < 0.1);
+});
+
+test("a coward runs from the first punch", () => {
+  const sim = createSim({ rnd: lcg(14) });
+  const a = bystander(sim, 0, 1, 0.1);
+  run(sim, 0.2, { x: 0, z: 0 });
+  sim.strike(a, 0, 1, 2.1);
+  assert.equal(a.mood.state, "afraid");
+});
+
+test("the hotter the temper, the harder the fight", () => {
+  const fight = (temper) => {
+    const sim = createSim({ rnd: lcg(15) });
+    const a = bystander(sim, 0, 1, temper);
+    const player = { x: 0, z: 0 };
+    run(sim, 0.2, player);
+    sim.strike(a, 0, 1, 2.1);
+    let blows = 0,
+      lasted = 0,
+      fastest = 0;
+    run(sim, 40, player, () => {
+      blows += sim.blows.length;
+      if (a.mood.state === "angry") lasted += dt;
+    });
+    // Again, but the player keeps running.
+    sim.strike(a, 0, 1, 2.1);
+    let { x, z } = a;
+    run(sim, 5, player, () => {
+      player.z -= 4 * dt;
+      if (a.mode === "fight")
+        fastest = Math.max(fastest, Math.hypot(a.x - x, a.z - z) / dt);
+      ({ x, z } = a);
+    });
+    let taken = 0;
+    calm(a.mood);
+    do provoke(a.mood, 2.1);
+    while (a.mood.state === "angry" && ++taken < 50);
+    return { blows, lasted, fastest, taken };
+  };
+  const mild = fight(0.2),
+    hot = fight(0.95);
+  for (const k of Object.keys(mild)) assert.ok(hot[k] > 1.2 * mild[k]);
+  assert.ok(chaseOf(createMood(1)) < 4, "a sprint still gets away");
+});
+
+test("the hottest heads come from further off", () => {
+  const joins = (temper, distance) => {
+    const m = createMood(1);
+    m.temper = temper;
+    calm(m);
+    return witness(m, { distance });
+  };
+  assert.equal(joins(0.98, 7), true);
+  assert.equal(joins(0.82, 7), false);
+  assert.equal(joins(0.82, 4), true);
+  assert.equal(joins(0.6, 1), false);
 });
