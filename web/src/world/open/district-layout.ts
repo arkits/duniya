@@ -74,7 +74,7 @@ export const juhu = site(
   -6080,
   0.31,
   [[0, 0, 22, 58]],
-  [-3, 24, -0.055],
+  [-4.5, 25, 0.065, 0.085],
 );
 const hill = site(
   "trombay",
@@ -94,7 +94,7 @@ const dharavi = site(
   -3882.5,
   2.229,
   [[0, 0, 13, 26]],
-  [0, 23],
+  [0, 21.8],
 );
 export const districts = [
   ...shores,
@@ -258,19 +258,30 @@ export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
   return sites;
 }
 
-export const cartStops = [-32, -21, -12, 1, 10, 22, 31];
+// The canopies sit between the palms, inland of the mobile food carts.
+export const beachShops = [-26, -16, -5, 5, 15].map((z) => ({ x: 10.5, z }));
+export const beachCarts = [
+  [5, -32],
+  [6, -21],
+  [7, -12],
+  [5, 1],
+  [6, 8],
+  [4.65, 14.5],
+  [5, 31],
+].map(([x, z], i) => ({
+  site: juhu,
+  x,
+  z,
+  i,
+  beach: true,
+  y: (x - 5) * 0.046,
+}));
 export const stalls = [-18, -10, -2, 6, 14];
 // In the alley the seller stands at the narrow end of the cart.
 // On the beach the counter faces the sea. Use the same local frame for
 // the people and the cart, including the turn of each district.
 export const handcarts = [
-  ...cartStops.map((z, i) => ({
-    site: juhu,
-    x: 5 + (i % 3),
-    z,
-    i,
-    beach: true,
-  })),
+  ...beachCarts,
   ...[-1, 1].flatMap((side) =>
     stalls.map((z, i) => ({
       site: dharavi,
@@ -346,8 +357,8 @@ export function districtWalls(id: string, box: Box, ceiling: Box) {
       }
       break;
     case "juhu":
-      for (const [i, z] of cartStops.entries())
-        box(5 + (i % 3), z, 1.47, 2.57, 1.6);
+      for (const { x, z } of beachCarts) box(x, z, 1.47, 2.57, 1.6);
+      for (const { x, z } of beachShops) box(x, z, 1.8, 4.4, 2.65);
       break;
     case "aarey":
       box(17, 0, 7.5, 9, 4.5);

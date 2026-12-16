@@ -175,12 +175,14 @@ function shade(
     head = "",
     color,
     rough = "",
+    normal = "",
   }: {
     pars?: string;
     vertex: string;
     head?: string;
     color: string;
     rough?: string;
+    normal?: string;
   },
   uniforms: Record<string, T.IUniform>,
 ) {
@@ -204,6 +206,11 @@ function shade(
           "#include <roughnessmap_fragment>\n" + rough,
         ],
       );
+    if (normal)
+      s.fragmentShader = patchShader(s.fragmentShader, [
+        "#include <normal_fragment_maps>",
+        "#include <normal_fragment_maps>\n" + normal,
+      ]);
   };
   material.customProgramCacheKey = () => "open-" + name;
   return material;
@@ -273,7 +280,7 @@ function materials({
     {
       pars: "varying vec3 vAt;varying vec4 vCourt;varying float vPaving;",
       vertex: world + "vCourt=vec4(0.);vPaving=0.;" + courts,
-      head: `uniform sampler2D asphaltMap,floorMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}${SAND_PRINTS}${JUHU_SURF}uniform float windTime;float wetFilm;`,
+      head: `uniform sampler2D asphaltMap,floorMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}${SAND_PRINTS}${JUHU_SURF}uniform float windTime;float wetFilm;vec2 sandSlope;`,
       color: `
         vec3 base=vColor.rgb;
         float grain=texture2D(asphaltMap,vAt.xz/3.1).g;
@@ -304,15 +311,31 @@ function materials({
         yard=mix(yard,paved,smoothstep(.46,.54,tread));
         base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
         wetFilm=0.;
-        // Wet sand at the tide line, with wind ripples higher up the beach.
+        sandSlope=vec2(0.);
+        // The wet strip reflects the sky. Higher up, let the low sun
+        // catch the rims of the footprints and wind-blown ridges.
         if(vColor.r>.37){
-          float dry=smoothstep(-1.42,.55,vAt.y+.3*patches);
-          float ripple=sin(vAt.x*12.+vAt.z*3.+5.*litter);
-          base*=vec3(1.,.91,.77)*mix(.5,1.,dry)*(.79+1.32*grain+.05*ripple*(1.-smoothstep(.06,.4,fp)));
-          float nearby=1.-smoothstep(9.,27.,length(vViewPosition));
-          if(nearby>0.){
-            vec3 foot=footprints(vAt.xz);
-            base*=1.+nearby*dry*clamp(.78*foot.x+.018*(foot.y+foot.z),-.66,.31);
+          float dry=smoothstep(-1.29,.26,vAt.y+.17*(patches-.5));
+          float closeSand=1.-smoothstep(.06,.24,fp);
+          float ridge=sin(vAt.x*21.+vAt.z*4.+7.*litter+4.*oNoise(vAt.xz*3.));
+          base*=vec3(1.,.92,.79)*mix(.53,1.,dry)*(.78+1.34*grain);
+          wetFilm=.64*pow(1.-dry,2.);
+          if(closeSand>0.){
+            vec3 foot=footprints(vAt.xz)*closeSand*dry;
+            base*=1.+clamp(.75*foot.x,-.57,.24);
+            sandSlope=-foot.yz*.046+vec2(.071,.015)*ridge*closeSand*dry;
+            // Paired ruts turn in towards the parasols, with a raised
+            // lip either side of each wheel and patches scuffed away.
+            vec2 beach=beachFrame(vAt.xz);
+            if(abs(beach.y)<39. && abs(beach.x)<8.){
+              float centre=beach.x+1.65+1.35*sin(.18*beach.y)-.005*beach.y*beach.y;
+              float rut=abs(centre)-.54+.023*(litter-.5);
+              float trace=closeSand*smoothstep(.19,.67,litter+.15*grain)
+                *(1.-smoothstep(29.,39.,abs(beach.y)));
+              float groove=exp(-rut*rut*284.);
+              base*=1.-.34*trace*groove;
+              sandSlope-=vec2(.95,-.305)*sign(centre)*rut*groove*trace*9.;
+            }
           }
         }
         // The beach cover blends into sea-bed colours at the last row
@@ -324,7 +347,7 @@ function materials({
             float phase=breakerPhase(vec2(-20.8,beach.y),windTime);
             float height=vAt.y-(${SEA_LEVEL})+.07*(litter-.5);
             float rim=height-.17-.141*cos(phase+.94);
-            wetFilm=reach*(1.-smoothstep(.0,.42,rim));
+            wetFilm=max(wetFilm,reach*(1.-smoothstep(.0,.42,rim)));
             float bubbles=oNoise(vAt.xz*5.-windTime*.74);
             float line=(1.-smoothstep(.009,.09,abs(rim)))*(.25+.69*bubbles);
             base=mix(base,vec3(.115,.15,.148),reach*(1.-smoothstep(-.09,.06,rim)));
@@ -401,6 +424,8 @@ function materials({
         }
         diffuseColor.rgb=base;`,
       rough: "roughnessFactor=mix(roughnessFactor,.16,wetFilm);",
+      normal:
+        "normal=normalize(normal+(viewMatrix*vec4(sandSlope.x,0.,sandSlope.y,0.)).xyz);",
     },
     { ...maps, windTime },
   );

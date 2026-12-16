@@ -36,9 +36,11 @@ export const walks = [
   // The station steps narrow the walkway on both sides of the highway.
   path("borivali", -12.35, -18, 22, 0.58),
   path("borivali", 13.3, -18, 22, 0.87),
-  path("dharavi", 0, -22, 22),
-  path("juhu", -7, -40, 34),
-  path("juhu", 1, -39, 36),
+  path("dharavi", 0, -22, 22, 1.85),
+  // The waterline, open sand and cart row have room to fan out.
+  path("juhu", -13.25, -35, 32, 2.1),
+  path("juhu", -7.5, -38, 34, 4.6),
+  path("juhu", -0.5, -39, 36, 3.3),
   path("powai", 0, -29, -2),
   // Along the lake bank, across the landing of the pier.
   { ...path("powai", 0, -55, 10), z: pier.z - 4.4, sin: 1, cos: 0 },
@@ -57,9 +59,12 @@ type Route = {
   dir: number;
 };
 export function walkPoint({ walk: w, s, off }: Route) {
+  // Follow the curve of the wash. Both friends take the same bend.
+  const bend = w.id === "juhu" ? 0.72 * Math.sin(s * 0.154 + w.spread) : 0;
+  const across = (off - 1.5) * w.spread + bend;
   return {
-    x: w.x + w.sin * s + w.cos * (off - 1.5) * w.spread,
-    z: w.z + w.cos * s - w.sin * (off - 1.5) * w.spread,
+    x: w.x + w.sin * s + w.cos * across,
+    z: w.z + w.cos * s - w.sin * across,
   };
 }
 export function followWalk(r: Route) {

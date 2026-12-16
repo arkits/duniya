@@ -339,3 +339,34 @@ test("the hiking trails have small groups even in a busy city", () => {
     );
   }
 });
+
+test("arriving parties leave room for locals and for each other on Juhu sand", () => {
+  const { street, sim } = crowd(84);
+  const beach = walks.find((w) => w.id === "juhu");
+  // Locals are outside the previous frame's active list after fast travel.
+  const locals = Array.from({ length: 14 }, (_, i) =>
+    sim.add({
+      x: beach.x + beach.sin * (10 + i),
+      z: beach.z + beach.cos * (10 + i),
+    }),
+  );
+  street.update(beach, { x: 0, z: -1 });
+  const placed = [...locals];
+  let pairs = 0;
+  for (const party of street.parties) {
+    if (party.out) continue;
+    for (const a of party.members)
+      for (const b of placed)
+        assert.ok((a.x - b.x) ** 2 + (a.z - b.z) ** 2 >= 0.8);
+    placed.push(...party.members);
+    if (
+      party.members.length === 2 &&
+      party.members[0].route?.walk?.id === "juhu"
+    ) {
+      const [a, b] = party.members;
+      assert.ok(Math.abs(Math.hypot(a.x - b.x, a.z - b.z) - 0.8) < 1e-6);
+      pairs++;
+    }
+  }
+  assert.ok(pairs > 0);
+});

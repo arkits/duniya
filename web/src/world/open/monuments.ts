@@ -14,6 +14,7 @@ import {
 import { patchShader } from "../../render/patch-shader.ts";
 import { windTime } from "../../render/breeze.ts";
 import { stalls } from "./district-layout.ts";
+import { DRAIN, PLASTER } from "./bazaars.ts";
 import { districtBuilders } from "./districts.ts";
 import { props } from "./district-props.ts";
 import { bandraPlatforms, bookingArch, stationClock } from "./bandra.ts";
@@ -68,7 +69,7 @@ export const monumentShader = {
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
-    if(finish>=10.&&finish<26.||finish>=40.){
+    if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)){
       float id=finish<26.?finish-10.:finish-24.;
       vec2 cell=vec2(mod(id,4.),4.-floor(id*.25));
       paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,.2)).rgb;
@@ -80,6 +81,26 @@ export const monumentShader = {
       float trim=1.-smoothstep(.014,.036,abs(vBoard.y-.05));
       paint=mix(paint,vec3(.98,.74,.4),.33*seam+.62*trim);
       paint*=.86+.14*cos(6.283*vBoard.x)+.31*vBoard.y;
+    }else if(finish==${PLASTER}.){
+      // Rain streaks and crumbling plaster reveal courses of fired brick.
+      float streak=oNoise(p*vec2(4.2,.39));
+      float edge=.47*oNoise(p*.61)+.27*patina+.18*streak+.08*oNoise(p*21.);
+      vec2 bricks=p*vec2(3.48,9.1);
+      bricks.x+=.5*mod(floor(bricks.y),2.);
+      vec2 joint=abs(fract(bricks)-.5);
+      vec3 fired=vec3(.31,.125,.067)*(.55+.65*oHash(floor(bricks)));
+      fired=mix(fired,vec3(.24,.185,.135),detail*smoothstep(.39,.48,max(joint.x,joint.y)));
+      paint*=.54+.42*streak+.28*patina;
+      paint=mix(paint,fired,smoothstep(.54,.58,edge));
+      paint*=.57+.43*smoothstep(0.,.5,abs(edge-.54)*5.);
+    }else if(finish==${DRAIN}.){
+      // Cast covers over the two gutters with slots along each edge.
+      float u=abs(abs(vLocal.x)-2.41);
+      float joint=abs(fract(vLocal.z*1.5)-.5);
+      float slot=abs(fract(vLocal.z*12.)-.5);
+      paint*=.62+.55*patina+.23*oHash(vec2(floor(vLocal.z*1.5),2.));
+      paint*=1.-detail*.78*max(smoothstep(.47,.498,joint),
+        (1.-smoothstep(.16,.26,slot))*(1.-smoothstep(.032,.046,abs(u-.067))));
     }else if(finish==29.){
       // Dust builds up along the fronts and in the broken asphalt,
       // leaving a pair of darker ruts down the centre.
@@ -88,7 +109,16 @@ export const monumentShader = {
       float rut=abs(abs(q.x+.13*sin(q.y*.71)+.07*patina)-.84);
       float wear=oNoise(q*vec2(9.,.79));
       float crack=abs(oNoise(q*1.35+grit*.074)-.51);
-      paint*=.76+.43*patina+.51*(grit-.5)+.23*wear;
+      // The original slabs show through irregular patches of tar.
+      vec2 slab=q*vec2(.73,.57)+.026*(grit-.5);
+      slab.y+=.46*mod(floor(slab.x),2.);
+      vec2 seam=abs(fract(slab)-.5);
+      float tar=smoothstep(.47,.56,.52*oNoise(q*.62)+.24*patina+.17*wear+.07*grit);
+      float chips=smoothstep(.475,.5,max(seam.x,seam.y)+.017*grit);
+      paint*=.83+.34*oHash(floor(slab))-.42*chips*detail;
+      paint=mix(paint,vec3(.196,.166,.136),tar*.84);
+      paint*=.76+.43*patina+.46*(grit-.5)+.23*wear;
+      paint*=1.-.42*(1.-smoothstep(.12,.46,abs(abs(q.x)-2.41)))*patina;
       paint*=1.-.43*smoothstep(1.85,4.21,abs(q.x));
       // Ambient shade at the wheels persists under the shop awnings,
       // where the sun's shadow map cannot separate the carts from the road.
@@ -110,7 +140,8 @@ export const monumentShader = {
       float carton=step(.19,vColor.g);
       float emblem=mix(length(label*vec2(.7,1.)),max(label.x*.6,label.y),carton);
       float stripe=1.-smoothstep(.014,.037,abs(label.y-.325));
-      paint*=.84+.41*patina;
+      float type=step(.48,fract(vBoard.y*24.))*step(label.y,.275)*step(.175,label.y);
+      paint*=.68+.44*patina-.32*type*detail;
       paint=mix(paint,vec3(.98,.78,.46),.77*(1.-smoothstep(.14,.185,emblem))+.42*stripe);
       paint*=1.-.4*step(.41,label.y)-.31*(1.-smoothstep(.02,.053,emblem));
       paint*=.65+.35*smoothstep(.0,.19,vBoard.y);
@@ -224,7 +255,7 @@ function workshop(fine: boolean) {
         (finish >= 10 && finish < 26) ||
           finish === 28 ||
           finish === 31 ||
-          finish >= 40
+          (finish >= 40 && finish < 44)
           ? finish + uv.getX(i) * 0.5
           : finish,
       );

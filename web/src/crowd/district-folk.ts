@@ -14,7 +14,13 @@ import {
   gardenSeats,
   flowerSeats,
 } from "../world/open/approaches.ts";
-import { districts, shores, lamps } from "../world/open/district-layout.ts";
+import {
+  beachShops,
+  districts,
+  juhu,
+  shores,
+  lamps,
+} from "../world/open/district-layout.ts";
 import { lakeWalk, lakeSeats, pier } from "../world/open/pier-layout.ts";
 import { bandra } from "../world/open/footbridges.ts";
 import { marketStalls, STALL } from "../world/open/station-layout.ts";
@@ -23,12 +29,42 @@ export type Folk = {
   x: number;
   z: number;
   yaw: number;
-  role: "vendor" | "ordering" | "idle" | "group" | "watchman" | "sightseer";
+  role:
+    | "vendor"
+    | "ordering"
+    | "idle"
+    | "group"
+    | "watchman"
+    | "sightseer"
+    | "shopper";
   /** Who they are serving or being served by, as an index into the list. */
   server?: number;
   /** Friends who share a label stand and talk. */
   circle?: string;
 };
+
+// Families arrive abreast, a child between two adults. After the first
+// stretch they turn and stroll around their own patch of sand.
+export function beachFamilies() {
+  const at = (u: number, v: number) => ({
+    x: juhu.x + u * juhu.cos + v * juhu.sin,
+    z: juhu.z - u * juhu.sin + v * juhu.cos,
+  });
+  return [
+    [-0.35, 14, 1],
+    [-10.6, 8, 1],
+    [-5.4, -15, -1],
+  ].map(([u, v, dir]) => ({
+    yaw: juhu.yaw + (dir < 0 ? Math.PI : 0),
+    members: [1, 0, -1].map((side) => ({
+      ...at(u + side * dir * 0.65, v),
+      child: side === 0,
+      female: side === 0 ? undefined : side === dir,
+    })),
+    target: at(u - 0.9, v + dir * 12),
+    home: { ...at(u - 1.1, v + dir * 4), r: 3.2 },
+  }));
+}
 
 export function districtFolk(): Folk[] {
   const folk: Folk[] = [];
@@ -168,6 +204,21 @@ export function districtFolk(): Folk[] {
   add("pagoda", -3.31, 56, 2.96, "sightseer");
   add("gilbert", 2.52, 47, -2.93, "sightseer");
   add("kanheri", -2.3, 22, 2.95, "sightseer");
+  for (const [i, { x, z }] of beachShops.entries()) {
+    add("juhu", x - 1.6, z - 0.72, 1.28, "shopper");
+    if (i % 2 === 0) add("juhu", x - 1.64, z + 0.24, 1.77, "idle");
+  }
+  // Browse the open shelves between the griddles, leaving the middle
+  // of the alley to the stream of walkers.
+  for (const [side, v] of [
+    [1, 18.6],
+    [-1, 10.4],
+    [1, 2.15],
+    [-1, -5.9],
+    [1, -14.4],
+  ])
+    add("dharavi", side * 2.72, v, side * 1.75, "shopper");
+  circle("dharavi", -2.35, 18.25, 2, "pottery");
   return folk;
 }
 

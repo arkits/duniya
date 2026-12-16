@@ -96,10 +96,13 @@ export function createStreetCrowd({
   }
   for (const party of parties) park(party);
 
+  // sim.active still describes the previous frame when we arrive. Include
+  // the locals already here and every party placed earlier in this frame.
+  const occupied: Agent[] = [];
   const free = (x: number, z: number) =>
     open.ready(x, z) &&
     open.clear(x, z, 0.3) &&
-    !sim.active.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 0.8);
+    !occupied.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 0.8);
 
   // Part of the surroundings on the streamed map. Near a hand-built place only
   // that share of the pool is out, or everyone would crowd into the rest.
@@ -202,7 +205,7 @@ export function createStreetCrowd({
       return false;
     const { members } = party;
     if (!party.walk) {
-      route.off = FOOTPATH / 2;
+      if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
       const c = point(route),
         turn = rnd() * Math.PI * 2,
         r = members.length > 2 ? 0.66 : 0.52,
@@ -221,10 +224,19 @@ export function createStreetCrowd({
       });
       sim.talkGroup(members);
     } else {
+      // On a broad path vary the centre of each pair without multiplying
+      // the distance between friends by the width of the route.
+      const half = walk && walk.spread > 1 ? 0.4 / walk.spread : 0;
+      const centre = Math.max(0.75 + half, Math.min(2.25 - half, route.off));
       const routes = members.map((_, k) => ({
         ...route,
         via: [],
-        off: members.length > 1 ? 0.75 + k * 0.8 : route.off,
+        off:
+          members.length === 1
+            ? route.off
+            : half
+              ? centre + (2 * k - 1) * half
+              : 0.75 + k * 0.8,
       }));
       const spots = routes.map((r) => point(r));
       if (!spots.every(({ x, z }) => free(x, z))) return false;
@@ -242,6 +254,7 @@ export function createStreetCrowd({
       });
     }
     for (const a of members) a.y = a.ground(a.x, a.z);
+    occupied.push(...members);
     party.out = false;
     return true;
   }
@@ -266,6 +279,13 @@ export function createStreetCrowd({
     survey(pos);
     let out = 0;
     for (const party of parties) if (!party.out) out++;
+    if (out >= room) return;
+    occupied.length = 0;
+    if (arriving) {
+      for (const a of sim.agents)
+        if (Math.abs(a.x - pos.x) < GONE && Math.abs(a.z - pos.z) < GONE)
+          occupied.push(a);
+    } else occupied.push(...sim.active);
     let left = arriving ? parties.length * 12 : PER_FRAME;
     for (const party of parties)
       while (party.out && out < room && left > 0) {

@@ -9,6 +9,7 @@ import { marketGrip } from "../../src/crowd/shopping.ts";
 import * as beach from "../../src/districts/chowpatty.ts";
 import {
   shores,
+  juhu,
   handcarts,
   cartVisitors,
 } from "../../src/world/open/district-layout.ts";
@@ -84,7 +85,9 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   const street = new T.Vector3(76, 1, 31);
   update(1 / 30, street, street);
   const bags = scene.getObjectByName("Resident market bags");
-  const carriers = update.agents.filter((a) => a.shopping);
+  const carriers = update.agents.filter(
+    (a) => a.shopping && a.site !== markets,
+  );
   assert.ok(carriers.length >= 8);
   assert.ok(
     carriers.every((a) => a.group?.members.length === 2 && a.slot === 1),
@@ -480,6 +483,37 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
       acknowledged = true;
   }
   assert.ok(asked && received && acknowledged);
+
+  // Follow the families from the Juhu pin. The middle slot belongs to
+  // the child as the group sets off together.
+  const families = update.agents.filter(
+    (a) =>
+      a.site === markets &&
+      a.slot === 1 &&
+      a.group?.kind === "walk" &&
+      Math.hypot(a.x - juhu.x, a.z - juhu.z) < 35,
+  );
+  assert.equal(families.length, 3);
+  focus.set(juhu.sight.x, 0.6, juhu.sight.z);
+  cam.copy(focus).add(new T.Vector3(0, 1.6, 0));
+  const starts = families.map(({ x, z }) => ({ x, z }));
+  for (let i = 0; i < 60; i++) update(1 / 30, focus, cam);
+  for (const [i, child] of families.entries()) {
+    assert.ok(child.mood.young);
+    assert.equal(child.group.members.length, 3);
+    assert.ok(Math.hypot(child.x - starts[i].x, child.z - starts[i].z) > 1);
+    for (const adult of child.group.members) {
+      if (adult === child) continue;
+      assert.ok(!adult.mood.young);
+      const gap = Math.hypot(child.x - adult.x, child.z - adult.z);
+      assert.ok(gap > 0.4 && gap < 1.1, String(gap));
+    }
+  }
+  const shoppers = update.agents.filter(
+    (a) => a.role === "shopper" && Math.hypot(a.x - juhu.x, a.z - juhu.z) < 35,
+  );
+  assert.ok(shoppers.length > 0);
+  assert.equal(bags.count, shoppers.length);
 
   const sellers = update.agents.filter(
     (a) => a.site === markets && a.pose === POSE.vend,

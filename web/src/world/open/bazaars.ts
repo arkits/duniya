@@ -1,5 +1,5 @@
 import * as T from "three";
-import { GLASS, STONE, type Workshop } from "./heritage.ts";
+import { GLASS, LAMP, type Workshop } from "./heritage.ts";
 import {
   type Point,
   props,
@@ -8,22 +8,59 @@ import {
   tin,
   cream,
 } from "./district-props.ts";
-import { handcarts, windows, cartStops } from "./district-layout.ts";
+import {
+  handcarts,
+  windows,
+  beachCarts,
+  beachShops,
+} from "./district-layout.ts";
+
+export const PLASTER = 44;
+export const DRAIN = 45;
+
+// Some shutters have a canvas extension lashed to the tin roof. Cut a
+// scalloped edge into the cloth and leave only the lower hem free to lift.
+function valance(
+  w: Workshop,
+  side: number,
+  z: number,
+  lip: number,
+  color: number,
+) {
+  const cloth = new T.PlaneGeometry(1, 1, 60, 3);
+  const { position, uv } = cloth.attributes;
+  for (let n = 0; n < position.count; n++) {
+    const u = uv.getX(n),
+      drop = 1 - uv.getY(n);
+    const fold = Math.sin(30 * Math.PI * u);
+    position.setXYZ(
+      n,
+      side * (lip - drop * (0.075 + 0.031 * fold)),
+      -drop * (0.25 + 0.085 * fold * fold) - 0.06 * Math.sin(Math.PI * u),
+      (u - 0.5) * 7.82,
+    );
+  }
+  cloth.computeVertexNormals();
+  w.put(cloth, 0, 2.86, z, color, 28);
+}
 
 export function dharavi(w: Workshop) {
   const { box, put, ring, fine } = w,
     { board, bar, cart, cable } = props(w);
   box(0, -0.142, 0, 8.96, 0.221, 49, 0xb49a7e, 29);
   for (const side of [-1, 1]) {
-    box(side * 2.41, -0.024, 0, 0.12, 0.018, 48, 0x74634e, 30);
+    box(side * 2.41, -0.024, 0, 0.28, 0.018, 48, 0x897b68, DRAIN);
     if (fine)
       for (let i = 0; i < 53; i++) {
-        const v = ((i * 13) % 47) - 23;
+        const seed = i + (side < 0 ? 73 : 0);
+        const v = ((seed * 13) % 47) - 23;
         put(
-          new T.BoxGeometry(0.125, 0.008, 0.17).rotateY(i),
-          side * (1.56 + 0.63 * Math.sin(i * 5)),
+          new T.BoxGeometry(0.06 + (seed % 5) * 0.022, 0.008, 0.17).rotateY(
+            seed,
+          ),
+          side * (1.72 + 0.68 * Math.sin(seed * 5)),
           -0.026,
-          v + 0.28 * Math.sin(i),
+          v + 0.42 * Math.sin(seed),
           [0xaba798, 0x927e63, 0x917b55, 0xd1bf98][i % 4],
         );
       }
@@ -32,7 +69,7 @@ export function dharavi(w: Workshop) {
   const cloth = [0xc2784c, 0xf2c877, 0x4b8791, 0xad4d44, 0x5874a8, 0xe0cebd];
   for (const s of [-1, 1]) {
     for (const [i, z] of windows.entries()) {
-      const k = i + (s + 1) * 2,
+      const k = i + (s > 0 ? 5 : 0),
         h = 6.8 + ((k * 7) % 4) * 1.28;
       box(
         8.4 * s,
@@ -41,8 +78,8 @@ export function dharavi(w: Workshop) {
         8,
         h + 0.56,
         7.98,
-        walls[k % 5],
-        k % 3 === 1 ? STONE : 30,
+        walls[(k + s + 1) % walls.length],
+        PLASTER,
       );
       box(8.04 * s, h, z, 8.9, 0.18, 8, 0x736f64);
       box(4.34 * s, 1.47, z, 0.18, 3.04, 6.8, 0x292a28);
@@ -56,18 +93,22 @@ export function dharavi(w: Workshop) {
         k % 2 ? 0x557475 : 0x876f57,
         tin,
       );
+      const lip = 2.46 + 0.21 * (k % 4);
+      const roof = 4.52 - lip;
       put(
-        new T.BoxGeometry(2.03, 0.102, 7.88).rotateZ(s * 0.23),
-        3.54 * s,
+        new T.BoxGeometry(Math.hypot(roof, 0.46), 0.102, 7.88).rotateZ(
+          s * Math.atan2(0.46, roof),
+        ),
+        (lip + roof / 2) * s,
         3.13,
         z,
-        cloth[k % 6],
+        [0x847767, 0x577576, 0xa0866a, 0x80564b][k % 4],
         tin,
       );
       for (const end of [-1, 1]) {
         bar(
           [4.39 * s, 2.13, z + end * 3.64],
-          [2.66 * s, 2.9, z + end * 3.64],
+          [(lip + 0.08) * s, 2.9, z + end * 3.64],
           0.081,
           timber,
         );
@@ -102,7 +143,7 @@ export function dharavi(w: Workshop) {
         box(4.066 * s, y, z - 1.69, 0.394, 0.064, 3.13, timber);
         for (let n = 0; n < 10; n++) {
           const v = z - 3.04 + n * 0.3;
-          const seed = k + row * 7 + n * 3,
+          const seed = k * 11 + row * 7 + n * (3 + (k % 3)) + Math.floor(n / 2),
             hue = cloth[(seed + Math.floor(n / 3)) % 6];
           const h = 0.19 + 0.047 * (seed % 5);
           if (seed % 5 === 0) continue;
@@ -153,9 +194,22 @@ export function dharavi(w: Workshop) {
           ring(s * 3.66, y, z - 1.23, 0.275, 0.032, iron, 0.275, 0, 10);
       }
       // A lip of corrugated metal and a timber batten under each awning.
-      box(2.56 * s, 2.828, z, 0.076, 0.115, 7.86, cloth[k % 6], 30);
+      box(lip * s, 2.828, z, 0.076, 0.115, 7.86, 0x705443, 30);
+      if (k % 3 !== 2)
+        valance(
+          w,
+          s,
+          z,
+          lip - 0.045,
+          [0xb07651, 0x446c6a, 0xc39e69, 0x954330][k % 4],
+        );
+      // A pendant under the awning, on the open side of the shutter.
+      const lamp = z - 0.89;
+      bar([s * 3.5, 3.1, lamp], [s * 3.5, 2.53, lamp], 0.023, iron);
+      ring(s * 3.5, 2.45, lamp, 0.16, 0.12, iron, 0.044, 0, 10);
+      ring(s * 3.5, 2.39, lamp, 0.052, 0.063, 0xffc368, 0.074, LAMP, 8);
       box(3.81 * s, 2.76, z - 1.69, 0.085, 0.073, 3.36, timber);
-      board(5 + (k % 5), 4.18 * s, 3.96, z, 2.63, (-s * Math.PI) / 2);
+      board(5 + ((k + s + 1) % 5), 4.18 * s, 3.96, z, 2.63, (-s * Math.PI) / 2);
       box(4.05 * s, 5.58, z, 0.58, 0.61, 0.95, 0xd6cfc2);
       put(
         new T.CylinderGeometry(0.239, 0.239, 0.1, 10).rotateZ(Math.PI / 2),
@@ -177,7 +231,35 @@ export function dharavi(w: Workshop) {
             31,
           );
       cable([3.84 * s, 5.28, z - 4], [3.84 * s, 5.28, z + 4], 0.77);
-      box(4.03 * s, 3.04, z - 3.82, 0.109, 6.24, 0.12, iron);
+      // Service drops run along the shop fronts, with spare cable
+      // coiled round the poles and junction boxes above the shutters.
+      const pole = 3.98 * s,
+        end = z - 3.82;
+      ring(pole, -0.04, end, 0.094, 6.24, 0x51493f, 0.071, 30, 8);
+      box(3.85 * s, 2.15, end, 0.17, 0.46, 0.32, 0x626052, 30);
+      for (const y of [1.78, 2.39, 3.85, 4.41, 5.45])
+        ring(pole, y, end, 0.102, 0.06, iron, 0.102, 0, 7);
+      if (i > 0)
+        for (let j = 0; j < 3; j++)
+          cable(
+            [pole, 4.36 + 0.1 * j, end],
+            [pole, 4.36, end - 8],
+            0.35 + 0.23 * j + 0.16 * Math.sin(i),
+            iron,
+            0,
+            0.016,
+          );
+      if (k % 2)
+        for (let j = 0; j < 3; j++)
+          put(
+            new T.TorusGeometry(0.215 + j * 0.017, 0.016, 4, 14)
+              .scale(1, 1.5, 1)
+              .rotateY(1.25 * s),
+            3.82 * s,
+            4.05,
+            end + 0.076,
+            iron,
+          );
     }
   }
   for (const { x, z, i, beach } of handcarts)
@@ -187,6 +269,29 @@ export function dharavi(w: Workshop) {
     const line = 4.74 + 0.48 * (i % 3);
     cable([-4.33, line, z], [4.33, line, z + 1], 0.67);
     cable([-4.33, 6.64, z + 1], [4.33, 6.2, z - 2], 1.42);
+    cable([-4.33, 6.64, z + 1], [4.33, 6.2, z - 2], 1.64, iron, 0, 0.013);
+    if (i % 2) cable([-4.33, 5.7, z - 4], [4.33, 6.2, z + 2.7], 1.06);
+    if (i === 1 || i === 3) {
+      // A sheet stretched from one upper window to the next. The
+      // corners are fixed, the belly and the two long hems move.
+      const sheet = new T.PlaneGeometry(1, 1, 24, 8);
+      const { position, uv } = sheet.attributes;
+      for (let n = 0; n < position.count; n++) {
+        const t = uv.getX(n),
+          v = uv.getY(n);
+        const slack = 4 * t * (1 - t);
+        position.setXYZ(
+          n,
+          (t - 0.5) * 8.84,
+          5.62 + (i - 2) * (t - 0.5) - slack * (1.13 + 0.16 * Math.sin(v * 9)),
+          1.23 * t - 0.4 - v * (2.68 - 0.42 * slack),
+        );
+        uv.setY(n, 1 - slack);
+      }
+      sheet.computeVertexNormals();
+      put(sheet, 0, 0, z, i === 1 ? 0x526477 : 0xc59b61, 27);
+      continue;
+    }
     for (let j = 0; j < 9; j++) {
       if ((j + 3 * i) % 5 === 2 || (i === 4 && j > 2)) continue;
       const t = (j + 1) / 10,
@@ -219,11 +324,59 @@ export function dharavi(w: Workshop) {
   }
 }
 
+// Beach toys under tarpaulins. Hang the swim rings from a bamboo rail,
+// leaving a patch of the counter open between the balls.
+function toyShops(w: Workshop) {
+  const { put, box, ring, fine } = w;
+  const colors = [0xe75937, 0xeeb927, 0x30949a, 0xcb3f6f, 0x5f76aa];
+  for (const [i, { x, z }] of beachShops.entries()) {
+    const tarp = [0x3b6684, 0x87704d, 0x366764][i % 3];
+    box(x + 0.77, 1.29, z, 0.1, 2.72, 4.34, tarp, 30);
+    box(x - 0.47, 0.5, z, 0.78, 1.07, 4.26, 0x92654a, 30);
+    box(x - 0.47, 1.064, z, 0.9, 0.082, 4.38, timber);
+    put(
+      new T.BoxGeometry(2.8, 0.084, 4.67).rotateZ(0.14),
+      x - 0.31,
+      2.68,
+      z,
+      tarp,
+      tin,
+    );
+    for (const side of [-1, 1])
+      ring(x - 0.84, -0.05, z + side * 2.11, 0.046, 2.72, timber, 0.046, 0, 7);
+    if (!fine) continue;
+    box(x - 0.84, 2.51, z, 0.064, 0.064, 4.46, timber);
+    for (let j = 0; j < 5; j++) {
+      const v = z + (j - 2) * 0.77,
+        y = 2.07 - 0.095 * ((i + j) % 3);
+      box(x - 0.84, (2.51 + y) / 2, v, 0.012, 2.51 - y, 0.012, timber);
+      put(
+        new T.TorusGeometry(0.264, 0.087, 6, 16).rotateY(
+          Math.PI / 2 + 0.36 * Math.sin(j + i),
+        ),
+        x - 0.84,
+        y,
+        v,
+        colors[(i + j) % 5],
+      );
+      if ((i + j) % 3 === 2) continue;
+      for (const side of [-1, 1])
+        put(
+          new T.SphereGeometry(0.163, 8, 5),
+          x - 0.58,
+          1.263,
+          v + side * 0.164,
+          colors[(i + 2 * j + side + 3) % 5],
+        );
+    }
+  }
+}
+
 export function juhu(w: Workshop) {
   const { put, box, fine } = w,
     { cart, cable, bar } = props(w);
-  for (const { x, z, i, beach } of handcarts)
-    if (beach) cart(x, (x - 5) * 0.046 - (i === 5 ? 0.07 : 0), z, i, true);
+  toyShops(w);
+  for (const { x, y, z, i } of beachCarts) cart(x, y, z, i, true);
   // Four triangular panels meet at a bowed spine. Tails and tethers follow
   // the same cross-shore wind.
   for (const [i, [x, y, z, size]] of [
@@ -259,8 +412,9 @@ export function juhu(w: Workshop) {
       );
     }
     if (fine) {
+      const anchor = beachCarts[i];
       cable(
-        [5 + (i % 3), 2.94 + (i % 3) * 0.046, cartStops[i]],
+        [anchor.x, 2.94 + anchor.y, anchor.z],
         [x, y, z],
         0.64,
         timber,

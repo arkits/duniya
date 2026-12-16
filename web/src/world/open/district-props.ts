@@ -102,7 +102,7 @@ export function props({ box, put, ring, fine }: Workshop) {
   function cart(x: number, y: number, z: number, i: number, parasols: boolean) {
     const colors = [0xc84132, 0xf7c441, 0x347e82, 0x335d97];
     const paint = colors[i % 4];
-    box(x, y + 0.91, z, 1.24, 0.18, 2.4, paint);
+    box(x, y + 0.91, z, 1.24, 0.18, 2.4, paint, 30);
     box(x, y + 0.62, z, 0.85, 0.46, 1.84, timber);
     for (const side of [-1, 1])
       for (const end of [-1, 1]) {
@@ -115,15 +115,23 @@ export function props({ box, put, ring, fine }: Workshop) {
           v,
           iron,
         );
-        if (fine)
-          for (let j = 0; j < 5; j++)
+        if (fine) {
+          put(
+            new T.CylinderGeometry(0.071, 0.071, 0.16, 8).rotateZ(Math.PI / 2),
+            u,
+            y + 0.394,
+            v,
+            0xb69b72,
+          );
+          for (let j = 0; j < 8; j++)
             put(
-              new T.BoxGeometry(0.028, 0.025, 0.703).rotateX((j * Math.PI) / 5),
+              new T.BoxGeometry(0.017, 0.017, 0.703).rotateX((j * Math.PI) / 8),
               u,
               y + 0.394,
               v,
-              timber,
+              0xa98661,
             );
+        }
       }
     if (parasols) {
       ring(x, y + 1, z, 0.035, 1.93, iron, 0.035, 0, 6);
@@ -184,6 +192,39 @@ export function props({ box, put, ring, fine }: Workshop) {
     for (const side of [-1, 1]) {
       box(x + side * 0.603, y + 1.033, z, 0.047, 0.066, 2.4, 0xd79b54);
       box(x + side * 0.624, y + 0.859, z, 0.013, 0.021, 2.35, cream);
+    }
+    // Slatted end boards and corner straps cover the axle box.
+    for (const side of [-1, 1]) {
+      const face = z + 1.055 * side;
+      for (let j = 0; j < 4; j++)
+        box(x, y + 0.444 + 0.11 * j, face, 0.92, 0.101, 0.058, paint, 30);
+      for (const edge of [-1, 1])
+        box(
+          x + edge * 0.37,
+          y + 0.609,
+          face + side * 0.038,
+          0.054,
+          0.46,
+          0.026,
+          iron,
+        );
+      if (!parasols || (i % 2 === 0 && side < 0)) continue;
+      // Packets hang from the umbrella rib at each end of the counter.
+      const u = x + side * 0.6,
+        v = z + side * 1.039;
+      bar([u, y + 2.54, v], [u, y + 1.65, v], 0.013, timber);
+      for (let n = 0; n < 4; n++)
+        box(
+          u,
+          y + 2.185 - n * 0.168,
+          v,
+          0.14,
+          0.19,
+          0.068,
+          colors[(i + n) % 4],
+          31,
+          side * 0.71,
+        );
     }
     const prepX = parasols ? x + 0.48 : x - 0.19 * Math.sign(x);
     const prepZ = z + (parasols ? 0.38 : 1.56) * end;

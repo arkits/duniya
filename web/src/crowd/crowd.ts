@@ -59,7 +59,11 @@ import {
   PIECES,
 } from "./crowd-outfits.ts";
 import { createStreetCrowd } from "./street-crowd.ts";
-import { districtFolk, promenadeSeats } from "./district-folk.ts";
+import {
+  beachFamilies,
+  districtFolk,
+  promenadeSeats,
+} from "./district-folk.ts";
 import {
   crossings,
   bridgeCircuit,
@@ -1877,7 +1881,6 @@ export async function populate(
       talkCircle(beach, x, z, 3, 0.71, false, { role: "beach" });
     }
   }
-  const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
 
   // The streamed map shares one pool, placed as the player moves. Last, so
   // the hand-built places keep the people they had.
@@ -1898,6 +1901,9 @@ export async function populate(
     const walkers = Array.from({ length: Math.round(count * 0.75) }, () =>
       extra({ mode: "wander" }),
     );
+    // Travelling shoppers carry their bags only along market routes.
+    for (const [i, a] of walkers.entries())
+      if (a && i % 5 === 1 && !a.mood.young) a.shopping = true;
     const circles = [];
     for (let left = count - walkers.length; left > 1;) {
       const n = Math.min(left, left === 4 ? 2 : 2 + (circles.length % 2));
@@ -1966,6 +1972,7 @@ export async function populate(
       );
       placed.push(a);
       if (!a) continue;
+      if (f.role === "shopper") a.shopping = true;
       const server = f.server == null ? null : placed[f.server];
       if (server) {
         server.guest = a;
@@ -2045,6 +2052,32 @@ export async function populate(
         return { span, speed, people };
       })
     : [];
+  if (sites.street) {
+    for (const family of beachFamilies()) {
+      const members = [];
+      for (const { x, z, child, female } of family.members) {
+        const a = spawn(
+          sites.street,
+          x,
+          z,
+          family.yaw,
+          POSE.walk,
+          person({ role: "group", child, female }),
+          { role: "group", free: true, gap: 0.55 },
+        );
+        if (a) members.push(a);
+      }
+      if (members.length > 1) {
+        const group = sim.walkGroup(members, {
+          home: family.home,
+          speed: 0.94,
+        });
+        group.target = family.target;
+      }
+    }
+  }
+  const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
+  const markets = new Set(["dharavi", "borivali", "bandraStation"]);
   const heading = { x: 0, z: -1 };
 
   // One instanced body and one garment mesh per scan and pose, sized for
@@ -3083,6 +3116,7 @@ export async function populate(
       // Whatever they were carrying is put down for the fight.
       if (
         a.shopping &&
+        (!a.street || markets.has(a.route?.walk?.id)) &&
         !fall &&
         a.mood.state === "calm" &&
         (a.pose === POSE.walk || a.pose < 3)
