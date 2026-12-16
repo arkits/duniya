@@ -7,8 +7,9 @@
 //   afraid  runs, then keeps their distance until it wears off
 //
 // A blow makes most people angry. Each one also costs nerve, and whoever runs
-// out of it (or is a child, or a coward) is afraid instead. Friends of the
-// victim pile in, hot heads among the onlookers may, and the timid clear off.
+// out of it (or is a child, or a coward) is afraid instead. Now and then
+// a loyal friend of the victim or a hot head close by joins in, most people
+// leave them to it, and the timid clear off.
 //
 // No two fight alike. The hotter the temper, the faster they come, the less
 // they wait between punches, the more they take and the longer they bear a
@@ -31,10 +32,12 @@ export interface Mood {
 export const FEAR = 8; // s of running
 export const LOSE = 20; // m at which the chase is as good as over
 export const ATTACKERS = 2; // swinging at once; the rest wait their turn
-export const MOB = 5; // onlookers stop joining at this many
+export const MOB = 3; // strangers stay out once this many are angry
 export const PACE = 3.1; // m/s running away
 export const COWARD = 0.15; // temper below which a blow only frightens
-export const HOT = 0.8; // and above which a stranger's fight is theirs too
+export const LOYAL = 0.65; // above which they stand up for a friend
+export const HOT = 0.93; // and above which a stranger's fight is theirs too
+const NEARBY = 5; // m within which they bother
 const ARM = 1.05, // m from the player to stop and swing
   RING = 2; // m at which the others wait
 
@@ -92,8 +95,8 @@ export function provoke(m: Mood, force: number) {
 }
 
 /**
- * Saw the player hit somebody `distance` m away. Friends need no `room` in
- * the mob. True if it moved them.
+ * Saw the player hit somebody `distance` m away. `room`: there are not too
+ * many fighting already for a stranger to join. True if it moved them.
  */
 export function witness(
   m: Mood,
@@ -104,9 +107,8 @@ export function witness(
     if (distance > 5) return false;
     scare(m);
   } else if (
-    friend ||
-    // The hottest heads come from furthest off.
-    (room && m.temper > HOT && distance < 4 + 25 * (m.temper - HOT))
+    distance < NEARBY &&
+    (friend ? m.temper > LOYAL : room && m.temper > HOT)
   )
     enrage(m);
   else return false;

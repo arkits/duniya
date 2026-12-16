@@ -14,6 +14,7 @@ import {
   COWARD,
   createMood,
   HOT,
+  LOYAL,
   MOB,
   provoke,
   swingOf,
@@ -122,26 +123,29 @@ test("children run rather than fight", () => {
   assert.equal(a.mood.state, "afraid");
 });
 
-test("friends join in, the timid run and a crowd takes turns", () => {
+test("a loyal friend joins in, the rest stay out and a crowd takes turns", () => {
   const sim = createSim({ rnd: lcg(9) });
   const friends = [
     bystander(sim, 0, 1.2),
-    bystander(sim, 0.9, 1.9),
-    bystander(sim, -0.9, 1.9),
+    bystander(sim, 0.9, 1.9, LOYAL + 0.1),
+    bystander(sim, -0.9, 1.9, LOYAL - 0.1),
   ];
   sim.talkGroup(friends);
   const timid = bystander(sim, 3, 3, 0.05),
     steady = bystander(sim, -3.5, 3.5, 0.5);
   const hot = Array.from({ length: 9 }, (_, i) =>
-    bystander(sim, -4 + i, 5, 0.95),
+    bystander(sim, -4 + i, 5, 0.97),
   );
   const player = { x: 0, z: 0 };
   run(sim, 0.2, player);
   sim.strike(friends[0], 0, 1, 2.1);
-  assert.ok(friends.every((a) => a.mood.state === "angry"));
+  assert.deepEqual(
+    friends.map((a) => a.mood.state),
+    ["angry", "angry", "calm"],
+  );
   assert.equal(timid.mode, "flee");
   assert.equal(steady.mood.state, "calm");
-  assert.ok(hot.filter((a) => a.mood.state === "angry").length <= MOB);
+  assert.ok(hot.filter((a) => a.mood.state === "angry").length < MOB);
   let most = 0,
     blows = 0;
   run(sim, 8, player, () => {
@@ -271,7 +275,7 @@ test("a street holds cowards, hotheads and everyone between", () => {
   const cowards = share((m) => m.temper < COWARD),
     hot = share((m) => m.temper > HOT);
   assert.ok(cowards > 0.08 && cowards < 0.25, cowards + " cowards");
-  assert.ok(hot > 0.12 && hot < 0.3, hot + " hotheads");
+  assert.ok(hot > 0.03 && hot < 0.12, hot + " hotheads");
   const powers = people.map((m) => m.power);
   assert.ok(Math.min(...powers) < 0.75 && Math.max(...powers) > 1.35);
   // Strength is not a matter of temper.
@@ -324,15 +328,17 @@ test("the hotter the temper, the harder the fight", () => {
   assert.ok(chaseOf(createMood(1)) < 4, "a sprint still gets away");
 });
 
-test("the hottest heads come from further off", () => {
-  const joins = (temper, distance) => {
+test("few strangers make it their fight, and only close by", () => {
+  const joins = (temper, more) => {
     const m = createMood(1);
     m.temper = temper;
     calm(m);
-    return witness(m, { distance });
+    return witness(m, { distance: 3, ...more });
   };
-  assert.equal(joins(0.98, 7), true);
-  assert.equal(joins(0.82, 7), false);
-  assert.equal(joins(0.82, 4), true);
-  assert.equal(joins(0.6, 1), false);
+  assert.equal(joins(0.97), true);
+  assert.equal(joins(0.97, { distance: 6 }), false);
+  assert.equal(joins(0.97, { room: false }), false);
+  assert.equal(joins(0.85), false);
+  assert.equal(joins(0.85, { friend: true }), true);
+  assert.equal(joins(0.5, { friend: true }), false);
 });

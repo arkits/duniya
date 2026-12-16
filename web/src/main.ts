@@ -1234,7 +1234,9 @@ function assault(target: Target) {
 }
 // Commuters near a blow at (x, z) take sides, as the crowd does for itself.
 function alarmWalkers(x: number, z: number, victim?: Commuter) {
-  let angry = walkers.filter((h) => h.mood.state === "angry").length;
+  let angry = [...walkers, ...updateCrowd.agents].filter(
+    (h) => h.mood.state === "angry",
+  ).length;
   for (const h of walkers) {
     const q = h.root.position,
       distance = Math.hypot(q.x - x, q.z - z);
