@@ -31,6 +31,9 @@ const SIGHT_DURATION = 0.16; // snapping up to the iron sights from third person
 const FP_FOV = 72; // vertical; the chase camera's ~50 feels zoomed in first person
 const RUSH_FOV = 13; // wider at full speed in a vehicle
 const ZOOM_FOV = 18; // fully zoomed in with the mouse wheel
+// Under an auto's hood, over the handlebar and through the windscreen. The
+// seated head is too close to the lining to look out from.
+const AUTO_EYE = new T.Vector3(0, 1.48, -0.3);
 const ray = new T.Raycaster(),
   down = new T.Vector3();
 
@@ -135,6 +138,11 @@ export function createFirstPerson(camera: T.PerspectiveCamera) {
       ? rider?.getObjectByName("Head")
       : root.getObjectByName("Head");
     flat.set(forward.x, 0, forward.z).normalize();
+    if (head && rider && active!.userData.auto) {
+      const cab = rider.parent!;
+      cab.updateWorldMatrix(true, false);
+      return { point: cab.localToWorld(eye.copy(AUTO_EYE)), head, rider };
+    }
     if (head) {
       head.updateWorldMatrix(true, false);
       return {
@@ -180,6 +188,7 @@ export function createFirstPerson(camera: T.PerspectiveCamera) {
     );
     // Cut to the seat. Gliding there would pass through the roof and seat back.
     if (cabin) blend = 1;
+    else if (active?.userData.auto) blend = target;
     const t = ease(blend);
     if (!on || !enabled) desiredZoom = 0;
     zoom = T.MathUtils.damp(zoom, desiredZoom, 10, dt);

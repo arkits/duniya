@@ -306,6 +306,7 @@ function bodyKit(reflection: T.CubeTexture, atlas: T.CanvasTexture) {
   return {
     mesh,
     windows,
+    add,
     box,
     bar,
     plate,
@@ -591,7 +592,91 @@ function autoKit(reflection: T.CubeTexture, atlas: T.CanvasTexture) {
   box(0, 0.733, -1.29, 0.46, 0.12, 0.044, enamel, 0.02);
   for (let i = -3; i <= 3; i++)
     box(0, 0.731 + 0.014 * i, -1.315, 0.385, 0.006, 0.009, steel);
-  return mesh();
+  // Driver's cushion, on the lowered seat box.
+  box(0, AUTO_SEAT + 0.03, -0.24, 0.6, 0.08, 0.46, leather, 0.035);
+  const trim = mesh();
+  return [trim, autoHandlebar(reflection, atlas, trim.material)];
+}
+// The driver sits with their head under the hood lining, not inside it.
+const AUTO_SEAT = 0.8;
+function lowerDriverSeat(body: T.BufferGeometry) {
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++)
+    if (
+      Math.abs(p.getX(i)) < 0.3 &&
+      Math.abs(p.getZ(i) + 0.24) < 0.23 &&
+      p.getY(i) > AUTO_SEAT
+    )
+      p.setY(i, p.getY(i) - 0.987 + AUTO_SEAT);
+  p.needsUpdate = true;
+}
+// Scooter-style bars on a column behind the cowl. They turn about their origin.
+function autoHandlebar(
+  reflection: T.CubeTexture,
+  atlas: T.CanvasTexture,
+  material: T.Material,
+) {
+  const { add, box, bar, pipe, mesh } = bodyKit(reflection, atlas);
+  bar([0, -0.5, 0], [0, 0, 0], 0.032, enamel);
+  box(0, 0.01, -0.005, 0.25, 0.1, 0.11, enamel, 0.04);
+  // Speedometer, facing the driver.
+  const dial = (r: number, h: number, y: number, col: number) =>
+    add(
+      new T.CylinderGeometry(r, r, h, 28)
+        .translate(0, y, 0)
+        .rotateX(0.5)
+        .translate(0, 0.045, 0.02),
+      col,
+    );
+  dial(0.047, 0.03, 0, chrome);
+  dial(0.041, 0.004, 0.0155, 0x101113);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8 - 0.5) * 4.4;
+    add(
+      new T.BoxGeometry(0.003, 0.002, 0.009)
+        .translate(0, 0.018, -0.033)
+        .rotateY(-a)
+        .rotateX(0.5)
+        .translate(0, 0.045, 0.02),
+      0xdedacf,
+    );
+  }
+  add(
+    new T.BoxGeometry(0.003, 0.002, 0.034)
+      .translate(0, 0.019, -0.014)
+      .rotateY(2.2)
+      .rotateX(0.5)
+      .translate(0, 0.045, 0.02),
+    0xd53926,
+  );
+  for (const s of [-1, 1]) {
+    pipe(
+      [
+        [s * 0.1, 0.01, 0],
+        [s * 0.19, 0.016, 0.018],
+        [s * 0.23, 0.015, 0.045],
+      ],
+      0.016,
+      steel,
+    );
+    bar([s * 0.22, 0.015, 0.041], [s * 0.35, 0.006, 0.068], 0.02, seal);
+    box(s * 0.352, 0.006, 0.068, 0.012, 0.046, 0.046, seal, 0.005);
+    // Clutch and brake levers.
+    pipe(
+      [
+        [s * 0.2, 0.012, 0.01],
+        [s * 0.25, 0.004, -0.018],
+        [s * 0.345, -0.004, 0.006],
+      ],
+      0.006,
+      chrome,
+    );
+  }
+  const out = mesh();
+  out.name = "AutoSteering";
+  out.material = material as typeof out.material;
+  out.position.set(0, 1.16, -0.72);
+  return out;
 }
 
 // Pressed steel wheels and convex chrome hubcaps, one mesh per spinning axle end.
@@ -743,8 +828,9 @@ export function fitCoachwork(models: Model[], reflection: T.CubeTexture) {
     if (isTempo) scene.add(tempoKit(scene, reflection, atlas));
     if (isSedan) scene.add(sedanKit(reflection, atlas));
     if (isAuto) {
-      scene.add(autoKit(reflection, atlas));
+      scene.add(...autoKit(reflection, atlas));
       scene.traverse((o) => {
+        if (o.material?.name === "24262a") lowerDriverSeat(o.geometry);
         if (o.material?.name !== "43545a") return;
         // The auto has a solid glazing shell; draw only the outer face.
         o.material.transparent = true;

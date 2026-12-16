@@ -232,3 +232,28 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
   }
   assert.equal(eyes.size, 16);
 });
+
+test("an auto's driver looks out under the hood, not from inside it", () => {
+  const auto = vehicle(false),
+    camera = new T.PerspectiveCamera(),
+    fp = createFirstPerson(camera);
+  auto.userData.auto = true;
+  const rider = new T.Group(),
+    body = new T.Group(),
+    head = new T.Bone();
+  rider.name = "Rider";
+  head.name = "Head";
+  head.position.y = 1.7;
+  auto.add(rider.add(body.add(head)));
+  const frame = { active: auto, dt: 1 / 60, yaw: auto.rotation.y, pitch: 0 };
+  assert.equal(fp.nextView(auto), "First person");
+  fp.toggle(auto);
+  assert.equal(fp.update(frame), 1, "cuts in without passing through the hood");
+  const eye = auto.worldToLocal(camera.position.clone());
+  // Between the cowl (1.12 m) and the hood lining (1.668 m), behind the glass.
+  assert.ok(eye.y > 1.3 && eye.y < 1.6 && eye.z > -0.8 && eye.z < 0);
+  assert.ok(head.scale.x < 0.01, "the driver's head is out of the lens");
+  fp.toggle(auto);
+  assert.equal(fp.update(frame), 0);
+  assert.equal(head.scale.x, 1);
+});

@@ -133,11 +133,11 @@ const ridingPoses = {
     wrist: [0.138, 1.422, 0.018],
   },
   auto: {
-    seat: [0, 1.049, 0.24],
-    lean: 0.13,
-    neck: -0.09,
-    foot: [0.195, 0.66, 0.63],
-    wrist: [0.24, 1.19, 0.66],
+    seat: [0, 0.93, 0.1],
+    lean: 0.3,
+    neck: -0.24,
+    foot: [0.195, 0.69, 0.56],
+    wrist: [0.285, 1.232, 0.57],
   },
 };
 
@@ -167,9 +167,9 @@ export function mountRider(
   pose: keyof typeof ridingPoses = "bike",
 ) {
   const contacts = ridingPoses[pose];
-  const auto = pose === "auto",
-    bicycle = pose === "bicycle",
-    movingBars = bicycle || pose === "scooter" || pose === "cruiser";
+  const bicycle = pose === "bicycle",
+    movingBars =
+      bicycle || pose === "scooter" || pose === "cruiser" || pose === "auto";
   const arms: Arm[] = [],
     legs: Leg[] = [];
   const body = cloneFigure(model.scene);
@@ -214,7 +214,7 @@ export function mountRider(
       elbow = get("ForeArm")!;
     limb(arm, elbow, hand, wrist, bend.clone());
     const finger = get("HandMiddle1");
-    if (!auto && finger)
+    if (finger)
       aim(
         hand,
         finger,
@@ -291,7 +291,8 @@ export function mountRider(
     rider.userData.followFork = (fork: T.Object3D) => {
       // Bring the outside shoulder forward on tight turns. Apply the bend
       // in the original rider frame so vehicle heading and lean cancel out.
-      const turn = fork.rotation.y;
+      // Lean less in an auto, or the collar comes up into the driver's view.
+      const turn = fork.rotation.y * (pose === "auto" ? 0.5 : 1);
       const twist = new Q().setFromEuler(
         new T.Euler(0.52 * Math.abs(turn), 0.55 * turn, 0, "YXZ"),
       );

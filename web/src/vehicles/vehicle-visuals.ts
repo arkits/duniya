@@ -163,6 +163,7 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
       ],
     );
 }
+const AUTO_BARS = 0.5; // of the wheel's lock, which is past the driver's reach
 const DROOP = 0.045; // m a wheel hangs down when its side lifts
 const forward = new T.Vector3(),
   delta = new T.Vector3(),
@@ -177,6 +178,7 @@ export function animateVehicle(root: Vehicle) {
     root.userData.riderPose === "tractor" &&
     root.getObjectByName("TractorSteering");
   const fork = root.getObjectByName("Fork");
+  const handlebar = root.userData.auto && root.getObjectByName("AutoSteering");
   const cruiser = root.userData.riderPose === "cruiser";
   const needle = cruiser && root.getObjectByName("CruiserNeedle");
   const beacons: T.MeshStandardMaterial[] = [];
@@ -258,6 +260,17 @@ export function animateVehicle(root: Vehicle) {
     }
     walk?.(dt, distance, turn, steer);
     if (steering) steering.rotation.z = steer * 1.82;
+    if (handlebar) {
+      handlebar.rotation.y = T.MathUtils.damp(
+        handlebar.rotation.y,
+        steer * AUTO_BARS,
+        13,
+        dt,
+      );
+      root
+        .getObjectByName("Rider")
+        ?.userData.followFork?.(handlebar as T.Object3D);
+    }
     if (fork) {
       forkAngle = T.MathUtils.damp(forkAngle, steer, 13, dt);
       fork.quaternion.setFromAxisAngle(axis, forkAngle);

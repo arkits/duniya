@@ -488,6 +488,38 @@ for (const name of ["kabir", "mira"]) {
       }
     },
   );
+  test(name + " sits under an auto's hood and keeps hold of its bars", () => {
+    const car = new T.Group(),
+      bars = new T.Object3D(),
+      rider = mountRider(model, "auto");
+    car.userData.auto = true;
+    bars.name = "AutoSteering";
+    bars.position.set(0, 1.16, -0.72);
+    car.add(bars, rider);
+    const at = (bone) =>
+      rider.getObjectByName(bone).getWorldPosition(new T.Vector3());
+    car.updateMatrixWorld(true);
+    // The hood lining is at 1.668 m.
+    assert.ok(at("Head").y < 1.56);
+    const grips = ["Left", "Right"].map((s) =>
+      bars.worldToLocal(at(s + "Hand")),
+    );
+    const animate = animateVehicle(car);
+    for (const way of [-1, 1]) {
+      car.userData.physics = { steer: way * SPECS.rickshaw.maxSteer };
+      for (let i = 0; i < 30; i++) animate(0.05, false);
+      car.updateMatrixWorld(true);
+      assert.ok(bars.rotation.y * way > 0.2);
+      for (const [i, side] of ["Left", "Right"].entries())
+        assert.ok(
+          at(side + "Hand").distanceTo(bars.localToWorld(grips[i].clone())) <
+            0.02,
+          side + " hand slipped off the bars",
+        );
+      // Clear of the lens at z -0.3.
+      assert.ok(at("Neck").z > -0.27);
+    }
+  });
   test(
     name + " can use both riding positions without sharing a skeleton",
     () => {
@@ -495,8 +527,8 @@ for (const name of ["kabir", "mira"]) {
         auto = mountRider(model, "auto");
       const hips = (r) => r.getObjectByName("Hips");
       assert.notEqual(hips(bike), hips(auto));
-      assert.ok(hips(auto).getWorldPosition(new T.Vector3()).y > 1);
-      assert.ok(hips(bike).getWorldPosition(new T.Vector3()).y < 0.95);
+      assert.ok(hips(auto).getWorldPosition(new T.Vector3()).y > 0.92);
+      assert.ok(hips(bike).getWorldPosition(new T.Vector3()).y < 0.91);
       for (const rider of [bike, auto]) {
         rider.updateMatrixWorld(true);
         rider.traverse((o) =>
