@@ -42,7 +42,7 @@ import {
   stepUpset,
   upset,
 } from "./crowd/commuters.ts";
-import { calm, MOB, swingOf, witness } from "./crowd/mood.ts";
+import { calm, MOB, scare, swingOf, witness } from "./crowd/mood.ts";
 import { populate } from "./crowd/crowd.ts";
 import { shoppingBag } from "./crowd/shopping.ts";
 import { dressCommuter } from "./crowd/commuter-wardrobe.ts";
@@ -121,7 +121,10 @@ import {
   LOCK,
   CONE,
   SWING,
+  wound,
 } from "./gameplay/melee.ts";
+import { hipsOf } from "./physics/knockdown.ts";
+import type { Move } from "./gameplay/melee.ts";
 import {
   BILL,
   GUARD_BREAK,
@@ -1152,6 +1155,7 @@ const officers = cops.flatMap((cop, i) =>
       side,
       o: null,
       anger: 0,
+      life: 1,
       zeal: createZeal(), // drawn afresh each time they get out
       started: false,
       brawl: createBrawler(() => m.zeal.lag + 0.07 * ((2 * i + k) % 4)),
@@ -1190,12 +1194,15 @@ function fightTargets(): Target[] {
     const q = h.root.position;
     if (!h.root.visible || Math.abs(q.x - p.x) > 4 || Math.abs(q.z - p.z) > 4)
       continue;
-    if (Math.abs(q.y - p.y) > 1 || physics.knocks.state(h.root)?.down) continue;
+    if (Math.abs(q.y - p.y) > 1 || physics.knocks.dead(h.root)) continue;
+    const down = !!physics.knocks.state(h.root)?.down,
+      at = down ? hipsOf(h.root) : q;
     const commuter = (h as Commuter).mood ? (h as Commuter) : undefined;
     out.push({
-      x: q.x,
-      z: q.z,
+      x: at.x,
+      z: at.z,
       root: h.root,
+      down,
       officer: !!h.officer,
       constable: h.constable,
       commuter,
@@ -1204,17 +1211,32 @@ function fightTargets(): Target[] {
   }
   for (const a of updateCrowd.agents ?? []) {
     if (Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue;
-    if (a.mode === "fallen" || (a.y != null && Math.abs(a.y - p.y) > 1))
-      continue;
+    if (a.dead || (a.y != null && Math.abs(a.y - p.y) > 1)) continue;
+    const down = a.mode === "fallen",
+      at: XZ = (down && updateCrowd.bodyOf(a)) || a;
     out.push({
-      x: a.x,
-      z: a.z,
+      x: at.x,
+      z: at.z,
       agent: a,
+      down,
       officer: a.role === "police",
       hostile: a.mood.state === "angry",
     });
   }
   return out;
+}
+// Whoever `move` would land on: somebody on their feet before anyone on the
+// ground, whom only kicks and the kukri reach.
+function aimBlow(move: Move, from: Stance, reach: number, cone: number) {
+  const all = fightTargets(),
+    pick = (down: boolean) =>
+      pickTarget(
+        from,
+        all.filter((q) => !!q.down === down),
+        reach,
+        cone,
+      );
+  return pick(false) ?? (move.low ? pick(true) : null);
 }
 // Hitting someone in front of the police, or hitting the police, is a crime.
 function assault(target: Target) {
@@ -1249,6 +1271,26 @@ function alarmWalkers(x: number, z: number, victim?: Commuter) {
     upset(h);
   }
 }
+// The last blow, at `at` along `dir`: they stay down, and whoever was up for
+// a fight thinks better of it.
+function kill(target: Target, at: T.Vector3, dir: T.Vector3, force: number) {
+  const power = Math.min(5, force);
+  if (target.agent) updateCrowd.shoot(target.agent, at, dir, power);
+  else {
+    const shot = { point: at, power };
+    physics.knocks.hit(target.root!, dir.x, dir.z, 1.2, true, shot);
+    updateCrowd.horrify(target.x, target.z);
+    if (target.commuter) calm(target.commuter.mood);
+  }
+  for (const h of walkers) {
+    const q = h.root.position;
+    if (h.mood.state !== "angry" || physics.knocks.dead(h.root)) continue;
+    if (Math.hypot(q.x - target.x, q.z - target.z) < 9) scare(h.mood);
+  }
+  // Murder is a crime whoever saw it.
+  wanted.raise();
+  heatCool = 4;
+}
 function settleTempers() {
   updateCrowd.settle();
   for (const h of walkers) calm(h.mood);
@@ -1258,9 +1300,9 @@ function melee(dt: number) {
   heatCool = Math.max(0, heatCool - dt);
   const hit = combo.step(dt);
   if (hit) {
-    const target = pickTarget(
+    const target = aimBlow(
+      hit,
       { x: p.x, z: p.z, yaw: player.root.rotation.y },
-      fightTargets(),
       hit.reach + 0.3,
       CONE,
     );
@@ -1269,15 +1311,41 @@ function melee(dt: number) {
     if (target) {
       const dx = target.x - p.x,
         dz = target.z - p.z,
-        l = Math.hypot(dx, dz) || 1;
-      if (target.agent)
-        updateCrowd.strike(target.agent, dx / l, dz / l, hit.force);
+        l = Math.hypot(dx, dz) || 1,
+        dir = new V(dx / l, 0, dz / l),
+        { agent, root, commuter, constable } = target;
+      // The near side of them, at the height of the blow.
+      const at = new V(
+        target.x,
+        (agent ? agent.y : root!.position.y) + (target.down ? 0.2 : hit.height),
+        target.z,
+      ).addScaledVector(dir, -0.14);
+      const body = (agent ?? commuter)?.mood ?? constable;
+      const fatal = !!body && wound(body, hit.harm);
+      if (fatal) kill(target, at, dir, hit.force);
       else {
-        physics.knocks.hit(target.root!, dx / l, dz / l, hit.force, true);
-        if (target.commuter) provokeCommuter(target.commuter, hit.force);
-        updateCrowd.alarm(target.x, target.z);
+        if (agent) updateCrowd.strike(agent, dir.x, dir.z, hit.force);
+        else {
+          // Somebody lying there is not sent sliding down the road.
+          const force = hit.force * (target.down ? 0.35 : 1);
+          physics.knocks.hit(root!, dir.x, dir.z, force, true);
+          if (commuter) provokeCommuter(commuter, hit.force);
+          updateCrowd.alarm(target.x, target.z);
+        }
+        alarmWalkers(target.x, target.z, commuter);
       }
-      alarmWalkers(target.x, target.z, target.commuter);
+      if (sidearms.knife && !hit.foot)
+        sidearms.cut(
+          at,
+          dir,
+          fatal
+            ? () =>
+                agent
+                  ? (updateCrowd.bodyOf(agent) ??
+                    new V(agent.x, agent.y, agent.z))
+                  : hipsOf(root!)
+            : null,
+        );
       audio.punch(Math.min(1, hit.force / 5.6));
       if (target.constable) {
         target.constable.brawl.cancel();
@@ -1286,7 +1354,7 @@ function melee(dt: number) {
           if (m.o && Math.hypot(m.o.x - p.x, m.o.z - p.z) < 8)
             m.anger = m.zeal.anger;
       }
-      assault(target);
+      if (!fatal) assault(target);
     }
   }
   shield.step(dt, blockHeld && !combo.busy && canMelee());
@@ -1742,6 +1810,7 @@ function deploy(c: Cop, pos: XZ) {
   for (const [i, m] of c.crew.entries()) {
     m.zeal = createZeal(tempers[i], Math.random());
     m.started = false;
+    m.life = 1;
     // Their own door; if that side is blocked, the rear door on the other
     // side, clear of their partner; else the tailgate.
     let at = local(c.root, m.side * (halfWidth! + 0.42), doorZ);
@@ -3199,20 +3268,22 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
       lastPunch = null;
       punchAim = pickTarget(
         { x: p.x, z: p.z, yaw: 0 },
-        fightTargets().filter((q) => q.hostile),
+        fightTargets().filter((q) => q.hostile && !q.down),
         LOCK,
       );
     } else if (combo.current !== lastPunch) {
       lastPunch = combo.current;
-      punchAim = pickTarget(
+      punchAim = aimBlow(
+        combo.current!,
         { x: p.x, z: p.z, yaw: yaw + pi },
-        fightTargets(),
         LOCK,
         pi * 0.6,
       );
     }
     const aim = punchAim
-      ? (punchAim.agent ?? punchAim.root!.position)
+      ? punchAim.down
+        ? punchAim
+        : (punchAim.agent ?? punchAim.root!.position)
       : { x: p.x - Math.sin(yaw), z: p.z - Math.cos(yaw) };
     const want = Math.atan2(aim.x - p.x, aim.z - p.z);
     player.root.rotation.y +=

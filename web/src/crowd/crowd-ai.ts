@@ -1270,6 +1270,13 @@ export function createSim({ rnd = Math.random } = {}) {
   function strike(a: Agent, nx: number, nz: number, speed: number) {
     if (!a || a.dead) return;
     provoke(a.mood, speed);
+    if (a.mode === "fallen") {
+      // Already on the ground: it only keeps them there.
+      a.kx += nx * speed * 0.3;
+      a.kz += nz * speed * 0.3;
+      if (a.timer > 0.85) a.timer = Math.max(a.timer, 1.8);
+      return alarm(a.x, a.z, a);
+    }
     impact(a, nx, nz, speed);
     if (a.mode !== "fallen" && a.mode !== "stagger") recover(a);
     alarm(a.x, a.z, a);
@@ -1309,9 +1316,9 @@ export function createSim({ rnd = Math.random } = {}) {
   }
 
   /**
-   * Shot: down for good. (nx, nz) is the bullet's direction of travel; shot
-   * ({ point, dx, dz, power } in the agent's own frame, see
-   * physics/ragdoll.ts) is kept on the agent for the renderer's ragdoll.
+   * Shot or beaten to death: down for good. (nx, nz) is the direction of the
+   * bullet or blow; shot ({ point, dx, dz, power } in the agent's own frame,
+   * see physics/ragdoll.ts) is kept on the agent for the renderer's ragdoll.
    */
   function shotDown(
     a: Agent,
@@ -1352,25 +1359,28 @@ export function createSim({ rnd = Math.random } = {}) {
       }
       a.group = null;
     }
-    // Bystanders flinch and stare at the body.
-    near(a.x, a.z, 9, (b) => {
-      if (b === a || b.dead) return;
+    horrify(a.x, a.z, a);
+    return true;
+  }
+  /** Somebody was killed at (x, z): bystanders flinch and stare at the body. */
+  function horrify(x: number, z: number, victim: Agent | null = null) {
+    near(x, z, 9, (b) => {
+      if (b === victim || b.dead) return;
       // Fists are no match for that.
       if (b.mood.state === "angry") {
         scare(b.mood);
         if (b.mode === "fight") recover(b);
       }
       if (BUSY.has(b.mode)) return;
-      const d = Math.hypot(b.x - a.x, b.z - a.z);
+      const d = Math.hypot(b.x - x, b.z - z);
       if (d < 4.5 && !b.seated) {
         b.mode = "stagger";
         b.light = false;
         b.timer = 0.5 + rnd() * 0.5;
         b.pose = POSE.flinch;
       }
-      b.look = { x: a.x, z: a.z, t: 4 + rnd() * 4 };
+      b.look = { x, z, t: 4 + rnd() * 4 };
     });
-    return true;
   }
 
   return {
@@ -1390,6 +1400,7 @@ export function createSim({ rnd = Math.random } = {}) {
     alarm,
     settle,
     shotDown,
+    horrify,
     throwOff,
   };
 }

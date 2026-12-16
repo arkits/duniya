@@ -17,10 +17,11 @@ import {
   LOYAL,
   MOB,
   provoke,
+  stepMood,
   swingOf,
   witness,
 } from "../../src/crowd/mood.ts";
-import { SWING } from "../../src/gameplay/melee.ts";
+import { KUKRI, PUNCHES, SWING, wound } from "../../src/gameplay/melee.ts";
 
 const lcg = (seed) => () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -341,4 +342,49 @@ test("few strangers make it their fight, and only close by", () => {
   assert.equal(joins(0.85), false);
   assert.equal(joins(0.85, { friend: true }), true);
   assert.equal(joins(0.5, { friend: true }), false);
+});
+
+test("blows wear a life down, and it comes back only with calm", () => {
+  const jab = PUNCHES[0].harm;
+  const m = createMood(1);
+  assert.equal(wound(m, jab), false);
+  provoke(m, 2);
+  const hurt = m.life;
+  assert.ok(hurt < 1);
+  stepMood(m, 1, 1);
+  assert.equal(m.life, hurt, "no healing in a fight");
+  m.state = "calm";
+  for (let t = 0; t < 60; t++) stepMood(m, 1, 1);
+  assert.equal(m.life, 1);
+
+  const blows = (moves) => {
+    const body = { life: 1 };
+    for (let n = 1; n < 50; n++)
+      if (wound(body, moves[(n - 1) % moves.length].harm)) return n;
+  };
+  assert.equal(blows(PUNCHES), 7);
+  assert.ok(blows(KUKRI) <= 3);
+  assert.equal(wound({ life: 1, young: true }, 5), false, "never a child");
+});
+
+test("a kick keeps someone on the ground there, and the dead never get up", () => {
+  const sim = createSim({ rnd: lcg(11) });
+  const a = bystander(sim, 0, 1),
+    angry = bystander(sim, 2, 2, 0.9);
+  const player = { x: 0, z: 0 };
+  run(sim, 0.2, player);
+  sim.strike(a, 0, 1, 5.6);
+  assert.equal(a.mode, "fallen");
+  run(sim, 2, player);
+  const { yaw } = a;
+  sim.strike(a, 1, 0, 6.4);
+  assert.equal(a.mode, "fallen");
+  assert.equal(a.yaw, yaw, "the body is not spun round");
+  provoke(angry.mood, 1);
+  sim.shotDown(a, 0, 1);
+  assert.equal(angry.mood.state, "afraid");
+  sim.strike(a, 0, 1, 5.6);
+  run(sim, 30, player);
+  assert.ok(a.dead);
+  assert.equal(a.mode, "fallen");
 });

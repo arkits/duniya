@@ -14,6 +14,9 @@
 // No two fight alike. The hotter the temper, the faster they come, the less
 // they wait between punches, the more they take and the longer they bear a
 // grudge. How hard they hit has nothing to do with it.
+//
+// Nerve is only the will to fight. Blows also wear down `life` (wound() in
+// melee.ts), and somebody who has none left is dead.
 
 import { createBrawler, SWING } from "../gameplay/melee.ts";
 
@@ -24,6 +27,7 @@ export interface Mood {
   young: boolean;
   time: number; // s before they get over it
   nerve: number; // m/s of blows they can still take
+  life: number; // 1 unhurt .. 0 dead
   blows: number; // thrown so far: the hands take turns
   closing: boolean; // walking up to the player
   brawl: ReturnType<typeof createBrawler>;
@@ -41,6 +45,7 @@ const NEARBY = 5; // m within which they bother
 const ARM = 1.05, // m from the player to stop and swing
   RING = 2; // m at which the others wait
 
+const HEAL = 60; // s from nearly dead to unhurt, once calm
 const nerveOf = (m: Mood) => 4 + 24 * m.temper;
 /** m/s giving chase: a trudge for the half-hearted, a run for the furious. */
 export const chaseOf = (m: Mood) => 2.3 + 1.6 * m.temper;
@@ -60,6 +65,7 @@ export function createMood(seed: number, young = false): Mood {
     young,
     time: 0,
     nerve: 0,
+    life: 1,
     blows: 0,
     closing: false,
     // A little out of step with the next person, whatever their temper.
@@ -73,6 +79,7 @@ export function calm(m: Mood) {
   m.state = "calm";
   m.time = 0;
   m.nerve = nerveOf(m);
+  m.life = 1;
   m.closing = false;
   m.brawl.cancel();
 }
@@ -119,6 +126,7 @@ export function witness(
 export function stepMood(m: Mood, dt: number, distance: number, gone = false) {
   if (m.state === "calm") {
     m.nerve = Math.min(nerveOf(m), m.nerve + dt);
+    m.life = Math.min(1, m.life + dt / HEAL);
     return;
   }
   m.time -= dt * (distance > LOSE || (gone && m.state === "angry") ? 5 : 1);

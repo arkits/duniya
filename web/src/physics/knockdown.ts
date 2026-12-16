@@ -7,8 +7,8 @@
 //   knocks.hit(root, nx, nz, speed, articulated?, shot?)
 //                                     push away along unit (nx, nz) at speed
 //                                     m/s. shot: { point (world), power }
-//                                     is a bullet: down for good, the
-//                                     ragdoll taking it at point
+//                                     is a bullet or a deadly blow: down for
+//                                     good, the ragdoll taking it at point
 //   knocks.update(dt, clear?)         slide, stagger or fall, then get up;
 //                                     clear(root, {x, z}) => boolean vets moves
 //   knocks.ground(root)               take back the lift a lying body is drawn
@@ -57,6 +57,12 @@ export interface Knock {
   lastY: number;
   dead?: boolean;
   rig?: ReturnType<typeof fallRig>;
+}
+
+/** World position of a skinned person's hips, wherever a fall has put them. */
+export function hipsOf(root: Object3D) {
+  const hips = root.getObjectByName("Hips");
+  return hips ? hips.getWorldPosition(new Vector3()) : root.position.clone();
 }
 
 export function createKnockdown() {
@@ -117,7 +123,8 @@ export function createKnockdown() {
       st.vz = nz * Math.min(speed, 1.2);
       st.dirX = nx;
       st.dirZ = nz;
-      if (articulated) {
+      // Somebody lying down already stays as they lie.
+      if (articulated && !(st.rig && st.tilt > 1)) {
         st.rig?.restore();
         st.rig = fallRig(root, nx, nz, 2.6, {
           point: shot.point,

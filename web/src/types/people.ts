@@ -63,6 +63,7 @@ export interface Constable {
   /** Null while aboard. */
   o: Officer | null;
   anger: number; // s left of hitting back
+  life: number; // 1 unhurt .. 0 dead
   zeal: Zeal;
   started: boolean; // has been close enough to start on the player
   brawl: ReturnType<typeof createBrawler>;
@@ -107,6 +108,8 @@ export interface Target extends XZ {
   officer?: boolean;
   constable?: Constable;
   commuter?: Commuter;
+  /** Lying on the ground: only a kick or a blade reaches them. */
+  down?: boolean;
   /** Fighting the player. */
   hostile?: boolean;
 }

@@ -18,6 +18,7 @@ import type { createPhysics } from "../physics/solver.ts";
 import type { createWanted } from "./police.ts";
 import type { Water } from "./water.ts";
 import type { createBreakables } from "../physics/breakables.ts";
+import { hipsOf } from "../physics/knockdown.ts";
 
 interface SidearmOptions {
   scene: T.Scene;
@@ -208,6 +209,13 @@ export function createSidearms({
         0.55 + 0.4 * Math.random() - 0.08 * back.point.distanceTo(point),
       );
   }
+  /** Blood spreading under a body, once it has come down. */
+  function pool(body: () => T.Vector3) {
+    later.push({
+      t: 1.4,
+      run: () => matter.pool(body(), 0.42 + Math.random() * 0.25, 0),
+    });
+  }
   function impact(hit: Hit, shot: ReturnType<typeof launch>) {
     const spec = loadout[shot.slot];
     const { kind, ref, point } = hit;
@@ -282,30 +290,14 @@ export function createSidearms({
       const fresh = crowd.shoot(ref, point, dir, power);
       bleed(point, travel, fresh);
       audio.impact("flesh", pan, gain);
-      later.push({
-        t: 1.3,
-        run() {
-          if (!fresh) return;
-          const at = crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z);
-          matter.pool(at, 0.42 + Math.random() * 0.25, 0);
-        },
-      });
+      if (fresh)
+        pool(() => crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z));
     } else if (kind === "walker") {
       const fresh = !physics.knocks.dead(ref);
       physics.knocks.hit(ref, dir.x, dir.z, 1.2, true, { point, power });
       bleed(point, travel, fresh);
       audio.impact("flesh", pan, gain);
-      if (fresh)
-        later.push({
-          t: 1.5,
-          run() {
-            const hips = ref.getObjectByName("Hips");
-            const at = hips
-              ? hips.getWorldPosition(new T.Vector3())
-              : ref.position.clone();
-            matter.pool(at, 0.42 + Math.random() * 0.25, 0);
-          },
-        });
+      if (fresh) pool(() => hipsOf(ref));
     } else fx.burst(point, spec.color);
     if (!ref) return;
     marker = 0.16;
@@ -485,6 +477,11 @@ export function createSidearms({
     },
     release: gear.release,
     reload: gear.reload,
+    /** The kukri lands at `point`; `body` is where its victim lies, if dead. */
+    cut(point: T.Vector3, dir: T.Vector3, body?: (() => T.Vector3) | null) {
+      bleed(point, dir, !!body);
+      if (body) pool(body);
+    },
     clear,
     holster,
     cancel,

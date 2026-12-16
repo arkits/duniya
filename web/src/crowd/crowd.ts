@@ -3224,13 +3224,14 @@ export async function populate(
   updateCrowd.impact = sim.impact;
   updateCrowd.strike = sim.strike;
   updateCrowd.alarm = sim.alarm;
+  updateCrowd.horrify = sim.horrify;
   updateCrowd.settle = sim.settle;
   /** Residents whose punch lands this frame. */
   updateCrowd.blows = sim.blows;
   /**
-   * Shoot a resident: they go down for good, the ragdoll taking the bullet
-   * at `point` (world) travelling along `dir` (world unit vector) with
-   * `power` m/s. Returns false if they were already down.
+   * Kill a resident: they go down for good, the ragdoll taking the bullet or
+   * blow at `point` (world) travelling along `dir` (world unit vector) with
+   * `power` m/s. Returns false if they were already dead.
    */
   updateCrowd.shoot = (a: Agent, point: T.Vector3, dir: XZ, power: number) => {
     const c = Math.cos(a.yaw),

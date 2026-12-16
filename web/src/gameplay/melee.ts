@@ -11,6 +11,7 @@
 //   combo.step(dt) -> blow spec at the moment of contact, else null
 //   combo.current, combo.progress (0..1), combo.busy
 //   pickTarget({ x, z, yaw }, people, reach, cone) -> nearest in front or null
+//   wound(body, harm) -> true if that killed them
 //   const guard = createGuard()
 //   guard.step(dt, held); guard.up, guard.strength (0..1)
 //   guard.take({ x, z, yaw }, from) -> "blocked" | "broken" | "hit"
@@ -22,9 +23,12 @@ import type { XZ } from "../types/vehicles.ts";
 import type { Blow } from "../player/fight-pose.ts";
 
 /** An attack, and what it does to whoever it lands on. */
-interface Move extends Blow {
+export interface Move extends Blow {
   force: number;
   reach: number; // m
+  harm: number; // share of a person's life it takes
+  height: number; // m up a standing body it lands
+  low?: boolean; // also reaches somebody on the ground
 }
 export const PUNCHES: Move[] = [
   // hand, total time (s), contact time (s), knock speed (m/s), reach (m)
@@ -35,6 +39,8 @@ export const PUNCHES: Move[] = [
     strike: 0.12,
     force: 2.1,
     reach: 1.2,
+    harm: 0.1,
+    height: 1.5,
   },
   {
     name: "cross",
@@ -43,6 +49,8 @@ export const PUNCHES: Move[] = [
     strike: 0.15,
     force: 2.7,
     reach: 1.25,
+    harm: 0.13,
+    height: 1.5,
   },
   {
     name: "hook",
@@ -51,12 +59,41 @@ export const PUNCHES: Move[] = [
     strike: 0.24,
     force: 5.6,
     reach: 1.2,
+    harm: 0.22,
+    height: 1.5,
   },
 ];
 export const KUKRI: Move[] = [
-  { name: "sweep", time: 0.46, strike: 0.19, force: 3.6, reach: 1.38 },
-  { name: "return", time: 0.5, strike: 0.21, force: 4, reach: 1.4 },
-  { name: "overhead", time: 0.72, strike: 0.34, force: 6.1, reach: 1.46 },
+  {
+    name: "sweep",
+    time: 0.46,
+    strike: 0.19,
+    force: 3.6,
+    reach: 1.38,
+    harm: 0.4,
+    height: 1.3,
+    low: true,
+  },
+  {
+    name: "return",
+    time: 0.5,
+    strike: 0.21,
+    force: 4,
+    reach: 1.4,
+    harm: 0.4,
+    height: 1.3,
+    low: true,
+  },
+  {
+    name: "overhead",
+    time: 0.72,
+    strike: 0.34,
+    force: 6.1,
+    reach: 1.46,
+    harm: 0.6,
+    height: 1.5,
+    low: true,
+  },
 ];
 export const KICKS: Move[] = [
   {
@@ -66,6 +103,9 @@ export const KICKS: Move[] = [
     strike: 0.24,
     force: 3.9,
     reach: 1.45,
+    harm: 0.2,
+    height: 1.05,
+    low: true,
   },
   {
     name: "roundhouse",
@@ -74,6 +114,9 @@ export const KICKS: Move[] = [
     strike: 0.34,
     force: 6.4,
     reach: 1.5,
+    harm: 0.3,
+    height: 1.35,
+    low: true,
   },
 ];
 export const COMBO_WINDOW = 0.5; // s after a move to carry on the combo
@@ -164,6 +207,16 @@ export function pickTarget<P extends XZ>(
     bestD = d;
   }
   return best;
+}
+
+/**
+ * Take `harm` off somebody's life (1 when unhurt). True if that was the end of
+ * them. Children only ever run away.
+ */
+export function wound(body: { life: number; young?: boolean }, harm: number) {
+  if (body.young) return false;
+  body.life = Math.max(0, body.life - harm);
+  return body.life < 1e-6;
 }
 
 export const GUARD_BLOWS = 3; // blows soaked up before the guard breaks
