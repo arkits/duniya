@@ -136,6 +136,8 @@ export interface PhysicsOptions {
   walkers?: () => (Object3D | { root: Object3D })[];
   pedClear?: (x: number, z: number, root?: Object3D | null) => boolean;
   footClear?: ((q: Point) => boolean) | null;
+  /** A vehicle ran into someone, who leaves at `speed` m/s. */
+  struck?: (at: Point, speed: number) => void;
 }
 
 /** A vehicle this solver knows. */
@@ -233,6 +235,7 @@ export function createPhysics({
   walkers = () => [],
   pedClear = () => true,
   footClear = null,
+  struck = () => {},
 }: PhysicsOptions = {}) {
   const space = createSpace({ ground, clear, wet });
   const bodies = new Map<Vehicle, Body>(); // root -> body
@@ -1369,7 +1372,8 @@ export function createPhysics({
         const lx = nx * along + tx * drag,
           lz = nz * along + tz * drag;
         const speed = Math.hypot(lx, lz);
-        react(p, lx / speed, lz / speed, speed, crowdApi);
+        if (react(p, lx / speed, lz / speed, speed, crowdApi))
+          struck({ x: p.x, y: b.root.position.y, z: p.z }, speed);
         // Equal and opposite on the car.
         if (b.free || b.kind === "player")
           applyImpulse(b, -lx * PED_MASS, -lz * PED_MASS, rx, rz);

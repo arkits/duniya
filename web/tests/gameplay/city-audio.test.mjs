@@ -195,6 +195,14 @@ test("recordings take over from the synthesised sounds", () =>
     assert.deepEqual(synth, ["wood"]);
   }));
 
+test("running into someone is a thud, and nudging them is not", () =>
+  withAudio(({ audio, heard }) => {
+    audio.struck(0.5);
+    assert.deepEqual(heard(), []);
+    audio.struck(6);
+    assert.deepEqual(heard(), ["punch-heavy", "bump"]);
+  }));
+
 test("the synthesised sounds stay when the recordings do not load", () =>
   withAudio(({ audio, synth, heard }) => {
     audio.punch(0.3);

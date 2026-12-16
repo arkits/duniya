@@ -2117,6 +2117,7 @@ const physics = createPhysics({
   walkers: () => people,
   pedClear: (x: number, z: number) => coast.clear({ x, z }, 0.25),
   footClear: clearOnFoot,
+  struck: (at, speed) => audio.struck(speed, earshot(at, 12)),
 });
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
 // Fallen bumpers and doors tumble in the same world as the cars.

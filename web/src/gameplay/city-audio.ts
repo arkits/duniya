@@ -434,6 +434,14 @@ export function cityAudio<S extends Synth>(synth: S) {
       )
         synth.smash(stuff, strength, place);
     },
+    /** A vehicle ran into someone, who leaves at `speed` m/s. */
+    struck(speed: number, place: Place = [0, 1]) {
+      const s = clamp(speed / 10);
+      if (s < 0.1) return;
+      // The body, then the panel giving under it.
+      play("punch-heavy", { gain: 0.35 + 0.65 * s, rate: 0.75, place });
+      play("bump", { gain: 0.1 + 0.4 * s, rate: 0.8, place, top: 5000 });
+    },
     splash(strength: number, place: Place = [0, 1]) {
       const s = Math.min(1, strength);
       if (s < 0.35 || !play("splash", { gain: 0.3 + 0.6 * s, place }))

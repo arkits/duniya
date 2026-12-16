@@ -60,7 +60,8 @@ function setup({
     traffic: movers,
     canMove: world(blocks),
   });
-  const hits = [];
+  const hits = [],
+    thuds = [];
   const crowd = {
     agents,
     impact: (agent, nx, nz, speed) => hits.push({ agent, nx, nz, speed }),
@@ -72,8 +73,9 @@ function setup({
     crowd: () => crowd,
     walkers: () => walkers,
     pedClear: (x, z) => world(blocks)({ x, z }, 0.25),
+    struck: (at, speed) => thuds.push({ ...at, speed }),
   });
-  return { roadClear, physics, hits };
+  return { roadClear, physics, hits, thuds };
 }
 
 // Drive the player's car for `secs` with keys held, stepping the solver.
@@ -257,6 +259,8 @@ test("a pedestrian in the road is struck once, thrown ahead and pushed clear", (
   const alone = vehicle(0, 0);
   const free = play(setup({ cars: [alone] }), alone, 14, 1.5);
   assert.equal(sim.hits.length, 1, `hits ${sim.hits.length}`);
+  assert.equal(sim.thuds.length, 1);
+  assert.equal(sim.thuds[0].speed, sim.hits[0].speed);
   const hit = sim.hits[0];
   assert.ok(hit.speed > 12 && hit.speed < 18, `thrown at ${hit.speed}`);
   assert.ok(hit.nz < -0.8, "thrown forward");
