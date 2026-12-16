@@ -1394,3 +1394,40 @@ test("footpaths drop their kerbs to let the railway across", () => {
     }
   assert.ok(crossed > 40, `${crossed} points`);
 });
+
+test("every pin on the map can be reached by road", async (t) => {
+  const open = await loadMap(t);
+  const pins = [
+    ...SIGHTS.map((s) => ({ name: s.name, ...open.arrival(s) })),
+    ...open.landmarks.map(({ name, sight }) => ({ ...sight, name })),
+  ];
+  assert.ok(pins.length >= 19);
+  for (const { name, x, z } of pins) {
+    await open.prime(x, z);
+    open.update(x, z, 0, 0);
+    // Walk out from the pin, round whatever is in the way, to the asphalt.
+    const seen = new Set(["0_0"]),
+      queue = [[0, 0]];
+    let reached = false;
+    for (const [i, j] of queue) {
+      const on = open.streets.surfaceAt(x + i, z + j);
+      if (on && !on.kerb) {
+        reached = true;
+        break;
+      }
+      for (const [u, v] of [
+        [i + 1, j],
+        [i - 1, j],
+        [i, j + 1],
+        [i, j - 1],
+      ]) {
+        // Haji Ali is at the far end of its causeway, 100 m from the road.
+        const k = u + "_" + v;
+        if (seen.has(k) || Math.hypot(u, v) > 100) continue;
+        seen.add(k);
+        if (open.clear({ x: x + u, z: z + v }, 0.4)) queue.push([u, v]);
+      }
+    }
+    assert.ok(reached, name);
+  }
+});

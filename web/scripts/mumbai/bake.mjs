@@ -50,6 +50,7 @@ import {
   deckHeight,
 } from "../../src/districts/sealink.ts";
 import { corridors } from "../../src/world/open/transmission.ts";
+import { ACCESS } from "./access-roads.mjs";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
 
 const args = process.argv.slice(2);
@@ -664,6 +665,52 @@ const names = [],
     link.b = from;
     link.p = [...link.p.slice(0, start), spans[0].slice()];
   }
+  // The junction nearest a point, cutting the street there in two if need be.
+  const meet = (x, z, among) => {
+    let best = null,
+      nearest = Infinity;
+    for (const r of among)
+      r.p.forEach((q, k) => {
+        const d = Math.hypot(q[0] - x, q[2] - z);
+        // Join a junction rather than make another one beside it.
+        const end = k === 0 || k === r.p.length - 1;
+        if (d - (end ? 18 : 0) < nearest)
+          [nearest, best] = [d - (end ? 18 : 0), [r, k]];
+      });
+    const [r, k] = best;
+    let joint = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
+    if (joint < 0) {
+      joint = nodes.push(r.p[k].slice()) - 1;
+      const rest = { ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) };
+      roads.push(rest);
+      if (among !== roads) among.push(rest);
+      r.b = joint;
+      r.p = r.p.slice(0, k + 1);
+      r.level = undefined; // that of the far end
+    }
+    return { r, joint };
+  };
+  for (const { name, c, p, through, level, deck } of ACCESS) {
+    const end = p.at(-1),
+      a = meet(...p[0], roads).joint,
+      b = through
+        ? meet(...end, roads).joint
+        : nodes.push([end[0], 0, end[1]]) - 1,
+      flat = (n) => [nodes[n][0], nodes[n][2]],
+      // Close points first, so that only the corners are rounded.
+      line = smooth(smooth([flat(a), ...p.slice(1, -1), flat(b)], 6, 0), 10);
+    if (!names.includes(name)) names.push(name);
+    roads.push({
+      a,
+      b,
+      c,
+      n: names.indexOf(name),
+      level,
+      deck,
+      p: line.map(([x, z]) => [x, 0, z]),
+    });
+    console.log(`${name}, ${length(line) | 0} m`);
+  }
   // Carry the Fort's streets on into the ones outside: each leaves straight
   // and bends to meet its street at the point named here.
   const MEET = [
@@ -685,26 +732,7 @@ const names = [],
   const open = roads.slice();
   ends.forEach((from, n) => {
     const [mx, mz] = MEET[n];
-    let best = null,
-      nearest = Infinity;
-    for (const r of open)
-      r.p.forEach((q, k) => {
-        const d = Math.hypot(q[0] - mx, q[2] - mz);
-        // Join a junction rather than make another one beside it.
-        const end = k === 0 || k === r.p.length - 1;
-        if (d - (end ? 18 : 0) < nearest)
-          [nearest, best] = [d - (end ? 18 : 0), [r, k]];
-      });
-    const [r, k] = best;
-    let joint = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
-    if (joint < 0) {
-      joint = nodes.push(r.p[k].slice()) - 1;
-      const rest = { ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) };
-      roads.push(rest);
-      open.push(rest);
-      r.b = joint;
-      r.p = r.p.slice(0, k + 1);
-    }
+    const { r, joint } = meet(mx, mz, open);
     const to = nodes[joint],
       a = nodes.push([from.x, 0, from.z]) - 1,
       far = Math.hypot(to[0] - from.x, to[2] - from.z),
@@ -765,22 +793,30 @@ const isLand = (x, z) =>
   // One entry per point; junctions are shared between their streets.
   const list = nodes.map(() => null);
   const links = [];
-  const add = (q, span) => {
+  const add = (q, span, deck) => {
     if (span) return { y: q[1], ground: q[1], fixed: true, floor: q[1] };
     const dry = isLand(q[0], q[2]) && bilinear(height, q[0], q[2]) > -0.6;
-    const ground = dry ? bilinear(height, q[0], q[2]) + ROAD_LIFT : 6.5;
+    const ground = dry
+      ? bilinear(height, q[0], q[2]) + ROAD_LIFT
+      : (deck ?? 6.5);
     const fort = fortGap(q[0], q[2]) < 3;
-    return { y: fort ? 0 : ground, ground, fixed: fort, floor: dry ? -1 : 4.5 };
+    return {
+      y: fort ? 0 : ground,
+      ground,
+      fixed: fort,
+      floor: dry ? -1 : (deck ?? 4.5),
+    };
   };
   for (const r of roads)
     if (r.span) {
       list[r.a] = add(nodes[r.a], true);
       list[r.b] = add(nodes[r.b], true);
-    }
+    } else if (r.level)
+      list[r.b] = { y: r.level, ground: r.level, fixed: true, floor: -1 };
   for (const r of roads) {
     r.i = r.p.map((q, k) => {
       const end = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
-      if (end < 0) return list.push(add(q, r.span)) - 1;
+      if (end < 0) return list.push(add(q, r.span, r.deck)) - 1;
       list[end] ??= add(nodes[end]);
       return end;
     });

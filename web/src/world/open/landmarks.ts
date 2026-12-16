@@ -1,6 +1,6 @@
 // Survey points in geographic space, dimensions in game metres. The regular
-// sight pins snap to a street. The grounds here need their own viewpoints,
-// especially at Gorai, across the water from the nearest mapped street.
+// sight pins snap to a street. The grounds here need their own viewpoints, some
+// way from the end of the road (scripts/mumbai/access-roads.mjs).
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.ts";
 import {
   inDistrict,
