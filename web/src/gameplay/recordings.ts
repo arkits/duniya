@@ -5,6 +5,8 @@ import { DefaultLoadingManager } from "three";
 /** How many takes there are of each single sound. */
 export const TAKES = {
   "engine-start": 2,
+  "bike-start": 1,
+  "scooter-start": 1,
   door: 4,
   "horn-auto": 3,
   "horn-bike": 2,

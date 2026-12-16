@@ -228,7 +228,9 @@ export function cityAudio<S extends Synth>(synth: S) {
     Vehicle,
     NonNullable<ReturnType<typeof engineVoice>>
   >();
+  let cranking = 0; // s until the player's engine catches
   function hum(m: Moment) {
+    cranking -= m.dt;
     const wanted = new Map<Vehicle, { speed: number; place: Place }>();
     const near = m.movers
       .filter(
@@ -249,7 +251,10 @@ export function cityAudio<S extends Synth>(synth: S) {
       if (engineOf(root) && runs(root)) wanted.set(root, rest);
     }
     if (m.active && engineOf(m.active) && runs(m.active))
-      wanted.set(m.active, { speed: m.speed, place: [0, 1] });
+      wanted.set(m.active, {
+        speed: m.speed,
+        place: [0, cranking > 0 ? 0 : 1],
+      });
     for (const [root, voice] of engines)
       if (!wanted.has(root)) {
         voice.stop();
@@ -327,11 +332,17 @@ export function cityAudio<S extends Synth>(synth: S) {
     if (!active) return;
     if (door(active)) play("door", { gain: 0.45 });
     // One taken from traffic is running already.
-    if (engineOf(active) && runs(active) && !active.userData.stolen)
+    const engine = engineOf(active);
+    if (!engine || !runs(active) || active.userData.stolen) return;
+    if (engine === "bike") {
+      const name = active.userData.scooter ? "scooter-start" : "bike-start";
+      // Its engine takes over as the recording settles.
+      if (play(name, { gain: 0.5 })) cranking = 1.1;
+    } else
       play("engine-start", {
         gain: 0.4,
         delay: door(active) ? 0.25 : 0,
-        rate: engineOf(active) === "truck" ? 0.8 : 1,
+        rate: engine === "truck" ? 0.8 : 1,
       });
   }
   let squeal: ReturnType<typeof strand> = null;

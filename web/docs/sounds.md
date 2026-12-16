@@ -12,6 +12,8 @@ The engines, horns, crashes, blows, footsteps and place sounds in `public/audio`
 
 ## Prompts
 
+`bike-start` and `scooter-start` have no prompt: `scripts/sounds.py` builds them from `bike-idle`, `bike-drive` and the cranking in `engine-start`.
+
 Loops were generated with looping on. Each is as long as its entry in `LOOPS`, except the skid, which is cut from a 3 s take.
 
 | Sound            | Prompt                                                                                                                       |

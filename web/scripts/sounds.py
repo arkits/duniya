@@ -87,6 +87,11 @@ def fade(x, start, end):
     return x
 
 
+def resample(x, rate):
+    at = np.arange(0, len(x) - 1, rate)
+    return np.interp(at, np.arange(len(x)), x[:, 0])[:, None]
+
+
 def loop(x, rms):
     x = x * min(rms / np.sqrt((x**2).mean()), 0.9 / abs(x).max())
     m = int(MARGIN * RATE)
@@ -147,6 +152,27 @@ def skid(x):
     return y
 
 
+def start(turning, idle, drive, pitch):
+    """An engine turned over until it catches, revs and settles to a tick."""
+    t = np.arange(int(1.7 * RATE)) / RATE
+
+    def run(x, rate):
+        # Play a loop at a rate that changes as it goes.
+        at = np.cumsum(rate) % (len(x) - 1)
+        return np.interp(at, np.arange(len(x)), x[:, 0] / np.sqrt((x**2).mean()))
+
+    revs = np.interp(t, (0, 0.18, 0.7, 1.7), (0.6, 1.25, 0.75, 0.62)) * pitch
+    level = np.interp(t, (0, 0.03, 0.2, 0.75, 1.0), (0, 0.8, 1, 0.6, 0))
+    tick = np.interp(t, (0.4, 0.9, 1.1, 1.7), (0, 0.6, 0.6, 0))
+    running = run(drive, revs) * level + run(idle, np.full(len(t), pitch)) * tick
+    lead = len(turning)
+    y = np.zeros(lead + len(t))
+    y[:lead] = turning[:, 0] / np.sqrt((turning**2).mean()) * 0.5
+    # The last of the turning over is still heard as it catches.
+    y[lead - int(0.04 * RATE) :][: len(t)] += running
+    return y[:, None] * 0.85 / abs(y).max()
+
+
 def main(takes):
     takes = Path(takes)
     for name, take in ENGINES.items():
@@ -161,6 +187,15 @@ def main(takes):
             channels = 2 if name in STEREO else 1
             x = single(load(takes / f"{name}-{take}.mp3", channels), longest)
             save(f"{name}-{i}", x, "96k")
+    idle = load(takes / "bike-idle-2.mp3", 1)
+    drive = load(takes / "bike-drive-1.mp3", 1)
+    # One kick drags the engine round slowly; a scooter's starter whirrs.
+    kick = resample(idle[: int(0.2 * RATE)], 0.5)
+    whirr = resample(
+        load(takes / "engine-start-1.mp3", 1)[int(0.08 * RATE) : int(0.8 * RATE)], 1.45
+    )
+    save("bike-start-1", start(fade(kick, 0.15, 0.03), idle, drive, 1), "96k")
+    save("scooter-start-1", start(fade(whirr, 0.005, 0.03), idle, drive, 1.22), "96k")
     for name, (before, after) in STEPS.items():
         cut = []
         for take in (1, 2):

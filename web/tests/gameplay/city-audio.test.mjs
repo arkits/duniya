@@ -244,6 +244,20 @@ test("the player's horn is their vehicle's, and a wreck has none", () =>
     assert.deepEqual(heard(), ["horn-auto", "horn-truck"]);
   }));
 
+test("motorcycles and scooters have starts of their own", () =>
+  withAudio(async ({ frame, heard }) => {
+    for (const [scooter, name] of [
+      [false, "bike-start"],
+      [true, "scooter-start"],
+    ]) {
+      await frame({ active: car({ bike: true, scooter }) });
+      const started = heard();
+      assert.ok(started.includes(name) && !started.includes("engine-start"));
+    }
+    await frame({ active: car({ bike: true, stolen: true }) });
+    assert.ok(!heard().includes("bike-start"));
+  }));
+
 test("only the nearest traffic is heard", () =>
   withAudio(async ({ frame, heard }) => {
     const movers = Array.from({ length: 9 }, (_, i) => {
