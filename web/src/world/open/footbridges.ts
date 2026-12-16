@@ -1,6 +1,7 @@
 // Local X runs along each covered span. Leave a turning circle inside
 // the end rail, one lane in each direction.
 import { LANDMARKS } from "./landmarks.ts";
+import { BRIDGE } from "./bandra-bridges.ts";
 import { station, stationSpan } from "./station-layout.ts";
 
 export const bandra = LANDMARKS.find((s) => s.id === "bandraStation")!;
@@ -8,10 +9,10 @@ export const crossings = [
   { site: station, ...stationSpan, z: 0, count: 29 },
   ...[-1, 1].map((side) => ({
     site: bandra,
-    x: side * 33,
-    z: 10.8,
-    height: 6.28,
-    length: 19,
+    x: (side * (BRIDGE.head + BRIDGE.end)) / 2,
+    z: BRIDGE.landing,
+    height: BRIDGE.rise,
+    length: BRIDGE.end - BRIDGE.head,
     count: 9,
   })),
 ];

@@ -20,6 +20,7 @@ import {
   handcarts,
   cartVisitors,
 } from "../../src/world/open/district-layout.ts";
+import { BRIDGE, onRailway } from "../../src/world/open/bandra-bridges.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
 import { windTime } from "../../src/render/breeze.ts";
@@ -750,6 +751,101 @@ test("the Bandra porch and galleries remain walkable between the baggage and sta
     [13, 8.35],
   ])
     assert.ok(!open.clear(point(x, z), 0.32));
+});
+
+test("both Bandra footbridges can be walked over the tracks and back, and under", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "bandraStation");
+  await open.prime(site.x, site.z);
+  for (let i = 0; i < 6; i++) open.update(site.x, site.z);
+  const base = open.height(site.x, site.z);
+  const point = (u, v) => ({ x: site.x - v, z: site.z + u });
+  // Take a line of points as a walker would, carrying the height of the feet.
+  function walk(from, to, y, r = 0.36) {
+    const steps = Math.ceil(
+      Math.hypot(to[0] - from[0], to[1] - from[1]) / 0.05,
+    );
+    for (let i = 0; i <= steps; i++) {
+      const k = i / steps;
+      const u = from[0] + (to[0] - from[0]) * k,
+        v = from[1] + (to[1] - from[1]) * k;
+      const p = point(u, v);
+      assert.ok(open.clear({ ...p, y }, r), `blocked at ${u}, ${v}, ${y}`);
+      const next = open.height(p.x, p.z, y);
+      assert.ok(Math.abs(next - y) < 0.12, `${next - y} step at ${u}, ${v}`);
+      const boot = open.height(p.x, p.z, y, true);
+      assert.ok(Math.abs(boot - next) < 0.2, `boot at ${u}, ${v}`);
+      y = next;
+    }
+    return y;
+  }
+  for (const side of [-1, 1]) {
+    const route = [
+      [13, 10.8],
+      [38, 10.8],
+      [38, -30],
+    ].map(([u, v]) => [side * u, v]);
+    let y = walk(
+      route[0],
+      route[1],
+      open.height(...Object.values(point(...route[0]))),
+    );
+    assert.ok(Math.abs(y - base - BRIDGE.rise) < 0.01);
+    y = walk(route[1], route[2], y);
+    assert.ok(y - base < -1.1, "down behind the tracks");
+    y = walk(route[2], route[1], y);
+    y = walk(route[1], route[0], y);
+    assert.ok(Math.abs(y - base) < 0.05);
+    // Nobody leaves by the railings.
+    const up = base + BRIDGE.rise;
+    for (const [u, v] of [
+      [30, 12.3],
+      [30, 9.2],
+      [42.6, 10.8],
+      [36.4, 0],
+      [39.6, -12],
+      [36.4, -20],
+    ]) {
+      const p = point(side * u, v);
+      for (const y of [up, up + 0.9])
+        assert.ok(
+          !open.clear({ ...p, y: v < -17 ? y - 2 : y }, 0.32),
+          `${u}, ${v}`,
+        );
+    }
+    // Under the landing there is headroom, under the first steps there is not.
+    const below = point(side * 28, 10.8);
+    assert.equal(
+      open.height(below.x, below.z, base),
+      open.height(below.x, below.z),
+    );
+    assert.ok(open.clear({ ...below, y: base }, 0.32));
+    assert.ok(!open.clear({ ...point(side * 17, 10.8), y: base }, 0.32));
+    // The crowd and the traffic keep off the steps.
+    for (const [u, v] of [
+      [15, 10.8],
+      [38, -27],
+    ]) {
+      const p = point(side * u, v);
+      assert.ok(!open.clear(p, 0.3));
+      assert.ok(!open.clear({ ...p, y: base }, 1, true));
+    }
+    // The only way across: the train fills the tracks between the bridges.
+    for (let u = 0; u < 48; u++) {
+      const p = point(side * u, -12);
+      assert.ok(!open.clear({ ...p, y: base }, 0.32));
+    }
+  }
+  // No building stands on the rails or the steps.
+  const tile = open.streamer.tileAt(site.x, site.z);
+  for (const b of tile.buildings) {
+    const u = b.z - site.z,
+      v = site.x - b.x;
+    assert.ok(
+      !onRailway(u, v, Math.min(b.w, b.d) / 2),
+      `building at ${u}, ${v}`,
+    );
+  }
 });
 
 test("the entire Haji Ali walk reaches the mainland footpath without a step into the sea", async (t) => {

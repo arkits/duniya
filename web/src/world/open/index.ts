@@ -4,7 +4,8 @@
 //
 //   const open = await createOpenWorld(scene, options)
 //   open.covers(x, z)             true where this map is in charge
-//   open.height(x, z)             ground or street height
+//   open.height(x, z, feet)       ground or street height, or the footbridge
+//                                 that someone with their feet there is on
 //   open.clear(q, r, drive)       may a disc stand here?
 //   open.ray(o, d, reach)         distance to a building, or Infinity
 //   open.frontAt(point)           the shop in a wall there, or null
@@ -34,6 +35,9 @@ import {
   LANDMARKS,
   CAUSEWAY,
   island,
+  footbridge,
+  footbridgeClear,
+  footbridgeUnder,
   hillHeight,
   islandHeight,
   foundations,
@@ -376,9 +380,14 @@ export async function createOpenWorld(
         ? far.height(x, z)
         : SEABED;
   };
-  function height(x: number, z: number) {
+  // `boot` asks for the tread of a stair rather than the grade through them.
+  function height(x: number, z: number, feet?: number, boot = false) {
     const on = streets.surfaceAt(x, z),
       tile = streamer.tileAt(x, z);
+    if (feet !== undefined) {
+      const floor = footbridgeUnder(tile, x, z, feet, boot);
+      if (floor !== null) return floor;
+    }
     if (on) return Math.max(on.y, ground(x, z, tile));
     if (onPier(x, z)) return pier.y;
     return (
@@ -419,8 +428,12 @@ export async function createOpenWorld(
     // water under a deck is closed.
     const past = (floor: number) => wet && (y ?? floor) > floor + 0.35,
       below = (floor: number) => wet && (y ?? floor) < floor - 0.9;
+    if (!footbridgeClear(tile, x, z, r, drive ? null : (y ?? null)))
+      return false;
     const on = streets.surfaceAt(x, z);
-    if (on) {
+    if (y !== undefined && footbridgeUnder(tile, x, z, y) !== null) {
+      // Up on a footbridge the ground below does not matter.
+    } else if (on) {
       if (below(on.y)) return false;
       // The sea link has crash barriers and a median of its own.
       if (on.street!.span) {
@@ -640,6 +653,9 @@ export async function createOpenWorld(
     yard,
     covers: isOpen,
     height,
+    /** The steps or deck of a footbridge over a point, or null. */
+    footbridge: (x: number, z: number) =>
+      footbridge(streamer.tileAt(x, z), x, z),
     /** The earth itself, whatever is built over it: a bed, under water. */
     ground: (x: number, z: number) => ground(x, z),
     lake,

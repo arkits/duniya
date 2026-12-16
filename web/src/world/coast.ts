@@ -47,11 +47,13 @@ export function waterfront(
     const key = siteAt(x, z);
     return key && sites[key];
   };
-  function height(x: number, z: number, r = 0.19) {
+  // `feet` picks between a footbridge and the ground under it. A radius of 0 is
+  // a boot, which finds the treads of its steps.
+  function height(x: number, z: number, r = 0.19, feet?: number) {
     const site = at(x, z);
     if (site) return site.height(x, z);
     if (onArmour(x, z)) return armourHeight(x);
-    if (open?.covers(x, z)) return open.height(x, z);
+    if (open?.covers(x, z)) return open.height(x, z, feet, r === 0);
     return city.height(x, z, r);
   }
   /** The railings of a waterfront, for someone on the street beside it. */
@@ -95,8 +97,8 @@ export function waterfront(
     return open?.covers(x, z) ? open.ground(x, z) : height(x, z);
   }
   /** What someone falling through a point lands on, down to the bed. */
-  const footing = (x: number, z: number, r = 0.19) =>
-    siteAt(x, z) ? floor(x, z) : height(x, z, r);
+  const footing = (x: number, z: number, r = 0.19, feet?: number) =>
+    siteAt(x, z) ? floor(x, z) : height(x, z, r, feet);
   /** Nothing in the way of a swimmer. Says nothing about the depth. */
   function swim(q: XZ & Partial<Point>, r: number) {
     const { x, z } = q,

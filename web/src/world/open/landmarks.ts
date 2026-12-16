@@ -16,6 +16,13 @@ import {
   prepareYard,
   yardWalls,
 } from "./station-layout.ts";
+import {
+  bridgeClear,
+  bridgeFloor,
+  bridgeWalls,
+  onRailway,
+  within,
+} from "./bandra-bridges.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import type { Box, Site, Tile, Tree } from "../../types/open-world.ts";
@@ -186,9 +193,59 @@ export const LANDMARKS = [
   }),
 ];
 
+const bandra = LANDMARKS.find((s) => s.id === "bandraStation")!;
+/** A point in the frame of Bandra station, or null away from its bridges. */
+function atBandra(x: number, z: number) {
+  const dx = x - bandra.x,
+    dz = z - bandra.z;
+  if (Math.abs(dx) > 60 || Math.abs(dz) > 60) return null;
+  const c = Math.cos(bandra.yaw),
+    s = Math.sin(bandra.yaw);
+  return { u: dx * c - dz * s, v: dx * s + dz * c };
+}
+type Ground = Pick<Tile, "ox" | "oz" | "heights"> | null;
+/** The steps or deck of a Bandra footbridge over a point, or null. */
+export function footbridge(tile: Ground, x: number, z: number, boot = false) {
+  const at = tile && atBandra(x, z),
+    floor = at && bridgeFloor(at.u, at.v, boot);
+  return floor == null ? null : groundAt(tile!, bandra.x, bandra.z) + floor;
+}
+/** The same, for someone whose feet are high enough to be standing on it. */
+export function footbridgeUnder(
+  tile: Ground,
+  x: number,
+  z: number,
+  feet: number,
+  boot = false,
+) {
+  const floor = footbridge(tile, x, z, boot);
+  return within(floor, feet) ? floor : null;
+}
+/** `feet` is null for whoever never leaves the ground. */
+export function footbridgeClear(
+  tile: Ground,
+  x: number,
+  z: number,
+  r: number,
+  feet: number | null,
+) {
+  const at = tile && atBandra(x, z);
+  if (!at) return true;
+  const base = groundAt(tile, bandra.x, bandra.z);
+  return bridgeClear(
+    at.u,
+    at.v,
+    r,
+    feet === null ? null : feet - base,
+    groundAt(tile, x, z) - base,
+  );
+}
+
 // Reserve the forecourt and the strip between the entrance and the camera.
 // Test in world space even for a neighbour's plot that crosses a tile edge.
 export function inGrounds(x: number, z: number, r = 0) {
+  const at = atBandra(x, z);
+  if (at && onRailway(at.u, at.v, r)) return true;
   return LANDMARKS.some((s) => {
     const dx = x - s.x,
       dz = z - s.z;
@@ -216,13 +273,14 @@ export function foundations(s: Site): Box[] {
     h: number,
     yaw = s.yaw,
     bottom = s.id === "works" ? -10 : -4,
+    overhead = bottom > 0,
   ) {
     boxes.push({
       x: s.x + u * cos + v * sin,
       z: s.z - u * sin + v * cos,
       y: s.y + bottom,
       h: h - bottom,
-      overhead: bottom > 0,
+      overhead,
       w,
       d,
       yaw,
@@ -257,6 +315,9 @@ export function foundations(s: Site): Box[] {
       break;
     case "bandraStation":
       stationWalls(box, ceiling);
+      bridgeWalls(box, (u, v, w, d, top, bottom) =>
+        box(u, v, w, d, top, s.yaw, bottom, true),
+      );
       break;
     case "kanheri":
       caveWalls(box, ceiling);

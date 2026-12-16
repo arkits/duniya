@@ -551,9 +551,9 @@ function fineDetail(mesh: T.Object3D) {
   mesh.frustumCulled = true;
 }
 // What the player stands on, down to the bed of the sea.
-const footingAt = (x: number, z: number, r?: number) => {
+const footingAt = (x: number, z: number, r?: number, feet?: number) => {
   const a = arenaAt(arenas, x, z);
-  return a ? a.instance!.height(x, z) : coast.footing(x, z, r);
+  return a ? a.instance!.height(x, z) : coast.footing(x, z, r, feet);
 };
 function human(x: number, z: number, model: Model = person): Human {
   const root = new T.Group(),
@@ -708,7 +708,7 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
 // The body uses its collision disc for support. The two boot probes can
 // still read different heights at the edge of a crate or kerb.
 function footSupport(x: number, z: number, r?: number) {
-  const floor = footingAt(x, z, r);
+  const floor = footingAt(x, z, r, p.y);
   if (p.y <= 0.3 || currentArena || locationAt(x, z)) return floor;
   const radius = r ?? 0.32;
   return Math.max(
@@ -1705,7 +1705,7 @@ function tryVault() {
     {
       ledge: ledgeTop,
       clear: (x, z, y) => clearOnFoot({ x, y, z }),
-      ground: (x: number, z: number) => footingAt(x, z),
+      ground: (x: number, z: number) => footingAt(x, z, undefined, p.y),
     },
   );
   if (!plan) return false;
@@ -3814,6 +3814,26 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
   for (const a of agents) audio.fell(a, a.mode === "fallen", a, earshot);
 }
 const chaseAt = new V();
+// The boom follows a covered stair, below its roof on the way up and above its
+// steps on the way down. This is the angle it leans by.
+let lean = 0;
+function leanBoom(dt: number) {
+  const reach = 3.5;
+  const here = currentArena || active ? null : open.footbridge(p.x, p.z);
+  let behind = here;
+  if (here !== null && Math.abs(here - p.y) < 1.2 && !sidearms.equipped)
+    for (let d = 0.25; d <= reach; d += 0.25) {
+      const floor = open.footbridge(
+        p.x + d * Math.sin(yaw),
+        p.z + d * Math.cos(yaw),
+      );
+      if (floor === null) break;
+      behind = floor;
+    }
+  const want = here === null ? 0 : Math.atan2(behind! - here, reach);
+  lean = T.MathUtils.damp(lean, want, 5, dt);
+  if (Math.abs(lean) < 0.001) lean = 0;
+}
 // The chase camera stays on the side of the surface that the player's head is
 // on, so waves never wash back and forth over the lens.
 function floatCamera(focus: XZ & { y: number }) {
@@ -3895,14 +3915,15 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     innerWidth,
     innerHeight,
   );
+  leanBoom(dt);
   const boom = chase.update({
     dt,
     // Over the swimmer's head rather than level with the waves.
     pos: swim.on && !swim.under ? chaseAt.copy(pos).setY(pos.y + 0.42) : pos,
-    lowest: swim.under || carUnder() ? -0.75 : undefined,
+    lowest: swim.under || carUnder() || lean < 0 ? -0.75 : undefined,
     active,
     yaw,
-    pitch,
+    pitch: pitch + lean,
     speed,
     pullBack: reveal * 1.85,
     armed: sidearms.equipped && !firstPerson.on,

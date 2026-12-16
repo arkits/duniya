@@ -42,6 +42,7 @@ export const JUMP_SPEED = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT);
 const BUFFER = 0.12; // a press this long before touchdown still jumps on landing
 const COYOTE = 0.1; // walking off a kerb: still allowed to jump briefly
 const STEP_DOWN = 0.06; // ground drops smaller than this are snapped, not fallen
+const STAIR = 0.75; // and so is a drop this steep, so nobody hops down a stair
 const LAND_TIME = 0.26; // length of the landing squash
 const MAX_DT = 0.05;
 
@@ -696,7 +697,7 @@ export function createJump(root: Group) {
       if (vaultTarget) {
         // Skip the kerb and jump logic: the plan owns the body.
       } else if (grounded) {
-        if (pos.y - groundY > STEP_DOWN) {
+        if (pos.y - groundY > STEP_DOWN + STAIR * distance) {
           // Stepped off a kerb: fall without a jump.
           grounded = false;
           vy = 0;

@@ -1,19 +1,99 @@
 import * as T from "three";
 import { props, tin, cream, iron } from "./district-props.ts";
-import { crossings, bandra } from "./footbridges.ts";
+import { BRIDGE, backFoot, piers, trestles } from "./bandra-bridges.ts";
 import { GLASS, STONE, type Workshop } from "./heritage.ts";
 
 const steel = 0x646664,
   granite = 0x9c9588;
-function bridge(w: Workshop, span: (typeof crossings)[number]) {
+const roofing = 0x92928b;
+
+/** Heads downhill along +u, -u, +v or -v from the top step at (u, v). */
+interface Flight {
+  u: number;
+  v: number;
+  du: number;
+  dv: number;
+  run: number;
+  top: number;
+  drop: number;
+  steps: number;
+}
+function flight(w: Workshop, f: Flight) {
   const { box, put, fine } = w,
     { bar } = props(w);
-  const { x, z, height: h, length } = span,
-    side = Math.sign(x);
-  const inner = x - (side * length) / 2;
-  const roof = 0x92928b;
+  const { u, v, du, dv, run, top, drop, steps } = f;
+  const turn = Math.atan2(-dv, du),
+    au = Math.sin(turn),
+    av = Math.cos(turn);
+  // `s` metres down the flight and `a` across it.
+  const at = (s: number, a: number, y: number): [number, number, number] => [
+    u + du * s + au * a,
+    y,
+    v + dv * s + av * a,
+  ];
+  const tread = (s: number, y: number, deep: number, h: number, wide: number) =>
+    box(
+      ...at(s, 0, y),
+      Math.abs(du) * deep + Math.abs(dv) * wide,
+      h,
+      Math.abs(dv) * deep + Math.abs(du) * wide,
+      h < 0.1 ? cream : granite,
+    );
+  for (let i = 0; i < steps; i++) {
+    const s = ((i + 0.5) * run) / steps,
+      y = top - (drop * i) / steps;
+    tread(s, y - 0.14, run / steps + 0.008, 0.28, 3.08);
+    if (fine) tread(s + 0.144, y + 0.006, 0.046, 0.024, 3.1);
+  }
+  for (const edge of [-1, 1]) {
+    const side = 1.49 * edge;
+    for (const y of [-0.28, 1.02])
+      bar(
+        at(0, side, top + y),
+        at(run, side, top - drop + y),
+        y < 0 ? 0.31 : 0.086,
+        steel,
+      );
+    for (let i = 0; i <= steps; i += 2) {
+      const post = i % 6 === 0;
+      if (!fine && !post) continue;
+      const h = post ? 2.86 : 1.21;
+      box(
+        ...at((i * run) / steps, side, top - (drop * i) / steps + h / 2 - 0.15),
+        0.09,
+        h,
+        0.095,
+        steel,
+      );
+    }
+    put(
+      new T.BoxGeometry(Math.hypot(drop, run) + 0.16, 0.11, 1.97)
+        .rotateX(edge * 0.22)
+        .rotateZ(-Math.atan2(drop, run))
+        .rotateY(turn),
+      ...at(run / 2, edge * 0.94, top - drop / 2 + 2.76),
+      roofing,
+      tin,
+    );
+    if (fine)
+      bar(
+        at(run, side, top - drop + 2.56),
+        at(0, side, top + 2.56),
+        0.12,
+        iron,
+      );
+  }
+}
+function bridge(w: Workshop, side: number) {
+  const { box, put, fine } = w,
+    { bar } = props(w);
+  const { rise: h, head, end, foot, deck, front, back, beyond } = BRIDGE;
+  const z = BRIDGE.landing,
+    length = end - head,
+    x = (side * (head + end)) / 2,
+    inner = side * head;
   // Steel trestles carry the landing and covered stairway.
-  box(x, h - 0.235, z, length, 0.47, 3.2, granite);
+  box(x, h - 0.235, z, length, 0.47, BRIDGE.width, granite);
   for (const edge of [-1, 1]) {
     const v = z + 1.48 * edge;
     box(x, h - 0.41, v, length, 0.21, 0.19, steel);
@@ -22,11 +102,11 @@ function bridge(w: Workshop, span: (typeof crossings)[number]) {
       x,
       h + 2.76,
       z + edge * 0.94,
-      roof,
+      roofing,
       tin,
     );
-    for (const at of [0.4, 7.9, length - 0.4]) {
-      const u = inner + side * at;
+    for (const at of trestles) {
+      const u = side * at;
       box(u, (h - 2.4) / 2, v, 0.24, h + 2.4, 0.24, steel);
       box(u, -0.79, v, 0.65, 2.42, 0.64, granite, STONE);
       box(u, h - 0.47, v, 0.51, 0.24, 0.51, steel);
@@ -42,8 +122,17 @@ function bridge(w: Workshop, span: (typeof crossings)[number]) {
           0.093,
           steel,
         );
+      // Leave the way through to the deck over the tracks open.
+      const spans =
+        edge > 0
+          ? [[head, end]]
+          : [
+              [head, deck - 1.45],
+              [deck + 1.45, end],
+            ];
       for (const y of [0.27, 0.68, 1.11])
-        box(x, h + y, v, length, 0.068, 0.074, steel);
+        for (const [a, b] of spans)
+          box((side * (a + b)) / 2, h + y, v, b - a, 0.068, 0.074, steel);
       for (const u of [inner + side * 0.4, inner + side * 7.9]) {
         for (const sign of [1, -1])
           bar(
@@ -55,66 +144,50 @@ function bridge(w: Workshop, span: (typeof crossings)[number]) {
       }
     }
   }
-  const run = 9.15,
-    steps = 34,
-    end = inner - side * run;
-  const angle = Math.atan2(h, run),
-    lengthOnSlope = Math.hypot(h, run);
-  for (let i = 0; i < steps; i++) {
-    const u = inner - (side * (i + 0.5) * run) / steps;
-    const y = h * (1 - i / steps);
-    box(u, y - 0.14, z, run / steps + 0.008, 0.28, 3.08, granite);
-    if (fine) box(u - side * 0.144, y + 0.006, z, 0.046, 0.024, 3.1, cream);
-  }
-  for (const edge of [-1, 1]) {
-    const v = z + 1.49 * edge;
-    for (const y of [-0.28, 1.02])
-      bar([inner, h + y, v], [end, y, v], y < 0 ? 0.31 : 0.086, steel);
-    for (let i = 0; i <= steps; i += 2) {
-      const post = i % 6 === 0;
-      if (!fine && !post) continue;
-      const ht = post ? 2.86 : 1.21;
-      box(
-        inner - (side * i * run) / steps,
-        h * (1 - i / steps) + ht / 2 - 0.15,
-        v,
-        0.09,
-        ht,
-        0.095,
-        steel,
-      );
-    }
-    put(
-      new T.BoxGeometry(lengthOnSlope + 0.16, 0.11, 1.97)
-        .rotateX(edge * 0.22)
-        .rotateZ(side * angle),
-      inner - (side * run) / 2,
-      h / 2 + 2.76,
-      z + edge * 0.94,
-      roof,
-      tin,
-    );
-    if (fine) bar([end, 2.56, v], [inner, h + 2.56, v], 0.12, iron);
-  }
-  // The turn takes the span back across the platform.
-  const u = x + side * 5;
-  box(u, h - 0.24, -4, 3.2, 0.48, 26.4, granite);
+  if (fine)
+    for (const y of [0.27, 0.68, 1.11])
+      box(side * end, h + y, z, 0.074, 0.068, 2.96, steel);
+  flight(w, {
+    u: inner,
+    v: z,
+    du: -side,
+    dv: 0,
+    run: head - foot,
+    top: h,
+    drop: h,
+    steps: BRIDGE.steps[0],
+  });
+  // The turn takes the span over the tracks and down the other side.
+  const u = side * deck,
+    middle = (front + back) / 2,
+    across = front - back;
+  box(u, h - 0.24, middle, BRIDGE.width, 0.48, across, granite);
   for (const edge of [-1, 1]) {
     const a = u + edge * 1.45;
     for (let k = 0; k <= 6; k++)
       box(a, h + 1.29, 8.9 - k * 4.3, 0.12, 2.64, 0.12, steel);
-    for (const v of [7, -6, -16])
-      box(a, h / 2 - 1, v, 0.28, h + 2, 0.28, steel);
-    for (const y of [0.61, 1.09]) box(a, h + y, -4, 0.075, 0.083, 26.4, steel);
+    for (const v of piers) box(a, h / 2 - 1, v, 0.28, h + 2, 0.28, steel);
+    for (const y of [0.61, 1.09])
+      box(a, h + y, middle, 0.075, 0.083, across, steel);
     put(
-      new T.BoxGeometry(1.95, 0.12, 26.6).rotateZ(-edge * 0.24),
+      new T.BoxGeometry(1.95, 0.12, across + 0.2).rotateZ(-edge * 0.24),
       u + edge * 0.93,
       h + 2.74,
-      -4,
-      roof,
+      middle,
+      roofing,
       tin,
     );
   }
+  flight(w, {
+    u,
+    v: back,
+    du: 0,
+    dv: -1,
+    run: back - backFoot,
+    top: h,
+    drop: h - beyond,
+    steps: BRIDGE.steps[1],
+  });
 }
 
 function localTrain({ box, put, fine }: Workshop) {
@@ -175,7 +248,7 @@ function localTrain({ box, put, fine }: Workshop) {
 }
 
 export function bandraPlatforms(w: Workshop) {
-  for (const span of crossings) if (span.site === bandra) bridge(w, span);
+  for (const side of [-1, 1]) bridge(w, side);
   localTrain(w);
   if (!w.fine) return;
   const { bar, cable } = props(w);
