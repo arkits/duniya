@@ -17,6 +17,8 @@ export interface CabinLayout {
   trim: number;
   accent: number;
   wheel: string;
+  /** Centre, radius and tilt of the exterior model's steering wheel. */
+  column?: [...centre: Vec3, radius: number, tilt: number];
   badge: string;
   [detail: string]: any;
 }
@@ -32,6 +34,7 @@ const layouts: Record<
   Taxi: { eye: [0.323, 1.225, 0.03], rear: 1.38 },
   Padmini: {
     eye: [0.338, 1.188, -0.038],
+    column: [0.338, 1.008, -0.428, 0.181, -0.428],
     front: -0.903,
     header: -0.598,
     roof: 1.459,
@@ -48,6 +51,7 @@ const layouts: Record<
   },
   Ambulance: {
     eye: [0.431, 1.673, -1.107],
+    column: [0.431, 1.463, -1.622, 0.158, -0.53],
     front: -2.063,
     header: -1.617,
     roof: 2.25,
@@ -64,6 +68,7 @@ const layouts: Record<
   },
   Ambassador: {
     eye: [0.375, 1.29, -0.063],
+    column: [0.389, 1.008, -0.539, 0.158, -0.53],
     front: -0.93,
     header: -0.49,
     roof: 1.59,
@@ -79,6 +84,7 @@ const layouts: Record<
   },
   Maruti800: {
     eye: [0.317, 1.152, -0.054],
+    column: [0.324, 0.934, -0.619, 0.158, -0.53],
     front: -1.01,
     header: -0.44,
     roof: 1.405,
@@ -95,6 +101,7 @@ const layouts: Record<
   ...carLayouts,
   Bolero: {
     eye: [0.38, 1.5, -0.091],
+    column: [0.385, 1.173, -0.634, 0.158, -0.53],
     front: -1.025,
     header: -0.65,
     roof: 1.893,
@@ -110,6 +117,7 @@ const layouts: Record<
   },
   Omni: {
     eye: [0.352, 1.416, -0.74],
+    column: [0.352, 1.144, -1.192, 0.162, -0.63],
     front: -1.675,
     header: -1.224,
     roof: 1.75,
@@ -139,6 +147,7 @@ const layouts: Record<
   },
   Punjab: {
     eye: [0.473, 2.014, -1.507],
+    column: [0.473, 1.661, -1.923, 0.158, -0.53],
     front: -2.311,
     header: -2.24,
     roof: 2.53,
@@ -155,6 +164,7 @@ const layouts: Record<
   },
   Konkan: {
     eye: [0.473, 2.064, -2.286],
+    column: [0.473, 1.678, -2.836, 0.158, -0.53],
     front: -3.224,
     header: -3.153,
     roof: 2.586,
@@ -186,4 +196,18 @@ export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   const key = data.cabin ?? data.model;
   if (key === "PatrolSUV") return layouts.Bolero as CabinLayout;
   return Object.hasOwn(layouts, key) ? (layouts[key] as CabinLayout) : null;
+}
+
+/** The wheel a driver seen from outside holds on to. */
+export function steeringWheel({ eye, column }: CabinLayout) {
+  // Cars built from car-layouts.ts place theirs by the eye point, and the
+  // Premiers and the tempo, modelled without one, get the same.
+  const [x, y, z, radius, tilt] = column ?? [
+    eye[0],
+    eye[1] - 0.312,
+    eye[2] - 0.458,
+    0.166,
+    -0.39,
+  ];
+  return { centre: [x, y, z] as Vec3, radius, tube: 0.017, tilt };
 }

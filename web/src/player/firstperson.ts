@@ -41,7 +41,7 @@ function hoodEye(car: Vehicle) {
   car.updateWorldMatrix(true, true);
   const solid: T.Object3D[] = [];
   car.traverseVisible((o) => {
-    if (o.isMesh && !o.material.transparent) solid.push(o);
+    if (o.isMesh && !o.isSkinnedMesh && !o.material.transparent) solid.push(o);
   });
   const toLocal = car.matrixWorld.clone().invert(),
     box = new T.Box3(),
@@ -123,7 +123,8 @@ export function createFirstPerson(camera: T.PerspectiveCamera) {
 
   /** Eye in world space: head bone of the rider/player, else a car seat. */
   function eyePoint(active: Vehicle | null, root: T.Object3D) {
-    const rider = active?.getObjectByName("Rider");
+    // From a car's hood the driver stays in their seat behind the lens.
+    const rider = cabinFor(active) ? null : active?.getObjectByName("Rider");
     const head = active
       ? rider?.getObjectByName("Head")
       : root.getObjectByName("Head");

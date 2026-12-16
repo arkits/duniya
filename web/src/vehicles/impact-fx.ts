@@ -591,6 +591,7 @@ function paintOf(root: Vehicle): number {
     const m = o.material;
     if (!o.isMesh || !m?.color || m.transparent || o.name.startsWith("Wheel"))
       return;
+    if (o.isSkinnedMesh) return; // the driver
     const n = o.geometry.attributes.position?.count ?? 0;
     const c = m.color;
     const vivid = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);

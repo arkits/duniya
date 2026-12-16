@@ -88,8 +88,11 @@ const paints = new WeakMap<
 function scorch(root: Vehicle, char: number) {
   let saved = paints.get(root);
   if (!saved) paints.set(root, (saved = new Map()));
-  root.traverse((o) => {
-    if (!o.isMesh || o.userData.groundShadow || o.name === "Rider") return;
+  (function walk(o: T.Object3D) {
+    // Whoever is aboard gets out with their own colours.
+    if (o.name === "Rider") return;
+    for (const child of o.children) walk(child);
+    if (!o.isMesh || o.userData.groundShadow) return;
     const m = o.material;
     if (!m?.isMeshStandardMaterial || Array.isArray(m)) return;
     if (!saved.has(o)) {
@@ -110,7 +113,7 @@ function scorch(root: Vehicle, char: number) {
     // Glass and lamps stop shining.
     if (o.material.emissive)
       o.material.emissiveIntensity = base.emissive * (1 - 0.5 * char);
-  });
+  })(root);
 }
 
 export function stepFire(root: Vehicle, dt: number) {

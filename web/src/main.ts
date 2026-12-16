@@ -1,5 +1,7 @@
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
 import { mountRider } from "./player/rider.ts";
+import { seatDriver } from "./player/driver.ts";
+import { cabinFor } from "./vehicles/cabin-layout.ts";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.ts";
 import { frameRate } from "./render/frame-rate.ts";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.ts";
@@ -864,6 +866,17 @@ const motorcycle = vehicle(
 cars.push(motorcycle);
 const riders = new Map<string, T.Group>();
 function attachRider(car: Vehicle) {
+  const cabin = cabinFor(car);
+  if (cabin) {
+    const key = player.root.name + "driver";
+    if (!riders.has(key)) riders.set(key, seatDriver(player.model));
+    const driver = riders.get(key)!;
+    driver.userData.fit(cabin);
+    car.add(driver);
+    return;
+  }
+  if (!car.userData.bike && !car.userData.auto && !car.userData.riderPose)
+    return;
   const pose =
     car.userData.riderPose ??
     (car.userData.bicycle
@@ -1541,12 +1554,7 @@ function interact() {
     // Pick a toppled bike back up.
     if (active.userData.tip) righten(active);
     rideTime = scrapeTime = 0;
-    if (
-      active.userData.bike ||
-      active.userData.auto ||
-      active.userData.riderPose
-    )
-      attachRider(active);
+    attachRider(active);
     delete active.userData.physics;
     faceRoad();
     player.root.visible = false;
@@ -3621,14 +3629,9 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   audio.sirens(cops.map(heard));
   listen(dt, input, pos);
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
-  if (
-    active?.userData.bike ||
-    active?.userData.auto ||
-    active?.userData.riderPose
-  )
-    active
-      .getObjectByName("Rider")
-      ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
+  active
+    ?.getObjectByName("Rider")
+    ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
   for (const npc of movers) {
     const braking = npc.v! < 0.3 || npc.v! < npc.lastSpeed - 0.5 * dt;
     visuals.get(npc.root)!(dt, braking);
