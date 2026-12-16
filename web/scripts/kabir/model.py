@@ -277,37 +277,3 @@ def bake_sheet(paint=None):
         packed.filepath = "//Fort.png"
     bpy.data.images.remove(atlas)
     return packed
-
-
-def export(paint=None):
-    atlas = bake_sheet(paint)
-    for part in parts:
-        part.build(atlas)
-    bpy.context.view_layer.update()
-    # Opening the source file should show a textured front view in the viewport.
-    from mathutils import Quaternion
-
-    for screen in bpy.data.screens:
-        for area in screen.areas:
-            if area.type == "VIEW_3D":
-                space = area.spaces.active
-                space.shading.color_type = "TEXTURE"
-                space.overlay.show_overlays = False
-                view = space.region_3d
-                view.view_rotation = Quaternion((1, 0, 0), pi / 2)
-                view.view_location = (0, 0, 0.91)
-                view.view_distance = 3.1
-    bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(
-        filepath=str(WEB / "scripts" / rig.name.lower() / (rig.name + ".blend")),
-        compress=True,
-    )
-    bpy.ops.export_scene.gltf(
-        filepath=str(WEB / "public" / (rig.name.lower() + ".glb")),
-        export_format="GLB",
-        export_animations=False,
-        # The closed lid faces forward as it rolls over the eye. Retain
-        # those normals instead of stretching the dark socket over it.
-        export_morph_normal=True,
-        export_image_format="AUTO",
-    )

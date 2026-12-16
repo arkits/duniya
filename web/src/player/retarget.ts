@@ -76,5 +76,87 @@ export function retargetClip(
       tracks.push(t);
     }
   }
-  return new T.AnimationClip(clip!.name, clip!.duration, tracks);
+  const result = new T.AnimationClip(clip!.name, clip!.duration, tracks);
+  if (result.name === "walk" && targetRoot.getObjectByName("Kabir_Skin"))
+    fitKabirWalk(result, targetRoot);
+  return result;
+}
+
+// Bake the stance into Kabir's copy of Xbot's walk. The mixer can then
+// blend it normally with idle and sprint, including in the character lab.
+function fitKabirWalk(clip: T.AnimationClip, body: T.Group) {
+  const tracks = new Map(clip.tracks.map((track) => [track.name, track]));
+  const hips = tracks.get("Hips.position")!;
+  const offset = (bone: string) => body.getObjectByName(bone)!.position.clone();
+  const up = new T.Vector3(0, 1, 0);
+  const forward = new T.Vector3(0, 0, 1);
+  const turn = (axis: T.Vector3, angle: number) =>
+    new T.Quaternion().setFromAxisAngle(axis, angle);
+
+  // Xbot samples every joint on the same frames. Center the side-to-side
+  // shift on the character and keep a little weight transfer over each boot.
+  let center = 0;
+  for (let i = 0; i < hips.values.length; i += 3) center += hips.values[i];
+  center /= hips.times.length;
+  for (const [frame, time] of hips.times.entries()) {
+    const rotation = (name: string) =>
+      new T.Quaternion().fromArray(
+        tracks.get(name + ".quaternion")!.values,
+        frame * 4,
+      );
+    const write = (name: string, q: T.Quaternion) =>
+      q
+        .normalize()
+        .toArray(tracks.get(name + ".quaternion")!.values, frame * 4);
+    const x = (hips.values[frame * 3] - center) * 0.67;
+    hips.values[frame * 3] = x;
+    const original = rotation("Hips");
+    const angles = new T.Euler().setFromQuaternion(original, "YXZ");
+    angles.z *= 0.42;
+    const pelvis = new T.Quaternion().setFromEuler(angles);
+    write("Hips", pelvis);
+    const compensate = pelvis.clone().invert().multiply(original);
+    write("Spine", compensate.clone().multiply(rotation("Spine")));
+
+    // Drive the opposite shoulder forward with each step. Counter the
+    // extra chest turn at the neck so his gaze stays down the street.
+    const swing = 0.095 * Math.sin((2 * Math.PI * time) / clip.duration);
+    const twist = turn(up, swing);
+    write("Spine2", rotation("Spine2").multiply(twist));
+    write("Neck", rotation("Neck").premultiply(twist.invert()));
+    for (const side of ["Left", "Right"]) {
+      const sign = side === "Left" ? 1 : -1;
+      const thigh = side + "UpLeg",
+        shin = side + "Leg",
+        foot = side + "Foot";
+      const upper = original.clone().multiply(rotation(thigh));
+      const lower = upper.clone().multiply(rotation(shin));
+      const leg = offset(shin)
+        .applyQuaternion(upper)
+        .add(offset(foot).applyQuaternion(lower));
+      // Each ankle follows its own line, 19 cm apart. Rotate about the
+      // travel axis to preserve the captured reach and heel strike timing.
+      const dx = sign * 0.095 - x - offset(thigh).applyQuaternion(pelvis).x;
+      const spread = turn(
+        forward,
+        Math.atan2(dx, -leg.y) - Math.atan2(leg.x, -leg.y),
+      );
+      write(thigh, pelvis.clone().invert().multiply(spread).multiply(upper));
+      // Undo the spread at the ankle, preserving the sole's ground angle.
+      write(
+        foot,
+        lower
+          .clone()
+          .invert()
+          .multiply(spread.invert())
+          .multiply(lower)
+          .multiply(rotation(foot)),
+      );
+      const shoulder = side + "Shoulder";
+      write(
+        shoulder,
+        rotation(shoulder).premultiply(turn(forward, sign * 0.047)),
+      );
+    }
+  }
 }

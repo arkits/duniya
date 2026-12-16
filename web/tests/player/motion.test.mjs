@@ -81,6 +81,27 @@ function player(model, dt = 1 / 60) {
   return { root, jump, advance, pos, sole };
 }
 
+test("Kabir walks on separate foot tracks and leads with the opposite shoulder", async () => {
+  const { advance, pos } = player(await read("kabir"));
+  // One complete walk cycle in 50 frames, after the idle blend settles.
+  const speed = (1.48 * 60) / 50;
+  advance(speed, 50);
+  let left = false,
+    right = false;
+  for (let i = 0; i < 50; i++) {
+    advance(speed);
+    const a = pos("LeftFoot"),
+      b = pos("RightFoot");
+    assert.ok(Math.abs(a.x - 0.095) < 0.006);
+    assert.ok(Math.abs(b.x + 0.095) < 0.006);
+    assert.ok(Math.abs(pos("Hips").x) < 0.02);
+    const swing = pos("LeftArm").z - pos("RightArm").z;
+    if (a.z - b.z > 0.55 && swing < -0.05) left = true;
+    if (b.z - a.z > 0.55 && swing > 0.05) right = true;
+  }
+  assert.ok(left && right);
+});
+
 for (const name of ["kabir", "mira"]) {
   const model = await read(name);
   test(name + " shifts weight without sliding the staggered boots", () => {

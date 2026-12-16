@@ -93,7 +93,12 @@ https://sketchfab.com/models/e774147bf2224e6f83ec89f67ec2ecb6
 Beautiful Girl 3D Head Model by gurami.mamaladze
 https://sketchfab.com/models/ae0156ce7e2648a68ddf13bacdde1cdd
 
-Kabir (web) - head and eyes adapted from the Ready Player Me Three.js example credited above. Subdivided and reshaped face, custom blink, generated skin texture, modeled facial hair, custom hair, body, clothing, accessories and rig.
+Kabir and Mira (web) - Body Male - Realistic and Body Female - Realistic by Dan Ulrich (CC0)
+Blender Studio, Human Base Meshes bundle 1.4.1
+https://www.blender.org/download/demo-files/#assets
+Adapted to the player rigs for the jackets, jeans, forearms and hands.
+
+Kabir (web) - head and eyes adapted from the Ready Player Me Three.js example credited above. Subdivided and reshaped face, custom blink, generated skin texture, modeled facial hair, custom hair, garment details, accessories and rig.
 
 Mira (web) - head and eyes adapted from the same Ready Player Me example. Custom sculpt, generated skin, blinking lids and lashes, swept hair and animated braid, Colaba clothing, boots, accessories and fitted rig.
 
