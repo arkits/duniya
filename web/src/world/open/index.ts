@@ -40,7 +40,7 @@ import {
   prepareLandmarks,
 } from "./landmarks.ts";
 import { LAMPS, scatter } from "./scatter.ts";
-import { facadeAtlas } from "../facade-atlas.ts";
+import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
 import { lift, lower } from "../../render/owned.ts";
@@ -101,7 +101,7 @@ export async function createOpenWorld(
     overview,
     asphalt,
     facade,
-    neighbourhoods,
+    [neighbourhoods, neighbourhoods2],
     tower,
     sprays,
     frond,
@@ -117,7 +117,7 @@ export async function createOpenWorld(
     get("overview.bin").then((r) => r.arrayBuffer()),
     texture("/asphalt.jpg"),
     texture("/b7d3.jpg"),
-    facadeAtlas(),
+    facadeAtlases(),
     texture("/tower.jpg"),
     texture("/sprays.png"),
     texture("/frond.png"),
@@ -135,6 +135,7 @@ export async function createOpenWorld(
       asphalt,
       facade,
       neighbourhoods,
+      neighbourhoods2,
       tower,
       sprays,
       frond,

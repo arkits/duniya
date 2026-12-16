@@ -1,4 +1,4 @@
-import { facadeAtlas } from "./facade-atlas.ts";
+import { facadeAtlases } from "./facade-atlas.ts";
 import { palmFrond } from "./trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createGrid } from "../physics/grid.ts";
@@ -215,7 +215,7 @@ export async function world(
   const [shopfront, place, neighbourhoods] = await Promise.all([
     shopsPromise,
     architecturePromise,
-    facadeAtlas(),
+    facadeAtlases(),
   ]);
   const art = place ? await marketMaterials(loader, atlas) : null;
   const groups = new Map<string, Batch>(),
@@ -403,18 +403,18 @@ export async function world(
     surfaces.push(
       atlas(wall, (i % 2) * 0.5, Math.floor(i / 2) * 0.5, 0.5, 0.5, 3),
     );
-  // The first row of the city atlas fits Fort's three-storey panels.
-  // atlas() already insets by .002, so allow another .002 for the gutter.
-  const period = [0, 1, 2, 3].map((column) => {
+  // Both top rows are three-storey period façades. Keep the shutters
+  // and sill props on their actual window centres.
+  const period = [4, 3, 4, 3, 4, 4, 3, 4].map((bays, index) => {
     const material = atlas(
-      neighbourhoods,
-      column * 0.25 + 0.002,
+      neighbourhoods[Math.floor(index / 4)],
+      (index % 4) * 0.25 + 0.002,
       0.752,
       0.246,
       0.246,
       3,
     );
-    material.userData.facadeBays = column % 2 === 0 ? 4 : 3;
+    material.userData.facadeBays = bays;
     return material;
   });
   function ground(
@@ -746,7 +746,7 @@ export async function world(
           // Use the same finish on every storey and return of a corner lot.
           const panel =
             style % 2 === 0 && (k + l + i) % 3 !== 0
-              ? period[(i + 2 * j + k + 3 * l + style + 8) % 4]
+              ? period[(i + 2 * j + k + 3 * l + style + 8) % period.length]
               : surfaces[style];
           const cornerCafe =
             art && a === TEA_HOUSE.x + 6 && b === TEA_HOUSE.z + 3;

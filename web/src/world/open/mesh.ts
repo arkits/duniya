@@ -35,6 +35,7 @@ type TextureName =
   | "asphalt"
   | "facade"
   | "neighbourhoods"
+  | "neighbourhoods2"
   | "tower"
   | "sprays"
   | "frond"
@@ -236,6 +237,7 @@ function materials({
   asphalt,
   facade,
   neighbourhoods,
+  neighbourhoods2,
   tower,
   sprays,
   frond,
@@ -252,6 +254,7 @@ function materials({
     districtMap: { value: districts },
     facadeMap: { value: facade },
     neighbourhoodMap: { value: neighbourhoods },
+    neighbourhoodMap2: { value: neighbourhoods2 },
     towerMap: { value: tower },
     fronts: { value: frontages },
   };
@@ -533,7 +536,7 @@ function materials({
       vertex: `
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
-      head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap;${FRONTAGES}
+      head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
         varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
@@ -565,12 +568,17 @@ function materials({
           vec2 q=vec2(x*panels,row/3.);
           // Shift by whole floors so plants and laundry vary between panels.
           // Gradients stay continuous across both the shift and the wrap.
-          float shift=floor(fract(seed*11.)*3.)+step(1.5,wall)*floor(q.x);
+          float tile=mod(wall,16.);
+          // Ribbon windows and architectural bands must run uninterrupted.
+          bool stagger=(tile>=3.&&tile<8.)||tile>=14.||wall==2.;
+          float shift=floor(fract(seed*11.)*3.)+(stagger?floor(q.x):0.);
           vec2 panel=fract(q+vec2(0.,shift/3.));
-          vec2 cell=vec2(mod(wall,4.),3.-floor(wall*.25));
+          vec2 cell=vec2(mod(tile,4.),3.-floor(tile*.25));
           const float pad=8./512.,scale=(1.-2.*pad)*.25;
           vec2 uv=(cell+pad)*.25+scale*panel;
-          base=textureGrad(neighbourhoodMap,uv,dFdx(q)*scale,dFdy(q)*scale).rgb;
+          vec2 dx=dFdx(q)*scale,dy=dFdy(q)*scale;
+          base=wall<16.?textureGrad(neighbourhoodMap,uv,dx,dy).rgb
+                        :textureGrad(neighbourhoodMap2,uv,dx,dy).rgb;
           base*=mix(vec3(1.),paint*1.18,.68)*(.9+.2*fract(seed*17.));
         }else if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.

@@ -1,4 +1,4 @@
-// Rows of /facades.webp, left to right. The original sheets and procedural
+// Rows of /facades.webp then /facades-2.webp, left to right. The original sheets and procedural
 // walls still appear between the new ones, selected with ORIGINAL.
 import { STYLE } from "./geo.ts";
 import { hash } from "./scatter.ts";
@@ -21,6 +21,22 @@ export const FACADE = {
   dock: 13,
   patchwork: 14,
   village: 15,
+  arcade: 16,
+  sunburst: 17,
+  bands: 18,
+  gallery: 19,
+  mint: 20,
+  jali: 21,
+  lilac: 22,
+  slats: 23,
+  ribbon: 24,
+  bronze: 25,
+  balustrade: 26,
+  fins: 27,
+  fishing: 28,
+  indigo: 29,
+  brick: 30,
+  tin: 31,
 } as const;
 const {
   gothic,
@@ -39,13 +55,29 @@ const {
   dock,
   patchwork,
   village,
+  arcade,
+  sunburst,
+  bands,
+  gallery,
+  mint,
+  jali,
+  lilac,
+  slats,
+  ribbon,
+  bronze,
+  balustrade,
+  fins,
+  fishing,
+  indigo,
+  brick,
+  tin,
 } = FACADE;
 const ORIGINAL = -1;
 
 // Most of the city is flats. Give even neighbouring residential districts
 // different dominant and secondary façades, then specialise by building use.
 interface Palette {
-  flats: [number, number, number];
+  flats: [number, number, number, number];
   tower: number;
   old?: number;
   house?: number;
@@ -57,71 +89,96 @@ function area(names: string[], palette: Palette) {
   for (const name of names) areas.set(name, palette);
 }
 area(["Fort"], {
-  flats: [gothic, deco, timber],
+  flats: [gothic, deco, arcade, bands],
   old: gothic,
   tower: sandstone,
   workshop: mill,
 });
 area(["Colaba", "Gamdevi"], {
-  flats: [deco, shutters, gothic],
-  old: deco,
+  flats: [arcade, deco, shutters, sunburst],
+  old: arcade,
   tower: sea,
   house: shutters,
 });
-area(
-  ["Girgaon", "Bhuleshwar", "Nagpada", "Lohar Chawl", "Kalbadevi", "Dongri"],
-  { flats: [timber, ochre, shutters], old: timber, tower: loft },
-);
+area(["Girgaon", "Nagpada", "Dongri"], {
+  flats: [timber, ochre, shutters, gallery],
+  old: timber,
+  tower: loft,
+});
+area(["Bhuleshwar", "Lohar Chawl", "Kalbadevi"], {
+  flats: [gallery, timber, ochre, mint],
+  old: gallery,
+  tower: loft,
+});
 area(
   ["Byculla East", "Byculla West", "Mazgaon", "Masjid Bunder", "Chinch Bunder"],
-  { flats: [ochre, timber, mill], old: gothic, tower: loft, workshop: mill },
+  {
+    flats: [bands, timber, mill, mint],
+    old: bands,
+    tower: loft,
+    workshop: mill,
+  },
 );
 area(["Malabar Hill", "Cumballa Hill", "Tardeo"], {
-  flats: [deco, garden, sandstone],
-  tower: sandstone,
+  flats: [deco, garden, sandstone, slats],
+  tower: balustrade,
   house: garden,
 });
 area(["Lower Parel", "Parel", "Lalbaug", "Lal Baug", "Mahalakshmi"], {
-  flats: [loft, mill, ochre],
+  flats: [loft, mill, jali, ochre],
   old: mill,
   tower: loft,
   workshop: mill,
 });
 area(["Worli", "Prabhadevi"], {
-  flats: [sea, garden, loft],
+  flats: [sea, bronze, garden, loft],
   tower: sea,
   workshop: mill,
 });
 area(["Dadar West", "Matunga West", "Matunga East", "Sion East"], {
-  flats: [ochre, deco, blue],
-  old: deco,
+  flats: [sunburst, ochre, deco, mint],
+  old: sunburst,
   tower: sandstone,
 });
-area(["Bandra West", "Khar", "Kherwadi"], {
-  flats: [shutters, garden, deco],
+area(["Bandra West", "Kherwadi"], {
+  flats: [shutters, indigo, garden, deco],
   old: shutters,
   tower: sea,
   house: shutters,
 });
-area(["Juhu", "Santacruz West", "Vile Parle West"], {
-  flats: [garden, deco, peach],
+area(["Khar", "Santacruz West"], {
+  flats: [indigo, garden, shutters, slats],
+  old: shutters,
+  tower: bronze,
+  house: indigo,
+});
+area(["Juhu", "Vile Parle West"], {
+  flats: [garden, slats, deco, peach],
   tower: sea,
   house: garden,
 });
 area(["Bandra Kurla Complex", "Bandra East"], {
-  flats: [glass, loft, garden],
+  flats: [glass, ribbon, loft, fins],
   tower: glass,
 });
 area(["Powai", "Chandivali"], {
-  flats: [sandstone, garden, peach],
+  flats: [sandstone, balustrade, garden, peach],
   tower: sandstone,
 });
 area(["Dharavi", "Kurla West", "Mahim"], {
-  flats: [blue, timber, ochre],
+  flats: [blue, timber, mint, ochre],
   old: timber,
   tower: loft,
   low: patchwork,
 });
+area(
+  ["Govandi East", "Govandi West", "Mankhurd", "Shivaji Nagar", "Cheeta Camp"],
+  {
+    flats: [mint, blue, lilac, ochre],
+    low: tin,
+    tower: loft,
+  },
+);
 area(
   [
     "Mahul",
@@ -132,42 +189,97 @@ area(
     "Wadala",
     "Fertilizer Colony",
   ],
-  { flats: [blue, mill, ochre], old: mill, tower: loft, workshop: dock },
+  {
+    flats: [blue, mill, ochre, jali],
+    old: mill,
+    tower: loft,
+    workshop: dock,
+    low: brick,
+  },
 );
 area(["MIDC", "Saki Naka", "Andheri East", "Wagle Industrial Estate"], {
-  flats: [blue, loft, peach],
-  tower: glass,
+  flats: [fins, blue, loft, ribbon],
+  tower: fins,
   workshop: dock,
+  low: brick,
 });
-area(["Gorai", "Marve", "Madh", "Versova", "Malwani"], {
-  flats: [village, shutters, blue],
+area(["Andheri West", "Oshiwara", "Goregaon West"], {
+  flats: [slats, garden, lilac, peach],
+  tower: bronze,
+  house: slats,
+});
+area(["Gorai", "Marve"], {
+  flats: [fishing, village, indigo, blue],
+  tower: sea,
+  house: fishing,
+  low: village,
+});
+area(["Madh", "Versova", "Malwani"], {
+  flats: [village, indigo, fishing, blue],
   tower: sea,
   house: village,
   low: village,
 });
-area(["Borivali East", "Dahisar West", "Dahisar East", "Shimpoli"], {
-  flats: [peach, ochre, garden],
+area(["Borivali East", "Shimpoli"], {
+  flats: [peach, mint, ochre, garden],
   tower: sea,
 });
+area(["Dahisar East", "Dahisar West", "Mira"], {
+  flats: [lilac, peach, blue, mint],
+  tower: balustrade,
+});
+area(["Ghatkopar", "Ghatkopar East", "Ghatkopar West", "Chembur"], {
+  flats: [jali, ochre, mint, lilac],
+  tower: ribbon,
+});
 area(["Aarey Milk Colony", "Goregaon East"], {
-  flats: [garden, blue, peach],
+  flats: [garden, mint, blue, slats],
   house: village,
   tower: loft,
 });
 
-const suburbs = [peach, blue, garden, ochre, deco];
+const suburbs = [peach, blue, garden, ochre, deco, mint, jali, lilac, slats];
+const towers = [sea, glass, loft, sandstone, ribbon, bronze, balustrade, fins];
 function palette({ name, x, z }: Streets["places"][number]): Palette {
   const local = areas.get(name);
   if (local) return local;
-  const i = Math.floor(hash(x, z) * suburbs.length);
-  const j =
-    (i + 1 + Math.floor(hash(x, z, 1) * (suburbs.length - 1))) % suburbs.length;
+  // Draw without replacement once per place, independently of the map order.
+  const pool = suburbs.slice();
+  const draw = (salt: number) =>
+    pool.splice(Math.floor(hash(x, z, salt) * pool.length), 1)[0];
   return {
-    flats: [suburbs[i], suburbs[j], hash(x, z, 2) < 0.5 ? loft : sandstone],
-    tower: [sea, glass, loft, sandstone][Math.floor(hash(x, z, 3) * 4)],
+    flats: [draw(0), draw(1), draw(2), draw(3)],
+    tower: towers[Math.floor(hash(x, z, 4) * towers.length)],
   };
 }
 
+// Keep secondary choices related to the dominant material on a street.
+const alternate: Record<number, number> = {
+  [gothic]: bands,
+  [arcade]: gothic,
+  [bands]: arcade,
+  [timber]: gallery,
+  [gallery]: timber,
+  [sunburst]: deco,
+  [mill]: bands,
+  [sea]: bronze,
+  [bronze]: sea,
+  [glass]: ribbon,
+  [ribbon]: glass,
+  [sandstone]: balustrade,
+  [balustrade]: sandstone,
+  [loft]: bronze,
+  [fins]: ribbon,
+  [shutters]: indigo,
+  [indigo]: shutters,
+  [garden]: slats,
+  [slats]: garden,
+  [fishing]: village,
+  [village]: fishing,
+  [patchwork]: brick,
+  [brick]: tin,
+  [tin]: patchwork,
+};
 export function createFacades(streets: Streets) {
   const palettes = streets.places.map(palette);
   return (b: Tile["buildings"][number]) => {
@@ -176,24 +288,26 @@ export function createFacades(streets: Streets) {
     // Independent of the shop seed and of tile load order. A street can
     // share a finish without every building looking identical.
     const t = hash(Math.round(b.x * 10), Math.round(b.z * 10), 931);
-    if (t < 0.18) return ORIGINAL;
+    if (t < 0.14) return ORIGINAL;
+    const mix = (main: number, accent: number) =>
+      t < 0.55 ? main : t < 0.82 ? alternate[main] : accent;
     switch (b.style) {
       case STYLE.heritage:
-        return t < 0.7 ? (p.old ?? timber) : t < 0.86 ? gothic : deco;
+        return mix(p.old ?? timber, deco);
       case STYLE.tower:
-        return t < 0.75 ? p.tower : t < 0.88 ? sea : glass;
+        return mix(p.tower, p.tower === glass ? fins : glass);
       case STYLE.shanty:
-        return t < 0.7 ? (p.low ?? patchwork) : t < 0.86 ? village : ORIGINAL;
+        return mix(p.low ?? patchwork, p.low === village ? tin : village);
       case STYLE.shed:
-        return t < 0.78
+        return t < 0.7
           ? (p.workshop ?? dock)
           : p.workshop === mill
             ? dock
             : mill;
       case STYLE.bungalow:
-        return t < 0.68 ? (p.house ?? shutters) : t < 0.85 ? village : garden;
+        return mix(p.house ?? shutters, p.house === garden ? deco : garden);
       default:
-        return p.flats[t < 0.59 ? 0 : t < 0.84 ? 1 : 2];
+        return p.flats[t < 0.5 ? 0 : t < 0.72 ? 1 : t < 0.88 ? 2 : 3];
     }
   };
 }

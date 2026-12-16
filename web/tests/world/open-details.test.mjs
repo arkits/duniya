@@ -197,6 +197,16 @@ test("neighbourhoods have distinct leading façades and a mix of local walls", (
     ["Lower Parel", FACADE.loft],
     ["Bandra Kurla Complex", FACADE.glass],
     ["Borivali East", FACADE.peach],
+    ["Colaba", FACADE.arcade],
+    ["Byculla East", FACADE.bands],
+    ["Kalbadevi", FACADE.gallery],
+    ["Dadar West", FACADE.sunburst],
+    ["Ghatkopar", FACADE.jali],
+    ["Khar", FACADE.indigo],
+    ["Gorai", FACADE.fishing],
+    ["Govandi East", FACADE.tin],
+    ["Andheri East", FACADE.fins],
+    ["Andheri West", FACADE.slats],
   ]) {
     const walls = counts.get(area);
     assert.ok(walls.size >= 4, area);
