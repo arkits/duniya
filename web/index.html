@@ -507,6 +507,34 @@
         height: 150px;
         pointer-events: none;
       }
+      #breath {
+        position: absolute;
+        bottom: 9%;
+        left: 50%;
+        width: clamp(140px, 17vw, 280px);
+        height: 7px;
+        transform: translateX(-50%);
+        border: 1px solid #ffffff4d;
+        border-radius: 4px;
+        background: linear-gradient(
+            90deg,
+            #bfeaf5 calc(100% * var(--air, 1)),
+            transparent 0
+          )
+          #07191fb0;
+      }
+      #breath.low {
+        border-color: #ff7a5c;
+        background: linear-gradient(
+            90deg,
+            #ff7a5c calc(100% * var(--air, 1)),
+            transparent 0
+          )
+          #07191fb0;
+      }
+      #breath[hidden] {
+        display: none;
+      }
       #damage[hidden] {
         display: none;
       }
@@ -539,6 +567,7 @@
       <div id="wallet"><span id="fps"></span><span id="cash"></span></div>
       <div id="wanted" aria-label="Wanted level"></div>
       <div id="alert" role="status" aria-live="polite"></div>
+      <div id="breath" role="img" aria-label="Breath left" hidden></div>
       <div id="enter"></div>
       <div id="keys"></div>
       <div id="speed"></div>
