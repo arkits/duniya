@@ -32,14 +32,18 @@
 .load-art,
 .load-art::before,
 .load-art::after {
-  background-position: center bottom;
+  background-position: center;
   background-size: contain;
   background-repeat: no-repeat;
 }
 
 .load-art {
+  width: min(100vw, 100vh * 16 / 9);
+  height: min(100vh, 100vw * 9 / 16);
+  margin: auto;
+  translate: -1.35% 0;
+  mask-image: linear-gradient(#000 90.5%, transparent);
   background-image: url("/loading/kabir.webp");
-  transform-origin: center bottom;
   animation: load-zoom 9s ease-in-out infinite alternate;
 }
 
@@ -233,12 +237,16 @@
 
   .load-art {
     bottom: 24vh;
+    width: auto;
+    height: auto;
+    translate: none;
     mask-image: linear-gradient(#000 82%, transparent);
   }
 
   .load-art,
   .load-art::before,
   .load-art::after {
+    background-position: 51.4% bottom;
     background-size: auto min(68vh, 92vw);
   }
 
