@@ -6,6 +6,7 @@ import {
   CELL,
   COVER,
   SIGHTS,
+  TILE,
   FOOTPATH,
   isOpen,
 } from "../../src/world/open/geo.ts";
@@ -245,6 +246,60 @@ test("streaming keeps wall panels, building styles and shop seeds at both detail
     }
     assert.equal(i, tile.buildings.length);
     kit.retire(group);
+  }
+});
+
+test("the sides of a road deck are concrete, clear of the footpath behind them", () => {
+  // Both sides of the causeways at either end of the sea link.
+  const spots = [
+    [-198, -3842],
+    [-333, -2906],
+  ].map(([x, z]) => {
+    const { street, s } = streets.nearest(x, z);
+    // Off the seam between two segments.
+    return { street, p: streets.along(street, s + 2) };
+  });
+  const kit = createKit({
+    textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const { road, concrete } = kit.materials,
+    ray = new T.Raycaster();
+  for (const { street, p } of spots) {
+    const key = `${Math.floor(p.x / TILE)}_${Math.floor(p.z / TILE)}`,
+      tile = readTile(key);
+    Object.assign(tile, scatter(tile, streets, key, free));
+    for (const level of [1, 2]) {
+      const group = kit.build(tile, level, key),
+        meshes = group.children.filter((m) =>
+          [road, concrete].includes(m.material),
+        );
+      group.updateMatrixWorld(true);
+      for (const side of [-1, 1]) {
+        const out = new T.Vector3(-p.dz * side, 0, p.dx * side);
+        // Across the height of the skirt that hangs from the footpath.
+        for (const lift of [-0.4, -0.1, 0.1]) {
+          ray.set(
+            new T.Vector3(
+              p.x,
+              p.y + meshes[0].position.y + lift,
+              p.z,
+            ).addScaledVector(out, street.half + 8),
+            out.clone().negate(),
+          );
+          ray.far = 7;
+          const hits = ray.intersectObjects(meshes, false),
+            paving = hits.find((h) => h.object.material === road);
+          assert.equal(hits[0]?.object.material, concrete);
+          assert.ok(
+            paving.distance - hits[0].distance > 0.04,
+            `${street.name}, level ${level}`,
+          );
+        }
+      }
+      kit.retire(group);
+    }
   }
 });
 

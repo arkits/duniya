@@ -552,8 +552,12 @@ function materials(
         }
         // Painted kerb, then paving slabs.
         float stone=mix(step(.5,fract(s*.5)),.5,smoothstep(.4,1.4,fp));
-        float chipped=smoothstep(.62,.75,oNoise(vec2(s*3.1,a*9.)+71.)+.35*fine);
-        vec3 kerb=mix(mix(vec3(.045),vec3(.63,.4,.08),stone),vec3(.27,.25,.22),.7*chipped)*(.7+.5*fine+.3*worn);
+        // Paint flakes off in chips a few centimetres across, most of them along
+        // the edge that wheels scrape. Too small to see far off, they fade out.
+        float flake=.55*oNoise(vec2(s*17.,a*23.)+71.)+.45*oNoise(vec2(s*41.,a*53.)+13.)+.5*(fine-.25);
+        float scrape=.1*smoothstep(.13,.04,a-half_)+.16*(oNoise(vec2(s*1.3,a*2.)+29.)-.5);
+        float chipped=mix(smoothstep(.66,.74,flake+scrape),.08,smoothstep(.012,.05,fp));
+        vec3 kerb=mix(mix(vec3(.045),vec3(.63,.4,.08),stone),vec3(.2,.185,.165),.75*chipped)*(.7+.5*fine+.3*worn);
         kerb*=1.-.6*oLine(fract(s+.5)-.5,.03);
         vec2 block=vec2((a-half_-.3)/.45,s/.66);
         block.y+=.5*mod(floor(block.x),2.);
@@ -1247,7 +1251,10 @@ export function createKit({
     };
     for (const { street, k } of streets.inTile(key)) {
       if (street.span) continue;
+      // The fascia stands proud of the footpath, whose own skirt hangs from
+      // `edge`. In one plane the paving would show through the concrete.
       const edge = street.half + FOOTPATH,
+        face = edge + 0.06,
         { half } = street;
       const [a, b] = [k, k + 1].map((at) => [
         street.x[at] - tile.ox,
@@ -1274,10 +1281,10 @@ export function createKit({
           );
         const low = open(a) || open(b) ? 0 : 1.05;
         quad(
-          at(a, edge, -1.3),
-          at(b, edge, -1.3),
-          at(b, edge, low),
-          at(a, edge, low),
+          at(a, face, -1.3),
+          at(b, face, -1.3),
+          at(b, face, low),
+          at(a, face, low),
           a[3] * side,
           0,
           a[4] * side,
@@ -1295,8 +1302,8 @@ export function createKit({
           quad(
             at(a, edge - 0.3, low),
             at(b, edge - 0.3, low),
-            at(b, edge, low),
-            at(a, edge, low),
+            at(b, face, low),
+            at(a, face, low),
             0,
             1,
             0,
@@ -1305,8 +1312,8 @@ export function createKit({
         quad(
           at(a, 0, -1.3),
           at(b, 0, -1.3),
-          at(b, edge, -1.3),
-          at(a, edge, -1.3),
+          at(b, face, -1.3),
+          at(a, face, -1.3),
           0,
           -1,
           0,
