@@ -12,6 +12,7 @@ import { COVER, FOOTPATH, TILE, tileKey } from "../world/open/geo.ts";
 import { createFootpaths } from "../world/open/footpaths.ts";
 import { walks, walkPoint, followWalk } from "../world/open/walks.ts";
 import { POSE } from "./crowd-ai.ts";
+import { calm } from "./mood.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { OpenWorld, PathRoute } from "../types/open-world.ts";
 import type { Segment } from "../types/streets.ts";
@@ -82,6 +83,7 @@ export function createStreetCrowd({
       if (at >= 0) sim.groups.splice(at, 1);
       a.group = null;
     }
+    calm(a.mood);
     Object.assign(a, {
       x,
       z,

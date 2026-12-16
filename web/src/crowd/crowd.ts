@@ -55,6 +55,9 @@ import {
 import { createStreetCrowd } from "./street-crowd.ts";
 import { districtFolk } from "./district-folk.ts";
 import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
+import { fightFrames } from "./fist-fight.ts";
+import { calm, swingOf } from "./mood.ts";
+import { extension } from "../player/fight-pose.ts";
 import { CARTS, GATE } from "../districts/gateway.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import type {
@@ -1183,6 +1186,7 @@ export async function populate(
     a.bodyType = who.o.bodyType;
     a.bodySeed = who.o.bodySeed;
     a.radius = bodyRadius(a.build, who.child);
+    a.mood.young = who.child;
     a.extra = [who.child ? 1 : 0, hairGrey(a.portraitId, who.o.hair), seed, 0];
     a.kind = who.o.kind;
     a.clothColour = a.kind === "sari" ? who.o.drape : who.o.top;
@@ -2048,6 +2052,9 @@ export async function populate(
   const updateDetail = await createCrowdDetail(commuters);
   const passengerFrames = [];
   const batchOf = models.map((): Level[] => []);
+  // Anyone beyond this many of a scan fights with their arms down.
+  const BRAWL = 12;
+  const fightBatch: Batch[] = [];
   for (const [
     model,
     { mat, gMat, gDepth, frames, garments },
@@ -2111,6 +2118,8 @@ export async function populate(
       keys: T.BufferGeometry[],
       capacity: number,
       clothing = garments[0],
+      // The clothes in each key too, if anything on them moves.
+      panels?: T.BufferGeometry[],
     ) {
       weldNormals(keys);
       const body = keys[0],
@@ -2122,7 +2131,7 @@ export async function populate(
           .map((g) => g.attributes[attr]);
         garment.morphAttributes[attr] = keys
           .slice(1)
-          .map(() => garment.attributes[attr]);
+          .map((_, i) => (panels?.[i + 1] ?? garment).attributes[attr]);
       }
       const gesture = batch(POSE.talk, body, garment, { capacity });
       // This one batch serves every distance, far shadows included.
@@ -2140,6 +2149,13 @@ export async function populate(
       feedingBatch = gestureBatch(feedingFrames(frames[0]), feeders.length);
     if (model === 0 && football)
       footballBatch = gestureBatch(footballFrames(frames[0]), pairs.length * 2);
+    const brawl = fightFrames(frames[0], garments[0], model === 1);
+    fightBatch[model] = gestureBatch(
+      brawl.bodies,
+      Math.min(BRAWL, count),
+      garments[0],
+      brawl.clothes,
+    );
     for (const pose of SHOWN) {
       const far =
         farFrames &&
@@ -2293,6 +2309,7 @@ export async function populate(
       settled: false,
       lying: null,
       shot: null,
+      guard: 0,
       rest: POSE.talk,
       bike: root,
       lclock: -2,
@@ -2344,6 +2361,7 @@ export async function populate(
     a.mode = "idle";
     a.pose = POSE.talk;
     a.dead = false;
+    calm(a.mood);
     a.thrown = a.lying = a.anchor = a.goal = a.bike = null;
     a.kx = a.kz = 0;
     const fall = falls.get(a);
@@ -2466,6 +2484,7 @@ export async function populate(
   const weights = { morphTargetInfluences: Array(7).fill(0) };
   const pair = { morphTargetInfluences: [0, 0] };
   const one = { morphTargetInfluences: [0] };
+  const fists = { morphTargetInfluences: [0, 0, 0] };
   let elapsed = 0;
   function animate(b: Batch, i: number, a: Agent) {
     const pose = b.pose;
@@ -2689,6 +2708,12 @@ export async function populate(
         !fall && a.feed && a.mode === "idle" && a.pose === POSE.talk;
       const kicking =
         !fall && a.kick && a.mode === "idle" && a.pose === POSE.talk;
+      const brawl = fightBatch[a.model];
+      const brawling =
+        !fall &&
+        a.mode === "fight" &&
+        a.pose === POSE.talk &&
+        brawl.n < brawl.mesh.instanceMatrix.count;
       const onKerb = !fall && a.kerbDrop != null && a.pose === POSE.sit;
       const b = onKerb
         ? kerbBatch
@@ -2696,8 +2721,10 @@ export async function populate(
           ? footballBatch
           : feeding
             ? feedingBatch
-            : (fall?.batch ??
-              (a.distant && level?.far ? level.far : level?.near));
+            : brawling
+              ? brawl
+              : (fall?.batch ??
+                (a.distant && level?.far ? level.far : level?.near));
       if (!b) continue;
       const i = fall ? 0 : (b as Batch).n++;
       a.dt = dt;
@@ -2878,6 +2905,16 @@ export async function populate(
         nod = 0.46 - 0.4 * follow;
         turn = 0;
       }
+      const swing = brawling ? swingOf(a.mood) : null;
+      const thrown = swing ? extension(swing, a.mood.brawl.progress) : 0;
+      const hand = swing?.hand === "Left" ? -1 : 1;
+      a.guard = T.MathUtils.damp(a.guard ?? 0, +brawling, 11, dt);
+      if (brawling) {
+        // Chin down, shoulders rolling, then the trunk behind the punch.
+        a.extra[3] = 0;
+        nod = 0.16;
+        turn = 0.05 * Math.sin(5 * elapsed + a.gesture) + 0.42 * hand * thrown;
+      }
       a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
       a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
       if (focus) a.extra[3] *= Math.exp(-8 * dt);
@@ -2895,7 +2932,13 @@ export async function populate(
         );
       }
       if (rider) b.attrs.oPose.setW(i, -2);
-      if (a.shopping && !fall && (a.pose === POSE.walk || a.pose < 3)) {
+      // Whatever they were carrying is put down for the fight.
+      if (
+        a.shopping &&
+        !fall &&
+        a.mood.state === "calm" &&
+        (a.pose === POSE.walk || a.pose < 3)
+      ) {
         const swing = bags!.carry(a, dummy.matrix, a.pose === POSE.walk, dt);
         b.attrs.oPose.setW(i, -3 + swing);
       }
@@ -2912,6 +2955,12 @@ export async function populate(
         pair.morphTargetInfluences[0] = a.kerbDrop;
         pair.morphTargetInfluences[1] = Math.abs(a.handLift) * (1 - a.sip);
         b.mesh.setMorphAt(i, pair);
+      } else if (brawling) {
+        const w = fists.morphTargetInfluences;
+        w[0] = a.guard * (1 - thrown);
+        w[1] = hand > 0 ? a.guard * thrown : 0;
+        w[2] = hand < 0 ? a.guard * thrown : 0;
+        b.mesh.setMorphAt(i, fists);
       } else if (kicking) {
         b.attrs.oPose.setW(i, -2);
         b.mesh.setMorphAt(i, a.kick);
@@ -3014,6 +3063,11 @@ export async function populate(
   updateCrowd.agents = agents;
   updateCrowd.setBodyType = setBodyType;
   updateCrowd.impact = sim.impact;
+  updateCrowd.strike = sim.strike;
+  updateCrowd.alarm = sim.alarm;
+  updateCrowd.settle = sim.settle;
+  /** Residents whose punch lands this frame. */
+  updateCrowd.blows = sim.blows;
   /**
    * Shoot a resident: they go down for good, the ragdoll taking the bullet
    * at `point` (world) travelling along `dir` (world unit vector) with

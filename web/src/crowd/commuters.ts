@@ -2,6 +2,7 @@ import type { Commuter } from "../types/people.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Object3D } from "three";
+import { createMood, PACE, provoke, stepFight, stepMood } from "./mood.ts";
 
 // The skinned commuters have longer routes than the instanced visitors.
 // Keep them on the Fort footpaths, yielding to both sets of pedestrians.
@@ -12,6 +13,98 @@ export function startCommute(h: Commuter, id: number) {
   h.time = id * 1.71;
   h.wait = h.release = 0;
   h.pass = 0;
+  h.mood = createMood(id * 0.618 + 0.37);
+  h.left = null;
+  h.guard = 0;
+}
+
+/** Hit by the player at `force` m/s. */
+export function provokeCommuter(h: Commuter, force: number) {
+  provoke(h.mood, force);
+  upset(h);
+}
+/** Drops what they were doing, remembering where. */
+export function upset(h: Commuter) {
+  h.left ??= { x: h.root.position.x, z: h.root.position.z };
+}
+
+const TURNS = [0, 0.5, -0.5, 1, -1, 1.6, -1.6];
+/** Towards yaw `want`, or as near to it as there is room for. */
+function run(
+  h: Commuter,
+  want: number,
+  step: number,
+  dt: number,
+  clear: (x: number, z: number) => boolean,
+) {
+  const q = h.root.position,
+    // Pressed against a counter already: let them out.
+    wedged = !clear(q.x, q.z);
+  for (const off of TURNS) {
+    const x = q.x + Math.sin(want + off) * step,
+      z = q.z + Math.cos(want + off) * step;
+    if (!wedged && !clear(x, z)) continue;
+    q.x = x;
+    q.z = z;
+    turn(h.root, want + off, dt);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Someone the player has upset: goes for them, runs away, or walks back to
+ * where they were. Null once they are ready to carry on with stepCommute().
+ * `rank` is their place among those fighting, nearest first; `open`: the
+ * player can be hit. `pace` is the speed they moved at, m/s.
+ */
+export function stepUpset(
+  h: Commuter,
+  dt: number,
+  foe: XZ,
+  { rank = 0, open = true, gone = false },
+  clear: (x: number, z: number) => boolean,
+) {
+  const { mood: m, root } = h,
+    q = root.position;
+  const dx = foe.x - q.x,
+    dz = foe.z - q.z,
+    d = Math.hypot(dx, dz),
+    bearing = Math.atan2(dx, dz);
+  stepMood(m, dt, d, gone);
+  h.guard +=
+    (+(m.state === "angry" && d < 4) - h.guard) * (1 - Math.exp(-9 * dt));
+  if (m.state !== "calm") h.wait = 0;
+  if (m.state === "angry") {
+    const facing = Math.cos(bearing - root.rotation.y) > 0.8;
+    const { advance, blow } = stepFight(m, dt, d, rank, open && facing);
+    const moved =
+      advance && run(h, bearing, Math.min(PACE, 1.8 * d) * dt, dt, clear);
+    if (!moved) turn(root, bearing, dt);
+    return { pace: moved ? Math.min(PACE, 1.8 * d) : 0, blow };
+  }
+  if (m.state === "afraid") {
+    const moved = run(h, bearing + Math.PI, PACE * dt, dt, clear);
+    if (!moved) turn(root, bearing, dt);
+    return { pace: moved ? PACE : 0, blow: false };
+  }
+  if (!h.left) return null;
+  const hx = h.left.x - q.x,
+    hz = h.left.z - q.z,
+    home = Math.hypot(hx, hz);
+  // Walkers only need to be back on their own side of the footpath.
+  const back = h.dir ? Math.abs(q.x - h.lane) < 0.5 : home < 0.15;
+  h.wait += dt;
+  if (
+    back ||
+    !run(h, Math.atan2(hx, hz), Math.min(home, h.pace * dt), dt, clear) ||
+    h.wait > 40
+  ) {
+    h.left = null;
+    h.wait = h.pass = 0;
+    return null;
+  }
+  return { pace: h.pace, blow: false };
 }
 
 function turn(root: Object3D, yaw: number, dt: number) {

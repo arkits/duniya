@@ -29,9 +29,13 @@ import { loadArenas, arenaAt } from "./arenas/registry.ts";
 import { retargetClip } from "./player/retarget.ts";
 import {
   placeCommuters,
+  provokeCommuter,
   startCommute,
   stepCommute,
+  stepUpset,
+  upset,
 } from "./crowd/commuters.ts";
+import { calm, MOB, swingOf, witness } from "./crowd/mood.ts";
 import { populate } from "./crowd/crowd.ts";
 import { shoppingBag } from "./crowd/shopping.ts";
 import { dressCommuter } from "./crowd/commuter-wardrobe.ts";
@@ -1142,19 +1146,28 @@ function fightTargets(): Target[] {
     if (!h.root.visible || Math.abs(q.x - p.x) > 4 || Math.abs(q.z - p.z) > 4)
       continue;
     if (Math.abs(q.y - p.y) > 1 || physics.knocks.state(h.root)?.down) continue;
+    const commuter = (h as Commuter).mood ? (h as Commuter) : undefined;
     out.push({
       x: q.x,
       z: q.z,
       root: h.root,
       officer: !!h.officer,
       constable: h.constable,
+      commuter,
+      hostile: !!h.constable || commuter?.mood.state === "angry",
     });
   }
   for (const a of updateCrowd.agents ?? []) {
     if (Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue;
     if (a.mode === "fallen" || (a.y != null && Math.abs(a.y - p.y) > 1))
       continue;
-    out.push({ x: a.x, z: a.z, agent: a, officer: a.role === "police" });
+    out.push({
+      x: a.x,
+      z: a.z,
+      agent: a,
+      officer: a.role === "police",
+      hostile: a.mood.state === "angry",
+    });
   }
   return out;
 }
@@ -1176,6 +1189,23 @@ function assault(target: Target) {
   wanted.raise();
   heatCool = 4;
 }
+// Commuters near a blow at (x, z) take sides, as the crowd does for itself.
+function alarmWalkers(x: number, z: number, victim?: Commuter) {
+  let angry = walkers.filter((h) => h.mood.state === "angry").length;
+  for (const h of walkers) {
+    const q = h.root.position,
+      distance = Math.hypot(q.x - x, q.z - z);
+    if (h === victim || distance > 9 || physics.knocks.state(h.root)?.down)
+      continue;
+    if (!witness(h.mood, { distance, room: angry < MOB })) continue;
+    if (h.mood.state === "angry") angry++;
+    upset(h);
+  }
+}
+function settleTempers() {
+  updateCrowd.settle();
+  for (const h of walkers) calm(h.mood);
+}
 // Resolve melee hits and update the guard before posing the player.
 function melee(dt: number) {
   heatCool = Math.max(0, heatCool - dt);
@@ -1194,8 +1224,13 @@ function melee(dt: number) {
         dz = target.z - p.z,
         l = Math.hypot(dx, dz) || 1;
       if (target.agent)
-        updateCrowd.impact?.(target.agent, dx / l, dz / l, hit.force);
-      else physics.knocks.hit(target.root!, dx / l, dz / l, hit.force, true);
+        updateCrowd.strike(target.agent, dx / l, dz / l, hit.force);
+      else {
+        physics.knocks.hit(target.root!, dx / l, dz / l, hit.force, true);
+        if (target.commuter) provokeCommuter(target.commuter, hit.force);
+        updateCrowd.alarm(target.x, target.z);
+      }
+      alarmWalkers(target.x, target.z, target.commuter);
       audio.punch(Math.min(1, hit.force / 5.6));
       if (target.constable) {
         target.constable.brawl.cancel();
@@ -1223,24 +1258,26 @@ function melee(dt: number) {
   fightPose(rig, combo.current, combo.progress, cover, jolt);
   rig.end(guard);
 }
-// A constable's blow reaches the player: soaked up by the guard, or felt.
-function struck(m: Constable) {
-  const dx = p.x - m.o!.x,
-    dz = p.z - m.o!.z,
+// A blow reaches the player: soaked up by the guard, or felt. Returns true
+// for a clean hit.
+function struck(from: XZ) {
+  const dx = p.x - from.x,
+    dz = p.z - from.z,
     l = Math.hypot(dx, dz) || 1;
-  if (active || arrest || l > SWING.reach) return audio.whiff();
+  if (active || arrest || l > SWING.reach) {
+    audio.whiff();
+    return false;
+  }
   const result = shield.take(
     { x: p.x, z: p.z, yaw: player.root.rotation.y },
-    m.o!,
+    from,
   );
   jolt = 1;
   if (result === "blocked") {
     audio.block();
     physics.knocks.hit(player.root, dx / l, dz / l, 0.5);
-    return;
+    return false;
   }
-  // Each clean hit brings them closer to going back to the cuffs.
-  for (const c of officers) c.anger = Math.max(0, c.anger - SETTLE);
   audio.punch(0.6);
   combo.cancel();
   physics.knocks.hit(
@@ -1249,6 +1286,7 @@ function struck(m: Constable) {
     dz / l,
     SWING.force * (result === "broken" ? 1.35 : 1),
   );
+  return true;
 }
 // Road points the vans can appear at, every 8 m along the city's lanes.
 const copSpawns: Stance[] = [];
@@ -1712,7 +1750,9 @@ function crewStep(c: Cop, dt: number, pos: XZ) {
     const resisting = !active && !arrest && (shield.up || m.anger > 0);
     const willing =
       resisting && o.state === "chase" && distance < SWING.reach - 0.2;
-    if (m.brawl.step(dt, willing)) struck(m);
+    // Each clean hit brings them closer to going back to the cuffs.
+    if (m.brawl.step(dt, willing) && struck(o))
+      for (const c of officers) c.anger = Math.max(0, c.anger - SETTLE);
     if (m.brawl.current) {
       const arms = rigFor(root);
       arms.begin();
@@ -1815,6 +1855,7 @@ function startArrest(m: Constable) {
     speed = 0;
   }
   resetMotion();
+  settleTempers();
   sidearms.holster();
   combo.cancel();
   for (const c of officers) c.brawl.cancel();
@@ -2174,7 +2215,6 @@ const pause = createPauseMenu({
     else location.replace(url);
   },
   where: () => $("place").querySelector("strong")?.textContent,
-  earned: () => "₹" + fares.state.earned.toLocaleString("en-IN"),
   canRestart: () => !currentArena,
   onResume: () => captureMouse(),
   onMap() {
@@ -2226,6 +2266,7 @@ function teleport(code: string) {
   if (!s) return;
   clearWanted();
   arrest = null;
+  settleTempers();
   dismount();
   fares.reset();
   lookTime = 0;
@@ -2339,6 +2380,7 @@ function restart(full: boolean) {
   render.resetHistory("restart");
   sidearms.reset();
   arrest = null;
+  settleTempers();
   combo.cancel();
   shield.reset();
   guard = cover = jolt = 0;
@@ -2816,12 +2858,12 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
     );
   if ((punching || blocking) && !arrest && !physics.busy(player.root)) {
     // Square up to whoever the blow is aimed at, or to the nearest
-    // constable when blocking, else where you look.
+    // attacker when blocking, else where you look.
     if (!punching) {
       lastPunch = null;
       punchAim = pickTarget(
         { x: p.x, z: p.z, yaw: 0 },
-        fightTargets().filter((q) => q.constable),
+        fightTargets().filter((q) => q.hostile),
         LOCK,
       );
     } else if (combo.current !== lastPunch) {
@@ -2974,23 +3016,76 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
   stepRide(dt);
   return event;
 }
+// Where an upset commuter can go without stepping into somebody. Moving away
+// from someone already too close is always allowed.
+function elbowRoom(h: Commuter) {
+  const q = h.root.position,
+    others = walkers
+      .filter((o) => o !== h && o.root.visible)
+      .map((o): XZ => o.root.position)
+      .concat(updateCrowd.agents)
+      .filter((o) => Math.abs(o.x - q.x) < 1.5 && Math.abs(o.z - q.z) < 1.5);
+  return (x: number, z: number) =>
+    clearFootpath(x, z) &&
+    others.every((o) => {
+      const d = Math.hypot(o.x - x, o.z - z);
+      return d > 0.6 || d >= Math.hypot(o.x - q.x, o.z - q.z);
+    });
+}
 // People on the Fort's footpaths, nearby ones only.
 function stepWalkers(dt: number, pos: T.Vector3) {
+  const far = (h: Commuter) => h.root.position.distanceToSquared(pos);
+  const fighters = walkers
+    .filter((h) => h.mood.state === "angry")
+    .sort((a, b) => far(a) - far(b));
+  const open = !active && !arrest && !physics.busy(player.root);
   for (const h of walkers) {
     const q = h.root.position;
     h.root.visible = q.distanceToSquared(pos) < 109 ** 2;
     if (!h.root.visible) continue;
+    rigs.get(h.root)?.restore();
+    const reeling = !!physics.knocks.state(h.root);
+    if (reeling) h.mood.brawl.cancel();
+    const quarrel =
+      h.left && !reeling
+        ? stepUpset(
+            h,
+            dt,
+            pos,
+            { rank: fighters.indexOf(h), open, gone: !!active },
+            elbowRoom(h),
+          )
+        : null;
+    if (quarrel?.blow && Math.abs(q.y - p.y) < 1) struck(q);
     const walking =
+      !quarrel &&
+      !h.left &&
       !physics.busy(h.root) &&
       stepCommute(h, dt, pos, walkers, updateCrowd.agents, clearFootpath);
     q.y = groundHeight(q.x, q.z) + 0.02 * h.root.scale.y;
     const posed = !physics.knocks.state(h.root)?.rig;
-    if (h.shopping) h.shopping.bag.visible = posed;
+    if (h.shopping) h.shopping.bag.visible = posed && !h.left;
     if (posed) {
       h.shopping?.restore();
-      h.update(dt, walking ? 1 : 0, h.pace / h.root.scale.y);
-      h.shopping?.update(dt);
+      const pace = quarrel ? quarrel.pace : walking ? h.pace : 0;
+      h.update(
+        dt,
+        pace > 2.2 ? 2 : pace ? 1 : 0,
+        (pace || h.pace) / h.root.scale.y,
+      );
+      if (!h.left) h.shopping?.update(dt);
     }
+  }
+}
+// Fists up and punches, once nothing else will move the limbs this frame.
+function poseBrawlers() {
+  for (const h of walkers) {
+    if (h.guard < 0.02 || !h.root.visible || physics.knocks.state(h.root)?.rig)
+      continue;
+    const rig = rigFor(h.root);
+    rig.begin();
+    fightPose(rig, swingOf(h.mood), h.mood.brawl.progress);
+    rig.end(h.guard);
   }
 }
 // Switch arenas and stream the map around the player.
@@ -3107,7 +3202,9 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     !!active || !!currentArena || jump.vaulting || physics.busy(player.root),
     eyeBlend,
   );
+  updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active);
+  for (const a of updateCrowd.blows) if (Math.abs(a.y - p.y) < 1) struck(a);
   if (!active && !currentArena && !jump.airborne)
     chowpatty.playerFootfalls(player.root);
   sun.position.copy(pos).add(sun.userData.offset);
@@ -3189,6 +3286,7 @@ function frame(now: number) {
   }
   // Whoever asks next (fares.ts) wants the hardest hit of the whole frame.
   if (active?.userData.physics) active.userData.physics.impact = impact;
+  poseBrawlers();
   present(dt, now, input);
   countFrame(now);
   const { scale } = graphics.values;

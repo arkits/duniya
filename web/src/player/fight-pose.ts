@@ -18,6 +18,12 @@ export interface Blow {
   foot?: string;
 }
 
+/** How far a blow is thrown: 1 at contact, then back to the guard. */
+export function extension(blow: Blow, t: number) {
+  const k = blow.strike / blow.time;
+  return smoothstep(t, 0, k) * (1 - smoothstep(t, k + 0.08, 1));
+}
+
 // Guard, block, punch or kick, on a rig between begin() and end().
 export function fightPose(
   rig: Rig,
@@ -27,8 +33,7 @@ export function fightPose(
   recoil = 0,
 ) {
   const k = blow ? blow.strike / blow.time : 0;
-  // Out to full reach at contact, then back to the guard.
-  const e = blow ? smoothstep(t, 0, k) * (1 - smoothstep(t, k + 0.08, 1)) : 0;
+  const e = blow ? extension(blow, t) : 0;
   if (blow?.hand)
     rig.twist(
       (blow.hand === "Right" ? 1 : -1) * (blow.name === "hook" ? 0.5 : 0.3) * e,

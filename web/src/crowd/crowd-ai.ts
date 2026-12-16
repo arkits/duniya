@@ -16,6 +16,9 @@
 //   dodge    hops out of the path of a fast vehicle
 //   linger   stands a while somewhere new after a short stroll, then goes back
 //   stagger  stumbles after a bump, stepping with the push, then flinches
+//   fight    angry (mood.ts): goes for the player and throws punches, which
+//            turn up in `blows` at the moment they would land
+//   flee     afraid: runs from the player, then goes back
 //   fallen   knocked down, then gets up and goes back to what it was doing
 //            (shot: a.dead, and stays down for good; a.thrown: came off a
 //            motorcycle, see throwOff)
@@ -39,6 +42,17 @@ import type {
   WalkGroup,
 } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
+import {
+  calm,
+  createMood,
+  MOB,
+  PACE,
+  provoke,
+  scare,
+  stepFight,
+  stepMood,
+  witness,
+} from "./mood.ts";
 
 export const POSE = {
   talk: 0,
@@ -61,7 +75,17 @@ export const ACTIVE = 108;
 export const STRIDE = 1.388;
 const TURN = 3.9; // rad/s while walking
 const CELL = 2;
-const MOVING = new Set(["wander", "slot", "goto", "yield", "dodge"]);
+const MOVING = new Set([
+  "wander",
+  "slot",
+  "goto",
+  "yield",
+  "dodge",
+  "fight",
+  "flee",
+]);
+// Too worked up for manners: they run, turn fast and ignore small bumps.
+const HEATED = new Set(["fight", "flee"]);
 // Roles free to fidget, check a phone or take a few steps when alone.
 const LIVELY = new Set([
   "idle",
@@ -71,7 +95,7 @@ const LIVELY = new Set([
   "surf",
   "customer",
 ]);
-const BUSY = new Set(["stagger", "fallen", "dodge", "yield"]);
+const BUSY = new Set(["stagger", "fallen", "dodge", "yield", "fight", "flee"]);
 
 // District layouts are static, so obstacle tests are memoised on a 10 cm
 // grid per site and radius: hundreds of probes a frame become map lookups.
@@ -105,6 +129,10 @@ export function createSim({ rnd = Math.random } = {}) {
   const agents: Agent[] = [],
     groups: Group[] = [],
     active: Agent[] = [],
+    // Who threw a punch that lands this step, and everyone fighting, nearest
+    // the player first.
+    blows: Agent[] = [],
+    fighters: Agent[] = [],
     grid = new Map<number, Agent[]>();
   const player: XZ & {
     vx: number;
@@ -112,6 +140,8 @@ export function createSim({ rnd = Math.random } = {}) {
     speed: number;
     ready: boolean;
     driving?: boolean;
+    /** On the ground or in cuffs: nobody hits them. */
+    down?: boolean;
   } = { x: 0, z: 0, vx: 0, vz: 0, speed: 0, ready: false };
   let clock = 0;
 
@@ -145,6 +175,7 @@ export function createSim({ rnd = Math.random } = {}) {
       stand: o.stand ?? POSE.talk,
       phase: rnd() * 8,
       gesture: rnd() * 6.28,
+      mood: null!, // below
       side: rnd() < 0.5 ? 1 : -1,
       group: null,
       look: null,
@@ -180,6 +211,8 @@ export function createSim({ rnd = Math.random } = {}) {
       lz: null,
       stumble: 0,
     };
+    // Taken from a random number they already have.
+    a.mood = createMood(a.gesture);
     if (a.mode === "wander") a.anchor = null;
     a.y = a.ground(a.x, a.z) + a.lift;
     agents.push(a);
@@ -634,6 +667,12 @@ export function createSim({ rnd = Math.random } = {}) {
     a.goal = null;
     a.kx *= 0.3;
     a.kz *= 0.3;
+    if (a.mood.state !== "calm") {
+      a.mode = a.mood.state === "angry" ? "fight" : "flee";
+      a.glanceAt = a.target = null;
+      a.talking = a.plan = a.detour = a.stuck = 0;
+      return;
+    }
     if (a.group?.kind === "walk") a.mode = "slot";
     else if (a.home && !a.anchor) a.mode = "wander";
     else if (a.anchor && dist(a, a.anchor.x, a.anchor.z) > 0.3)
@@ -819,6 +858,47 @@ export function createSim({ rnd = Math.random } = {}) {
         recover(a);
       }
     },
+    fight(a, dt) {
+      const m = a.mood,
+        d = dist(a, player.x, player.z);
+      stepMood(m, dt, d, player.driving);
+      if (m.state !== "angry") return recover(a);
+      a.look = { x: player.x, z: player.z, t: 0.5, who: player, player: true };
+      const facing = Math.cos(yawTo(a, player.x, player.z) - a.yaw) > 0.8;
+      const { advance, blow } = stepFight(
+        m,
+        dt,
+        d,
+        fighters.indexOf(a),
+        facing && !player.driving && !player.down,
+      );
+      if (blow) blows.push(a);
+      if (advance) {
+        steer(a, player.x, player.z, PACE, dt);
+        // Others are in the way: wait behind them rather than walk off.
+        if (d < 3 && Math.cos(a.detour) < 0) a.dvx = a.dvz = 0;
+      }
+    },
+    flee(a, dt) {
+      const d = dist(a, player.x, player.z);
+      stepMood(a.mood, dt, d);
+      if (a.mood.state !== "afraid") return recover(a);
+      if (!a.goal || dist(a, a.goal.x, a.goal.z) < 1.5 || a.stuck > 0.8) {
+        a.goal = null;
+        a.stuck = 0;
+        // Straight away from the player if there is room, else to one side.
+        const away = yawTo(player, a.x, a.z) + (rnd() - 0.5) * 0.6;
+        for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8])
+          for (const far of [9, 4]) {
+            const x = a.x + Math.sin(away + turn) * far,
+              z = a.z + Math.cos(away + turn) * far;
+            if (a.goal || !open(a, x, z, a.radius + 0.1)) continue;
+            a.goal = { x, z, t: 0 };
+          }
+      }
+      if (a.goal) steer(a, a.goal.x, a.goal.z, PACE, dt);
+      else a.look = { x: player.x, z: player.z, t: 0.5, player: true };
+    },
     fallen(a, dt) {
       a.pose = POSE.lounge;
       if ((a.timer -= dt) <= 0) {
@@ -886,7 +966,7 @@ export function createSim({ rnd = Math.random } = {}) {
         dz = a.z - player.z,
         d = Math.hypot(dx, dz),
         R = a.radius + 0.85;
-      if (d < R && d > 1e-4) {
+      if (a.mode !== "fight" && d < R && d > 1e-4) {
         const w = (1 - d / R) * 2.2;
         vx += (dx / d) * w + Math.cos(a.yaw) * w * 0.5;
         vz += (dz / d) * w - Math.sin(a.yaw) * w * 0.5;
@@ -897,7 +977,10 @@ export function createSim({ rnd = Math.random } = {}) {
         ? 2.9
         : a.mode === "yield"
           ? 1.08
-          : Math.min(1.85, a.speed * 1.22);
+          : HEATED.has(a.mode)
+            ? PACE
+            : Math.min(1.85, a.speed * 1.22);
+    const spin = HEATED.has(a.mode) ? 2.4 : 1;
     const blend = 1 - Math.exp(-dt * (a.mode === "dodge" ? 18 : 8));
     a.stepX = walking ? (a.stepX ?? 0) * (1 - blend) + blend * vx : 0;
     a.stepZ = walking ? (a.stepZ ?? 0) * (1 - blend) + blend * vz : 0;
@@ -918,7 +1001,7 @@ export function createSim({ rnd = Math.random } = {}) {
       const want = Math.atan2(vx, vz),
         diff = wrap(want - a.yaw);
       a.yaw = wrap(
-        a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), TURN * dt),
+        a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), TURN * spin * dt),
       );
       const step =
         sp * (a.mode === "dodge" ? 1 : Math.max(0.17, Math.cos(diff))) * dt;
@@ -948,7 +1031,7 @@ export function createSim({ rnd = Math.random } = {}) {
       if (target != null && a.mode !== "fallen") {
         const diff = wrap(target - a.yaw);
         a.yaw = wrap(
-          a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), 3 * dt),
+          a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), 3 * spin * dt),
         );
       }
     }
@@ -1005,8 +1088,18 @@ export function createSim({ rnd = Math.random } = {}) {
       if (a.moving) {
         a.still = 0;
         a.pose = POSE.walk;
-      } else if ((a.still += dt) > 0.25 || a.pose !== POSE.walk)
-        a.pose = a.mode === "goto" || a.mode === "yield" ? POSE.talk : a.stand;
+      } else if (
+        (a.still += dt) > 0.25 ||
+        a.pose !== POSE.walk ||
+        a.mood.brawl.current
+      )
+        // Nowhere left to run: cower.
+        a.pose =
+          a.mode === "flee"
+            ? POSE.flinch
+            : a.mode === "goto" || a.mode === "yield" || a.mode === "fight"
+              ? POSE.talk
+              : a.stand;
     }
     if (a.stumble > 0 && !a.moving) a.pose = POSE.walk;
     a.seated = isSeated(a.pose);
@@ -1050,6 +1143,12 @@ export function createSim({ rnd = Math.random } = {}) {
         active.push(a);
       }
     rebuild();
+    blows.length = fighters.length = 0;
+    for (const a of active) if (a.mode === "fight") fighters.push(a);
+    if (fighters.length > 1)
+      fighters.sort(
+        (a, b) => dist(a, player.x, player.z) - dist(b, player.x, player.z),
+      );
     for (const g of groups) {
       if (!g.members.some((m) => m.awake === clock)) continue;
       if (g.kind === "walk") tickWalk(g, dt);
@@ -1070,6 +1169,8 @@ export function createSim({ rnd = Math.random } = {}) {
       a.shoveZ += (ez - a.shoveZ) * k;
       a.dvx = a.dvz = 0;
       if (a.look && (a.look.t -= dt) <= 0) a.look = null;
+      // The anger of someone reeling or on the ground keeps.
+      if (a.mood.state === "calm") stepMood(a.mood, dt, 0);
       react(a, dt);
       MODES[a.mode](a, dt);
     }
@@ -1098,6 +1199,7 @@ export function createSim({ rnd = Math.random } = {}) {
       a.goal = null;
       a.target = null;
     }
+    if (v > 1) a.mood.brawl.cancel();
     const from = { x: a.x - nx * 3, z: a.z - nz * 3 };
     // Thrown off balance: the body lurches with the hit.
     if (!a.seated) {
@@ -1121,7 +1223,11 @@ export function createSim({ rnd = Math.random } = {}) {
       a.pose = POSE.lounge;
       a.yaw = Math.atan2(-nx, -nz);
       a.look = null;
-    } else if (v > 0.45 && a.mode !== "fallen") {
+    } else if (
+      v > 0.45 &&
+      a.mode !== "fallen" &&
+      !(v < 1 && HEATED.has(a.mode))
+    ) {
       a.light = v < 1 && a.mode !== "stagger";
       a.mode = "stagger";
       a.timer = a.light ? 0.7 + rnd() * 0.5 : 0.6 + v * 0.35;
@@ -1134,6 +1240,41 @@ export function createSim({ rnd = Math.random } = {}) {
       for (const m of a.group.members)
         if (m !== a && !BUSY.has(m.mode))
           m.look = { x: a.x, z: a.z, who: a, t: 2.5 + rnd() };
+  }
+
+  /**
+   * Someone was hit by the player at (x, z): those around take sides.
+   * `victim` is whoever it was, if they belong to this crowd.
+   */
+  function alarm(x: number, z: number, victim: Agent | null = null) {
+    const friends = victim?.group?.members;
+    let angry = active.filter((b) => b.mood.state === "angry").length;
+    near(x, z, 9, (b) => {
+      if (b === victim || b.dead || b.mode === "fallen") return;
+      const moved = witness(b.mood, {
+        friend: !!friends?.includes(b),
+        distance: dist(b, x, z),
+        room: angry < MOB,
+      });
+      if (!moved) return;
+      if (b.mood.state === "angry") angry++;
+      if (b.mode !== "stagger") recover(b);
+    });
+  }
+  /** Hit by the player on purpose: an impact, and they take it personally. */
+  function strike(a: Agent, nx: number, nz: number, speed: number) {
+    if (!a || a.dead) return;
+    provoke(a.mood, speed);
+    impact(a, nx, nz, speed);
+    if (a.mode !== "fallen" && a.mode !== "stagger") recover(a);
+    alarm(a.x, a.z, a);
+  }
+  /** Everyone forgets about it, e.g. once the player has been arrested. */
+  function settle() {
+    for (const a of agents) {
+      calm(a.mood);
+      if (HEATED.has(a.mode)) recover(a);
+    }
   }
 
   /**
@@ -1191,6 +1332,7 @@ export function createSim({ rnd = Math.random } = {}) {
     a.seated = isSeated(a.pose);
     a.look = a.glanceAt = a.goal = a.target = null;
     a.talking = 0;
+    calm(a.mood);
     // Whoever they were with stops waiting for them.
     const g = a.group;
     if (g) {
@@ -1207,7 +1349,13 @@ export function createSim({ rnd = Math.random } = {}) {
     }
     // Bystanders flinch and stare at the body.
     near(a.x, a.z, 9, (b) => {
-      if (b === a || b.dead || BUSY.has(b.mode)) return;
+      if (b === a || b.dead) return;
+      // Fists are no match for that.
+      if (b.mood.state === "angry") {
+        scare(b.mood);
+        if (b.mode === "fight") recover(b);
+      }
+      if (BUSY.has(b.mode)) return;
       const d = Math.hypot(b.x - a.x, b.z - a.z);
       if (d < 4.5 && !b.seated) {
         b.mode = "stagger";
@@ -1224,6 +1372,7 @@ export function createSim({ rnd = Math.random } = {}) {
     agents,
     groups,
     active,
+    blows,
     player,
     add,
     walkGroup,
@@ -1232,6 +1381,9 @@ export function createSim({ rnd = Math.random } = {}) {
     goto,
     update,
     impact,
+    strike,
+    alarm,
+    settle,
     shotDown,
     throwOff,
   };

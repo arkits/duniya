@@ -47,7 +47,6 @@
 }
 #pause .where,
 #pause h2,
-#pause .earned,
 #pause .hint {
   opacity: 0;
   translate: -28px 0;
@@ -55,7 +54,7 @@
     opacity 0.12s,
     translate 0.2s ease-in;
 }
-#pause.open :is(.where, h2, .earned, .hint) {
+#pause.open :is(.where, h2, .hint) {
   opacity: 1;
   translate: 0 0;
   transition:
@@ -73,29 +72,13 @@
   color: var(--gold);
 }
 #pause h2 {
-  margin: 6px 0 10px;
+  margin: 6px 0 30px;
   font:
     400 clamp(56px, 8vw, 104px) / 0.9 "Rozha One",
     Georgia,
     serif;
   letter-spacing: -0.01em;
   text-shadow: 0 0 60px #ffb34733;
-}
-#pause .earned {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 30px;
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  font-size: 12px;
-  color: #fbf3e1aa;
-}
-#pause .earned b {
-  font: 700 22px var(--ui-font);
-  letter-spacing: 0.02em;
-  color: var(--paper);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Menu items: a gold bar wipes in behind the focused one. */

@@ -1,0 +1,142 @@
+// Temper: how somebody feels about the player, and what it makes them do.
+// Shared by the instanced crowd (crowd-ai.ts) and the skinned commuters
+// (commuters.ts). Pure data and functions, no three.js.
+//
+//   calm    goes about their day
+//   angry   squares up, gives chase and throws punches
+//   afraid  runs, then keeps their distance until it wears off
+//
+// A blow makes anyone angry. Each one also costs nerve, and whoever runs out
+// of it (or is a child) is afraid instead. Friends of the victim pile in, hot
+// heads among the onlookers may, and the timid clear off.
+
+import { createBrawler, SWING } from "../gameplay/melee.ts";
+
+export interface Mood {
+  state: "calm" | "angry" | "afraid";
+  temper: number; // 0 timid .. 1 hot-headed
+  young: boolean;
+  time: number; // s before they get over it
+  nerve: number; // m/s of blows they can still take
+  blows: number; // thrown so far: the hands take turns
+  closing: boolean; // walking up to the player
+  brawl: ReturnType<typeof createBrawler>;
+}
+
+export const FEAR = 8; // s of running
+export const LOSE = 20; // m at which the chase is as good as over
+export const ATTACKERS = 2; // swinging at once; the rest wait their turn
+export const MOB = 5; // onlookers stop joining at this many
+export const PACE = 3.1; // m/s giving chase or running away
+const ARM = 1.05, // m from the player to stop and swing
+  RING = 2; // m at which the others wait
+
+const nerveOf = (m: Mood) => 9 + 14 * m.temper;
+
+/** `seed` is any number; the same one always gives the same person. */
+export function createMood(seed: number, young = false): Mood {
+  const part = (k: number) => {
+    const v = Math.abs(seed * k);
+    return v - Math.floor(v);
+  };
+  const m: Mood = {
+    state: "calm",
+    temper: part(37.71),
+    young,
+    time: 0,
+    nerve: 0,
+    blows: 0,
+    closing: false,
+    brawl: createBrawler(0.1 + 0.7 * part(91.37)),
+  };
+  m.nerve = nerveOf(m);
+  return m;
+}
+
+export function calm(m: Mood) {
+  m.state = "calm";
+  m.time = 0;
+  m.nerve = nerveOf(m);
+  m.closing = false;
+  m.brawl.cancel();
+}
+export function enrage(m: Mood) {
+  if (m.young || m.nerve <= 0) return scare(m);
+  if (m.state !== "angry") m.brawl.cancel();
+  m.state = "angry";
+  m.time = 12 + 10 * m.temper;
+}
+export function scare(m: Mood) {
+  m.state = "afraid";
+  m.time = FEAR;
+  m.brawl.cancel();
+}
+/** Hit by the player at `force` m/s. */
+export function provoke(m: Mood, force: number) {
+  m.nerve -= force;
+  m.brawl.cancel();
+  enrage(m);
+}
+
+/**
+ * Saw the player hit somebody `distance` m away. Friends need no `room` in
+ * the mob. True if it moved them.
+ */
+export function witness(
+  m: Mood,
+  { friend = false, distance = 0, room = true },
+) {
+  if (m.state !== "calm") return false;
+  if (m.young || m.temper < (friend ? 0.15 : 0.3)) {
+    if (distance > 5) return false;
+    scare(m);
+  } else if (friend || (room && m.temper > 0.82 && distance < 6)) enrage(m);
+  else return false;
+  return true;
+}
+
+/** Wears off with time, sooner once the player is out of reach. */
+export function stepMood(m: Mood, dt: number, distance: number, gone = false) {
+  if (m.state === "calm") {
+    m.nerve = Math.min(nerveOf(m), m.nerve + dt);
+    return;
+  }
+  m.time -= dt * (distance > LOSE || (gone && m.state === "angry") ? 5 : 1);
+  if (m.time > 0) return;
+  m.state = "calm";
+  m.closing = false;
+  m.brawl.cancel();
+}
+
+/**
+ * One step of an angry person `distance` m from the player. `rank` is their
+ * place among those fighting, nearest first; `open`: the player is there to
+ * be hit, and in front of them.
+ */
+export function stepFight(
+  m: Mood,
+  dt: number,
+  distance: number,
+  rank: number,
+  open: boolean,
+) {
+  const range = rank < ATTACKERS ? ARM : RING;
+  // Close right in, then let the player shift a little before following.
+  if (distance > range + 0.3) m.closing = true;
+  else if (distance < range) m.closing = false;
+  const blow = m.brawl.step(
+    dt,
+    open && rank < ATTACKERS && distance < SWING.reach - 0.15,
+  );
+  if (blow) m.blows++;
+  return { advance: m.closing && !m.brawl.current, blow };
+}
+
+const LEFT = { ...SWING, hand: "Left" };
+/** The punch being thrown, if any. The hand changes between punches. */
+export function swingOf(m: Mood) {
+  if (!m.brawl.current) return null;
+  // `blows` goes up at contact, halfway through.
+  const n = m.blows - +(m.brawl.progress * SWING.time >= SWING.strike);
+  return n & 1 ? LEFT : SWING;
+}

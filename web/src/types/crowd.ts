@@ -10,6 +10,7 @@ import type {
   Object3D,
   Vector3,
 } from "three";
+import type { Mood } from "../crowd/mood.ts";
 import type { Point, XZ } from "./vehicles.ts";
 
 /** The place someone stands in. Only some places have water or pigeons. */
@@ -196,6 +197,7 @@ export interface Agent extends Point {
   moving: boolean;
   awake: number;
   canPhone: boolean;
+  mood: Mood;
   fidget: number;
   glanceAt: { who?: XZ; t: number } | null;
   talking: number;
@@ -228,6 +230,8 @@ export interface Agent extends Point {
 export interface CrowdApi {
   agents?: Agent[];
   impact?(a: Agent, nx: number, nz: number, speed: number): void;
+  /** Hit by the player on purpose: impact(), and they take it personally. */
+  strike?(a: Agent, nx: number, nz: number, speed: number): void;
   [detail: string]: any;
 }
 

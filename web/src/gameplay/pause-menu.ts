@@ -166,7 +166,6 @@ const ITEMS = [
 export function createPauseMenu({
   hud,
   where,
-  earned,
   canRestart,
   onResume,
   onMap,
@@ -177,7 +176,6 @@ export function createPauseMenu({
 }: {
   hud: HTMLElement;
   where?: () => string | null | undefined;
-  earned: () => string;
   canRestart: () => boolean;
   onResume: () => void;
   onMap: () => void;
@@ -202,7 +200,6 @@ export function createPauseMenu({
     <section class="menu">
       <small class="where"></small>
       <h2>Paused</h2>
-      <div class="earned"><span>Fares earned</span><b></b></div>
       <nav>
         ${ITEMS.map(
           ([id, label], i) =>
@@ -373,7 +370,6 @@ export function createPauseMenu({
     setPanel(null);
     syncInputs();
     root.querySelector(".where")!.textContent = where!() || "Mumbai";
-    root.querySelector(".earned b")!.textContent = earned();
     (find('[data-id="restart"]') as HTMLButtonElement).disabled = !canRestart();
     root.classList.add("open");
     root.setAttribute("aria-hidden", "false");

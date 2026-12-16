@@ -8,6 +8,7 @@ import type { createFugitive } from "../gameplay/carjack.ts";
 import type { createBrawler } from "../gameplay/melee.ts";
 import type { createSoleProbe } from "../player/wardrobe.ts";
 import type { dressBeacons } from "../vehicles/patrol-suv.ts";
+import type { Mood } from "../crowd/mood.ts";
 import type { Agent } from "./crowd.ts";
 import type { TrafficEntry, Vehicle, XZ } from "./vehicles.ts";
 
@@ -36,6 +37,10 @@ export interface Commuter extends Human {
   release: number;
   pass: number;
   shopping?: ReturnType<typeof shoppingBag>;
+  mood: Mood;
+  /** Where they left off to fight or run, until they are back. */
+  left?: XZ | null;
+  guard: number; // 0..1, how far their fists are up
 }
 
 export type Fugitive = ReturnType<typeof createFugitive>;
@@ -98,6 +103,9 @@ export interface Target extends XZ {
   agent?: Agent;
   officer?: boolean;
   constable?: Constable;
+  commuter?: Commuter;
+  /** Fighting the player. */
+  hostile?: boolean;
 }
 /** Where somebody stands and which way they face. */
 export interface Stance extends XZ {
