@@ -2,7 +2,7 @@
 // sight of the player and is recycled as they move, so the cost is the same
 // in Colaba and in Borivali.
 //
-// createStreetTraffic(open, make, opts) -> { traffic, update, takeover }
+// createStreetTraffic(open, make, opts) -> { traffic, update, takeover, reset }
 //   open    createOpenWorld() result
 //   make    (x, z, yaw, small) => Object3D (main.ts vehicle())
 //   traffic entries match traffic.ts and bridge-traffic.ts, including the
@@ -104,6 +104,7 @@ export function createStreetTraffic(
   function retire(car: StreetCar) {
     car.live = car.knocked = car.rejoin = car.wreck = false;
     car.v = car.lastSpeed = car.blocked = 0;
+    car.next = null;
     car.root.visible = false;
     car.root.position.y = -1000;
   }
@@ -370,5 +371,10 @@ export function createStreetTraffic(
     retire(car);
     return stolen;
   }
-  return { traffic, update, takeover };
+  /** Clear the streets; the next update fills them as on arrival. */
+  function reset() {
+    for (const car of traffic) retire(car);
+    idle = true;
+  }
+  return { traffic, update, takeover, reset };
 }

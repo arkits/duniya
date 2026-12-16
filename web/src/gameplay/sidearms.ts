@@ -489,6 +489,7 @@ export function createSidearms({
     reset() {
       clear();
       gear.reset();
+      props.reset();
     },
     restore() {
       pose?.restore();

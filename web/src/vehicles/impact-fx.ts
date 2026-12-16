@@ -21,7 +21,7 @@ import * as T from "three";
 import type { Spec } from "../physics/props.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 import { onImpact } from "./damage.ts";
-import { stepPanels } from "./panels.ts";
+import { clearDebris, stepPanels } from "./panels.ts";
 import { engineAt, stepFire } from "./fire.ts";
 import { isTree } from "../physics/props.ts";
 import type { Crack, Smash } from "../physics/breakables.ts";
@@ -55,6 +55,8 @@ interface ImpactFx {
   ): void;
   explode(x: number, y: number, z: number, size?: number): void;
   shakeCamera(camera: T.Camera): void;
+  /** Nothing in the air or on the road any more. */
+  clear(): void;
   update(
     dt: number,
     frame?: { camera?: T.Camera; active?: Vehicle | null; speed?: number },
@@ -154,6 +156,9 @@ function sparkLayer(scene: T.Scene) {
       Object.assign(s, { x, y, z, vx, vy, vz, floor, heat });
       s.max = s.life = rand(0.25, 0.7) * heat;
       used = Math.min(SPARKS, used + 1);
+    },
+    clear() {
+      for (const d of pool) d.life = 0;
     },
     update(dt: number) {
       let n = 0;
@@ -286,6 +291,9 @@ function debrisLayer(scene: T.Scene) {
         d.sz = size * rand(0.15, 0.4);
         d.color = paint;
       }
+    },
+    clear() {
+      for (const d of pool) d.life = 0;
     },
     update(dt: number) {
       let n = 0;
@@ -426,6 +434,9 @@ function smokeLayer(scene: T.Scene) {
         d.max = d.life = burst.life;
       }
     },
+    clear() {
+      for (const d of pool) d.life = 0;
+    },
     update(dt: number) {
       let n = 0;
       for (const d of pool) {
@@ -554,6 +565,9 @@ function flameLayer(scene: T.Scene) {
       });
       d.max = d.life = rand(0.45, 0.85);
       if (burst) Object.assign(d, burst, { max: burst.life });
+    },
+    clear() {
+      for (const d of pool) d.life = 0;
     },
     update(dt: number) {
       let n = 0;
@@ -1249,6 +1263,13 @@ export function createImpactFx(
     smoke.update(dt);
     fx.shake *= Math.exp(-5 * dt);
     if (fx.shake < 0.002) fx.shake = 0;
+  };
+
+  fx.clear = () => {
+    for (const layer of [flames, sparks, debris, smoke]) layer.clear();
+    clearDebris();
+    fireLights[0].distance = 14;
+    fx.shake = flash.life = 0;
   };
 
   // Jitter the camera after the chase camera placed it.

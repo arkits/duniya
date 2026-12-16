@@ -28,6 +28,7 @@
 //                                  wheel is one of damage.ts's parts.wheels
 //   clearPanels(root)              drop hanging panels and recesses, put the
 //                                  wheels back (repair)
+//   clearDebris()                  everything that fell off is gone
 
 import * as T from "three";
 import RAPIER, {
@@ -737,6 +738,10 @@ export function stepPanels(dt: number, space: Space | null = null) {
     g.position.copy(d.space!.at(d.body, at));
     g.quaternion.copy(d.body.rotation());
   }
+}
+
+export function clearDebris() {
+  for (const d of debris.splice(0)) drop(d);
 }
 
 // For tests.

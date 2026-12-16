@@ -3,6 +3,7 @@ import type { Agent } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Object3D } from "three";
 import {
+  calm,
   chaseOf,
   createMood,
   PACE,
@@ -23,6 +24,28 @@ export function startCommute(h: Commuter, id: number) {
   h.mood = createMood(id * 0.618 + 0.37);
   h.left = null;
   h.guard = 0;
+}
+
+/** Remembers where they all are; returns a function that puts them back. */
+export function rememberCommutes(walkers: Commuter[]) {
+  const starts = walkers.map((h) => ({
+    h,
+    x: h.root.position.x,
+    z: h.root.position.z,
+    yaw: h.root.rotation.y,
+    dir: h.dir,
+  }));
+  return () => {
+    for (const { h, x, z, yaw, dir } of starts) {
+      h.root.position.x = x;
+      h.root.position.z = z;
+      h.root.rotation.y = yaw;
+      h.dir = dir;
+      h.wait = h.release = h.pass = h.guard = 0;
+      h.left = null;
+      calm(h.mood);
+    }
+  };
 }
 
 /** Hit by the player at `force` m/s. */

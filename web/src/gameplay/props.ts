@@ -13,6 +13,7 @@
 //   props.spill(prop, push)   the cart under a pile is broken: some of it
 //                             flies off along push {x, z}, the rest is lost
 //   props.restock(prop)       the cart stands again, fully laden
+//   props.reset()             every pile as it was, nothing on the ground
 //   props.update(dt)          draw them where physics.step() moved them
 
 import * as T from "three";
@@ -212,6 +213,12 @@ export function createProps(
     it.mesh.setMatrixAt(it.index, hidden);
     it.mesh.instanceMatrix.needsUpdate = true;
   }
+  function show(it: Fruit) {
+    if (it.alive) return;
+    it.alive = true;
+    it.mesh.setMatrixAt(it.index, it.was!);
+    it.mesh.instanceMatrix.needsUpdate = true;
+  }
   // Leave the static pile and become a loose body.
   function release(it: Fruit, vx: number, vy: number, vz: number, scale = 1) {
     if (!it.alive) return;
@@ -342,12 +349,15 @@ export function createProps(
     restock(prop: Prop) {
       const bed = beds.find((b) => b.prop === prop);
       if (!bed) return;
-      for (const it of stock(bed)) {
-        if (it.alive) continue;
-        it.alive = true;
-        it.mesh.setMatrixAt(it.index, it.was!);
-        it.mesh.instanceMatrix.needsUpdate = true;
-      }
+      for (const it of stock(bed)) show(it);
+    },
+    reset() {
+      if (bodies.length) loose!.count = 0;
+      for (const b of bodies.splice(0)) space.remove(b);
+      for (const body of carts.values()) space.world.removeRigidBody(body);
+      carts.clear();
+      piled.clear();
+      for (const list of cells.values()) for (const it of list) show(it);
     },
     update(dt: number) {
       if (!bodies.length || !(dt > 0)) return;

@@ -3226,6 +3226,13 @@ export async function populate(
   updateCrowd.alarm = sim.alarm;
   updateCrowd.horrify = sim.horrify;
   updateCrowd.settle = sim.settle;
+  const startOver = sim.remember();
+  /** Everyone back on their feet, where they were when the game began. */
+  updateCrowd.reset = () => {
+    for (const { a } of thrown.splice(0)) drop(a);
+    streetCrowd?.reset();
+    startOver();
+  };
   /** Residents whose punch lands this frame. */
   updateCrowd.blows = sim.blows;
   /**

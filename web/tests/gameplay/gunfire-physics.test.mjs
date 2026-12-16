@@ -121,6 +121,11 @@ test("shot fruit knocks the pile loose; it rolls off the cart and settles on the
     assert.ok(b.body.isSleeping(), "still rolling");
     assert.ok(y < 0.1 || y > bed.top + b.r - 0.01, "fell through: " + y);
   }
+
+  props.reset();
+  assert.equal(props.count, 0);
+  assert.equal(space.loose.size, 0);
+  assert.ok(props.cast(ray, 10), "the pile is back");
 });
 
 test("bullets crack vehicle glass, pass through it and open a hole with repeated hits", () => {

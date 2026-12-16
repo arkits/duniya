@@ -5,14 +5,14 @@
 //
 //   const street = createStreetCrowd({ sim, open, walkers, circles, rnd })
 //   street.update(pos, look)     before sim.update
+//   street.reset()               everyone is placed afresh
 //
 //   walkers  agents who follow the footpaths, some in pairs
 //   circles  arrays of two or three agents who stand and talk
 import { COVER, FOOTPATH, TILE, tileKey } from "../world/open/geo.ts";
 import { createFootpaths } from "../world/open/footpaths.ts";
 import { walks, walkPoint, followWalk } from "../world/open/walks.ts";
-import { POSE } from "./crowd-ai.ts";
-import { calm } from "./mood.ts";
+import { freshen, POSE } from "./crowd-ai.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { OpenWorld, PathRoute } from "../types/open-world.ts";
 import type { Segment } from "../types/streets.ts";
@@ -83,37 +83,7 @@ export function createStreetCrowd({
       if (at >= 0) sim.groups.splice(at, 1);
       a.group = null;
     }
-    calm(a.mood);
-    Object.assign(a, {
-      x,
-      z,
-      yaw,
-      face: yaw,
-      dead: false,
-      shot: null,
-      settled: false,
-      thrown: null,
-      lying: null,
-      light: false,
-      goal: null,
-      target: null,
-      look: null,
-      glanceAt: null,
-      stuck: 0,
-      detour: 0,
-      plan: 0,
-      kx: 0,
-      kz: 0,
-      shoveX: 0,
-      shoveZ: 0,
-      tiltX: 0,
-      tiltZ: 0,
-      tiltVX: 0,
-      tiltVZ: 0,
-      stumble: 0,
-      lclock: null,
-      seated: false,
-    });
+    freshen(a, x, z, yaw);
   }
   // Out of the simulation until a place turns up.
   function park(party: Party) {
@@ -304,5 +274,9 @@ export function createStreetCrowd({
         else if (!arriving) break;
       }
   }
-  return { update, parties };
+  function clearOut() {
+    for (const party of parties) park(party);
+    before = surveyed = null;
+  }
+  return { update, reset: clearOut, parties };
 }

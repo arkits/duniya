@@ -173,5 +173,10 @@ export function createStreetParking(
       occupied.set(b, car);
     }
   }
-  return { update };
+  /** Every bay empty; the next update parks cars around the player again. */
+  function reset() {
+    for (const bay of occupied.keys()) retire(bay);
+    last = null;
+  }
+  return { update, reset };
 }

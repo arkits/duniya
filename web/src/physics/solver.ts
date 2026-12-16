@@ -1842,6 +1842,7 @@ export function createPhysics({
         b.vx = b.vz = b.w = 0;
         b.free = false;
         b.rest = 0;
+        b.seen = -Infinity; // it may be put somewhere else now
         if (b.entry) b.entry.knocked = false;
       }
       knocks.reset();

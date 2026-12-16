@@ -8,6 +8,7 @@ import { repair } from "./damage.ts";
 //   traffic entries match traffic.ts: { root, v, half, live, lastSpeed }
 //   takeover(car) -> the car's Object3D, left where it is; the entry gets a
 //   fresh body at the Bandra end of an eastbound lane (carjacking)
+//   reset() puts every car back where it started, as good as new
 //
 // Cars keep a gap to whatever is ahead in their lane (other cars, the player's
 // car or the player on foot) and follow the deck height and slope. Westbound
@@ -244,5 +245,20 @@ export function createBridgeTraffic(
   }
 
   for (const car of traffic) place(car);
-  return { traffic, update, takeover };
+  const starts = traffic.map(({ root, lane }) => ({
+    lane,
+    x: root.position.x,
+  }));
+  function reset() {
+    for (const [i, car] of traffic.entries()) {
+      repair(car.root);
+      car.lane = starts[i].lane;
+      car.root.position.x = starts[i].x;
+      car.root.rotation.z = 0;
+      car.knocked = car.rejoin = car.wreck = false;
+      car.offset = car.yawOff = car.v = car.lastSpeed = 0;
+      place(car);
+    }
+  }
+  return { traffic, update, takeover, reset };
 }

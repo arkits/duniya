@@ -37,6 +37,7 @@ import { retargetClip } from "./player/retarget.ts";
 import {
   placeCommuters,
   provokeCommuter,
+  rememberCommutes,
   startCommute,
   stepCommute,
   stepUpset,
@@ -1097,6 +1098,7 @@ const bridge = sites.sealink
       traffic: [],
       update() {},
       takeover() {},
+      reset() {},
     } as unknown as ReturnType<typeof createBridgeTraffic>);
 const streetTraffic = createStreetTraffic(open, throughVehicle, {
   count: resolveQuality() === "low" ? 12 : 26,
@@ -1680,12 +1682,15 @@ function carjack(entry: TrafficEntry): Vehicle {
   for (const old of abandoned) {
     if (abandoned.length <= STOLEN_KEPT) break;
     if (old.position.distanceToSquared(stolen.position) < 90 ** 2) continue;
-    cars.splice(cars.indexOf(old), 1);
     abandoned.splice(abandoned.indexOf(old), 1);
-    scene.remove(old);
-    visuals.delete(old);
+    scrap(old);
   }
   return stolen;
+}
+function scrap(car: Vehicle) {
+  cars.splice(cars.indexOf(car), 1);
+  scene.remove(car);
+  visuals.delete(car);
 }
 // Stolen cars, vans and tempos are not taxis: only taxis and autos take fares.
 function forHire() {
@@ -2146,7 +2151,7 @@ function holdBusted(now: number) {
   }
   const { fine, wasted } = bust!;
   bust = null;
-  restart(false);
+  restart();
   if (fine)
     alertBanner(
       "₹" +
@@ -2179,6 +2184,12 @@ function settle(car: Vehicle) {
   car.rotation.x = Math.atan2(front - back, wheelbase);
 }
 settle(motorcycle);
+// Where everything is parked when the game begins.
+const parked = cars.map((car) => ({
+  car,
+  position: car.position.clone(),
+  rotation: car.rotation.clone(),
+}));
 // Momentum between the player's car, parked cars, traffic and people.
 const physics = createPhysics({
   cars,
@@ -2368,6 +2379,7 @@ const updateCrowd = await track(
   populate(scene, { ...sites, fort, road, street }, shadow, movers, walkers),
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
+const resetCommuters = rememberCommutes(walkers);
 const sidearms = createSidearms({
   scene,
   camera,
@@ -2451,7 +2463,7 @@ const cityMap = createCityMap({
     }),
   ],
   where: () => $("place").querySelector("strong")?.textContent,
-  onTravel: (code) => (code === "Digit1" ? restart(true) : travel(code)),
+  onTravel: (code) => (code === "Digit1" ? restart() : travel(code)),
   onOpen() {
     mapHadMouse = mouseLocked();
     document.exitPointerLock?.();
@@ -2487,7 +2499,7 @@ const pause = createPauseMenu({
     mapFromPause = true;
     cityMap.show();
   },
-  onRestart: () => restart(true),
+  onRestart: restart,
   onSettings: (s) => ($("fps").hidden = !s.showFps),
 });
 // The arrest freeze, the map, the pause menu and a phone held upright.
@@ -2644,10 +2656,39 @@ onkeydown = (e) => {
     // Let an immediate F keypress request a fare before the next animation frame.
     fares.update(0, forHire(), speed);
   }
-  if (e.code === "KeyR" || e.code === "Digit1") restart(e.code === "Digit1");
+  if (e.code === "KeyR" || e.code === "Digit1") restart();
 };
-// Back to the starting taxi in Fort (R, 1, or after being busted).
-function restart(full: boolean) {
+// The city as it was when the game began: everything mended and back in its
+// place, the dead included. Earnings are the player's to keep. Nobody may be
+// driving: dismount first.
+function resetWorld() {
+  physics.reset();
+  water.reset();
+  breakables.reset();
+  masonry.clear();
+  crashFx.clear();
+  // Stolen cars go. The others are where they were parked.
+  for (const car of cars.filter((c) => c.userData.stolen)) scrap(car);
+  parking.reset();
+  for (const { car, position, rotation } of parked) {
+    repair(car);
+    delete car.userData.physics;
+    car.position.copy(position);
+    car.rotation.copy(rotation);
+  }
+  for (const { root } of movers) {
+    repair(root);
+    delete root.userData.physics;
+  }
+  resetTraffic();
+  bridge.reset();
+  streetTraffic.reset();
+  for (const f of fugitives) f.root.visible = false;
+  updateCrowd.reset();
+  resetCommuters();
+}
+// Back to the starting taxi in Fort (R, 1, or after being busted or wasted).
+function restart() {
   render.resetHistory("restart");
   sidearms.reset();
   arrest = null;
@@ -2660,26 +2701,16 @@ function restart(full: boolean) {
   clearWanted();
   lookTime = 0;
   fares.reset();
-  const current = active?.position ?? p;
-  if (Math.hypot(current.x - 76.74, current.z - 31) > 65 || full)
-    resetTraffic();
   dismount();
   active = null;
   player.root.visible = true;
 
-  physics.reset();
-  water.reset();
-  breakables.reset();
-  masonry.clear();
+  resetWorld();
   p.set(76.74, 0, 31);
   resetMotion();
   chase.reset();
   player.root.rotation.y = pi + 0.36;
   nearest = cars[0];
-  for (const car of cars) repair(car);
-  delete cars[0].userData.physics;
-  cars[0].position.set(78.55, 0.015, 27.32);
-  cars[0].rotation.set(0, 0, 0);
   speed = 0;
   yaw = 0.518;
   pitch = 0.099;

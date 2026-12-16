@@ -347,3 +347,48 @@ test("someone placed before the ground loads is lifted onto it", () => {
   run(sim, 2, away);
   assert.ok(Math.abs(a.y - 1.14) < 1e-6);
 });
+
+test("remember() brings everyone back to where they were, alive", () => {
+  const sim = createSim({ rnd: lcg(5) });
+  const site = plaza();
+  const pair = [
+    sim.add({ x: 0, z: 0, yaw: 1, site }),
+    sim.add({ x: 0.9, z: 0, yaw: -1, site }),
+  ];
+  const group = sim.talkGroup(pair);
+  const walker = sim.add({
+    x: 6,
+    z: 6,
+    site,
+    mode: "wander",
+    pose: POSE.walk,
+    home: { x0: -19, x1: 19, z0: -19, z1: 19 },
+  });
+  const restore = sim.remember();
+  const player = { x: 0, z: 4 };
+  run(sim, 2, player);
+  sim.shotDown(pair[0], 0, -1);
+  sim.strike(pair[1], 1, 0, 6);
+  run(sim, 5, player);
+  assert.ok(pair[0].dead);
+  assert.equal(sim.groups.length, 0);
+
+  // Twice: the first reset must not spoil what the second one needs.
+  for (let i = 0; i < 2; i++) {
+    restore();
+    assert.deepEqual(
+      [...pair, walker].map((a) => [a.x, a.z, a.mode, a.mood.state]),
+      [
+        [0, 0, "idle", "calm"],
+        [0.9, 0, "idle", "calm"],
+        [6, 6, "wander", "calm"],
+      ],
+    );
+    assert.ok(!pair[0].dead);
+    assert.deepEqual(sim.groups, [group]);
+    assert.ok(pair.every((a) => a.group === group));
+    run(sim, 5);
+    assert.ok(pair.every((a) => a.mode !== "fallen" && Math.abs(a.z) < 4));
+    sim.shotDown(pair[1], 0, 1);
+  }
+});

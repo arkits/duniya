@@ -9,6 +9,8 @@ import { dressCommuter } from "../../src/crowd/commuter-wardrobe.ts";
 import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.ts";
 import {
   placeCommuters,
+  provokeCommuter,
+  rememberCommutes,
   startCommute,
   stepCommute,
 } from "../../src/crowd/commuters.ts";
@@ -181,4 +183,20 @@ test("shopping handles stay in either hand through a stride and settle at rest",
     assert.ok(peak > 0.1 && peak < 0.43);
     assert.ok(Math.abs(carry.bag.rotation.x) < 0.001);
   }
+});
+
+test("rememberCommutes() sends everyone back to where they set out", () => {
+  const h = actor(20, 1);
+  const restore = rememberCommutes([h]);
+  h.root.position.x = 14;
+  h.root.position.z = -60;
+  h.root.rotation.y = 2;
+  h.dir = -1;
+  provokeCommuter(h, 6);
+  restore();
+  assert.deepEqual(h.root.position, { x: 10, z: 20 });
+  assert.equal(h.root.rotation.y, 0);
+  assert.equal(h.dir, 1);
+  assert.equal(h.left, null);
+  assert.equal(h.mood.state, "calm");
 });

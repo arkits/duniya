@@ -126,6 +126,41 @@ const wrap = (a: number) => {
 const yawTo = (a: XZ, x: number, z: number) => Math.atan2(x - a.x, z - a.z);
 const dist = (a: XZ, x: number, z: number) => Math.hypot(x - a.x, z - a.z);
 
+/** On their feet at (x, z), with nothing that happened to them left over. */
+export function freshen(a: Agent, x: number, z: number, yaw: number) {
+  calm(a.mood);
+  Object.assign(a, {
+    x,
+    z,
+    yaw,
+    face: yaw,
+    dead: false,
+    shot: null,
+    settled: false,
+    thrown: null,
+    lying: null,
+    light: false,
+    goal: null,
+    target: null,
+    look: null,
+    glanceAt: null,
+    stuck: 0,
+    detour: 0,
+    plan: 0,
+    kx: 0,
+    kz: 0,
+    shoveX: 0,
+    shoveZ: 0,
+    tiltX: 0,
+    tiltZ: 0,
+    tiltVX: 0,
+    tiltVZ: 0,
+    stumble: 0,
+    lclock: null,
+    seated: false,
+  });
+}
+
 export function createSim({ rnd = Math.random } = {}) {
   const agents: Agent[] = [],
     groups: Group[] = [],
@@ -1290,6 +1325,53 @@ export function createSim({ rnd = Math.random } = {}) {
   }
 
   /**
+   * Remembers where everyone is and what they are doing. Returns a function
+   * that puts them all back, the dead included.
+   */
+  function remember() {
+    const people = agents.map((a) => ({
+      a,
+      anchor: a.anchor && { ...a.anchor },
+      was: {
+        x: a.x,
+        z: a.z,
+        yaw: a.yaw,
+        role: a.role,
+        pose: a.pose,
+        mode: a.mode,
+        rest: a.rest,
+        face: a.face,
+        seated: a.seated,
+        home: a.home,
+        speed: a.speed,
+        group: a.group,
+        slot: a.slot,
+        pick: a.pick,
+        timer: a.timer,
+      },
+    }));
+    const together = groups.map((g) => ({ g, was: { ...g } }));
+    return () => {
+      for (const { a, anchor, was } of people) {
+        freshen(a, was.x, was.z, was.yaw);
+        Object.assign(a, was, {
+          anchor: anchor && { ...anchor },
+          aloft: 0,
+          away: 0,
+          crowd: 0,
+          phoneT: 0,
+          talking: 0,
+        });
+        a.y = a.ground(a.x, a.z) + a.lift;
+      }
+      groups.length = 0;
+      for (const { g, was } of together) groups.push(Object.assign(g, was));
+      // The player is somewhere else too: no speed from getting there.
+      player.ready = false;
+    };
+  }
+
+  /**
    * Thrown off a motorcycle at (vx, vz) m/s: flies for `aloft` seconds, then
    * slides, lies there and gets up like anyone else knocked down. `pose`
    * ({ start, lift }, see physics/ragdoll.ts) is kept on the agent as
@@ -1399,6 +1481,7 @@ export function createSim({ rnd = Math.random } = {}) {
     strike,
     alarm,
     settle,
+    remember,
     shotDown,
     horrify,
     throwOff,

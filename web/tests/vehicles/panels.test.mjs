@@ -9,7 +9,7 @@ import {
   Scene,
 } from "three";
 import { damageVehicle, repair } from "../../src/vehicles/damage.ts";
-import { _state, stepPanels } from "../../src/vehicles/panels.ts";
+import { _state, clearDebris, stepPanels } from "../../src/vehicles/panels.ts";
 import { createPhysics } from "../../src/physics/solver.ts";
 import { createSpace } from "../../src/physics/space.ts";
 
@@ -126,4 +126,15 @@ test("a car driving into a fallen part shoves it along", () => {
     "shoved the way the car was going: " + (d.group.position.x - start.x),
   );
   assert.ok(entry.v > 7.5 && !entry.knocked, "the car hardly notices");
+});
+
+test("clearDebris() takes fallen parts out of the scene and the physics", () => {
+  const space = createSpace(),
+    { d } = fallenBumper(space);
+  assert.ok(d.group.parent);
+  assert.ok(d.body);
+  clearDebris();
+  assert.equal(_state.debris.length, 0);
+  assert.equal(d.group.parent, null);
+  assert.equal(space.loose.size, 0);
 });

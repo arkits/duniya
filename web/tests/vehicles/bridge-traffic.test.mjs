@@ -63,3 +63,19 @@ test("cars stop behind the player's car in their lane", () => {
   assert.ok(gap > 4 && gap < 10, `gap ${gap}`);
   assert.ok(car.v < 0.5);
 });
+
+test("reset puts every car back where it started, wrecks included", () => {
+  const { traffic, update, reset } = createBridgeTraffic(link, make);
+  const places = () =>
+    traffic.map((c) => [c.root.position.x, c.root.position.z, c.lane]);
+  const before = places();
+  for (let i = 0; i < 1200; i++) update(1 / 30, far);
+  traffic[3].wreck = true;
+  traffic[3].offset = 2;
+  traffic[3].root.userData.parts = { engine: 1 };
+  assert.notDeepEqual(places(), before);
+  reset();
+  assert.deepEqual(places(), before);
+  assert.ok(traffic.every((c) => !c.wreck && !c.knocked && c.v === 0));
+  assert.equal(traffic[3].root.userData.parts, undefined);
+});
