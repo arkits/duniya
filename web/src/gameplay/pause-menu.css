@@ -47,21 +47,26 @@
 }
 #pause .where,
 #pause h2,
-#pause .hint {
+#pause .hint,
+#pause .logo,
+#pause .repo {
   opacity: 0;
   translate: -28px 0;
   transition:
     opacity 0.12s,
     translate 0.2s ease-in;
 }
-#pause.open :is(.where, h2, .hint) {
+#pause :is(.logo, .repo) {
+  translate: 28px 0;
+}
+#pause.open :is(.where, h2, .hint, .logo, .repo) {
   opacity: 1;
   translate: 0 0;
   transition:
     opacity 0.35s,
     translate 0.6s var(--ease-out);
 }
-#pause.open .hint {
+#pause.open :is(.hint, .repo) {
   transition-delay: 0.3s;
 }
 #pause .where {
@@ -192,6 +197,43 @@
 }
 #pause .hint kbd:not(:first-child) {
   margin-left: 12px;
+}
+
+/* The game's logo and the source link take the right-hand corners. Side panels
+   can reach them, so both go while one is open. */
+#pause .logo {
+  position: absolute;
+  top: 28px;
+  right: clamp(28px, 4vw, 64px);
+  width: clamp(150px, 19vw, 280px);
+}
+#pause .repo {
+  position: absolute;
+  right: 15px; /* above the model credits, flush with their text */
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: #fbf3e1b3;
+  text-decoration: none;
+  outline: none;
+}
+#pause .repo svg {
+  width: 22px;
+  height: 22px;
+}
+#pause .repo:is(:hover, :focus) {
+  color: var(--gold);
+}
+#pause .repo:is(:hover, :focus) span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#pause:is([data-panel="controls"], [data-panel="settings"]) :is(.logo, .repo) {
+  visibility: hidden;
 }
 
 /* Side panels: controls and settings slide in from the right. */

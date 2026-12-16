@@ -352,3 +352,12 @@ body.touch.paused #credits {
   bottom: var(--bottom);
   padding: 12px;
 }
+body.touch #pause .logo {
+  top: 16px;
+  right: calc(var(--right) + 12px);
+}
+/* The source link stacks on top of them. */
+body.touch #pause .repo {
+  right: calc(var(--right) + 12px);
+  bottom: calc(var(--bottom) + 34px);
+}
