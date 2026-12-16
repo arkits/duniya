@@ -21,7 +21,7 @@ test("zone weights always sum to one and pick the right location", () => {
     { bridge: 2, harbour: -1 },
   ]) {
     const w = zoneWeights(z);
-    const sum = w.fort + w.night + w.bridge + w.harbour + w.golden;
+    const sum = w.fort + w.night + w.bridge + w.harbour + w.golden + w.dusk;
     assert.ok(Math.abs(sum - 1) < 1e-9, JSON.stringify(z));
     for (const v of Object.values(w)) assert.ok(v >= 0 && v <= 1);
   }

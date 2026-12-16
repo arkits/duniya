@@ -1,24 +1,31 @@
 // Light and air around the map pins. Each amount runs 0..1 and eases out over
 // a few blocks, so a drive along the coast passes from one to the next.
 import { districts, shores } from "./district-layout.ts";
+import { approaches } from "./approaches.ts";
 import { pier } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
 
 export type Mood = {
   /** Damp air held under the trees at Aarey. */
   forest: number;
-  /** Low sun over the sea, on the west coast and at Powai Lake. */
+  /** Low sun over the sea, on the west coast and over the airport and Powai Lake. */
   golden: number;
+  /** The sun already behind the hills: an even, rosy light at Powai and the airport. */
+  dusk: number;
   /** Clear air above the haze, at the Trombay lookout. */
   lookout: number;
 };
 
 const [worli, carter] = shores;
+const airport = approaches.get("tower")!;
 const coast: [site: { x: number; z: number }, amount: number][] = [
   [worli, 0.82],
   [carter, 0.9],
   [districts.find((s) => s.id === "juhu")!, 1],
-  [pier, 0.74],
+  [pier, 1],
+  [airport, 1],
+  [approaches.get("hajiAli")!, 0.74],
+  [approaches.get("pagoda")!, 0.52],
 ];
 const hill = districts.find((s) => s.id === "trombay")!;
 const ease = (t: number) => {
@@ -36,6 +43,14 @@ export function moodAt(x: number, y: number, z: number): Mood {
   return {
     forest: forestDepth(x, z),
     golden,
+    dusk: ease(
+      (560 -
+        Math.min(
+          Math.hypot(x - pier.x, z - pier.z),
+          Math.hypot(x - airport.x, z - airport.z),
+        )) /
+        400,
+    ),
     lookout:
       ease((420 - Math.hypot(x - hill.x, z - hill.z)) / 300) *
       ease((y - 45) / 55),

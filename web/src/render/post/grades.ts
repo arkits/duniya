@@ -102,6 +102,30 @@ export const GRADES = Object.freeze({
     bloom: 0.085,
   },
 
+  // Just after sunset at Powai Lake: rose and slate, with the lamps lit.
+  dusk: {
+    exposure: 0.2,
+    whiteTemp: 6350,
+    tint: 0.02,
+    contrast: 1.05,
+    saturation: 0.94,
+    lift: [0.015, 0.015, 0.021],
+    gamma: [1.0, 1.0, 1.0],
+    gain: [1.0, 0.99, 1.01],
+    shadowTint: 0x2f3550,
+    highlightTint: 0xffd0b0,
+    haze: {
+      color: 0xb3a0a8,
+      sun: 0xe0a08c,
+      density: 0.0008,
+      falloff: 0.02,
+      start: 80,
+      sunPower: 3,
+      opacity: 0.7,
+    },
+    bloom: 0.11,
+  },
+
   // Hazy warm harbour light around the Gateway.
   harbour: {
     exposure: 0.08,
@@ -147,6 +171,7 @@ export function zoneWeights({
   bridge = 0,
   harbour = 0,
   golden = 0,
+  dusk = 0,
 } = {}) {
   const n = clamp01(night),
     b = clamp01(bridge) * (1 - n),
@@ -157,7 +182,8 @@ export function zoneWeights({
     night: n,
     bridge: b,
     harbour: h,
-    golden: g,
+    golden: g * (1 - clamp01(dusk)),
+    dusk: g * clamp01(dusk),
     fort: Math.max(0, 1 - n - b - h - g),
   };
 }

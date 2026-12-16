@@ -1,5 +1,5 @@
 import * as T from "three";
-import { TILE_ROOF, type Workshop } from "./heritage.ts";
+import { LAMP, TILE_ROOF, type Workshop } from "./heritage.ts";
 import { props, tin } from "./district-props.ts";
 import { lakeside } from "./lakeside.ts";
 import { lakeWalk, pier, posts, rows } from "./pier-layout.ts";
@@ -87,7 +87,7 @@ export function powai(workshop: Workshop) {
     box(x, -0.11, 0, 0.2, 2.44, 0.2, teal);
     for (const z of [0, -11, -walk]) {
       ring(x, 1, z, 0.052, 1.78, iron, 0.052, 0, 8);
-      ring(x, 2.69, z, 0.139, 0.36, cream, 0.193, 0, 8);
+      ring(x, 2.69, z, 0.139, 0.36, 0xffb45c, 0.193, LAMP, 8);
       ring(x, 3.05, z, 0.25, 0.19, teal, 0.035, 0, 8);
     }
     // Slatted seats beneath the pavilion.

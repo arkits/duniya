@@ -1,5 +1,6 @@
 // Measured on the compressed map. Each site has its own local frame, with
 // -Z down the view. A clearing removes only the plots around the new work.
+import { cafeWalls } from "./cafe-layout.ts";
 import { CELL, CELLS, COVER, TILE } from "./geo.ts";
 import { coverAt, groundAt, heightAt, type decodeTile } from "./tile.ts";
 import type { Tile, Tree } from "../../types/open-world.ts";
@@ -55,8 +56,11 @@ export const shores = [
       0.925,
       -5005.64,
       0.344,
-      [[-19, 0, 11, 50]],
-      [-12, -29, Math.PI - 0.08],
+      [
+        [-19, 0, 11, 50],
+        [16.5, -4.7, 7.6, 13.8],
+      ],
+      [-12, -33, Math.PI + 0.13],
     ),
     edge: 9,
     grade: 0,
@@ -326,6 +330,7 @@ export function districtWalls(id: string, box: Box, ceiling: Box) {
   if (shore) {
     const x = -shore.edge;
     box(x - 6.7, 0, 0.56, 80, 1.53);
+    if (id === "carter") cafeWalls(box);
     for (const side of [-1, 1]) box(x - 5, side * 39.72, 3.5, 0.46, 1.6);
     for (const z of lamps) {
       box(x - 6, z, 0.43, 0.43, 5.4);

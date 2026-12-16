@@ -1,0 +1,257 @@
+// Ground the stalls, benches and planting on the same triangles as their
+// occupants. The upper and lower ends of a walk may live on different tiles.
+import * as T from "three";
+import type { Tile } from "../../types/open-world.ts";
+import { approaches, gardenSeats, onApproach, stalls } from "./approaches.ts";
+import { lookout } from "./creek.ts";
+import { props, iron, timber, cream } from "./district-props.ts";
+import { STONE, LAMP, type Workshop } from "./heritage.ts";
+import { TILE } from "./geo.ts";
+import { groundAt } from "./tile.ts";
+
+export const GARLAND = 37;
+const petals = [0xff8b08, 0xffcf3a, 0xb71a48, 0xfff4ce];
+
+export function basket(
+  { put, ring }: Workshop,
+  x: number,
+  y: number,
+  z: number,
+  i: number,
+) {
+  ring(x, y, z, 0.151, 0.13, 0x936036, 0.22, 0, 10);
+  ring(x, y + 0.12, z, 0.229, 0.031, 0xe2b468, 0.229, 0, 10);
+  for (let j = 0; j < 10; j++) {
+    const r = 0.054 * Math.sqrt(j),
+      a = j * 2.4;
+    put(
+      new T.IcosahedronGeometry(0.074),
+      x + r * Math.sin(a),
+      y + 0.222 - 0.008 * j,
+      z + r * Math.cos(a),
+      petals[j === 8 ? (i + 1) % 4 : i % 4],
+    );
+  }
+}
+
+function offerings(w: Workshop, x: number, y: number, z: number) {
+  const { put, box, ring } = w,
+    side = Math.sign(x);
+  const { bar } = props(w);
+  box(x, y + 0.88, z, 1.26, 0.11, 2.52, timber);
+  for (const end of [-1, 1]) {
+    for (const edge of [-1, 1])
+      box(
+        x + edge * 0.48,
+        y + 0.41,
+        z + end * 1.04,
+        0.087,
+        1.04,
+        0.087,
+        timber,
+      );
+    box(x, y + 1.66, z + end * 1.14, 0.065, 1.98, 0.065, iron);
+    for (const edge of [-1, 1])
+      bar(
+        [x, y + 2.64, z + end * 1.14],
+        [x + edge * 0.91, y + 2.26, z + end * 1.14],
+        0.046,
+        iron,
+      );
+  }
+  for (let j = -5; j <= 5; j++) {
+    const colour = j % 2 ? 0xb73d30 : 0xffd196;
+    for (const edge of [-1, 1]) {
+      put(
+        new T.BoxGeometry(1.043, 0.038, 0.25).rotateZ(-edge * 0.397),
+        x + edge * 0.47,
+        y + 2.46,
+        z + j * 0.25,
+        colour,
+      );
+      box(x + edge * 0.95, y + 2.18, z + j * 0.25, 0.04, 0.18, 0.25, colour);
+    }
+  }
+  for (let j = 0; j < 4; j++) {
+    basket(w, x - side * 0.34, y + 0.94, z + j * 0.53 - 0.81, j);
+    for (let k = 0; k < 5; k++) {
+      const h = 0.16 + 0.036 * ((j + 3 * k) % 5),
+        u = x + side * (0.08 + 0.13 * (k % 3)),
+        v = z + j * 0.54 - 0.89 + 0.14 * Math.floor(k / 3);
+      ring(u, y + 0.94, v, 0.047, h, cream, 0.047, 0, 7);
+      ring(u, y + 0.94 + h, v, 0.023, 0.071, 0xffad36, 0, LAMP, 5);
+    }
+    // Weight the swing by distance from the hook, keeping both ends fixed.
+    for (let k = 0; k <= 20; k++) {
+      const a = (k * Math.PI) / 20,
+        drop = (0.58 + 0.17 * (j % 2)) * Math.sin(a);
+      const bloom = new T.IcosahedronGeometry(0.069);
+      const uv = bloom.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, drop);
+      put(
+        bloom,
+        x - side * 0.84,
+        y + 2.22 - drop,
+        z - 0.76 + j * 0.51 + 0.149 * Math.cos(a),
+        petals[(j + Math.floor(k / 3)) % 4],
+        GARLAND,
+      );
+    }
+  }
+}
+
+function bench({ box }: Workshop, side: number, y: number, z: number) {
+  const x = side * 4.68;
+  for (const end of [-1, 1]) {
+    box(x, y + 0.18, z + end * 0.78, 0.42, 0.47, 0.091, iron);
+    box(x + side * 0.239, y + 0.56, z + end * 0.78, 0.055, 0.89, 0.073, iron);
+  }
+  for (let i = 0; i < 4; i++) {
+    box(x + side * (i - 1.5) * 0.137, y + 0.466, z, 0.123, 0.066, 2.11, timber);
+    box(x + side * 0.266, y + 0.611 + i * 0.12, z, 0.054, 0.101, 2.11, timber);
+  }
+}
+
+function gate({ box, put }: Workshop, side: number, y: number, z: number) {
+  for (const u of [2.86, 8.5]) {
+    const x = u * side;
+    box(x, y + 0.73, z, 0.48, 1.61, 0.48, 0xc5b699, STONE);
+    box(x, y + 1.58, z, 0.58, 0.12, 0.58, cream);
+    box(x, y + 1.71, z, 0.18, 0.18, 0.18, iron);
+    put(new T.SphereGeometry(0.19, 10, 7), x, y + 1.94, z, 0xfff6dc);
+  }
+  for (const h of [0.18, 1.2])
+    box(side * 5.68, y + h, z, 5.6, 0.072, 0.081, iron);
+  for (let i = 0; i < 30; i++)
+    box(side * (3.22 + i * 0.17), y + 0.72, z, 0.045, 1.33, 0.045, iron);
+}
+
+function border(
+  { put, box }: Workshop,
+  side: number,
+  x: number,
+  y: number,
+  z: number,
+) {
+  box(x - side * 0.54, y + 0.043, z, 0.146, 0.355, 1.98, 0xbfae95, STONE);
+  for (let i = 0; i < 6; i++) {
+    const v = z - 0.824 + i * 0.33,
+      tone = Math.sin(z * 43 + i * 9);
+    put(
+      new T.DodecahedronGeometry(0.56)
+        .scale(1, 0.79 + 0.13 * tone, 0.86)
+        .rotateY(i * 4),
+      x,
+      y + 0.25,
+      v,
+      tone > 0 ? 0x577127 : 0x395327,
+    );
+    for (let j = 0; j < 3; j++)
+      put(
+        new T.IcosahedronGeometry(0.068),
+        x - side * (0.23 + 0.14 * Math.sin(i + j * 2)),
+        y + 0.542 + 0.09 * tone + 0.05 * Math.cos(j * 5),
+        v + 0.12 * (j - 1),
+        petals[(i + j + Math.floor(z)) % 4],
+      );
+  }
+}
+
+export function forecourt(w: Workshop, tile: Tile, id: string) {
+  let built = false;
+  function place(x: number, z: number, fn: (y: number) => void) {
+    const pos = onApproach(id, x, z),
+      dx = pos.x - tile.ox,
+      dz = pos.z - tile.oz;
+    if (dx < 0 || dx >= TILE || dz < 0 || dz >= TILE) return;
+    fn(groundAt(tile, pos.x, pos.z));
+    built = true;
+  }
+  if (id === "creek") place(0, 16, (y) => lookout(w, y));
+  stalls.forEach(({ id: where, u, v }, i) => {
+    if (id === where)
+      place(u, v, (y) => {
+        if (id === "basilica") offerings(w, u, y, v);
+        else props(w).cart(u, y, v, i, true);
+      });
+  });
+  if (id === "pagoda")
+    for (const { side, v } of gardenSeats)
+      place(side * 4.68, v, (y) => bench(w, side, y, v));
+  for (const side of [-1, 1]) {
+    if (id === "kanheri" || id === "gilbert") {
+      const cave = id === "kanheri";
+      for (let i = 0; i < 29; i++) {
+        const v = (cave ? 15 : 26) + i * (cave ? 0.94 : 1.57);
+        const x = side * ((cave ? 5.4 : 7.3) + 1.65 * Math.cos(i * 17 + side));
+        place(x, v, (y) => {
+          const r = 0.31 + 0.79 * Math.cos(i * 9.8 + x) ** 2;
+          w.put(
+            new T.DodecahedronGeometry(r).rotateY(i).scale(1.22, 0.89, 1.37),
+            x,
+            y - 0.17,
+            v,
+            0x80705e,
+            35,
+          );
+          for (let k = 0; k < 7; k++) {
+            const a = k * 2.4;
+            const leaf = new T.OctahedronGeometry(0.49)
+              .scale(0.213, 1, 0.094)
+              .rotateZ(0.79 + 0.44 * Math.sin(k))
+              .rotateY(a);
+            w.put(
+              leaf,
+              x - side * r - 0.32 * Math.cos(a),
+              y + 0.24,
+              v + 0.32 * Math.sin(a),
+              k % 2 ? 0x627333 : 0x42512b,
+            );
+          }
+        });
+      }
+    }
+    if (id === "tower")
+      for (let v = 22; v < 108; v += 16) {
+        const x = side * 5.47;
+        place(x, v, (y) => {
+          w.ring(x, y - 0.31, v, 0.102, 6.45, iron, 0.063, 0, 8);
+          w.box(x - side * 0.62, y + 6.12, v, 1.37, 0.093, 0.093, iron);
+          w.box(x - side * 1.29, y + 6.079, v, 0.76, 0.161, 0.34, iron);
+          w.box(
+            x - side * 1.29,
+            y + 5.974,
+            v,
+            0.71,
+            0.076,
+            0.29,
+            0xffd798,
+            LAMP,
+          );
+        });
+      }
+    if (id === "planetarium") place(side * 3, 29, (y) => gate(w, side, y, 29));
+    if (id === "basilica")
+      for (const v of [26, 46, 63])
+        place(side * 5.76, v, (y) => props(w).lantern(side * 5.76, y, v, 3.22));
+    const garden = id === "pagoda";
+    if (garden || id === "planetarium")
+      for (let v = garden ? 36 : 19; v < (garden ? 90 : 41); v += 2) {
+        if (garden ? v % 22 < 5 : Math.abs(v - 29) < 2) continue;
+        const x = side * (garden ? 5.83 : 4.39);
+        place(x, v, (y) => border(w, side, x, y, v));
+      }
+  }
+  return built;
+}
+
+export const courts = [
+  "kanheri",
+  "gilbert",
+  "tower",
+  "creek",
+  "planetarium",
+  "pagoda",
+  "basilica",
+  "bandraStation",
+].map((id) => approaches.get(id)!);

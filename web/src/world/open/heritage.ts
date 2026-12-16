@@ -6,7 +6,9 @@ export const STONE = 1,
   GLASS = 2,
   CLIFF = 6,
   PAVING = 7,
-  TILE_ROOF = 8;
+  TILE_ROOF = 8,
+  /** Glows in the colour it is painted. */
+  LAMP = 36;
 export type Workshop = {
   fine: boolean;
   put: (
@@ -42,9 +44,9 @@ export type Workshop = {
 };
 
 export function bandraStation({ box, ring, put, fine }: Workshop) {
-  const plaster = 0xffe5ae,
+  const plaster = 0xb77b5e,
     wood = 0x57332b,
-    red = 0xb04225,
+    red = 0xad684a,
     cream = 0xffefcb,
     iron = 0x3b4144,
     shade = 0x20303a;
@@ -91,6 +93,7 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
       y,
       z - depth,
       plaster,
+      STONE,
     );
     for (const s of [-1, 1]) {
       put(
@@ -162,6 +165,23 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
     red,
     TILE_ROOF,
   );
+  if (fine) {
+    for (let i = -43; i <= 43; i++) {
+      box(i * 0.51, 6.74, 7.504, 0.33, 0.157, 0.241, wood);
+      box(i * 0.51, 6.61, 7.49, 0.103, 0.166, 0.129, cream);
+    }
+    for (const side of [-1, 1])
+      for (let i = 0; i < 16; i++)
+        box(
+          side * 21.83,
+          0.26 + i * 0.514,
+          4,
+          0.41 + (i % 2) * 0.27,
+          0.483,
+          0.196,
+          cream,
+        );
+  }
   box(0, 11.96, -1.5, 45.2, 0.21, 0.31, red);
   box(0, 4.12, 5.53, 43.2, 0.26, 3.22, wood);
   for (const y of [5.3, 6.84]) box(0, y, 6.91, 43, 0.17, 0.25, wood);
@@ -201,30 +221,9 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
   gable(0, 4.52, 9.58, 10.25, 3.65, 5.72);
   box(0, 4.19, 9.65, 9.9, 0.48, 0.52, cream);
 
-  // Square lookout with louvres, a timber balustrade and a high finial.
-  box(0, 12.23, 0, 5.3, 6.32, 5.3, plaster);
+  // Timber frame behind the four clock faces.
+  box(0, 12.23, 0, 5.3, 6.32, 5.3, wood);
   for (const y of [12.8, 15.69]) box(0, y, 0, 6.18, 0.35, 6.18, wood);
-  for (let j = 0; j < 4; j++) {
-    const a = (Math.PI * j) / 2;
-    for (const u of [-1.68, 0, 1.68]) {
-      const x = Math.sin(a) * 2.69 + Math.cos(a) * u,
-        z = Math.cos(a) * 2.69 - Math.sin(a) * u;
-      box(x, 14.24, z, 1.32, 2.27, 0.13, shade, 0, a);
-      if (fine)
-        for (let k = 0; k < 7; k++)
-          box(
-            x * 1.04,
-            13.23 + 0.316 * k,
-            z * 1.04,
-            1.29,
-            0.093,
-            0.18,
-            wood,
-            0,
-            a,
-          );
-    }
-  }
   put(
     new T.ConeGeometry(4.71, 5.5, 4).rotateY(Math.PI / 4),
     0,
@@ -276,10 +275,27 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
     beam(0.195, 3.49, 9.5, 0.49, 0.045, 0.04, 0.56, iron);
   }
   // Suburban roundel with raised block letters.
-  box(0, 10.34, 4.14, 5.4, 4.5, 3.68, wood);
-  roundel(0, 10.56, 6, 2.32, cream);
-  put(new T.TorusGeometry(1.85, 0.32, 6, 32), 0, 10.56, 6.09, 0xbb2b20);
-  box(0, 10.56, 6.29, 6.4, 1.37, 0.19, 0x173d72);
+  box(0, 10.19, 4.14, 6.48, 4.24, 3.68, plaster, STONE);
+  for (const side of [-1, 1]) {
+    box(side * 2.96, 10.18, 6, 0.39, 4.15, 0.39, cream, STONE);
+    if (fine)
+      for (let j = 0; j < 8; j++)
+        box(
+          side * 2.81,
+          8.39 + j * 0.497,
+          6.05,
+          j % 2 ? 0.69 : 0.92,
+          0.43,
+          0.22,
+          0xddc6a1,
+          STONE,
+        );
+  }
+  box(0, 12.26, 4.15, 6.84, 0.27, 4.17, cream);
+  box(0, 12.49, 4.15, 7.09, 0.21, 4.49, wood);
+  roundel(0, 10.15, 6, 1.74, cream);
+  put(new T.TorusGeometry(1.42, 0.24, 6, 32), 0, 10.15, 6.09, 0xbb2b20);
+  box(0, 10.15, 6.29, 5.3, 1.17, 0.19, 0x173d72);
   if (fine) {
     const glyphs = [
       "06005061625303 5364655606",
@@ -297,13 +313,13 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
             dx = Number(line[j + 2]) - u,
             dy = Number(line[j + 3]) - v;
           beam(
-            (i - 2.5) * 0.94 + (u + dx * 0.5 - 3) * 0.115,
-            10.56 + (3 - v - dy * 0.5) * 0.143,
+            (i - 2.5) * 0.79 + (u + dx * 0.5 - 3) * 0.095,
+            10.15 + (3 - v - dy * 0.5) * 0.116,
             6.4,
-            Math.hypot(dx * 0.115, dy * 0.143) + 0.082,
+            Math.hypot(dx * 0.095, dy * 0.116) + 0.082,
             0.132,
             0.065,
-            Math.atan2(-dy * 0.143, dx * 0.115),
+            Math.atan2(-dy * 0.116, dx * 0.095),
             cream,
           );
         }

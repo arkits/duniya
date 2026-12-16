@@ -10,6 +10,7 @@ import {
   stacks,
   flare,
 } from "./district-layout.ts";
+import { onApproach } from "./approaches.ts";
 import { TILE } from "./geo.ts";
 import type { Tile } from "../../types/open-world.ts";
 
@@ -54,6 +55,20 @@ export const plumes: Plume[] = [
       tint: 0xe9dfd0,
       puffs: 9,
     })),
+  ...[-1, 1].flatMap((side) =>
+    [22, 34, 44, 53, 68, 84, 101, 117].map((v, i) => {
+      const { x, z } = onApproach("hajiAli", side * 7.3, v + side * 1.77);
+      return {
+        x,
+        z,
+        y: -1.52,
+        kind: "spray" as const,
+        size: 1.43 + 0.41 * Math.cos(i * 7) ** 2,
+        tint: 0xfff7e7,
+        puffs: 13,
+      };
+    }),
+  ),
   ...shores.flatMap((s) =>
     [-33, -21, -8, 4, 15, 27].map((v, i) => ({
       ...at(s, -s.edge - 9.2, v + 2 * Math.sin(i * 9), s.grade * v - 1.5),

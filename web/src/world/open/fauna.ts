@@ -6,6 +6,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { windTime } from "../../render/breeze.ts";
 import { patchShader } from "../../render/patch-shader.ts";
+import { approaches } from "./approaches.ts";
 import { districts } from "./district-layout.ts";
 import { TILE } from "./geo.ts";
 import { pier } from "./pier-layout.ts";
@@ -58,6 +59,20 @@ export const animals: Animal[] = [
     yaw,
     size,
     coat,
+  })),
+  ...[
+    [-2.2, 35.5, 0.29],
+    [-2.78, 35.1, -0.64],
+    [2.21, 29, 3.47],
+    [2.87, 19, 2.49],
+  ].map(([u, v, yaw], i) => ({
+    kind: "monkey" as const,
+    site: "kanheri",
+    u,
+    v,
+    yaw,
+    size: i === 1 ? 0.77 : 1.1,
+    coat: i % 2 ? 0x88765f : 0x9b8467,
   })),
   // The rail slopes with the road: 0.95 m at the pin, 25 mm more per metre.
   ...[
@@ -733,17 +748,22 @@ export function createFauna() {
       coats = new Map<Species, number[]>();
     for (const a of animals) {
       const s =
-        a.site === pier.id ? pier : districts.find((s) => s.id === a.site)!;
+        approaches.get(a.site) ??
+        (a.site === pier.id ? pier : districts.find((s) => s.id === a.site)!);
       const cos = Math.cos(s.yaw),
         sin = Math.sin(s.yaw);
       const x = s.x + a.u * cos + a.v * sin,
         z = s.z - a.u * sin + a.v * cos;
       if (Math.floor(x / TILE) !== tile.tx || Math.floor(z / TILE) !== tile.tz)
         continue;
+      const base = "y" in s ? s.y : groundAt(tile, x, z);
       const y =
         a.lift == null
-          ? Math.max(groundAt(tile, x, z), a.site === "powai" ? s.y : -Infinity)
-          : s.y + a.lift + 0.025 * a.v;
+          ? Math.max(
+              groundAt(tile, x, z),
+              a.site === "powai" ? base : -Infinity,
+            )
+          : base + a.lift + 0.025 * a.v;
       if (!groups.has(a.kind)) {
         groups.set(a.kind, []);
         coats.set(a.kind, []);

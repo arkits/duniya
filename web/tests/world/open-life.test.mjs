@@ -284,3 +284,16 @@ test("the existing crowd pool walks the new paths and returns to city streets", 
   step(onStreet(SIGHTS[3]), 3);
   assert.ok(around(walkers, onStreet(SIGHTS[3])).every((a) => a.route?.street));
 });
+
+test("the hiking trails have small groups even in a busy city", () => {
+  const { step, walkers } = crowd(84);
+  for (const id of ["kanheri", "gilbert"]) {
+    const route = walks.find((w) => w.id === id);
+    step(route, 40);
+    const hikers = walkers.filter((a) => a.route?.walk === route);
+    assert.ok(
+      hikers.length > 1 && hikers.length <= 10,
+      id + " " + hikers.length,
+    );
+  }
+});

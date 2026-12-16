@@ -1,4 +1,5 @@
-import { marketStalls } from "../../src/world/open/station-layout.ts";
+import { bandra, crossings } from "../../src/world/open/footbridges.ts";
+import { districtFolk } from "../../src/crowd/district-folk.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -7,6 +8,7 @@ import { populate, POSE } from "../../src/crowd/crowd.ts";
 import { marketGrip } from "../../src/crowd/shopping.ts";
 import * as beach from "../../src/districts/chowpatty.ts";
 import {
+  shores,
   handcarts,
   cartVisitors,
 } from "../../src/world/open/district-layout.ts";
@@ -49,7 +51,7 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     live: true,
     clear: () => true,
     height: () => 0.6,
-    open: { covers: () => false },
+    open: { covers: () => false, ready: () => true },
   };
   const update = await populate(
     scene,
@@ -482,7 +484,10 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   const sellers = update.agents.filter(
     (a) => a.site === markets && a.pose === POSE.vend,
   );
-  assert.equal(sellers.length, handcarts.length + marketStalls.length);
+  assert.equal(
+    sellers.length,
+    handcarts.length + districtFolk().filter((f) => f.role === "vendor").length,
+  );
   for (const site of new Set(handcarts.map((c) => c.site))) {
     const cart = handcarts.find((c) => c.site === site);
     const { vendor: v, customer: c } = cartVisitors(cart);
@@ -499,4 +504,113 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     assert.notDeepEqual(sample(seller), stir, site.id);
     assert.notDeepEqual(sample(buyer), ask, site.id);
   }
+  // Use the uploaded poses, including the seated pelvis rotation. At
+  // Worli the shoes on the bench reach the paving, and those above the
+  // promenade swing free without pulling the sitter off the wall.
+  const { sight } = shores.find((s) => s.id === "worli");
+  focus.set(sight.x, 0.6, sight.z);
+  cam.copy(focus).add(new T.Vector3(0, 1.6, 0));
+  const locals = update.agents.filter(
+    (a) => Math.hypot(a.x - focus.x, a.z - focus.z) < 12,
+  );
+  const pair = locals.filter((a) => a.onWall);
+  assert.equal(pair.length, 2);
+  assert.equal(pair[0].group, pair[1].group);
+  const tourist = locals.find((a) => a.role === "sightseer");
+  const review = [];
+  const swings = [];
+  for (let j = 0; j < 54; j++) {
+    update(0.1, focus, cam);
+    review.push(tourist.review);
+    for (const batch of scene.children) {
+      if (
+        batch.name !== "Residents" ||
+        !batch.visible ||
+        batch.geometry.morphAttributes.position?.length !== 3
+      )
+        continue;
+      for (let i = 0; i < batch.count; i++) {
+        batch.getMatrixAt(i, world);
+        if (
+          Math.hypot(
+            world.elements[12] - pair[0].x,
+            world.elements[14] - pair[0].z,
+          ) > 0.5
+        )
+          continue;
+        const pose = new T.Mesh(batch.geometry, batch.material);
+        batch.getMorphAt(i, pose);
+        swings.push(pose.morphTargetInfluences[2]);
+      }
+    }
+  }
+  assert.ok(Math.max(...review) - Math.min(...review) > 0.7);
+  assert.ok(Math.max(...swings) - Math.min(...swings) > 0.45);
+  let grounded = 0;
+  for (const batch of scene.children) {
+    if (
+      batch.name !== "Residents" ||
+      !batch.visible ||
+      batch.geometry.morphAttributes.position?.length !== 3
+    )
+      continue;
+    const { zone } = batch.geometry.attributes;
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, world);
+      const adult = locals.find(
+        (a) =>
+          a.role === "bench" &&
+          Math.hypot(world.elements[12] - a.x, world.elements[14] - a.z) < 0.5,
+      );
+      if (!adult) continue;
+      const pose = new T.Mesh(batch.geometry, batch.material);
+      batch.getMorphAt(i, pose);
+      let sole = Infinity;
+      for (let j = 0; j < zone.count; j++) {
+        if (zone.getW(j) < 0.9) continue;
+        pose.getVertexPosition(j, foot).applyMatrix4(world);
+        sole = Math.min(sole, foot.y - markets.height());
+      }
+      if (adult.onWall) assert.ok(sole > 0.04);
+      else {
+        assert.ok(Math.abs(sole) < 0.025, "bench foot height " + sole);
+        grounded++;
+      }
+    }
+  }
+  assert.equal(grounded, 2);
+
+  // The bridge crowd must move above the street, using the walk morph
+  // targets, and vanish with the streamed station.
+  const deck = crossings.find((span) => span.site === bandra);
+  focus.set(bandra.x, markets.height(), bandra.z);
+  cam.copy(focus).add(new T.Vector3(-28, 2, 0));
+  function onDeck() {
+    update(0.1, focus, cam);
+    const commuters = [];
+    for (const batch of scene.children) {
+      if (batch.name !== "Residents" || !batch.visible) continue;
+      const pose = new T.Mesh(batch.geometry, batch.material);
+      for (let i = 0; i < batch.count; i++) {
+        batch.getMatrixAt(i, world);
+        const at = new T.Vector3().setFromMatrixPosition(world);
+        if (Math.abs(at.y - focus.y - deck.height) > 0.02) continue;
+        batch.getMorphAt(i, pose);
+        commuters.push({ at, weights: pose.morphTargetInfluences.slice() });
+      }
+    }
+    return commuters;
+  }
+  const before = onDeck(),
+    after = onDeck();
+  assert.equal(before.length, 2 * deck.count);
+  assert.equal(after.length, before.length);
+  for (const [i, { at, weights }] of before.entries()) {
+    const d = at.distanceTo(after[i].at);
+    assert.ok(d > 0.1 && d < 0.14);
+    assert.equal(weights.length, 7);
+    assert.notDeepEqual(weights, after[i].weights);
+  }
+  markets.open.ready = () => false;
+  assert.equal(onDeck().length, 0);
 });

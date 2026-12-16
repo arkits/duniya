@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { Workshop } from "./heritage.ts";
+import { LAMP, type Workshop } from "./heritage.ts";
 export const iron = 0x2e3839,
   cream = 0xffedc0,
   timber = 0x835232,
@@ -40,13 +40,24 @@ export function props({ box, put, ring, fine }: Workshop) {
       y,
       z + 0.05 * Math.cos(angle),
       0xffffff,
-      10 + id,
+      // The last row of the sheet comes after the other finishes.
+      id < 16 ? 10 + id : 24 + id,
     );
   }
-  function lantern(x: number, y: number, z: number, h: number) {
+  function lantern(x: number, y: number, z: number, h: number, lit = false) {
     ring(x, y, z, 0.08, h, iron, 0.05, 0, 8);
     ring(x, y, z, 0.2, h * 0.16, iron, 0.11, 0, 8);
-    ring(x, y + h, z, 0.135, 0.46, cream, 0.235, 0, 6);
+    ring(
+      x,
+      y + h,
+      z,
+      0.135,
+      0.46,
+      lit ? 0xffb45c : cream,
+      0.235,
+      lit ? LAMP : 0,
+      6,
+    );
     ring(x, y + h + 0.46, z, 0.33, 0.27, iron, 0.032, 0, 6);
     if (fine) {
       ring(x, y + h - 0.07, z, 0.21, 0.07, iron, 0.21, 0, 6);

@@ -67,11 +67,13 @@ export async function createOpenWorld(
   scene: T.Scene,
   {
     seaMaterial,
+    auto,
     quality = "high",
     resolve = (url: string) => url,
     base = "/mumbai/",
   }: {
     seaMaterial: T.Material;
+    auto?: T.Object3D;
     quality?: string;
     /** Where a baked file is served from. */
     resolve?: (url: string) => string;
@@ -139,6 +141,7 @@ export async function createOpenWorld(
     streets,
     low: quality === "low",
     seaMaterial,
+    auto,
   });
   const root = new T.Group();
   root.name = "open world";

@@ -1,15 +1,29 @@
 // People with a place of their own around the district pins: stallholders and
 // their customers, the estate watchman, auto drivers between fares, couples at
 // the lake railing. Plain positions; crowd.ts spawns them with everyone else.
-import { districts } from "../world/open/district-layout.ts";
-import { lakeWalk, pier } from "../world/open/pier-layout.ts";
+import {
+  cafe,
+  CHAIR,
+  CHAIR_GAP,
+  counter,
+  tables,
+} from "../world/open/cafe-layout.ts";
+import {
+  approaches,
+  stalls,
+  gardenSeats,
+  flowerSeats,
+} from "../world/open/approaches.ts";
+import { districts, shores, lamps } from "../world/open/district-layout.ts";
+import { lakeWalk, lakeSeats, pier } from "../world/open/pier-layout.ts";
+import { bandra } from "../world/open/footbridges.ts";
 import { marketStalls, STALL } from "../world/open/station-layout.ts";
 
 export type Folk = {
   x: number;
   z: number;
   yaw: number;
-  role: "vendor" | "ordering" | "idle" | "group" | "watchman";
+  role: "vendor" | "ordering" | "idle" | "group" | "watchman" | "sightseer";
   /** Who they are serving or being served by, as an index into the list. */
   server?: number;
   /** Friends who share a label stand and talk. */
@@ -26,7 +40,9 @@ export function districtFolk(): Folk[] {
     role: Folk["role"],
     more: Partial<Folk> = {},
   ) {
-    const s = id === pier.id ? pier : districts.find((s) => s.id === id)!;
+    const s =
+      approaches.get(id) ??
+      (id === pier.id ? pier : districts.find((s) => s.id === id)!);
     const cos = Math.cos(s.yaw),
       sin = Math.sin(s.yaw);
     folk.push({
@@ -91,14 +107,35 @@ export function districtFolk(): Folk[] {
 
   // Evening company along the sea walls.
   for (const [id, u, spots] of [
-    ["carter", -14.75, [-31, -24.5, -13, -3, 9, 21]],
-    ["worli", -16.95, [-26, -15, -4, 8, 24]],
+    ["carter", -14.75, [-31, -7, -13, 3, 9, 21]],
+    ["worli", -16.95, [-26, -15, -4, 8, 14]],
   ] as [string, number, number[]][])
     for (const [i, v] of spots.entries())
       if (i % 3 === 2) circle(id, u + 0.85, v, 3, id + v);
       else
         for (const k of [0, 1])
           add(id, u, v + k * 0.66, -Math.PI / 2 + (k - 0.5) * 0.5, "idle");
+
+  // Stop to frame a water view between the lamps.
+  add("carter", -14.62, -16.1, -1.18, "sightseer");
+  add("worli", -16.8, 20.4, -2.01, "sightseer");
+  add("powai", -10.5, -lakeWalk.depth + 0.88, Math.PI - 0.24, "sightseer");
+  // The juice counter and the pavement outside the Carter Road cafés.
+  for (const [i, v] of [-1.1, 0.9].entries()) {
+    const server = add(
+      "carter",
+      (counter.u + counter.w / 2 + cafe.front) / 2 + 0.08,
+      counter.v + v,
+      -Math.PI / 2,
+      "vendor",
+    );
+    add("carter", counter.u - 0.95, counter.v + v, Math.PI / 2, "ordering", {
+      server,
+    });
+    if (i) add("carter", counter.u - 1.3, counter.v + v + 1, 1.2, "idle");
+  }
+  circle("carter", 10.7, -10.2, 3, "outside the café");
+  add("carter", 10.4, 3, -1.2, "idle");
 
   const rail = -lakeWalk.depth + 0.72;
   for (const [u, n] of [
@@ -111,5 +148,111 @@ export function districtFolk(): Folk[] {
   ])
     for (let k = 0; k < n; k++)
       add("powai", u + k * 0.62, rail, Math.PI - 0.25 + k * 0.5, "idle");
+  for (const { id, u, v } of stalls) {
+    const side = Math.sign(u),
+      yaw = (side * Math.PI) / 2;
+    const server = add(id, u + side * 1.05, v, -yaw, "vendor");
+    add(id, u - side * 1.1, v + 0.19, yaw, "ordering", { server });
+  }
+  for (const { side, v } of flowerSeats)
+    add("hajiAli", side * 1.49, v + 0.51, side * 1.99, "idle");
+  circle("hajiAli", 5.7, 13, 3, "shrine entrance");
+  circle("hajiAli", -4.8, 15, 3, "island steps");
+  for (const side of [-1, 1])
+    add("planetarium", side * 2.29, 30.05, -side * 0.24, "watchman");
+  circle("planetarium", -3.7, 23.6, 3, "planetarium visitors");
+  circle("bandraStation", 4.75, 37, 3, "commuters");
+  circle("bandraStation", -3.69, 21, 2, "waiting for the train");
+  circle("basilica", -3.48, 43, 3, "after Mass");
+  circle("pagoda", 3.11, 73, 3, "pagoda garden");
+  add("pagoda", -3.31, 56, 2.96, "sightseer");
+  add("gilbert", 2.52, 47, -2.93, "sightseer");
+  add("kanheri", -2.3, 22, 2.95, "sightseer");
   return folk;
+}
+
+// Local seat centres are a little forward of the backrest. On the high
+// coping friends face inland, with their feet clear of the water side.
+export function promenadeSeats() {
+  const groups: {
+    x: number;
+    z: number;
+    yaw: number;
+    lift: number;
+    wall: boolean;
+    lookSide: number;
+  }[][] = [];
+  function sit(
+    site: Pick<typeof pier, "yaw" | "x" | "z">,
+    u: number,
+    v: number,
+    yaw: number,
+    lift: number,
+    pair: boolean,
+    wall = false,
+  ) {
+    const c = Math.cos(site.yaw),
+      s = Math.sin(site.yaw);
+    groups.push(
+      (pair ? [-1, 1] : [0]).map((side) => {
+        const dx = u + side * 0.405 * Math.cos(yaw),
+          dz = v - side * 0.405 * Math.sin(yaw);
+        return {
+          x: site.x + dx * c + dz * s,
+          z: site.z - dx * s + dz * c,
+          yaw: site.yaw + yaw - side * 0.1,
+          lift,
+          wall,
+          lookSide: -side,
+        };
+      }),
+    );
+  }
+  for (const side of [-1, 1]) sit(bandra, side * 13, 8.435, 0, 0.603, true);
+  for (const { side, v } of flowerSeats)
+    sit(
+      approaches.get("hajiAli")!,
+      side * 2.5,
+      v,
+      (-side * Math.PI) / 2,
+      0.55,
+      false,
+    );
+  for (const { side, v } of gardenSeats)
+    if (side === 1 || v === 65)
+      sit(
+        approaches.get("pagoda")!,
+        side * 4.68,
+        v,
+        (-side * Math.PI) / 2,
+        0.5,
+        v !== 43,
+      );
+  for (const shore of shores) {
+    for (const [i, lamp] of lamps.slice(0, -1).entries()) {
+      if (i === 1) continue;
+      sit(shore, -shore.edge - 1.32, lamp + 7, -Math.PI / 2, 0.549, i !== 2);
+    }
+    for (const z of shore.id === "carter" ? [-24.5, 15] : [-10, 24])
+      sit(shore, -shore.edge - 6.56, z, Math.PI / 2, 0.739, true, true);
+  }
+  for (const [i, x] of lakeSeats.entries())
+    if (i !== 1) sit(pier, x, -1.29, Math.PI, 0.49, i % 2 === 0);
+  // Regulars at the café tables, across from each other.
+  const { x, z, cos, sin, yaw } = shores.find((s) => s.id === "carter")!;
+  for (const t of tables)
+    groups.push(
+      t.seats.map((side) => {
+        const v = t.v + side * CHAIR_GAP;
+        return {
+          x: x + t.u * cos + v * sin,
+          z: z - t.u * sin + v * cos,
+          yaw: yaw + (side > 0 ? Math.PI : 0),
+          lift: CHAIR,
+          wall: false,
+          lookSide: 0,
+        };
+      }),
+    );
+  return groups;
 }

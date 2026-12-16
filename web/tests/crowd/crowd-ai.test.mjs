@@ -336,3 +336,14 @@ test("light bumps turn people round; sprint hits can knock them down", () => {
   }
   assert.ok(floored > 5 && floored < 35, "floored " + floored);
 });
+
+test("someone placed before the ground loads is lifted onto it", () => {
+  const sim = createSim({ rnd: lcg(5) });
+  let ground = -2.6;
+  const late = { clear: () => true, height: () => ground };
+  const a = sim.add({ x: 6, z: 6, site: late, pose: POSE.sit, lift: 0.44 });
+  run(sim, 0.5, away);
+  ground = 0.7;
+  run(sim, 2, away);
+  assert.ok(Math.abs(a.y - 1.14) < 1e-6);
+});

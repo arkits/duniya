@@ -1109,7 +1109,9 @@ export function createSim({ rnd = Math.random } = {}) {
     a.lx = a.x;
     a.lz = a.z;
     a.lclock = clock;
-    if (a.x !== a.gx || a.z !== a.gz) {
+    // Ask again now and then while standing still: people are placed before the
+    // streamed ground under them has arrived.
+    if (a.x !== a.gx || a.z !== a.gz || ((clock + (a.x | 0)) & 63) === 0) {
       a.gx = a.x;
       a.gz = a.z;
       a.gy = a.ground(a.x, a.z);

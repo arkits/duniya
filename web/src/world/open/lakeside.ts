@@ -55,7 +55,7 @@ export function lakeside(w: Workshop) {
         for (const y of [0.2, 1.06])
           box(x, y, -depth / 2 - 1.3, 0.05, 0.05, depth - 2.8, iron);
   }
-  for (const x of lakeLamps) lantern(x, 0, -depth + 0.85, 3.5);
+  for (const x of lakeLamps) lantern(x, 0, -depth + 0.85, 3.5, true);
   // Cast-iron and timber benches looking across the water.
   for (const x of lakeSeats) {
     for (const side of [-1, 1]) {

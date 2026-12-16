@@ -3,7 +3,11 @@
 // building ambient agree. Colours below are linear unless marked sRGB.
 import * as T from "three";
 import { TWILIGHT, CITY_REFLECTIONS } from "./coastal-water.ts";
-import { JUHU_SURF } from "../world/open/surf.ts";
+import {
+  JUHU_SURF,
+  SEA_FACE_FRAMES,
+  SEA_FACE_SURF,
+} from "../world/open/surf.ts";
 import { windTime } from "./breeze.ts";
 import { WATER_GLSL, WATER_LIFT, waterUniforms } from "./water-surface.ts";
 import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.ts";
@@ -77,7 +81,7 @@ export function skyEnvironmentData(w = 128, h = 64) {
 
 const v3 = (a: number[]) => `vec3(${a.map((n) => n.toFixed(4)).join(",")})`;
 const SKY_GLSL = `
-uniform float evening,golden;
+uniform float evening,golden,dusk;
 uniform vec3 SUN;
 ${TWILIGHT}
 vec3 skyBase(vec3 d){
@@ -92,6 +96,12 @@ vec3 skyBase(vec3 d){
   vec3 high=mix(vec3(.17,.25,.42),vec3(.42,.36,.36),side*side);
   vec3 g=mix(high,low,pow(1.-y,3.6));
   g+=vec3(1.,.52,.17)*(.2*pow(mu,5.)+.55*pow(mu,48.));
+  if(dusk>0.){
+    // The sun has gone: rose along the skyline, slate blue overhead.
+    vec3 rose=mix(vec3(.56,.46,.5),vec3(.95,.6,.46),side*side);
+    vec3 slate=mix(vec3(.17,.23,.38),vec3(.27,.3,.42),side);
+    g=mix(g,mix(slate,rose,pow(1.-y,4.2)),dusk);
+  }
   return mix(c,g,golden);
 }`;
 
@@ -114,6 +124,7 @@ float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+7.
 void main(){
   vec3 d=normalize(vDir);
   vec3 col=mix(skyBase(d),vec3(.79,.75,.64),.21);
+  col=mix(col,skyBase(d),dusk);
   float mu=dot(d,SUN);
   float up=smoothstep(.015,.3,d.y);
   // Fair-weather cumulus on a flat cloud deck, lit from the sun side.
@@ -126,14 +137,15 @@ void main(){
   vec3 cloud=mix(vec3(.52,.58,.68),vec3(1.18,1.15,1.08),shade);
   cloud+=${v3(SUN_TINT)}*.35*pow(max(mu,0.),12.);
   cloud=mix(cloud,mix(vec3(.5,.38,.4),vec3(1.25,.74,.42),shade)*(.72+.5*pow(max(mu,0.),3.)),golden);
+  cloud=mix(cloud,mix(vec3(.36,.34,.44),vec3(.94,.6,.56),shade),dusk);
   col=mix(col,cloud,cover*up*(.33+.4*golden));
   // Sunlit haze below the cloud deck warms the view down the avenue.
   float sunHaze=(1.-smoothstep(.04,.44,d.y))*(.25+.58*pow(max(mu,0.),4.));
-  col=mix(col,mix(vec3(.91,.79,.615),vec3(1.08,.62,.27),golden),sunHaze*(1.-.35*golden));
+  col=mix(col,mix(vec3(.91,.79,.615),vec3(1.08,.62,.27),golden),sunHaze*(1.-.35*golden)*(1.-.8*dusk));
   // sun disc + glare, hidden behind thick cloud
   // The low sun is wide and soft enough to look at.
   float disc=smoothstep(mix(.99985,.99935,golden),mix(.99995,.9997,golden),mu)*mix(40.,9.,golden)+pow(max(mu,0.),900.)*3.;
-  col+=${v3(SUN_TINT)}*disc*(1.-cover*up*.33)*step(0.,d.y);
+  col+=${v3(SUN_TINT)}*disc*(1.-cover*up*.33)*step(0.,d.y)*(1.-dusk);
   gl_FragColor=vec4(mix(col,twilight(d),evening),1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -176,6 +188,7 @@ ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
 ${CITY_REFLECTIONS}
 ${WATER_GLSL}
 ${JUHU_SURF}
+${SEA_FACE_FRAMES}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 s=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),s.x),mix(hash(i+vec2(0,1)),hash(i+1.),s.x),s.y);}
@@ -231,7 +244,7 @@ void main(){
       up.y=max(up.y,.02);
       open=1.-pow(1.-clamp(dot(up,n),0.,1.),4.);
       vec3 u=normalize(up);
-      above=mix(skyBase(u),twilight(u),evening)*.8+(1.-evening)*${v3(SUN_TINT)}*pow(max(dot(u,SUN),0.),220.)*9.;
+      above=mix(skyBase(u),twilight(u),evening)*.8+(1.-evening)*(1.-dusk)*${v3(SUN_TINT)}*pow(max(dot(u,SUN),0.),220.)*9.;
     }
     vec3 murk=mix(vec3(.02,.1,.12),vec3(.012,.03,.05),evening)*(.55+.6*max(SUN.y,0.));
     float froth=stir.w*smoothstep(.2,.7,noise(p*3.1+time*.4));
@@ -265,8 +278,8 @@ void main(){
   float azimuth=dot(normalize(r.xz+vec2(1.e-6)),normalize(SUN.xz));
   float glitter=mix(sparkle,.12+.08*noise(p*.082+time*.09),smoothstep(.14,2.,fp));
   float sunPath=smoothstep(.76,.995,azimuth)*smoothstep(.006,.05,eye.y);
-  col+=mix(vec3(1.,.82,.57),vec3(1.25,.6,.2),golden)*sunPath*(.12+glitter*2.25)*(1.-evening);
-  col+=(1.-evening)*${v3(SUN_TINT)}*(pow(s,900.)*14.+pow(s,90.)*.5);
+  col+=mix(vec3(1.,.82,.57),vec3(1.25,.6,.2),golden)*sunPath*(.12+glitter*2.25)*(1.-evening)*(1.-.93*dusk);
+  col+=(1.-evening)*(1.-dusk)*${v3(SUN_TINT)}*(pow(s,900.)*14.+pow(s,90.)*.5);
   // Deck shadow and pier shadows beneath the sea link (deck along z=0, x -36..-805).
   float along=-p.x;
   float strip=abs(p.y+g.x*2.)-9.5;
@@ -283,6 +296,7 @@ void main(){
     col=mix(col,vec3(.13,.24,.24),.24*shoal*(1.-evening));
     col=mix(col,vec3(.78,.82,.8)*(1.-.77*evening),white*shoal);
   }
+  ${SEA_FACE_SURF}
   // light wash against the seawall
   float wall=(1.-smoothstep(0.,2.2,shoreX-wPos.x))*step(wPos.x,shoreX+.5)*step(abs(wPos.z),275.);
   float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
@@ -423,21 +437,25 @@ export function setupAtmosphere(
   dusk.wrapS = T.ClampToEdgeWrapping;
   const direction = new T.Vector3(...SUN_DIR);
   const evening = { value: 0 },
-    golden = { value: 0 };
+    golden = { value: 0 },
+    gloam = { value: 0 };
   for (const m of [skyMat, seaMat])
     Object.assign(m.uniforms, {
       evening,
       golden,
+      dusk: gloam,
       afterglow: { value: dusk },
       SUN: { value: direction },
     });
   const dayFog = new T.Color(0xe3d4c1),
     duskFog = new T.Color(0x645c66),
     woodFog = new T.Color(0x8f9c80),
-    goldFog = new T.Color(0xe2b184);
+    goldFog = new T.Color(0xe2b184),
+    roseFog = new T.Color(0xb39da3);
   const daySun = new T.Color(0xffe0b6),
     lampLight = new T.Color(0xffb97c),
-    lowSun = new T.Color(0xffbb80);
+    lowSun = new T.Color(0xffbb80),
+    afterSun = new T.Color(0xffc9ad);
   const dayBounce = bounce.color.clone(),
     duskBounce = new T.Color(0x9cb6f4);
   const dayFill = bounce.position.clone(),
@@ -448,7 +466,14 @@ export function setupAtmosphere(
     fortSun = new T.Vector3(-6, 35, -61),
     goldSun = new T.Vector3(-49, 15.5, -55);
   // Location blend weights, read by the film for per-location grading.
-  const zones = { night: 0, bridge: 0, harbour: 0, golden: 0, lookout: 0 };
+  const zones = {
+    night: 0,
+    bridge: 0,
+    harbour: 0,
+    golden: 0,
+    dusk: 0,
+    lookout: 0,
+  };
   // open: 0 in the hand-built city .. 1 out on the streamed map, which has
   // Fort's afternoon light whatever its coordinates.
   const inland = { x: 0, z: 0 };
@@ -456,7 +481,12 @@ export function setupAtmosphere(
     pos: { x: number; z: number },
     beach?: { setNight(k: number): void } | null,
     open = 0,
-    { forest = 0, golden: gold = 0, lookout = 0 }: Partial<Mood> = {},
+    {
+      forest = 0,
+      golden: gold = 0,
+      dusk: rose = 0,
+      lookout = 0,
+    }: Partial<Mood> = {},
   ) {
     if (open > 0) pos = inland;
     windTime.value = performance.now() * 0.001;
@@ -467,13 +497,22 @@ export function setupAtmosphere(
     const harbour = smooth(-pos.x, 9, 40) * smooth(-pos.z, 12, 64);
     evening.value = night;
     golden.value = gold;
-    Object.assign(zones, { night, bridge, harbour, golden: gold, lookout });
+    gloam.value = rose;
+    Object.assign(zones, {
+      night,
+      bridge,
+      harbour,
+      golden: gold,
+      dusk: rose,
+      lookout,
+    });
     Object.assign(aerial, aerialWeights(zones));
     beach?.setNight(0.07 + 0.93 * night);
     scene
       .fog!.color.copy(dayFog)
       .lerp(duskFog, night)
       .lerp(goldFog, gold)
+      .lerp(roseFog, rose)
       .lerp(woodFog, forest);
     (scene.fog as T.FogExp2).density =
       T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open) -
@@ -493,8 +532,12 @@ export function setupAtmosphere(
     bounce.intensity = 0.62 - 0.18 * night;
     // At dusk the lamp row becomes the shadow caster. Keep the sunset
     // over the water as the key swings round to the promenade.
-    sun.color.copy(daySun).lerp(lampLight, night).lerp(lowSun, gold);
-    sun.intensity = 4.75 - 3.16 * night - 0.9 * forest;
+    sun.color
+      .copy(daySun)
+      .lerp(lampLight, night)
+      .lerp(lowSun, gold)
+      .lerp(afterSun, rose);
+    sun.intensity = 4.75 - 3.16 * night - 0.9 * forest - 3.3 * rose;
     sun.userData.offset
       .copy(fortSun)
       .lerp(shoreSun, harbour)

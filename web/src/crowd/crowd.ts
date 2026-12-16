@@ -1,5 +1,11 @@
 import * as T from "three";
-import { kerbFrames, seatDrop, shoeCentre, sitOnKerb } from "./kerb-seat.ts";
+import {
+  benchDrop,
+  kerbFrames,
+  seatDrop,
+  shoeCentre,
+  sitOnKerb,
+} from "./kerb-seat.ts";
 import { beachFootball, footballFrames } from "./beach-football.ts";
 import { feedingFrames, feedingProps } from "./feeding.ts";
 import type { Feeder } from "./feeding.ts";
@@ -53,8 +59,13 @@ import {
   PIECES,
 } from "./crowd-outfits.ts";
 import { createStreetCrowd } from "./street-crowd.ts";
-import { districtFolk } from "./district-folk.ts";
-import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
+import { districtFolk, promenadeSeats } from "./district-folk.ts";
+import {
+  crossings,
+  bridgeCircuit,
+  onBridge,
+} from "../world/open/footbridges.ts";
+import { createSim, POSE, ACTIVE, STRIDE, isSeated } from "./crowd-ai.ts";
 import { fightFrames } from "./fist-fight.ts";
 import { calm, swingOf } from "./mood.ts";
 import { extension } from "../player/fight-pose.ts";
@@ -1805,6 +1816,8 @@ export async function populate(
     : null;
   let seats = 0,
     kerbBatch: Batch;
+  const benchBatch: Batch[] = [],
+    benchCount = [0, 0];
   for (const row of beach?.kerbSeats ?? []) {
     const friends = [];
     for (const [i, seat] of row.entries()) {
@@ -1941,7 +1954,13 @@ export async function populate(
         f.x,
         f.z,
         f.yaw,
-        vendor ? POSE.vend : f.role === "idle" ? null : POSE.talk,
+        vendor
+          ? POSE.vend
+          : f.role === "sightseer"
+            ? POSE.photo
+            : f.role === "idle"
+              ? null
+              : POSE.talk,
         who,
         { role: f.role, free: true, gap: 0.5 },
       );
@@ -1959,7 +1978,73 @@ export async function populate(
     }
     for (const friends of circles.values())
       if (friends.length > 1) sim.talkGroup(friends);
+    for (const group of promenadeSeats()) {
+      const friends = [];
+      for (const seat of group) {
+        const who = person({ role: "kerb", child: false });
+        // The seated scans bend at the hips and knees. Use trousers so
+        // the straight standing skirt never cuts across the bench.
+        Object.assign(who.o, {
+          kind: who.model ? "western" : "shirt",
+          mask: 0,
+        });
+        if (who.model) who.o.bottom = rnd() < 0.5 ? 0x26334b : 0x38353b;
+        const a = spawn(sites.street, seat.x, seat.z, seat.yaw, POSE.sit, who, {
+          role: "bench",
+          lift: seat.lift,
+          free: true,
+          gap: 0.63,
+        });
+        if (!a) continue;
+        a.kerbDrop = benchDrop(seat.lift, a.scale);
+        a.lookSide = seat.lookSide;
+        a.onWall = seat.wall;
+        friends.push(a);
+        benchCount[who.model]++;
+      }
+      if (friends.length > 1) sim.talkGroup(friends);
+    }
   }
+  // The elevated decks have no ground-level navigation. Share the street
+  // walkers' scans and gait without putting pedestrians in traffic below.
+  const footTraffic = sites.street?.open?.ready
+    ? crossings.map((span) => {
+        const spacing = bridgeCircuit(span) / span.count;
+        const speed = 1.12 + 0.23 * rnd();
+        const people = Array.from({ length: span.count }, (_, i) => {
+          const seed = rnd(),
+            female = i % 2 === 1;
+          const { model, o, scale, girth } = person({ female, child: false });
+          const portraitId = chooseFace(female, false, seed);
+          const build = styleResident(o, seed, {
+            female,
+            child: false,
+            role: "walker",
+            seated: false,
+          });
+          if (!(o.mask & (PIECES.shawl | PIECES.sling)) && i % 3)
+            o.mask = (o.mask & ~PIECES.plait) | PIECES.pack;
+          o.mask |= PIECES.walking;
+          const look: RiderLook = {
+            pose: POSE.walk,
+            portraitId,
+            build,
+            extra: [0, hairGrey(portraitId, o.hair), seed, 0],
+            look3: outfit(o),
+          };
+          const stride = STRIDE * scale * (o.mask & PIECES.long ? 0.74 : 1);
+          return {
+            model,
+            scale,
+            girth,
+            look,
+            stride,
+            offset: (i + 0.62 * rnd()) * spacing,
+          };
+        });
+        return { span, speed, people };
+      })
+    : [];
   const heading = { x: 0, z: -1 };
 
   // One instanced body and one garment mesh per scan and pose, sized for
@@ -2061,7 +2146,11 @@ export async function populate(
   ] of models.entries()) {
     const settled = agents.filter((p) => p.model === model).length;
     const count = settled + (model ? 0 : THROWN);
-    if (!count) continue;
+    const onDeck = footTraffic.reduce(
+      (n, group) => n + group.people.filter((p) => p.model === model).length,
+      0,
+    );
+    if (!count && !onDeck) continue;
     const farFrames = updateDetail && distantFrames(frames);
     passengerFrames[model] = farFrames ?? frames;
     const batch = (
@@ -2145,6 +2234,17 @@ export async function populate(
         seats,
         garments[POSE.phone],
       );
+    if (benchCount[model])
+      benchBatch[model] = gestureBatch(
+        kerbFrames(
+          frames[0],
+          frames[POSE.lounge],
+          frames[POSE.phone],
+          model === 1 ? "benchFemale" : "bench",
+        ),
+        benchCount[model],
+        garments[POSE.phone],
+      );
     if (model === 0 && food)
       feedingBatch = gestureBatch(feedingFrames(frames[0]), feeders.length);
     if (model === 0 && football)
@@ -2157,12 +2257,15 @@ export async function populate(
       brawl.clothes,
     );
     for (const pose of SHOWN) {
+      const capacity = count + (pose === POSE.walk ? onDeck : 0);
+      if (!capacity) continue;
       const far =
         farFrames &&
         batch(pose, farFrames[pose], sharedPanels(garments[pose]), {
+          capacity,
           distantBatch: true,
         });
-      const near = batch(pose, frames[pose], garments[pose]);
+      const near = batch(pose, frames[pose], garments[pose], { capacity });
       batchOf[model][pose] = { near, far };
     }
   }
@@ -2484,27 +2587,63 @@ export async function populate(
   const weights = { morphTargetInfluences: Array(7).fill(0) };
   const pair = { morphTargetInfluences: [0, 0] };
   const one = { morphTargetInfluences: [0] };
+  const benchPose = { morphTargetInfluences: [0, 0, 0] };
   const fists = { morphTargetInfluences: [0, 0, 0] };
   let elapsed = 0;
+  function walkFrame(b: Batch, i: number, phase: number) {
+    const f = phase % 8,
+      k = Math.floor(f),
+      t = f - k,
+      w = weights.morphTargetInfluences;
+    w.fill(0);
+    // Periodic cubic interpolation preserves velocity at every stride key.
+    for (let j = -1; j <= 2; j++) {
+      const key = (k + j + 8) % 8;
+      const x = Math.abs(t - j);
+      if (key)
+        w[key - 1] =
+          x <= 1
+            ? 1 - 2.5 * x * x + 1.5 * x ** 3
+            : 0.5 * (2 - x) ** 2 * (1 - x);
+    }
+    b.mesh.setMorphAt(i, weights);
+  }
+  function drawCrossings(camera: T.Vector3) {
+    const street = sites.street;
+    if (!street?.height) return;
+    for (const { span, speed, people } of footTraffic) {
+      const { site } = span;
+      if (
+        Math.hypot(camera.x - site.x, camera.z - site.z) > 155 ||
+        !street.open.ready(site.x, site.z)
+      )
+        continue;
+      const y =
+        ("y" in site ? site.y : street.height(site.x, site.z)) + span.height;
+      for (const p of people) {
+        const metres = p.offset + elapsed * speed;
+        const { x, z, yaw } = onBridge(span, metres);
+        const distance = Math.hypot(camera.x - x, camera.z - z);
+        if (distance >= 104) continue;
+        const level = batchOf[p.model][POSE.walk],
+          b = level.far ?? level.near;
+        const i = b.n++;
+        dummy.position.set(x, y + 0.006, z);
+        dummy.scale.set(p.scale * p.girth, p.scale, p.scale * p.girth);
+        dummy.quaternion.setFromAxisAngle(up, yaw);
+        dummy.updateMatrix();
+        b.mesh.setMatrixAt(i, dummy.matrix);
+        p.look.look3.b[3] = T.MathUtils.smoothstep(distance, 78, 104);
+        p.look.extra[3] = 0.18 * Math.sin(elapsed + p.offset);
+        write(b.attrs, b.mesh, i, p.look);
+        walkFrame(b, i, (8 * metres) / p.stride);
+      }
+    }
+  }
   function animate(b: Batch, i: number, a: Agent) {
     const pose = b.pose;
     if (pose === POSE.walk) {
-      const f = a.phase % 8,
-        k = Math.floor(f),
-        t = f - k,
-        w = weights.morphTargetInfluences;
-      w.fill(0);
-      // Periodic cubic interpolation preserves velocity at every stride key.
-      for (let j = -1; j <= 2; j++) {
-        const key = (k + j + 8) % 8;
-        const x = Math.abs(t - j);
-        if (key)
-          w[key - 1] =
-            x <= 1
-              ? 1 - 2.5 * x * x + 1.5 * x ** 3
-              : 0.5 * (2 - x) ** 2 * (1 - x);
-      }
-      b.mesh.setMorphAt(i, weights);
+      walkFrame(b, i, a.phase);
     } else if (pose < 3) {
       // Talking: a little of the other two gestures; whoever has the floor
       // in a chat gestures in bursts, phrase by phrase.
@@ -2660,6 +2799,7 @@ export async function populate(
       );
     }
     for (const b of batches) b.n = 0;
+    drawCrossings(camera);
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
@@ -2715,16 +2855,19 @@ export async function populate(
         a.pose === POSE.talk &&
         brawl.n < brawl.mesh.instanceMatrix.count;
       const onKerb = !fall && a.kerbDrop != null && a.pose === POSE.sit;
-      const b = onKerb
-        ? kerbBatch
-        : kicking
-          ? footballBatch
-          : feeding
-            ? feedingBatch
-            : brawling
-              ? brawl
-              : (fall?.batch ??
-                (a.distant && level?.far ? level.far : level?.near));
+      const onBench = onKerb && a.role === "bench";
+      const b = onBench
+        ? benchBatch[a.model]
+        : onKerb
+          ? kerbBatch
+          : kicking
+            ? footballBatch
+            : feeding
+              ? feedingBatch
+              : brawling
+                ? brawl
+                : (fall?.batch ??
+                  (a.distant && level?.far ? level.far : level?.near));
       if (!b) continue;
       const i = fall ? 0 : (b as Batch).n++;
       a.dt = dt;
@@ -2739,7 +2882,7 @@ export async function populate(
         tiltQ.setFromAxisAngle(tiltAxis, lean);
         dummy.quaternion.multiplyQuaternions(tiltQ, yawQ);
       } else dummy.quaternion.copy(yawQ);
-      if (onKerb) sitOnKerb(dummy, a);
+      if (onKerb) sitOnKerb(dummy, a, a.model === 1);
       dummy.updateMatrix();
       b.mesh.setMatrixAt(i, dummy.matrix);
       const companion =
@@ -2814,8 +2957,13 @@ export async function populate(
         onKerb || (!fall && a.role === "chai" && a.pose === POSE.phone);
       const focus = !chai && (a.pose === POSE.phone || a.pose === POSE.photo);
       const composing = !fall && (reviewing || a.pose === POSE.photo);
-      if (composing)
-        a.review = T.MathUtils.damp(a.review ?? +reviewing, +reviewing, 6, dt);
+      if (composing) {
+        const check =
+          a.role === "sightseer"
+            ? Math.sin(elapsed * 0.8 + a.gesture) > 0.46
+            : reviewing;
+        a.review = T.MathUtils.damp(a.review ?? +check, +check, 6, dt);
+      }
       let nod = composing
         ? 0.38 * a.review + 0.024 * Math.sin(rhythm)
         : focus
@@ -2951,6 +3099,17 @@ export async function populate(
         b.mesh.instanceMatrix.needsUpdate =
           b.mesh.instanceColor!.needsUpdate = true;
         flush(b.attrs, 1);
+      } else if (onBench) {
+        const rock = a.onWall
+          ? 0.5 +
+            0.46 *
+              Math.sin(elapsed * 2.13 + a.gesture) *
+              (0.65 + 0.35 * Math.sin(rhythm * 0.42))
+          : 0;
+        benchPose.morphTargetInfluences[0] = a.kerbDrop - rock;
+        benchPose.morphTargetInfluences[1] = Math.abs(a.handLift) * (1 - a.sip);
+        benchPose.morphTargetInfluences[2] = rock;
+        b.mesh.setMorphAt(i, benchPose);
       } else if (onKerb) {
         pair.morphTargetInfluences[0] = a.kerbDrop;
         pair.morphTargetInfluences[1] = Math.abs(a.handLift) * (1 - a.sip);
@@ -2985,10 +3144,10 @@ export async function populate(
         );
         dummy.updateMatrix();
         shade.setMatrixAt(cnt++, dummy.matrix);
-        if (onKerb && d < 22 ** 2) {
+        if (onKerb && !a.onWall && d < 22 ** 2) {
           for (const side of [-1, 1]) {
             foot
-              .set(side * 0.143, 0, shoeCentre)
+              .set(side * 0.143, 0, shoeCentre - (onBench ? 0.075 : 0))
               .multiplyScalar(a.scale * a.girth)
               .applyQuaternion(yawQ);
             dummy.position.set(

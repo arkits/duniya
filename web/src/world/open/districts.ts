@@ -5,10 +5,11 @@ import { borivali, dharavi, juhu } from "./bazaars.ts";
 import { stationYard } from "./station-yard.ts";
 import { hiranandani } from "./lakeside.ts";
 import { harbour, lookout } from "./docks.ts";
+import { cafes } from "./cafes.ts";
 import { banyan } from "./planting.ts";
 import { shores, lamps } from "./district-layout.ts";
 import { props, iron, cream, timber, tin } from "./district-props.ts";
-import { STONE, GLASS, TILE_ROOF, PAVING, type Workshop } from "./heritage.ts";
+import { STONE, GLASS, TILE_ROOF, type Workshop } from "./heritage.ts";
 
 function waterfront(w: Workshop, shore: (typeof shores)[number]) {
   const { edge, grade, id } = shore;
@@ -31,9 +32,16 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
     g.computeVertexNormals();
     put(g, u, y, 0, color, finish);
   }
-  slab(x - 3.12, -3.54, 7.74, 7.08, carter ? 0xc0997c : 0xb8afa0, PAVING);
+  slab(
+    x - 3.12,
+    -3.54,
+    7.74,
+    7.08,
+    carter ? 0xc0997c : 0xb8afa0,
+    carter ? 32 : 33,
+  );
   slab(x - 6.68, 0.31, 0.48, 0.66, granite, STONE);
-  slab(x - 6.68, 0.68, 0.61, 0.118, 0xdbc8ac);
+  slab(x - 6.68, 0.68, 0.61, 0.118, 0xdbc8ac, 34);
   for (const s of [-1, 1])
     box(
       x - 5,
@@ -46,7 +54,7 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
       STONE,
     );
   for (const z of lamps) {
-    lantern(x - 6, grade * z, z, 3.67);
+    lantern(x - 6, grade * z, z, 3.67, true);
     if (z === 36) continue;
     const v = z + 7,
       y = grade * v;
@@ -67,17 +75,34 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
     2.34,
     carter ? Math.PI : 0,
   );
+  if (carter) cafes(w);
   if (!fine) return;
-  for (let i = 0; i < 104; i++) {
-    const z = -39.5 + (i % 52) * 1.53;
-    const k = 0.97 + 0.55 * Math.sin(i * 68.13) ** 2;
-    put(
-      new T.DodecahedronGeometry(k).rotateY(i).rotateZ(i * 0.8),
-      x - 8.03 - Math.floor(i / 52) * 1.76,
-      grade * z - (i < 52 ? 1.47 : 2.56),
-      z,
-      [0x5c5449, 0x716357, 0x47403e, 0x373a39][i % 4],
-    );
+  // Basalt armour falls away from the lip to a broken tide line.
+  // Offset adjacent courses so the seams never form a continuous trench.
+  for (let row = 0; row < 4; row++) {
+    for (let i = 0; i < 50; i++) {
+      const k = row * 50 + i;
+      const z = -39.6 + i * 1.61 + 0.67 * (row % 2) + 0.28 * Math.sin(17 * k);
+      const size = 0.88 + 0.52 * Math.sin(k * 68.13) ** 2;
+      const h =
+        grade * z -
+        1.24 -
+        0.27 * row -
+        0.16 * row * row +
+        0.17 * Math.sin(k * 31);
+      const rock = new T.DodecahedronGeometry(size)
+        .scale(1.12, 0.82, 1.19)
+        .rotateY(k)
+        .rotateZ(0.44 * Math.cos(k * 5));
+      put(
+        rock,
+        x - 7.84 - row * 1.39 + 0.28 * Math.cos(k * 19),
+        h,
+        z,
+        [0x5c5449, 0x716357, 0x47403e, 0x373a39, 0x827569][(i + 3 * row) % 5],
+        35,
+      );
+    }
   }
 }
 

@@ -411,6 +411,7 @@ const cityMeshes = cityScenery.filter(
 stage("Charting greater Mumbai");
 const open = await track(
   createOpenWorld(scene, {
+    auto: auto.scene,
     seaMaterial: sun.userData.sea.material,
     quality: resolveQuality(),
     resolve: (url) => assets[url] ?? url,

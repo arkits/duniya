@@ -9,11 +9,17 @@ import {
   CLIFF,
   PAVING,
   TILE_ROOF,
+  LAMP,
 } from "./heritage.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { windTime } from "../../render/breeze.ts";
 import { stalls } from "./district-layout.ts";
 import { districtBuilders } from "./districts.ts";
+import { props } from "./district-props.ts";
+import { bandraPlatforms, bookingArch, stationClock } from "./bandra.ts";
+import { seaWalls } from "./causeway.ts";
+import { TILE } from "./geo.ts";
+import { courts, forecourt, GARLAND } from "./forecourts.ts";
 import { powai } from "./pier.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
@@ -24,7 +30,9 @@ type Workshop = ReturnType<typeof workshop>;
 
 const GOLD = 3,
   MOON = 4,
-  SCREEN = 5;
+  SCREEN = 5,
+  BEACON = 38,
+  CAB = 39;
 const limestone = 0xe6dcc0,
   basalt = 0x746658,
   slate = 0x343b42,
@@ -35,7 +43,11 @@ const tau = Math.PI * 2;
 export const monumentShader = {
   pars: "varying vec3 vLocal, vFace; varying float vFinish; varying vec2 vBoard; uniform float breeze;",
   vertex: `vLocal=position; vFace=normal; vFinish=floor(uv.x); vBoard=vec2(fract(uv.x)*2.,uv.y);
-    if(vFinish==26.){
+    if(vFinish==${GARLAND}.){
+      float gust=sin(1.91*breeze+.89*position.z)+.34*sin(3.3*breeze+position.x);
+      transformed.x+=.083*uv.y*gust;
+      transformed.y+=.0035*uv.y*gust*gust;
+    }else if(vFinish==26.){
       float wave=.11*sin(breeze*1.8+position.z*.57)+.09*cos(breeze*.8+position.x*.33);
       transformed.x+=wave*max(position.y-3.,0.)*.34;
       transformed.y+=wave*smoothstep(3.,8.,position.y);
@@ -56,10 +68,10 @@ export const monumentShader = {
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
-    if(finish>=10.&&finish<26.){
-      float id=finish-10.;
-      vec2 cell=vec2(mod(id,4.),3.-floor(id*.25));
-      paint=texture2D(boards,(cell+.01+vBoard*.98)*.25).rgb;
+    if(finish>=10.&&finish<26.||finish>=40.){
+      float id=finish<26.?finish-10.:finish-24.;
+      vec2 cell=vec2(mod(id,4.),4.-floor(id*.25));
+      paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,.2)).rgb;
     }else if(finish==27.){
       paint*=.9+.1*sin(27.*vLocal.x);
       paint=mix(paint,vec3(.84,.72,.53),.52*(1.-smoothstep(.016,.032,abs(vBoard.y-.09))));
@@ -102,6 +114,30 @@ export const monumentShader = {
       paint=mix(paint,vec3(.98,.78,.46),.77*(1.-smoothstep(.14,.185,emblem))+.42*stripe);
       paint*=1.-.4*step(.41,label.y)-.31*(1.-smoothstep(.02,.053,emblem));
       paint*=.65+.35*smoothstep(.0,.19,vBoard.y);
+    }else if(finish==32. || finish==33.){
+      vec2 q=vLocal.xz;
+      float edge=-q.x-(finish==32.?9.:11.);
+      float wet=finish==33.?1.:0.;
+      float mottling=oNoise(q*.7);
+      vec2 slab=q*vec2(1.92,1.37);
+      vec2 pixel=fwidth(slab);
+      slab.y+=mod(floor(slab.x),2.)*.5;
+      vec2 border=abs(fract(slab)-.5);
+      float fade=1.-smoothstep(.065,.36,pixel.x+pixel.y);
+      float seam=fade*smoothstep(.47-max(pixel.x,pixel.y)*.1,.5,max(border.x,border.y));
+      float band=min(abs(edge-.64),abs(edge-5.97));
+      float pool=smoothstep(.56,.75,.76*mottling+.24*patina);
+      paint*=.68+.4*oHash(floor(slab))+.27*patina;
+      paint*=1.-.51*seam-.24*(1.-smoothstep(.105,.13,band));
+      paint*=1.-.42*wet*pool-.35*smoothstep(5.92,6.49,edge);
+    }else if(finish==34.){
+      float slab=vLocal.z*.83;
+      float joint=1.-smoothstep(.001,.016+fwidth(slab),abs(fract(slab+.5)-.5));
+      paint*=.71+.18*oHash(vec2(floor(slab),1.))+.27*patina-.47*joint;
+    }else if(finish==35.){
+      float speckle=oNoise(vLocal.xz*13.+vLocal.y*7.);
+      float strata=sin(19.*vLocal.y+3.*vLocal.z+patina*6.);
+      paint*=(.6+.64*speckle+.11*strata)*(.48+.73*patina);
     }else if(finish==9.){
       float rust=oNoise(p*vec2(2.,.45));
       paint*=.73+.29*rust+.18*detail*cos(p.x*47.);
@@ -113,7 +149,8 @@ export const monumentShader = {
       float joint=smoothstep(.43,.49,max(edge.x,edge.y));
       paint*=.85+.25*oHash(floor(q))-.23*joint*detail;
     }else if(finish==${PAVING}.){
-      vec2 q=vLocal.xz*1.65;
+      vec2 q=vLocal.xz*vec2(1.78,3.2);
+      q.x+=.5*mod(floor(q.y),2.);
       vec2 edge=abs(fract(q)-.5);
       float near=1.-smoothstep(.09,.4,fwidth(q.x)+fwidth(q.y));
       paint*=.82+.28*oHash(floor(q))+.1*patina-.21*near*smoothstep(.45,.49,max(edge.x,edge.y));
@@ -124,14 +161,14 @@ export const monumentShader = {
       paint*=.94+.06*rib*detail;
     }else if(finish==${MOON}.){
       // A painted lunar landscape with broad maria and small bright rims.
-      vec2 q=vec2(atan(vLocal.x,vLocal.z)*3.1,(vLocal.y-10.48)*.31);
+      vec2 q=vec2(atan(vLocal.x,vLocal.z)*3.1,(vLocal.y-12.28)*.31);
       float sea=oNoise(q*.9)*.64+oNoise(q*3.)*.36;
       vec2 cell=floor(q*3.);
       vec2 shift=vec2(oHash(cell+9.),oHash(cell+20.))-.5;
       float d=length(fract(q*3.)-.5-shift*.39);
       float rim=.045+.22*oHash(cell);
-      paint*=.38+.63*sea+.28*patina-.25*(1.-smoothstep(rim-.06,rim,d))
-           +.41*(1.-smoothstep(.01,.08,abs(d-rim)));
+      paint*=.72+.27*sea+.16*patina-.087*(1.-smoothstep(rim-.06,rim,d))
+           +.133*(1.-smoothstep(.01,.08,abs(d-rim)));
     }else if(finish==${CLIFF}.){
       vec2 face=vec2(vLocal.x+vLocal.z*.78,vLocal.y);
       float seam=oNoise(face*vec2(3.4,.26))*.54+oNoise(face*.67)*.46;
@@ -146,8 +183,21 @@ export const monumentShader = {
       vec2 grille=fract(vec2(atan(vLocal.x,vLocal.z)*34.38,vLocal.y*2.9))-.5;
       paint*=.77-.68*(1.-smoothstep(.29,.46,abs(grille.x)+abs(grille.y)));
     }
-    diffuseColor.rgb=paint*(.86+.22*patina)*(.68+.32*smoothstep(0.,2.,vLocal.y));`,
-  rough: `if(vFinish>1.5&&vFinish<3.5)roughnessFactor=.34;`,
+    diffuseColor.rgb=paint*(.86+.22*patina)*(.68+.32*smoothstep(0.,2.,vLocal.y));
+    glow=finish==${LAMP}.?vColor.rgb*1.7:vec3(0.);
+    if(finish==${BEACON}.){
+      float pulse=smoothstep(.52,.99,cos(3.96*breeze));
+      glow=vColor.rgb*(.85+8.*pulse);
+    }else if(finish==${CAB}.){
+      float panel=atan(vLocal.x,vLocal.z)*5.73;
+      float shade=oHash(vec2(floor(panel),floor(vLocal.y*.42)));
+      float lights=smoothstep(.68,.94,fract(.46*vLocal.y))*(.2+.8*shade);
+      glow=vec3(.042,.061,.076)+vec3(.91,.716,.394)*lights;
+    }`,
+  rough: `if(vFinish>1.5&&vFinish<3.5)roughnessFactor=.34;
+    if(abs(vFinish-33.)<.5)roughnessFactor=mix(.76,.29,smoothstep(.42,.74,oNoise(vLocal.xz*.7)));
+    if(abs(vFinish-35.)<.5)roughnessFactor=.38;
+    totalEmissiveRadiance+=glow;`,
 };
 
 function workshop(fine: boolean) {
@@ -171,7 +221,10 @@ function workshop(fine: boolean) {
       tone.toArray(rgb, i * 3);
       uv.setX(
         i,
-        (finish >= 10 && finish < 26) || finish === 28 || finish === 31
+        (finish >= 10 && finish < 26) ||
+          finish === 28 ||
+          finish === 31 ||
+          finish >= 40
           ? finish + uv.getX(i) * 0.5
           : finish,
       );
@@ -337,18 +390,62 @@ function pagoda({ ring, box, orbit, fine }: Workshop) {
 function planetarium({ ring, put, box, fine }: Workshop) {
   ring(0, -3, 0, 13.3, 3.48, basalt);
   ring(0, 0.48, 0, 12.6, 3.2, blue, 12.6, GLASS);
-  // A deep octagonal sun screen wrapped around the circular auditorium.
-  const belt = (
-    y: number,
-    r: number,
-    h: number,
-    top: number,
-    finish?: number,
-  ) => ring(0, y, 0, r, h, 0xf0eee6, top, finish, 8, Math.PI / 8);
-  belt(3.68, 14.5, 1.15, 15.4);
-  belt(4.83, 15.4, 2.75, 16.25, SCREEN);
-  belt(7.58, 16.25, 2.7, 17.3);
-  belt(10.28, 17.32, 0.24, 17.32);
+  // Deep radial fins flare out at the base of the window band.
+  const shell = 0xe3ded1;
+  ring(0, 3.68, 0, 12.63, 0.42, shell, 12.55);
+  ring(0, 4.1, 0, 12.26, 1.61, 0x203746, 12.03, GLASS);
+  ring(0, 5.71, 0, 12.55, 0.45, shell, 12.5);
+  ring(0, 6.16, 0, 12.18, 5.59, shell, 11.3);
+  ring(0, 11.75, 0, 11.56, 0.57, shell, 11.49);
+  for (const side of [-1, 1]) {
+    const x = side * 14.2;
+    ring(x, -0.44, 0, 4.7, 4.06, shell, 4.34);
+    ring(x, 3.62, 0, 4.27, 1.09, blue, 4.18, GLASS);
+    ring(x, 4.71, 0, 4.26, 0.69, shell, 4.19);
+    put(
+      new T.SphereGeometry(3.31, 24, 10, 0, tau, 0, Math.PI / 2),
+      x,
+      5.4,
+      0,
+      0x8f989c,
+      GLASS,
+    );
+    if (fine)
+      for (let k = 0; k < 6; k++)
+        put(
+          new T.TorusGeometry(3.325, 0.043, 4, 22, Math.PI).rotateY(
+            (k * Math.PI) / 6,
+          ),
+          x,
+          5.4,
+          0,
+          slate,
+        );
+  }
+  for (let k = 0; k < 24; k++) {
+    const a = ((k + 0.5) * tau) / 24;
+    const rib = (
+      bottom: number,
+      top: number,
+      r: number,
+      end: number,
+      depth: number,
+    ) => {
+      const dr = end - r,
+        h = top - bottom;
+      put(
+        new T.BoxGeometry(0.352, Math.hypot(dr, h), depth)
+          .rotateX(Math.atan2(dr, h))
+          .rotateY(a),
+        (Math.sin(a) * (end + r)) / 2,
+        (top + bottom) / 2,
+        (Math.cos(a) * (end + r)) / 2,
+        shell,
+      );
+    };
+    if (k > 0 && k < 23) rib(-0.29, 5.84, 14.1, 12.47, 0.99);
+    rib(5.77, 12.78, 12.48, 11.47, 0.96);
+  }
   put(
     new T.SphereGeometry(
       10.8,
@@ -360,9 +457,9 @@ function planetarium({ ring, put, box, fine }: Workshop) {
       Math.PI / 2,
     ).scale(1, 0.83, 1),
     0,
-    10.48,
+    12.28,
     0,
-    0xb9bfc9,
+    0xe7e2d7,
     MOON,
   );
   box(0, 3.27, 13.4, 10, 0.3, 4.6, limestone);
@@ -383,23 +480,11 @@ function planetarium({ ring, put, box, fine }: Workshop) {
       8,
     );
   }
-  for (let j = 0; j < 8; j++) {
-    const a = (j * tau) / 8;
-    box(
-      Math.sin(a) * 14.55,
-      6.25,
-      Math.cos(a) * 14.55,
-      0.47,
-      3,
-      1.1,
-      limestone,
-      0,
-      a,
-    );
-  }
 }
 
-function tower({ ring, box, orbit, put, fine }: Workshop) {
+function tower(w: Workshop) {
+  const { ring, box, orbit, put, fine } = w;
+  const { bar } = props(w);
   // A twisting, tapered shaft. Rotate each horizontal section a little
   // further and vary the radius to flare into the glazed lookout.
   ring(0, -3, 0, 14, 3.45, slate);
@@ -431,7 +516,7 @@ function tower({ ring, box, orbit, put, fine }: Workshop) {
   }
   put(skin, 0, 26.45, 0, 0xe6ded0);
   ring(0, 45.6, 0, 7.5, 3.6, limestone, 10.2, 0, 12);
-  ring(0, 49.2, 0, 10.2, 4.7, 0x246178, 11.14, GLASS, 12);
+  ring(0, 49.2, 0, 10.2, 4.7, 0x193847, 11.14, CAB, 12);
   for (const y of [49.2, 50.35, 53.88])
     ring(
       0,
@@ -446,10 +531,74 @@ function tower({ ring, box, orbit, put, fine }: Workshop) {
     );
   ring(0, 54.17, 0, 11.45, 0.48, limestone, 11.45, 0, 12);
   ring(0, 54.65, 0, 6.8, 1.2, slate);
-  ring(0, 55.85, 0, 0.18, 5.5, 0xb74633, 0.08, 0, 8);
+  // Two stacked glass cabs, with a band of sky between the eaves.
+  ring(0, 55.85, 0, 6.95, 4.68, 0x132933, 8.32, CAB, 24);
+  ring(0, 60.53, 0, 8.56, 0.97, 0x939795, 8.73, 0, 24);
+  ring(0, 61.5, 0, 8.73, 0.18, slate, 8.73, 0, 24);
+  ring(0, 61.68, 0, 0.12, 3.2, slate, 0.06, 0, 6);
+  orbit(8, (s, c) => {
+    for (const [r, y] of [
+      [8.5, 61.68],
+      [11.1, 54.65],
+    ]) {
+      ring(r * s, y, r * c, 0.084, 0.51, slate, 0.084, 0, 6);
+      ring(r * s, y + 0.51, r * c, 0.214, 0.36, 0xff1911, 0.175, BEACON, 7);
+    }
+  });
+  for (const side of [-1, 1])
+    bar([9.35 * side, 0.3, -6.41], [side * 3.69, 45.95, 6.11], 1.91, 0xbfb8ab);
+  // Scalloped roof and branching supports behind the tower.
+  for (let j = 0; j < 4; j++) {
+    const x = -30 + j * 8;
+    box(x, 4.19, 9, 8, 10, 10, 0x244250, CAB);
+    box(x, 8.93, 9.1, 8, 0.48, 10.6, limestone);
+    for (let k = 0; k < 10; k++) {
+      const t = (k * Math.PI) / 10;
+      const y = 9.32 + 1.75 * Math.sin(t);
+      const next = 9.32 + 1.75 * Math.sin(t + Math.PI / 10);
+      put(
+        new T.BoxGeometry(Math.hypot(0.8, next - y) + 0.07, 0.35, 13.7).rotateZ(
+          Math.atan2(next - y, 0.8),
+        ),
+        x - 3.6 + k * 0.8,
+        (y + next) / 2,
+        8,
+        limestone,
+      );
+      box(
+        x - 3.6 + k * 0.8,
+        (y + 9.1) / 2,
+        4.14,
+        0.81,
+        y - 9.1,
+        0.32,
+        0x2a3846,
+        CAB,
+      );
+    }
+    if (!fine) continue;
+    for (let k = -3; k <= 3; k++) {
+      box(x + k, 4.54, 3.93, 0.07, 9, 0.14, slate);
+      if (!k) bar([x, 0.1, 3], [x, 6.4, 3], 0.39, limestone);
+      bar(
+        [x + k * 0.05, 6.4, 3],
+        [x + k * 1.19, 9.27, 2.5],
+        0.109,
+        0xffd69a,
+        LAMP,
+      );
+    }
+    for (let h = 1; h < 9; h += 1.65) box(x, h, 3.87, 8, 0.088, 0.119, slate);
+  }
   if (fine)
     orbit(24, (s, c, a, k) => {
       box(13.4 * s, 2.7, 13.4 * c, 0.16, 4.8, 0.14, slate, 0, a);
+      bar(
+        [s * 6.94, 55.84, c * 6.94],
+        [s * 8.33, 60.55, c * 8.33],
+        0.133,
+        slate,
+      );
       const r = k % 2 ? 10.27 : 10.67;
       put(
         new T.BoxGeometry(0.15, 4.72, 0.19).rotateX(0.195).rotateY(a),
@@ -495,6 +644,24 @@ function basilica({ box, ring, panel, put, orbit, fine }: Workshop) {
     pane(w, h, 0.024, 0x352e2c);
     if (!fine) return;
     pane(w * 0.78, h - 0.2, 0.046, blue);
+    // Jewel-coloured lozenges on either side of the central mullion.
+    for (let k = 0; k < 5; k++)
+      for (const side of [-1, 1]) {
+        const r = 0.128 * w;
+        const paneY = y + 0.145 * h + k * 0.114 * h;
+        panel(
+          x + side * w * 0.19,
+          paneY,
+          z + 0.063,
+          [
+            [0, -r],
+            [r, 0],
+            [0, r],
+            [-r, 0],
+          ],
+          [0x973b33, 0x49849a, 0xe0a54b, 0x454e86][(k + side + 1) % 4],
+        );
+      }
     for (const side of [-1, 1]) {
       box(
         x + side * w * 0.54,
@@ -614,7 +781,8 @@ function basilica({ box, ring, panel, put, orbit, fine }: Workshop) {
 
 // White marble complex on its own sea wall. The path rises gently to meet
 // the mainland, with its crossing clear between the two rows of posts.
-function hajiAli({ box, ring, panel, put, orbit, fine }: Workshop) {
+function hajiAli(w: Workshop) {
+  const { box, ring, panel, put, orbit, fine } = w;
   const marble = 0xf3f0e6,
     shade = 0xc3c5b9,
     teal = 0x185d51;
@@ -640,33 +808,14 @@ function hajiAli({ box, ring, panel, put, orbit, fine }: Workshop) {
       finish,
     );
   const len = Math.hypot(end - start, rise);
-  slope(0, -2, width, 4, len + 0.14, 0x8b8175);
-  slope(0, -0.105, width, 0.21, len, limestone, PAVING);
+  slope(0, -2.15, width, 4, len + 0.14, 0x8b8175);
+  slope(0, -0.105, width, 0.21, len, 0xb7a388, PAVING);
+  seaWalls(w);
   for (const side of [-1, 1]) {
-    slope(side * (width / 2 - 0.16), 0.145, 0.31, 0.29, len, shade);
     box(side * 19.81, 0.31, 0, 0.42, 0.62, 36, marble, STONE);
     box(side * 11.45, 0.31, 17.79, 17.1, 0.62, 0.42, marble, STONE);
-    if (fine)
-      for (let i = 0; i < 28; i++) {
-        const d = 1.6 + i * 4.2,
-          y = (rise * d) / (end - start);
-        const x = side * (width / 2 - 0.16);
-        box(x, y + 0.49, d + start, 0.32, 0.99, 0.32, marble);
-        box(x, y + 1, d + start, 0.39, 0.11, 0.39, teal);
-      }
   }
   box(0, 0.31, -17.79, 40, 0.62, 0.42, marble, STONE);
-  if (fine)
-    for (let j = 1; j < 60; j++)
-      box(
-        0,
-        (j * rise) / 60 + 0.005,
-        start + (j * (end - start)) / 60,
-        width - 0.64,
-        0.014,
-        0.031,
-        0x948876,
-      );
   // A curved bulb with a projecting shoulder, drum and brass finial.
   function dome(x: number, y: number, z: number, r: number) {
     const profile = [
@@ -1078,7 +1227,12 @@ function gilbert({ box, ring, put, orbit, fine }: Workshop) {
 const builders = {
   ...districtBuilders,
   powai,
-  bandraStation,
+  bandraStation(w: Workshop) {
+    bandraStation(w);
+    stationClock(w);
+    bookingArch(w);
+    bandraPlatforms(w);
+  },
   kanheri,
   pagoda,
   planetarium,
@@ -1105,8 +1259,8 @@ fabricDepth.onBeforeCompile = (shader) => {
 
 export function createMonuments(material: T.MeshStandardMaterial) {
   const geometries = new Map<string, T.BufferGeometry>();
-  return (tile: Tile, fine: boolean) =>
-    (tile.landmarks ?? [])
+  return (tile: Tile, fine: boolean) => {
+    const meshes = (tile.landmarks ?? [])
       .filter((s) => !s.wetland)
       .map((s) => {
         const key = s.id + fine;
@@ -1125,4 +1279,26 @@ export function createMonuments(material: T.MeshStandardMaterial) {
           mesh.customDepthMaterial = fabricDepth;
         return mesh;
       });
+    if (fine)
+      for (const s of courts) {
+        const x = s.x - tile.ox,
+          z = s.z - tile.oz;
+        if (x < -100 || x > TILE + 100 || z < -100 || z > TILE + 100) continue;
+        const key = s.id + " court " + tile.tx + " " + tile.tz;
+        if (!geometries.has(key)) {
+          const tools = workshop(true);
+          if (!forecourt(tools, tile, s.id)) continue;
+          geometries.set(key, tools.geometry());
+        }
+        const mesh = new T.Mesh(geometries.get(key), material);
+        mesh.name = key;
+        mesh.position.set(x, 0, z);
+        mesh.rotation.y = s.yaw;
+        mesh.castShadow = mesh.receiveShadow = true;
+        if (s.id === "basilica" || s.id === "bandraStation")
+          mesh.customDepthMaterial = fabricDepth;
+        meshes.push(mesh);
+      }
+    return meshes;
+  };
 }

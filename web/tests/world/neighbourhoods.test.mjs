@@ -3,11 +3,25 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
-import { districtFolk } from "../../src/crowd/district-folk.ts";
+import {
+  bandra,
+  crossings,
+  bridgeCircuit,
+  onBridge,
+} from "../../src/world/open/footbridges.ts";
+import { createBandraAutos } from "../../src/world/open/bandra-autos.ts";
+import { districtFolk, promenadeSeats } from "../../src/crowd/district-folk.ts";
 import {
   createStreetParking,
   parkingBays,
 } from "../../src/vehicles/street-parking.ts";
+import {
+  bungalow,
+  cafe,
+  CHAIR_GAP,
+  tables,
+} from "../../src/world/open/cafe-layout.ts";
+import { approaches, stalls } from "../../src/world/open/approaches.ts";
 import { districts } from "../../src/world/open/district-layout.ts";
 import { HARBOUR } from "../../src/world/open/district-layout.ts";
 import { ships } from "../../src/world/open/docks.ts";
@@ -17,6 +31,8 @@ import { flocks } from "../../src/world/open/gulls.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import { animals } from "../../src/world/open/fauna.ts";
 import { prepareLandmarks } from "../../src/world/open/landmarks.ts";
+import { GARLAND } from "../../src/world/open/forecourts.ts";
+import { monumentShader } from "../../src/world/open/monuments.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
 import { lakeSeats, lakeWalk, pier } from "../../src/world/open/pier-layout.ts";
 import { forestDepth, planting } from "../../src/world/open/planting.ts";
@@ -66,7 +82,8 @@ async function visit(open, p) {
   for (let i = 0; i < 7; i++) open.update(p.x, p.z);
 }
 const find = (id) =>
-  id === pier.id ? pier : districts.find((s) => s.id === id);
+  approaches.get(id) ??
+  (id === pier.id ? pier : districts.find((s) => s.id === id));
 function at(s, u, v) {
   const cos = Math.cos(s.yaw),
     sin = Math.sin(s.yaw);
@@ -134,7 +151,7 @@ test("stallholders, friends and the watchman stand on clear ground", async (t) =
   }
   assert.equal(
     folk.filter((f) => f.role === "vendor").length,
-    marketStalls.length,
+    marketStalls.length + stalls.length + 2, // and two at the Carter Road juice counter
   );
 });
 
@@ -238,7 +255,12 @@ test("the low sun belongs to the west coast and Powai, and fades before Fort", (
     assert.ok(mood(id).golden > 0.7, id);
   for (const id of ["dharavi", "aarey", "borivali", "malabar", "trombay"])
     assert.equal(mood(id).golden, 0, id);
-  assert.deepEqual(moodAt(0, 0, 0), { forest: 0, golden: 0, lookout: 0 });
+  assert.deepEqual(moodAt(0, 0, 0), {
+    forest: 0,
+    golden: 0,
+    dusk: 0,
+    lookout: 0,
+  });
   assert.equal(mood("trombay", 118).lookout, 1);
   assert.equal(mood("trombay", 20).lookout, 0);
   // No visible jump anywhere on the way out.
@@ -293,7 +315,7 @@ test("the Trombay docks open onto deep water without a tear between tiles", () =
 test("spray breaks outside the sea walls and gulls keep to the shore", async (t) => {
   const open = await loadMap(t);
   const spray = plumes.filter((p) => p.kind === "spray");
-  assert.equal(spray.length, 12);
+  assert.equal(spray.length, 12 + 16);
   for (const p of spray) {
     await visit(open, p);
     assert.ok(!open.streets.surfaceAt(p.x, p.z));
@@ -301,4 +323,146 @@ test("spray breaks outside the sea walls and gulls keep to the shore", async (t)
   }
   for (const f of flocks) assert.ok(find(f.site) && f.y > 6);
   assert.ok(plumes.some((p) => p.kind === "steam"));
+});
+
+test("the Carter Road cafés have a cleared plot, open tables and customers", async (t) => {
+  const carter = find("carter"),
+    tile = readTile(keyAt(carter));
+  for (const b of tile.buildings) {
+    const dx = b.x - carter.x,
+      dz = b.z - carter.z;
+    const u = dx * carter.cos - dz * carter.sin,
+      v = dx * carter.sin + dz * carter.cos;
+    const r = Math.hypot(b.w, b.d) / 2;
+    assert.ok(
+      u - r > bungalow.back ||
+        v - r > bungalow.to ||
+        v + r < cafe.from ||
+        u + r < 0,
+      `${u},${v}`,
+    );
+  }
+  const open = await loadMap(t);
+  await visit(open, carter);
+  const seated = promenadeSeats().flat();
+  for (const table of tables) {
+    const floor = at(carter, table.u, table.v);
+    assert.ok(!open.clear(floor, 0.2));
+    for (const side of table.seats) {
+      const p = at(carter, table.u, table.v + side * CHAIR_GAP);
+      assert.ok(open.clear(p, 0.25), `chair at ${table.v}`);
+      const guest = seated.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.01);
+      // Everyone looks across their own table.
+      assert.ok(
+        Math.sin(guest.yaw) * (floor.x - p.x) +
+          Math.cos(guest.yaw) * (floor.z - p.z) >
+          0.8,
+      );
+    }
+  }
+  // The footpath in front stays open from end to end.
+  for (let v = -20; v < 10; v += 1) {
+    const p = at(carter, 7.4, v);
+    assert.ok(open.clear(p, 0.3), `footpath at ${v}`);
+  }
+});
+
+test("dusk surrounds Powai and the airport, leaving daytime districts clear", () => {
+  const airport = approaches.get("tower");
+  assert.equal(moodAt(airport.x, 3, airport.z).dusk, 1);
+  assert.equal(moodAt(pier.x, 16, pier.z).dusk, 1);
+  for (const id of ["juhu", "carter", "worli", "aarey"])
+    assert.equal(moodAt(find(id).x, 2, find(id).z).dusk, 0, id);
+});
+
+test("the tidal flock has one reflection per wader and a separate flying formation", async (t) => {
+  const open = await loadMap(t);
+  const creek = find("creek");
+  await visit(open, creek);
+  const flight = open.root.getObjectByName("Flamingos in flight");
+  const reflections = open.root.getObjectByName("Wader reflections");
+  const waders = open.root.getObjectsByProperty(
+    "name",
+    "Thane Creek Flamingos",
+  );
+  assert.equal(flight.count, 16);
+  assert.ok(flight.boundingSphere.radius >= 29);
+  assert.equal(
+    reflections.count,
+    waders.reduce((n, g) => n + g.count, 0),
+  );
+  assert.equal(reflections.material.depthWrite, false);
+  for (const mesh of [flight, reflections]) {
+    assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+    assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  }
+});
+
+test("the wind weights hold the garlands by their hooks in both shadow and colour passes", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "basilica");
+  await visit(open, site.sight);
+  const mesh = open.root.getObjectByName(
+    "basilica court " + keyAt(site.sight).replace("_", " "),
+  );
+  const { uv } = mesh.geometry.attributes;
+  const weights = [];
+  for (let i = 0; i < uv.count; i++)
+    if (uv.getX(i) === GARLAND) weights.push(uv.getY(i));
+  assert.equal(Math.min(...weights), 0);
+  assert.ok(Math.max(...weights) > 0.7);
+  const shader = { ...T.ShaderLib.depth, uniforms: {} };
+  mesh.customDepthMaterial.onBeforeCompile(shader);
+  assert.ok(shader.vertexShader.includes(monumentShader.vertex));
+});
+
+test("commuters stay on both station decks and face along the turns", () => {
+  for (const span of crossings) {
+    const { site } = span,
+      c = Math.cos(site.yaw),
+      s = Math.sin(site.yaw);
+    const lap = bridgeCircuit(span);
+    for (let i = 0; i <= 400; i++) {
+      const d = (lap * i) / 400,
+        p = onBridge(span, d),
+        q = onBridge(span, d + 0.001);
+      const dx = p.x - site.x,
+        dz = p.z - site.z;
+      assert.ok(Math.abs(dx * c - dz * s - span.x) < span.length / 2 - 0.85);
+      assert.ok(Math.abs(dx * s + dz * c - span.z) < 1);
+      const forward =
+        (q.x - p.x) * Math.sin(p.yaw) + (q.z - p.z) * Math.cos(p.yaw);
+      assert.ok(Math.abs(forward - 0.001) < 1e-7);
+    }
+    const start = onBridge(span, 0),
+      end = onBridge(span, lap);
+    assert.ok(Math.hypot(start.x - end.x, start.z - end.z) < 1e-7);
+  }
+});
+
+test("Bandra's waiting autos sit on the sloping forecourt off the street", () => {
+  const tile = readTile(keyAt(bandra));
+  const body = new T.Mesh(
+    new T.BoxGeometry(),
+    new T.MeshStandardMaterial({ name: "24262a", color: 0x24262a }),
+  );
+  const [queue] = createBandraAutos(body)(tile);
+  assert.equal(body.material.color.getHex(), 0x24262a);
+  assert.notEqual(queue.material, body.material);
+  assert.ok(queue.count >= 6);
+  const frame = new T.Matrix4();
+  for (let i = 0; i < queue.count; i++) {
+    queue.getMatrixAt(i, frame);
+    for (const [u, v] of [
+      [-0.669, 0.803],
+      [0.669, 0.803],
+      [0, -1.09],
+    ]) {
+      const wheel = new T.Vector3(u, 0, v).applyMatrix4(frame);
+      const x = tile.ox + wheel.x,
+        z = tile.oz + wheel.z;
+      assert.ok(Math.abs(wheel.y - groundAt(tile, x, z)) < 0.025);
+      assert.ok(!streets.surfaceAt(x, z), String(i));
+    }
+  }
 });

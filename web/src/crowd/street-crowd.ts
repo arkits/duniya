@@ -169,7 +169,7 @@ export function createStreetCrowd({
     // On arrival give the promenade its share of the existing pool.
     // Once in view, only replenish behind the player or in the distance.
     const chance =
-      nearby[0]?.id === "juhu"
+      nearby[0]?.id === "juhu" || nearby[0]?.id === "bandraStation"
         ? 0.62
         : nearby[0]?.id === "dharavi"
           ? 0.23
@@ -178,6 +178,14 @@ export function createStreetCrowd({
       nearby.length && rnd() < chance
         ? nearby[Math.floor(rnd() * nearby.length)]
         : null;
+    // Limit the hiking path itself, leaving the neighbouring streets busy.
+    if (walk?.id === "kanheri" || walk?.id === "gilbert") {
+      let hikers = 0;
+      for (const p of parties)
+        if (!p.out && p.members[0].route?.walk === walk)
+          hikers += p.members.length;
+      if (!party.walk || hikers + party.members.length > 10) return false;
+    }
     const route = walk
       ? {
           walk,

@@ -26,12 +26,14 @@ function site(
     yaw = 0,
     lift = 0,
     wetland = 0,
+    pitch = -0.18,
   }: {
     yard: number;
     view: [number, number];
     yaw?: number;
     lift?: number;
     wetland?: number;
+    pitch?: number;
   },
 ) {
   const { x, z } = toWorld(lat, lon);
@@ -39,7 +41,7 @@ function site(
     x: x + dx,
     z: z + dz,
     yaw: Math.atan2(dx, dz),
-    pitch: wetland ? 0.16 : -0.18,
+    pitch,
   };
   return {
     id,
@@ -66,6 +68,7 @@ export const CAUSEWAY = {
   rise: 1.88,
 };
 export const island = site("hajiAli", "Haji Ali Dargah", 18.985, 72.81, {
+  pitch: 0.035,
   yard: 26,
   view: [56 * Math.sin(CAUSEWAY.yaw), 56 * Math.cos(CAUSEWAY.yaw)],
   yaw: CAUSEWAY.yaw,
@@ -131,28 +134,33 @@ export function hillHeight(
 
 export const LANDMARKS = [
   site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
+    pitch: -0.095,
     yard: 19,
     view: [-10, 41],
     yaw: -0.48,
     lift: 0.22,
   }),
   site("basilica", "Mount Mary Basilica", 19.04657, 72.82264, {
+    pitch: -0.115,
     yard: 27,
     view: [10, 67],
     lift: 0.4,
   }),
   site("tower", "Mumbai Airport Tower", 19.09522, 72.86369, {
+    pitch: -0.13,
     yard: 36,
     view: [23, -106],
     lift: 0.38,
   }),
   site("pagoda", "Global Vipassana Pagoda", 19.22806, 72.80605, {
+    pitch: -0.106,
     yard: 38,
     view: [-15, 93],
     lift: 0.63,
   }),
   // Bhandup shore, facing south over the creek.
   site("creek", "Thane Creek Flamingos", 19.139564, 72.959844, {
+    pitch: 0.21,
     yard: 24,
     view: [0, -16],
     wetland: 105,
@@ -160,11 +168,13 @@ export const LANDMARKS = [
   island,
   hill,
   site("bandraStation", "Bandra Railway Station", 19.054444, 72.840556, {
+    pitch: -0.057,
     yard: 26,
     view: [-41, 15],
     yaw: -Math.PI / 2,
   }),
   site("kanheri", "Kanheri Caves", 19.20833, 72.90639, {
+    pitch: -0.087,
     yard: 26,
     view: [0, -44],
     yaw: Math.PI,

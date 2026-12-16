@@ -1,6 +1,8 @@
 // Meshes for the streamed map. One kit holds the shared materials and
 // geometry; build() turns a decoded tile into a group, retire() frees it.
-import { JUHU_SURF } from "./surf.ts";
+import { createBandraAutos } from "./bandra-autos.ts";
+import { stayTower } from "./sea-link.ts";
+import { JUHU_SURF, WORLI_ROAD } from "./surf.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import { SAND_PRINTS } from "../../render/sand.ts";
 import * as T from "three";
@@ -43,6 +45,7 @@ export interface KitOptions {
   textures: Record<TextureName, T.Texture>;
   streets: Streets;
   seaMaterial: T.Material;
+  auto?: T.Object3D;
   low?: boolean;
 }
 
@@ -336,9 +339,12 @@ function materials({
           float band=mix(step(.84,fract(dist*4.)),step(3.62,walk)*step(walk,4.07),path);
           vec3 tile;
           if(vPaving<1.5){
-            // Concentric inlays at the planetarium.
-            q=vCourt.xy*.83;
-            tile=mix(vec3(.31,.33,.33),vec3(.08,.12,.15),step(.93,fract(length(q)*.46)));
+            q=vCourt.xy*1.32;
+            float trim=step(2.26,walk)*step(walk,3.05);
+            tile=mix(vec3(.43,.382,.33),vec3(.36,.194,.144),trim);
+            if(vCourt.y>23.&&vCourt.y<28.){
+              tile=mix(vec3(.082,.078,.074),vec3(.53,.49,.416),step(walk,1.96)*step(.47,fract(vCourt.y*1.6)));
+            }
           }else if(vPaving<2.5){
             // Alternating stone diamonds inside the church border.
             q=vec2(q.x+q.y,q.x-q.y)*.62;
@@ -347,12 +353,30 @@ function materials({
           }else if(vPaving<3.5){
             // Large concrete panels and a painted apron edge.
             q=vCourt.xy*.27;
-            tile=mix(vec3(.19,.195,.2),vec3(.68,.42,.065),path*step(abs(walk-3.8),.085));
+            float wet=path*smoothstep(.26,.68,patches*.48+litter*.52);
+            wetFilm=max(wetFilm,wet);
+            tile=mix(vec3(.124,.131,.151),vec3(.68,.42,.065),path*step(abs(walk-3.8),.085));
+            tile*=1.-.42*wet;
+            vec2 lamp=vec2(walk-4.7,mod(vCourt.y+2.,16.)-8.);
+            tile+=wet*vec3(.69,.45,.23)*exp(-2.*lamp.x*lamp.x-.095*lamp.y*lamp.y);
           }else if(vPaving>5.5){
             // Fan out into a brick forecourt in front of the station.
             q=vCourt.xy*vec2(2.,3.5);
             q.x+=.5*mod(floor(q.y),2.);
-            tile=mix(vec3(.35,.21,.145),vec3(.18,.126,.09),step(.84,fract(q.y/14.)));
+            tile=mix(vec3(.31,.188,.126),vec3(.18,.126,.09),step(.84,fract(q.y/14.)));
+            // Worn asphalt pull-in with a faded yellow edge and bay stripes.
+            float apron=smoothstep(20.,20.23,vCourt.y)*(1.-smoothstep(46.,48.,vCourt.y));
+            apron*=smoothstep(-2.64,-2.55,vCourt.x)*(1.-smoothstep(10.,10.5,vCourt.x));
+            path=max(path,apron);
+            float paint=max(step(abs(vCourt.x+2.29),.058),step(abs(mod(vCourt.y-21.,3.62)-.06),.051)*step(5.,walk));
+            float centre=step(abs(vCourt.x-1.68),.064)*step(.48,fract(vCourt.y*.23));
+            vec3 tar=texture2D(asphaltMap,vAt.xz/6.9).rgb*vec3(.82,.8,.77);
+            tar*=(.55+.58*patches+.81*grain)*(.86+.23*litter);
+            float track=abs(fract((vCourt.x-.2)*.58)-.5);
+            tar*=.78+.22*smoothstep(.035,.16,track+.07*litter);
+            tar+=vec3(.33,.319,.28)*centre*(.41+.57*patches);
+            tile=mix(tile,mix(tar,vec3(.68,.442,.112),paint*(.42+.46*litter)),apron);
+            q=mix(q,vec2(.5),apron);
           }else if(vPaving>4.5){
             // A trail of packed earth and worn flagstones, with ragged edges.
             float edge=walk+.7*litter+patches;
@@ -362,8 +386,12 @@ function materials({
             q.x+=.5*mod(floor(q.y),2.);
             tile=mix(dust,vec3(.29,.23,.164),smoothstep(.28,.78,patches));
           }else{
-            q.x+=.5*mod(floor(q.y),2.);
-            tile=mix(vec3(.36,.14,.072),vec3(.54,.41,.23),band);
+            // Rose inlays cross the square marble walk at each garden.
+            q=vCourt.xy*.93;
+            float crosswalk=abs(mod(vCourt.y,22.)-3.);
+            float diamond=abs(walk+crosswalk-1.57);
+            float inlay=max(step(abs(walk-3.34),.22),max(step(crosswalk,.21),step(diamond,.16)));
+            tile=mix(vec3(.57,.48,.365),vec3(.31,.141,.096),inlay);
           }
           float seam=smoothstep(.45,.495,max(abs(fract(q.x)-.5),abs(fract(q.y)-.5)));
           tile*=(.74+.37*oHash(floor(q))+.6*grain)*(1.-.48*seam*(1.-smoothstep(.05,.4,fp)));
@@ -384,6 +412,7 @@ function materials({
         "vLane=lane;vCross=vec2(lane.y-crossings.x,crossings.y-lane.y);" +
         world,
       head: `uniform sampler2D asphaltMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
+        ${WORLI_ROAD}
         // A painted line centred on x = 0, w wide, filtered to the pixel.
         float oLine(float x,float w){float a=fwidth(x)+.012;
           return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}`,
@@ -445,7 +474,22 @@ function materials({
         float bump=(1.-smoothstep(.16,.29,length(studs)))*(1.-smoothstep(.025,.10,fp));
         paving=mix(paving,vec3(.69,.355,.045)*(.7+fine+.37*bump-.24*joint),landing);
         base=a>half_+.3?paving:a>half_+.004?kerb:base;
+        // Shallow puddles collect by the gutter and between the tracks.
+        // Keep aggregate, lane paint and drains legible through the film.
+        vec2 shore=worliFrame(vAt.xz);
+        wetRoad=0.;
+        roadReflection=vec3(0.);
+        if(a<half_ && abs(shore.y)<134. && abs(shore.x+17.)<18.){
+          float apron=(1.-smoothstep(81.,134.,abs(shore.y)))*(1.-smoothstep(11.,18.,abs(shore.x+17.)));
+          float puddle=oNoise(vec2(a*.85,s*.23))*.61+oNoise(vAt.xz*.8)*.32+.07*oNoise(vAt.xz*4.6);
+          float gutter=smoothstep(half_-2.4,half_-.52,a);
+          wetRoad=apron*(.36+.64*smoothstep(.57,.65,puddle+.18*gutter+.07*fine));
+          base*=1.-.59*wetRoad;
+          roadReflection=wetFronts(vAt,shore,fine*2.4)*wetRoad*wetRoad;
+        }
         diffuseColor.rgb=base;`,
+      rough:
+        "roughnessFactor=mix(roughnessFactor,.26,wetRoad);totalEmissiveRadiance+=roadReflection;",
     },
     maps,
   );
@@ -641,7 +685,7 @@ function materials({
     "monument",
     {
       ...monumentShader,
-      head: monumentShader.pars + NOISE + "uniform sampler2D boards;",
+      head: monumentShader.pars + NOISE + "uniform sampler2D boards;vec3 glow;",
     },
     { boards: { value: boards }, breeze: windTime },
   );
@@ -782,10 +826,12 @@ export function createKit({
   textures,
   streets,
   seaMaterial,
+  auto,
   low = false,
 }: KitOptions) {
   const mats = materials(textures);
   const flock = createFlock();
+  const rank = auto && createBandraAutos(auto);
   const moorings = createWaterLife(streets, low);
   const monuments = createMonuments(mats.monument);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
@@ -1098,6 +1144,7 @@ export function createKit({
       const gap = (e: number[]) =>
         e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
       if (Math.max(gap(a), gap(b)) < 1.6) continue;
+      stayTower(street, k, tile.ox, tile.oz, fine, quad);
       // On a deck: parapets, fascia, soffit and a pier at every other point.
       for (const side of [-1, 1]) {
         const at = (e: number[], off: number, lift: number) => [
@@ -1552,6 +1599,8 @@ export function createKit({
         );
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
+          else if (site.id === "bandraStation" && rank)
+            parts.push(...rank(tile));
         parts.push(
           instances(
             lamp,
