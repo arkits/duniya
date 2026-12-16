@@ -1718,9 +1718,12 @@ function buildTaj(B: Record<string, Batch>) {
   const out = [[0, 0]];
   const L = 58; // along -z from z=-184
   const arches = arc.map((z) => -184 - z).sort((a, b) => a - b);
+  // Cut the wall to the middle of the sandstone rings (1.2 to 1.42). Cut to
+  // their inner edge, the two soffits share a plane and flicker.
+  const cut = 1.31;
   for (const u of arches)
-    out.push([u - 1.2, 0], ...archPts(u, 1.2, 3.0, -0.42).reverse(), [
-      u + 1.2,
+    out.push([u - cut, 0], ...archPts(u, cut, 3.0, -0.42).reverse(), [
+      u + cut,
       0,
     ]);
   out.push([L, 0], [L, 5.5], [0, 5.5]);

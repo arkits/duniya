@@ -80,6 +80,30 @@ test("heights: sea, plaza, gateway plinth, landing steps and pontoon", () => {
   );
 });
 
+test("Taj arcade soffits are one surface, not basalt and sandstone in one plane", () => {
+  const ray = new T.Raycaster();
+  for (const z of [-240.2, -214.72, -189.24])
+    for (const dir of [
+      [0, 0, 1],
+      [0, 0, -1],
+      [0, 1, 0],
+    ]) {
+      ray.set(
+        g.root.localToWorld(new T.Vector3(-47.7, PLAZA + 2, z)),
+        new T.Vector3(...dir).transformDirection(g.root.matrixWorld),
+      );
+      ray.far = 4;
+      const hits = ray.intersectObject(g.root, true);
+      assert.ok(hits.length, `arch at ${z} has a soffit`);
+      const first = hits.filter((h) => h.distance < hits[0].distance + 0.02);
+      assert.equal(
+        new Set(first.map((h) => h.object)).size,
+        1,
+        `arch at ${z}, towards ${dir}`,
+      );
+    }
+});
+
 test("spawn is on open plaza looking at the Gateway", () => {
   assert.ok(clear(SPAWN.x, SPAWN.z, 0.5));
   assert.equal(height(SPAWN.x, SPAWN.z), PLAZA);
