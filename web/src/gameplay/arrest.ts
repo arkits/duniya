@@ -10,6 +10,7 @@
 //   shouldDeploy({ distance, copSpeed, onFoot, targetSpeed })
 //   shouldRecall({ inCar, targetSpeed, fromSuv })
 //   createOfficer(x, z, yaw)
+//   createZeal(temper, build), crewTempers()        how rough each one is
 //   surround(officers, centre, { radius, taken, clear })   a place for each
 //   stepOfficer(o, dt, { goal, stop, look, door, recall, clear })
 //   separate(officers, dt, clear)                   no two in one spot
@@ -37,6 +38,8 @@ interface Orders {
   /** Run back to the SUV instead. */
   recall?: boolean;
   clear?: Clear;
+  /** Their top speed, m/s. */
+  run?: number;
 }
 
 export const DEPLOY_RANGE = 18; // m from the SUV to the player
@@ -59,6 +62,36 @@ export const SPACE = 0.75; // m between two officers, centre to centre
 export const RING = 0.9; // m: officers round the player, all in reach
 export const CORDON = 1.6; // m: standing back while a colleague has hold
 export const STUCK = 1.5; // s blocked on the way back before boarding anyway
+
+/** What an officer's temper makes of them. */
+export interface Zeal {
+  rough: boolean; // hits first and reaches for the cuffs later
+  anger: number; // s of fighting once one of them has been struck
+  settle: number; // s off that for each clean hit on the player
+  lag: number; // further s between blows
+  hold: number; // times as long in reach before the cuffs go on
+  run: number; // m/s
+  power: number; // of a blow, 1 being ordinary
+}
+export const ROUGH = 0.75; // temper above which they hit first
+
+/** `temper`: 0 patient .. 1 itching for a fight. `build`: 0 slight .. 1 burly. */
+export function createZeal(temper = 0.5, build = 0.5): Zeal {
+  return {
+    rough: temper > ROUGH,
+    anger: 3 + 6 * temper,
+    settle: 3 - 2 * temper,
+    lag: 0.1 + 0.8 * (1 - temper),
+    hold: 1.5 - temper,
+    run: RUN + 0.6 * (temper - 0.7),
+    power: 0.8 + 0.6 * build,
+  };
+}
+/** Tempers for the two in one SUV: a patient one and a hard one, either side. */
+export function crewTempers(rnd = Math.random) {
+  const pair = [rnd() / 2, (1 + rnd()) / 2];
+  return rnd() < 0.5 ? pair : pair.reverse();
+}
 
 /** Should a pursuit SUV stop and let its crew out? */
 export function shouldDeploy({
@@ -231,6 +264,7 @@ export function separate(
  *   door    {x, z} of the officer's own seat in the SUV
  *   recall  run back to the SUV instead
  *   clear   (x, z) => walkable
+ *   run     their top speed, m/s
  */
 export function stepOfficer(
   o: Officer,
@@ -242,6 +276,7 @@ export function stepOfficer(
     door,
     recall,
     clear = (_x, _z) => true,
+    run = RUN,
   }: Orders,
 ) {
   o.t += dt;
@@ -276,8 +311,8 @@ export function stepOfficer(
     o.state === "exit" || o.state === "hold" || d <= stop
       ? 0
       : d > 3
-        ? RUN
-        : Math.max(WALK, Math.min(RUN, (d - stop) * 2.2));
+        ? run
+        : Math.max(WALK, Math.min(run, (d - stop) * 2.2));
   o.speed +=
     Math.sign(want - o.speed) * Math.min(Math.abs(want - o.speed), 14 * dt);
   if (d > 1e-3) o.heading = Math.atan2(dx, dz);
@@ -312,7 +347,7 @@ export function stepOfficer(
 /**
  * Accumulates time in reach and reports the grab. distance is to the
  * player on foot or to the door of the player's (stopped) vehicle; speed is
- * the player's or the vehicle's.
+ * the player's or the vehicle's. patience stretches the time it takes.
  */
 export function grabbed(
   o: Pick<Officer, "state" | "hold">,
@@ -321,7 +356,8 @@ export function grabbed(
     distance,
     onFoot,
     speed,
-  }: { distance: number; onFoot: boolean; speed: number },
+    patience = 1,
+  }: { distance: number; onFoot: boolean; speed: number; patience?: number },
 ) {
   if (o.state !== "chase") {
     o.hold = 0;
@@ -331,5 +367,5 @@ export function grabbed(
     ? distance < REACH && speed < BREAK_FREE
     : distance < DOOR_REACH && speed < 1.2;
   o.hold = ok ? o.hold + dt : Math.max(0, o.hold - 2 * dt);
-  return o.hold >= (onFoot ? HOLD : DOOR_HOLD);
+  return o.hold >= patience * (onFoot ? HOLD : DOOR_HOLD);
 }

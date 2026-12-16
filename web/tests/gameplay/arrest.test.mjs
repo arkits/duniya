@@ -4,6 +4,8 @@ import {
   shouldDeploy,
   shouldRecall,
   createOfficer,
+  createZeal,
+  crewTempers,
   stepOfficer,
   grabbed,
   EXIT,
@@ -13,6 +15,8 @@ import {
   SPACE,
   RING,
   REACH,
+  ROUGH,
+  RUN,
   CORDON,
   surround,
   separate,
@@ -208,4 +212,49 @@ test("a fixed officer stays put while the other gives way", () => {
   for (let i = 0; i < 60; i++) separate([a, b], 1 / 60);
   assert.deepEqual([a.x, a.z], [0, 0]);
   assert.ok(Math.hypot(b.x, b.z) > SPACE - 1e-6);
+});
+
+test("every crew has a patient constable and a hard one", () => {
+  let seed = 7,
+    rough = 0,
+    first = 0;
+  const rnd = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 400; i++) {
+    const pair = crewTempers(rnd);
+    assert.ok(Math.min(...pair) <= 0.5 && Math.max(...pair) >= 0.5);
+    rough += pair.some((t) => t > ROUGH);
+    first += pair[0] > pair[1];
+  }
+  assert.ok(rough > 140 && rough < 260, rough + " crews with a rough one");
+  assert.ok(first > 140 && first < 260, "on either side of the SUV");
+});
+
+test("temper makes a constable faster, quicker to cuff and slower to cool", () => {
+  const calm = createZeal(0.1),
+    hard = createZeal(0.95);
+  assert.ok(!calm.rough && hard.rough);
+  assert.ok(hard.anger > 2 * calm.anger && hard.settle < calm.settle);
+  assert.ok(hard.lag < calm.lag);
+  assert.ok(createZeal(1).run < 5.5, "a sprint still gets away");
+  const covered = ({ run: top }) =>
+    run(createOfficer(0, 0), 5, {
+      goal: { x: 0, z: 90 },
+      door: { x: 0, z: 0 },
+      run: top,
+    }).z;
+  assert.ok(covered(hard) > covered(calm) + 1);
+  assert.ok(covered(calm) < RUN * 5);
+  const cuffs = ({ hold: patience }) => {
+    const o = createOfficer(0, 0);
+    o.state = "chase";
+    let t = 0;
+    const at = { distance: 0.8, onFoot: true, speed: 0, patience };
+    while (!grabbed(o, 1 / 60, at)) t += 1 / 60;
+    return t;
+  };
+  assert.ok(cuffs(hard) < 0.6 * cuffs(calm));
+  // How hard they hit is down to build alone.
+  assert.equal(createZeal(0, 0.5).power, createZeal(1, 0.5).power);
+  assert.ok(createZeal(0.5, 1).power > 1.5 * createZeal(0.5, 0).power);
 });

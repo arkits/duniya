@@ -100,6 +100,8 @@ import {
   COOLDOWN,
   CORDON,
   createOfficer,
+  createZeal,
+  crewTempers,
   grabbed,
   separate,
   shouldDeploy,
@@ -1140,7 +1142,9 @@ const officers = cops.flatMap((cop, i) =>
       side,
       o: null,
       anger: 0,
-      brawl: createBrawler(0.2 + 0.23 * ((2 * i + k) % 4)),
+      zeal: createZeal(), // drawn afresh each time they get out
+      started: false,
+      brawl: createBrawler(() => m.zeal.lag + 0.07 * ((2 * i + k) % 4)),
     };
     h.constable = m;
     cop.crew.push(m);
@@ -1158,8 +1162,6 @@ function rigFor(root: T.Object3D): ReturnType<typeof createArmRig> {
 // Melee attacks on LMB, kicks on F, guard on RMB (gameplay/melee.ts).
 const combo = createCombo();
 const shield = createGuard();
-const ANGER = 6; // s constables fight after one is struck, before the cuffs
-const SETTLE = 2; // s off that for each clean hit on the player
 let blockHeld = false, // RMB is down
   cover = 0, // 0..1 from the fighting guard to forearms up
   jolt = 0; // a blow pushing the forearms back
@@ -1269,7 +1271,8 @@ function melee(dt: number) {
         target.constable.brawl.cancel();
         // Colleagues close by join the fight rather than going for the cuffs.
         for (const m of officers)
-          if (m.o && Math.hypot(m.o.x - p.x, m.o.z - p.z) < 8) m.anger = ANGER;
+          if (m.o && Math.hypot(m.o.x - p.x, m.o.z - p.z) < 8)
+            m.anger = m.zeal.anger;
       }
       assault(target);
     }
@@ -1728,7 +1731,10 @@ const pullSpot = (car: Vehicle, out = 0.42) =>
 function deploy(c: Cop, pos: XZ) {
   c.parked = true;
   const { doorZ, half, halfWidth } = c.root.userData;
-  for (const m of c.crew) {
+  const tempers = crewTempers();
+  for (const [i, m] of c.crew.entries()) {
+    m.zeal = createZeal(tempers[i], Math.random());
+    m.started = false;
     // Their own door; if that side is blocked, the rear door on the other
     // side, clear of their partner; else the tailgate.
     let at = local(c.root, m.side * (halfWidth! + 0.42), doorZ);
@@ -1800,6 +1806,18 @@ function spreadOut(dt: number) {
 }
 const footSpeed = () =>
   Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
+// A rough constable is laying into the player, or a few steps from it: their
+// partner lets them. One who cannot get through is not waited for.
+const roughing = () =>
+  officers.some(
+    ({ zeal, started, anger, o, h }) =>
+      zeal.rough &&
+      o?.state === "chase" &&
+      !physics.busy(h.root) &&
+      (started
+        ? anger > 0
+        : o.t < 6 && h.root.position.distanceToSquared(p) < 8 ** 2),
+  );
 // The crew on foot: chase, grab, or run back to the SUV and drive on.
 function crewStep(c: Cop, dt: number, pos: XZ) {
   const fromSuv = Math.hypot(
@@ -1837,6 +1855,7 @@ function crewStep(c: Cop, dt: number, pos: XZ) {
       ),
       recall,
       clear: onFootAt,
+      run: m.zeal.run,
     });
     if (o.state === "aboard") {
       stowOfficer(m);
@@ -1851,19 +1870,30 @@ function crewStep(c: Cop, dt: number, pos: XZ) {
       distance = Math.hypot(o.x - reach.x, o.z - reach.z);
     // Struck, or faced with a raised guard: trade blows before the cuffs.
     m.anger = Math.max(0, m.anger - dt);
+    // The rough ones get a few blows in before anyone mentions handcuffs.
+    if (
+      m.zeal.rough &&
+      !m.started &&
+      !active &&
+      o.state === "chase" &&
+      distance < SWING.reach
+    ) {
+      m.started = true;
+      m.anger = Math.max(m.anger, m.zeal.anger / 2);
+    }
     const resisting = !active && !arrest && (shield.up || m.anger > 0);
     const willing =
       resisting && o.state === "chase" && distance < SWING.reach - 0.2;
     // Each clean hit brings them closer to going back to the cuffs.
-    if (m.brawl.step(dt, willing) && struck(o))
-      for (const c of officers) c.anger = Math.max(0, c.anger - SETTLE);
+    if (m.brawl.step(dt, willing) && struck(o, m.zeal.power))
+      for (const c of officers) c.anger = Math.max(0, c.anger - c.zeal.settle);
     if (m.brawl.current) {
       const arms = rigFor(root);
       arms.begin();
       fightPose(arms, m.brawl.current, m.brawl.progress);
       arms.end(T.MathUtils.smoothstep(m.brawl.progress, 0, 0.2));
     }
-    if (resisting || m.brawl.current) o.hold = 0;
+    if (resisting || m.brawl.current || roughing()) o.hold = 0;
     else if (
       !arrest &&
       !dying &&
@@ -1871,6 +1901,7 @@ function crewStep(c: Cop, dt: number, pos: XZ) {
         distance,
         onFoot: !active,
         speed: running,
+        patience: m.zeal.hold,
       })
     )
       startArrest(m);

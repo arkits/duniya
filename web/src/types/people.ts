@@ -9,6 +9,7 @@ import type { createBrawler } from "../gameplay/melee.ts";
 import type { createSoleProbe } from "../player/wardrobe.ts";
 import type { dressBeacons } from "../vehicles/patrol-suv.ts";
 import type { Mood } from "../crowd/mood.ts";
+import type { Zeal } from "../gameplay/arrest.ts";
 import type { Agent } from "./crowd.ts";
 import type { TrafficEntry, Vehicle, XZ } from "./vehicles.ts";
 
@@ -62,6 +63,8 @@ export interface Constable {
   /** Null while aboard. */
   o: Officer | null;
   anger: number; // s left of hitting back
+  zeal: Zeal;
+  started: boolean; // has been close enough to start on the player
   brawl: ReturnType<typeof createBrawler>;
 }
 
