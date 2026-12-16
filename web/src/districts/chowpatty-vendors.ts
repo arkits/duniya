@@ -3,6 +3,8 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+// The floor stock and the working surface share this datum.
+export const COUNTER_HEIGHT = 0.96;
 const steel = 0xc7ced2,
   brass = 0xe4a84d,
   iron = 0x403b3b,
@@ -79,7 +81,10 @@ function surfaceMap() {
 
 // Bake the small pieces once per recipe. Copies across the market share
 // buffers, and each counter can be culled independently of the rest of the row.
-export function createVendorModels(glowy = (m: T.MeshStandardMaterial) => m) {
+export function createVendorModels(
+  glowy = (m: T.MeshStandardMaterial) => m,
+  counterHeight = COUNTER_HEIGHT,
+) {
   const map = surfaceMap();
   const finish = (roughness: number, metalness: number) =>
     glowy(
@@ -112,7 +117,9 @@ export function createVendorModels(glowy = (m: T.MeshStandardMaterial) => m) {
     if (!templates.has(kind)) {
       const group = new T.Group();
       group.name = "chowpatty-" + kind;
-      for (const [finish, parts] of Object.entries(build(kind))) {
+      for (const [finish, parts] of Object.entries(
+        build(kind, counterHeight),
+      )) {
         if (!parts.length) continue;
         const mesh = new T.Mesh(
           mergeGeometries(parts),
@@ -128,7 +135,7 @@ export function createVendorModels(glowy = (m: T.MeshStandardMaterial) => m) {
   };
 }
 
-function build(kind: string) {
+function build(kind: string, counterHeight: number) {
   const batches: Record<
     "goods" | "metal" | "glass" | "fire" | "shadow",
     T.BufferGeometry[]
@@ -500,7 +507,7 @@ function build(kind: string) {
     for (let i = 0; i < n; i++) {
       const u = x + i * 0.152,
         c = colors[i],
-        h = 0.41 + 0.05 * (i % 2);
+        h = 0.36 + 0.04 * (i % 2);
       turn(
         u,
         0.024,
@@ -892,7 +899,7 @@ function build(kind: string) {
           0.134,
           0xffe9b6,
         );
-      cooler(-0.839, -1.115, 1.211, 0.63, 0xb12d62);
+      cooler(-0.839, -counterHeight, 1.211, 0.63, 0xb12d62);
       break;
 
     case "bhaji":
@@ -1018,7 +1025,7 @@ function build(kind: string) {
         const sev = kind === "sev";
         for (let i = 0; i < (sev ? 3 : 5); i++) {
           const x = -0.883 + i * 0.338,
-            h = sev ? 0.29 : 0.619 - 0.058 * i;
+            h = sev ? 0.29 : 0.417 - 0.036 * i;
           const c = [0xffedc0, 0xf6b624, 0xc08733, 0xf4d177, 0xbd571f][i];
           disc(x, h / 2, -0.29, 0.296, h, c, "goods");
           disc(x, h, -0.29, 0.32, 0.046, chilli);
@@ -1254,8 +1261,8 @@ function build(kind: string) {
           0.015,
         );
       rod([0.051, 0.33, 0.48], [0.869, 0.33, 0.48], 0.021);
-      can(-0.872, -1.115, 1.211, 0.241, 0.529);
-      can(-0.389, -1.115, 1.132, 0.164, 0.378, brass);
+      can(-0.872, -counterHeight, 1.211, 0.241, 0.529);
+      can(-0.389, -counterHeight, 1.132, 0.164, 0.378, brass);
       break;
     }
     case "coco":
@@ -1271,7 +1278,7 @@ function build(kind: string) {
       block(0.705, 0.071, 0, 0.581, 0.142, 0.616, wood);
       coconut(0.734, 0.142, 0, true);
       for (let i = 0; i < 5; i++) coconut(-0.835 + i * 0.363, 0, 0.523, true);
-      basket(0.78, -1.115, 1.291, 0.389, 0.353);
+      basket(0.78, -counterHeight, 1.291, 0.389, 0.353);
       for (let i = 0; i < 5; i++)
         coconut(
           0.78 + Math.sin(i * 1.257) * 0.221,

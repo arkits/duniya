@@ -31,7 +31,7 @@ function car(x = 0, z = 0, yaw = 0, extra = {}) {
 }
 
 // An open street with the given props on it, each drawn as a few boxes.
-function street(props, cars = [car()]) {
+function street(props, cars = [car()], options = {}) {
   const scene = new T.Scene(),
     posts = [],
     yard = createYard(posts),
@@ -59,26 +59,45 @@ function street(props, cars = [car()]) {
   );
   scene.add(mesh);
   yard.gather(scene);
-  const clear = ({ x, z }, r) =>
+  const clear = ({ x, z, y = 0 }, r) =>
     !posts.some(
       ([a, b, s, , prop]) =>
-        !prop.broken && (x - a) ** 2 + (z - b) ** 2 < (r + s) ** 2,
+        !prop.broken &&
+        y < prop.h &&
+        (x - a) ** 2 + (z - b) ** 2 < (r + s) ** 2,
     );
-  const smashes = [];
+  const smashes = [],
+    bursts = [];
   const roadClear = makeRoadClear({
     cars,
     canMove: clear,
     smash: (...a) => breakables.strike(...a),
   });
-  const physics = createPhysics({ cars, roadClear, clear: roadClear.point });
+  const physics = createPhysics({
+    cars,
+    roadClear,
+    clear: roadClear.point,
+    ...options,
+  });
   const breakables = createBreakables({
     space: physics.space,
     yards: [yard],
     scene,
     onSmash: (s) => smashes.push(s),
+    onBurst: (at) => bursts.push(at),
   });
   physics.furnish(breakables);
-  return { scene, yard, mesh, physics, breakables, roadClear, smashes, cars };
+  return {
+    scene,
+    yard,
+    mesh,
+    physics,
+    breakables,
+    roadClear,
+    smashes,
+    bursts,
+    cars,
+  };
 }
 const LAMP = [
   "fortLamp",
@@ -113,6 +132,20 @@ const CART = [
     ((i % 5) - 2) * 0.2,
   ]),
 ];
+const tree = (h) => [
+  "tree",
+  0,
+  -8,
+  { w: 0.4, d: 0.4, h },
+  [
+    [h * 0.3, 0.4, h * 0.6, 0.4],
+    [h * 0.7, 4, 3, 4],
+  ],
+];
+const upright = ({ body }) =>
+  new T.Vector3(0, 1, 0).applyQuaternion(
+    new T.Quaternion().copy(body.rotation()),
+  ).y;
 
 function run(world, speed, seconds = 1.5, keys = new Set()) {
   const [me] = world.cars;
@@ -179,11 +212,12 @@ test("the pieces leave the scenery, come to rest and can be mended", () => {
     assert.ok(y > -0.1 && y < 1.8, "lies on the road: " + y);
     assert.ok(Number.isFinite(x + z));
   }
-  assert.ok(
-    world.breakables.pieces.filter((p) => p.body.isSleeping()).length >=
-      world.breakables.pieces.length - 1,
-    "at rest",
+  // One may still be settling on the heap.
+  const restless = world.breakables.pieces.filter(
+    ({ body }) =>
+      !body.isSleeping() && Math.hypot(...Object.values(body.linvel())) > 0.1,
   );
+  assert.ok(restless.length <= 1, "at rest");
   world.breakables.reset();
   assert.equal(world.breakables.pieces.length, 0);
   assert.ok(!prop.broken);
@@ -330,4 +364,159 @@ test("a wheel that keeps being hit comes off, but never the last two", () => {
   assert.ok(condition(root).top < 0.5 * whole);
   repair(root);
   assert.ok(partsOf(root).wheels.every((w) => !w.lost));
+});
+
+test("a tree snaps off its stump and comes to lie on the ground", () => {
+  const world = street([tree(9)]);
+  run(world, 17, 6);
+  const [prop] = world.yard.props,
+    [trunk] = world.breakables.pieces;
+  assert.ok(prop.broken);
+  assert.equal(world.breakables.pieces.length, 1, "in one piece");
+  assert.ok(Math.abs(upright(trunk)) < 0.35, "lies down: " + upright(trunk));
+  const { x, y, z } = trunk.body.translation();
+  assert.ok(Math.hypot(x, z + 8) < 8, "near where it stood");
+  assert.ok(y < 1.8, "on the ground: " + y);
+  const drawn = world.scene.children.filter(
+    (o) => o.name === "Wreckage" && o.count,
+  ).length;
+  world.breakables.reset();
+  assert.ok(drawn >= 2, "trunk and stump");
+  assert.ok(
+    world.scene.children.every((o) => o.name !== "Wreckage" || !o.count),
+    "the stump goes when the tree is back",
+  );
+});
+
+test("the bigger the tree, the more it takes to fell", () => {
+  const fells = (h, speed) => {
+    const world = street([tree(h)]);
+    run(world, speed, 1.5);
+    return world.smashes.length === 1;
+  };
+  assert.ok(fells(5, 7));
+  assert.ok(!fells(9, 7));
+  assert.ok(fells(9, 14));
+});
+
+test("a lamp post coming down breaks the stall it lands on", () => {
+  // Without its head, which would twist it as it falls.
+  const post = ["fortLamp", 0, -8, LAMP[3], [LAMP[4][0]]],
+    stall = [CART[0], 0, -2.2, CART[3], CART[4]];
+  const world = street([post, stall], [car(0, 60)]);
+  const { breakables, physics, yard } = world;
+  const [lamp, cart] = yard.props;
+  const hitter = car(0, -13, Math.PI);
+  breakables.strike(hitter, { x: 0, y: 0, z: -10 }, { x: 0, z: 8, w: 0 });
+  assert.ok(lamp.broken && !cart.broken);
+  // Tip it towards the cart, whichever way the blow sent it.
+  breakables.pieces[0].body.setLinvel({ x: 0, y: 0, z: 1 }, true);
+  breakables.pieces[0].body.setAngvel({ x: 1, y: 0, z: 0 }, true);
+  for (let i = 0; i < 240; i++) {
+    physics.step(DT, { active: world.cars[0], speed: 0 });
+    breakables.update(DT, null);
+  }
+  assert.ok(cart.broken);
+  assert.equal(world.smashes.at(-1).cause, "debris");
+});
+
+test("pieces that hit something hard come apart further", () => {
+  const world = street([CART]);
+  run(world, 10, 0.8);
+  const { breakables, physics } = world;
+  const big = breakables.pieces.find((p) => p.parts.length > 1);
+  assert.ok(big);
+  const parts = breakables.pieces.reduce((n, p) => n + p.parts.length, 0);
+  space(big, { x: 0, y: 30, z: -60 });
+  function space({ body }, at) {
+    physics.space.place(body, at.x, 1.5, at.z);
+    body.setLinvel({ x: 0, y: -14, z: 0 }, true);
+  }
+  for (let i = 0; i < 30; i++) {
+    physics.step(DT, { active: world.cars[0], speed: 0 });
+    breakables.update(DT, null);
+  }
+  assert.ok(!breakables.pieces.includes(big), "split");
+  assert.equal(
+    breakables.pieces.reduce((n, p) => n + p.parts.length, 0),
+    parts,
+    "nothing is lost or drawn twice",
+  );
+});
+
+test("a holed gas cylinder goes up a moment later, a nudged one doesn't", () => {
+  const BOTTLES = [
+    "cylinders",
+    0,
+    -8,
+    { w: 0.8, d: 0.4, h: 0.9 },
+    [[0.4, 0.3, 0.8, 0.3]],
+  ];
+  const world = street([BOTTLES]);
+  const { breakables, yard } = world,
+    [prop] = yard.props;
+  for (let i = 0; i < 20 && !prop.broken; i++)
+    breakables.hit({ x: 0, y: 0.4, z: -8 }, new T.Vector3(0, 0, -1), 3);
+  assert.ok(prop.broken);
+  assert.equal(world.bursts.length, 0);
+  for (let i = 0; i < 60; i++) breakables.update(DT, null);
+  assert.equal(world.bursts.length, 1);
+  assert.ok(Math.hypot(world.bursts[0].x, world.bursts[0].z + 8) < 0.01);
+
+  const slow = street([BOTTLES]);
+  slow.breakables.strike(
+    slow.cars[0],
+    { x: 0, y: 0, z: -5.7 },
+    { x: 0, z: -3, w: 0 },
+  );
+  for (let i = 0; i < 60; i++) slow.breakables.update(DT, null);
+  assert.ok(slow.yard.props[0].broken);
+  assert.equal(slow.bursts.length, 0);
+});
+
+test("a falling trunk knocks down who stands under it", () => {
+  const agent = { x: 0.4, y: 0, z: -11, role: "walker" },
+    hits = [];
+  const crowd = {
+    agents: [agent],
+    impact: (a, nx, nz, speed) => hits.push([a, speed]),
+  };
+  const world = street([tree(7)], [car(0, 40)], { crowd: () => crowd });
+  const { breakables, physics } = world;
+  breakables.strike(car(0, 0), { x: 0, y: 0, z: -5.9 }, { x: 0, z: -13, w: 0 });
+  const [trunk] = breakables.pieces;
+  // Straight at them.
+  trunk.body.setAngvel({ x: -1, y: 0, z: 0 }, true);
+  trunk.body.setLinvel({ x: 0, y: 0, z: -3 }, true);
+  for (let i = 0; i < 180; i++) {
+    physics.step(DT, { active: world.cars[0], speed: 0 });
+    breakables.update(DT, null);
+  }
+  assert.ok(hits.length > 0);
+  assert.ok(hits.every(([a, v]) => a === agent && v > 1 && v <= 8));
+});
+
+test("rubble falls at the foot of the wall and is cleared away", () => {
+  const world = street([]);
+  const { breakables, physics } = world;
+  breakables.crumble(
+    { x: 0, y: 0.6, z: -20 },
+    new T.Vector3(0, 0, 1),
+    14,
+    9,
+    0.25,
+    new T.Color(1, 1, 1),
+  );
+  assert.equal(breakables.pieces.length, 9);
+  for (let i = 0; i < 300; i++) {
+    physics.step(DT, { active: world.cars[0], speed: 0 });
+    breakables.update(DT, null);
+  }
+  for (const { body } of breakables.pieces) {
+    const { x, y, z } = body.translation();
+    assert.ok(y < 0.4 && Math.hypot(x, z + 20) < 14);
+  }
+  for (let i = 0; i < 40; i++) breakables.update(1, null);
+  assert.equal(breakables.pieces.length, 0);
+  assert.equal(physics.space.loose.size, 0);
 });

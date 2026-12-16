@@ -54,6 +54,13 @@ import {
 import { waterfront, locationAt } from "./world/coast.ts";
 import { createOpenWorld } from "./world/open/index.ts";
 import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.ts";
+import { forestDepth } from "./world/open/planting.ts";
+import {
+  autoRank,
+  buses,
+  station,
+  yardLevel,
+} from "./world/open/station-layout.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
 import { createStreetTraffic } from "./vehicles/street-traffic.ts";
 import { makeRoadClear } from "./vehicles/collisions.ts";
@@ -128,6 +135,8 @@ import { righten } from "./physics/tipping.ts";
 import { drive, specFor } from "./vehicles/physics.ts";
 import { createPhysics } from "./physics/solver.ts";
 import { createBreakables } from "./physics/breakables.ts";
+import { createMasonry } from "./gameplay/masonry.ts";
+import { createCityCast } from "./gameplay/shot-world.ts";
 import { ready as rapierReady } from "./physics/rapier.ts";
 import { stepsFor } from "./physics/timestep.ts";
 import { animateVehicle, finishVehicles } from "./vehicles/vehicle-visuals.ts";
@@ -947,6 +956,17 @@ coach.traverse((o) => {
 coach.add(shadow(3.94, 13));
 scene.add(coach);
 cars.push(coach);
+// Two more lay over beside the Borivali market.
+for (const { u, v } of buses) {
+  const x = station.x + u,
+    z = station.z + v,
+    layover = coach.clone();
+  layover.position.set(x, station.y + yardLevel(v) + 0.015, z);
+  layover.rotation.y = Math.PI;
+  Object.assign(layover.userData, coach.userData);
+  scene.add(layover);
+  cars.push(layover);
+}
 // Reserve kerb spaces in order. Subsequent vehicles see the earlier ones.
 const reflection = bike.scene.getObjectByName("Enamel")!.material.envMap;
 function parkCycles(
@@ -1265,11 +1285,12 @@ const parking = createStreetParking(
   open,
   fareMap.stops,
   cars,
-  (i) => {
-    const model = parkedModels[i % parkedModels.length];
+  (i, rank) => {
+    const model = rank ? auto : parkedModels[i % parkedModels.length];
     return vehicle(0, 0, 0, model === auto || model === bike, model);
   },
   resolveQuality() === "low",
+  autoRank,
 );
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(gateway.blocks ?? []),
@@ -1909,7 +1930,7 @@ function earshot(
   ];
 }
 // Street furniture that breaks, in the Fort and on the streamed map.
-const breakables = createBreakables({
+const breakables: ReturnType<typeof createBreakables> = createBreakables({
   space: physics.space,
   yards: [yard, open.yard],
   scene,
@@ -1924,7 +1945,38 @@ const breakables = createBreakables({
     sidearms.spill(prop, { x: nx * speed, z: nz * speed });
   },
   onMend: (prop) => sidearms.restock(prop),
+  onCrack(crack) {
+    crashFx.crack(crack);
+    audio.smash(
+      crack.stuff,
+      Math.min(0.8, crack.speed / 22 + crack.mass / 500),
+      earshot(crack, 10),
+    );
+  },
+  // A gas cylinder: smaller than a car's tank, but it may reach one.
+  onBurst: (at) => explode(at, GAS, 0.6),
 });
+// Walls keep the marks of what is driven into them.
+const masonry = createMasonry({
+  scene,
+  cast: createCityCast({
+    objects: cityScenery,
+    ground: coast.height,
+    walls: (from, dir, reach) => open.ray(from, dir, reach, 0, true),
+    cars: [],
+    movers: [],
+    walkers: [],
+    agents: [],
+    fixed: true,
+  }),
+  ground: coast.height,
+  breakables,
+  onHit(point, normal, force) {
+    crashFx.crumble(point, normal, force);
+    audio.smash("stone", 0.3 + 0.7 * force, earshot(point, 16));
+  },
+});
+onImpact((e) => void masonry.knock(e));
 physics.furnish(breakables);
 let crunch = 0; // ms, when the last crash was heard
 onImpact((e) => {
@@ -1933,20 +1985,35 @@ onImpact((e) => {
   audio.smash("metal", e.loss / 14, earshot(e, 14));
 });
 // A burning tank goes up and takes what is around it along.
-const BLAST = { reach: 9, power: 9000 }; // m, N·s on a square metre close by
+interface Charge {
+  reach: number; // m
+  power: number; // N·s on a square metre close by
+}
+const BLAST: Charge = { reach: 9, power: 9000 },
+  GAS: Charge = { reach: 6.5, power: 4200 };
+function explode(
+  at: { x: number; y: number; z: number },
+  charge: Charge,
+  size: number,
+  source: Vehicle | null = null,
+) {
+  const { x, y, z } = at;
+  crashFx.explode(x, y, z, size);
+  audio.boom(earshot(at, 45 * size));
+  physics.blast({ x, y: y + 0.4, z, ...charge, source });
+  breakables.blast(x, y, z, charge.reach, 0.5 * charge.power);
+  masonry.blast(x, y, z, charge.reach);
+  // Burning fuel: the vehicle next to it may well catch fire too.
+  for (const other of cars.concat(movers.map((m) => m.root))) {
+    const d = other.position.distanceTo(at as T.Vector3);
+    if (other !== source && d < 0.5 * charge.reach && Math.random() < 0.4)
+      ignite(other);
+  }
+}
 onExplosion((root) => {
-  const { x, y, z } = root.position;
   if (root === active) blownClear();
   wreck(root);
-  crashFx.explode(x, y, z);
-  audio.boom(earshot(root.position, 45));
-  physics.blast({ x, y: y + 0.4, z, ...BLAST, source: root });
-  breakables.blast(x, y, z, BLAST.reach, 0.5 * BLAST.power);
-  // Burning petrol: the vehicle next to it may well catch fire too.
-  for (const other of cars.concat(movers.map((m) => m.root))) {
-    const d = other.position.distanceTo(root.position);
-    if (other !== root && d < 4.5 && Math.random() < 0.4) ignite(other);
-  }
+  explode(root.position, BLAST, 1, root);
 });
 const drawDamage = createDamageHud($("damage") as HTMLCanvasElement);
 const drawInstruments = createInstruments($("speed"));
@@ -2275,6 +2342,7 @@ function restart(full: boolean) {
 
   physics.reset();
   breakables.reset();
+  masonry.clear();
   p.set(76.74, 0, 31);
   resetMotion();
   chase.reset();
@@ -2953,6 +3021,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       pos,
       sites.chowpatty,
       T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
+      forestDepth(pos.x, pos.z),
     );
   for (const site of Object.values(sites as Record<string, Site>))
     site.update?.(dt, now / 1000, pos);

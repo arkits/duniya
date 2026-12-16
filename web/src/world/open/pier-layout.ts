@@ -14,7 +14,32 @@ export const pier = {
   wing: 7,
 };
 
+// A paved strip along the bank, crossed by the pier's landing. It is flush
+// with both the deck and the grass, and railed only on the water.
+export const lakeWalk = { west: -58, east: 12, depth: 8 };
+export const lakeLamps = [-53, -42, -31, -20, 8.5];
+export const lakeSeats = [-47.5, -36.5, -25.5, -15, 6.2];
+// Towers of the far shore, about their own pin.
+export const skyline = [
+  { u: -31, v: -6, w: 17, h: 66 },
+  { u: -9, v: -12, w: 15.5, h: 88 },
+  { u: 10.5, v: -11, w: 15.5, h: 81 },
+  { u: 31, v: -5, w: 17, h: 58 },
+];
+
+export function onLakeWalk(x: number, z: number, margin = 0) {
+  const u = x - pier.x,
+    v = pier.z - z;
+  return (
+    v >= Math.min(0, margin) &&
+    v <= lakeWalk.depth - margin &&
+    u >= lakeWalk.west + margin &&
+    u <= lakeWalk.east - margin
+  );
+}
+
 export function onPier(x: number, z: number, margin = 0) {
+  if (onLakeWalk(x, z, margin)) return true;
   const v = pier.z - z;
   if (v < Math.min(0, margin) || v > pier.tip - margin) return false;
   const u = Math.abs(x - pier.x);
@@ -36,5 +61,8 @@ type Box = (
 export function pierWalls(box: Box, ceiling: Box) {
   for (const x of posts) for (const z of rows) box(x, z, 0.25, 0.25, 3.6);
   for (const side of [-1, 1]) box(side * 3.52, -27, 0.76, 3.1, 1.12);
+  for (const u of lakeLamps) box(u, -lakeWalk.depth + 0.85, 0.4, 0.4, 4.2);
+  for (const u of lakeSeats) box(u, -1.15, 2, 0.75, 0.95);
+  box(-9, -0.95, 0.5, 0.5, 0.9);
   ceiling(0, -27, 8.6, 5.6, 3.28);
 }

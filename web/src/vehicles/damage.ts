@@ -277,7 +277,8 @@ export function condition(root: Vehicle) {
 // For wall contacts, locate the strike at the support point of its capsule.
 // `at` places a strike off the usual bumper height: { y } in body space,
 // roof: true to crush downward from the top, ground: true when the road
-// is what hit it (sparks at road level).
+// is what hit it (sparks at road level), wall: true for a wall whose contact
+// point is known.
 /**
  * @param cx contact point in the world; left out for walls
  */
@@ -288,7 +289,12 @@ export function damageVehicle(
   nz: number,
   cx?: number,
   cz?: number,
-  at: { y?: number; roof?: boolean; ground?: boolean } | null = null,
+  at: {
+    y?: number;
+    roof?: boolean;
+    ground?: boolean;
+    wall?: boolean;
+  } | null = null,
 ) {
   if (!(loss > 1.4)) return;
   const data = root.userData;
@@ -317,6 +323,7 @@ export function damageVehicle(
     nz,
     loss,
     amount,
+    wall: at ? !!at.wall : cx == null,
   });
   if (raw <= 0) return;
   // Parts keep wearing after the body as a whole is written off.

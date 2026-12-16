@@ -259,7 +259,14 @@ test("vans are offered spawns on the streets around, facing the player", () => {
 
 test("the existing crowd pool walks the new paths and returns to city streets", () => {
   const { walkers, step } = crowd();
-  for (const id of ["juhu", "dharavi", "worli", "carter", "powai"]) {
+  for (const id of [
+    "juhu",
+    "dharavi",
+    "worli",
+    "carter",
+    "powai",
+    "borivali",
+  ]) {
     const walk = walks.find((w) => w.id === id);
     step(walk, 3);
     const local = walkers.filter(

@@ -256,7 +256,7 @@ export function styleResident(
   o.bodyType = pickBodyType(roll());
   o.bodySeed = roll();
   const build = bodyBuild(o.bodyType, o.bodySeed, child);
-  if (role === "police") return build;
+  if (role === "police" || o.kind === "uniform") return build;
   if (child || roll() < 0.42) o.mask |= P.clean;
   if (o.kind === "western" && !o.sleeve) o.mask |= P.tee;
   if (role === "football") {

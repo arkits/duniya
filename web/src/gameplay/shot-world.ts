@@ -30,6 +30,8 @@ interface CastOptions {
   targets?: () => Iterable<Balloon>;
   props?: Pick<ReturnType<typeof createProps>, "cast"> | null;
   /** Distance to a building beyond the city, or Infinity. */
+  /** Only what can't be broken: no street furniture. */
+  fixed?: boolean;
   walls?: ((from: Vector3, dir: Vector3, reach: number) => number) | null;
 }
 
@@ -37,7 +39,13 @@ interface CastOptions {
 // of raycasting every instance in the city's render batches each frame.
 const cell = (x: number) => Math.floor(x / 12);
 const key = (x: number, z: number) => x * 4096 + z;
+const indexed = new WeakMap<Object3D[], Map<number, Solid[]>>();
 function scenery(objects: Object3D[]) {
+  let cells = indexed.get(objects);
+  if (!cells) indexed.set(objects, (cells = indexScenery(objects)));
+  return cells;
+}
+function indexScenery(objects: Object3D[]) {
   const cells: Map<number, Solid[]> = new Map(),
     frame = new Matrix4();
   for (const root of objects)
@@ -95,6 +103,7 @@ export function createCityCast({
   agents,
   targets = () => [],
   props = null,
+  fixed = false,
   walls = null, // (origin, direction, reach) => distance, beyond the city
 }: CastOptions): CityCast {
   let cells: Map<number, Solid[]> | undefined;
@@ -156,7 +165,7 @@ export function createCityCast({
     for (let x = cell(x0); x <= cell(x1); x++)
       for (let z = cell(z0); z <= cell(z1); z++)
         for (const { box, prop } of cells.get(key(x, z)) ?? []) {
-          if (prop?.broken) continue;
+          if (prop && (fixed || prop.broken)) continue;
           if (box.containsPoint(from))
             accept(from, "wall", undefined, ray.direction.clone().negate());
           else if (ray.intersectBox(box, point))

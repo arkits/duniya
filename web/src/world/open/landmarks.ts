@@ -8,7 +8,9 @@ import {
   prepareDistricts,
   districtWalls,
 } from "./district-layout.ts";
-import { pier, pierWalls } from "./pier-layout.ts";
+import { pier, pierWalls, skyline } from "./pier-layout.ts";
+import { plantedTrees } from "./planting.ts";
+import { station, prepareYard, yardWalls } from "./station-layout.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import type { Box, Site, Tile, Tree } from "../../types/open-world.ts";
@@ -226,6 +228,14 @@ export function foundations(s: Site): Box[] {
   }
   districtWalls(s.id, box, ceiling);
   switch (s.id) {
+    case "borivali":
+      yardWalls(box);
+      break;
+    case "hiranandani":
+    case "lakeHomes":
+      for (const t of skyline) box(t.u, t.v, t.w + 5, t.w + 5, t.h);
+      box(0, 11, 62, 17, 18);
+      break;
     case "powai":
       pierWalls(box, ceiling);
       break;
@@ -293,6 +303,11 @@ export function prepareLandmarks(tile: Tile): Tile {
           tile.cover[k] = COVER.mangrove;
       }
   }
+  if (
+    Math.floor(station.x / TILE) === tile.tx &&
+    Math.floor(station.z / TILE) === tile.tz
+  )
+    prepareYard(tile);
   tile.landmarks = LANDMARKS.filter(
     (s) =>
       Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
@@ -313,7 +328,7 @@ export function prepareLandmarks(tile: Tile): Tile {
 // A double row frames the walk in. Assign each planting to the tile under
 // its roots, since the approach may start on the other side of a tile seam.
 export function gardenTrees(tile: Tile): Tree[] {
-  const trees = districtTrees(tile);
+  const trees = [...districtTrees(tile), ...plantedTrees(tile)];
   for (const s of LANDMARKS) {
     if (s.wetland || s === island || s.id === "bandraStation") continue;
     const woodland = s === hill || s.id === "kanheri";

@@ -193,14 +193,15 @@ export async function createOpenWorld(
       add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
     }
     for (const t of tile.trees) {
-      const item: Pole = {
-        x: t.x,
-        z: t.z,
-        y: t.y,
+      const item: Pole = Object.assign(t, {
+        kind: t.palm ? "palm" : "tree",
         r: 0.07 * t.size,
-        h: 5,
+        w: 0.14 * t.size,
+        d: 0.14 * t.size,
+        h: 2.1 * t.size,
+        yaw: 6.28 * t.tone,
         tile,
-      };
+      });
       add(item, t.x - 0.4, t.x + 0.4, t.z - 0.4, t.z + 0.4);
     }
     tile.ready = true;
@@ -380,8 +381,11 @@ export async function createOpenWorld(
   }
 
   const seen: Set<Solid> = new Set();
-  /** Distance along a unit ray to the first wall, for the camera and shots. */
-  function ray(o: Point, d: Point, reach: number, pad = 0) {
+  /**
+   * Distance along a unit ray to the first wall, for the camera and shots.
+   * `fixed` leaves out street furniture.
+   */
+  function ray(o: Point, d: Point, reach: number, pad = 0, fixed = false) {
     let best = Infinity;
     const ex = o.x + d.x * reach,
       ez = o.z + d.z * reach;
@@ -394,7 +398,7 @@ export async function createOpenWorld(
       Math.max(o.z, ez) + pad,
       (k) => {
         for (const b of (solids.get(k) ?? []) as Box[]) {
-          if (b.r || b.broken || seen.has(b)) continue;
+          if (b.r || b.broken || (fixed && b.kind) || seen.has(b)) continue;
           seen.add(b);
           const dx = o.x - b.x,
             dz = o.z - b.z;

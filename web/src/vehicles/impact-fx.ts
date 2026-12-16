@@ -7,7 +7,10 @@
 //   fx.update(dt, { camera, active, speed });   once per frame, after physics
 //   fx.smash(smash)                            street furniture coming apart
 //                                              (physics/breakables.ts)
-//   fx.explode(x, y, z)                        a fuel tank going up
+//   fx.crack(crack)                            its pieces breaking up, or a
+//                                              felled lamp or tree landing
+//   fx.crumble(point, normal, force)           dust out of a struck wall
+//   fx.explode(x, y, z, size?)                 a fuel tank going up
 //   fx.shake                                   0..1 camera shake for the
 //                                              player's vehicle
 //
@@ -19,7 +22,8 @@ import type { Vehicle } from "../types/vehicles.ts";
 import { onImpact } from "./damage.ts";
 import { stepPanels } from "./panels.ts";
 import { engineAt, stepFire } from "./fire.ts";
-import type { Smash } from "../physics/breakables.ts";
+import { isTree } from "../physics/props.ts";
+import type { Crack, Smash } from "../physics/breakables.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { createSpace } from "../physics/space.ts";
 
@@ -41,7 +45,9 @@ interface Sway {
 interface ImpactFx {
   shake: number;
   smash(smash: Smash): void;
-  explode(x: number, y: number, z: number): void;
+  crack(crack: Crack): void;
+  crumble(point: T.Vector3, normal: T.Vector3, force: number): void;
+  explode(x: number, y: number, z: number, size?: number): void;
   shakeCamera(camera: T.Camera): void;
   update(
     dt: number,
@@ -740,7 +746,35 @@ export function createImpactFx(
       fx.shake = Math.max(fx.shake, Math.min(1, hard / 12));
   });
 
-  const CHIPS = { wood: 0x8a6239, plastic: 0x4c6f86, metal: 0x8d9193 };
+  const CHIPS = {
+    wood: 0x8a6239,
+    plastic: 0x4c6f86,
+    metal: 0x8d9193,
+    stone: 0xa59a8a,
+  };
+  const LEAVES = [0x3f5a22, 0x55702c, 0x6d7f35, 0x2f4a1e];
+  // Leaves and twigs shaken out of a crown `wide` metres across.
+  function shed(
+    x: number,
+    y: number,
+    z: number,
+    wide: number,
+    count: number,
+    floor: number,
+  ) {
+    for (let i = 0; i < count; i++)
+      debris.spawn(
+        x + rand(-0.5, 0.5) * wide,
+        y + rand(-0.35, 0.35) * wide,
+        z + rand(-0.5, 0.5) * wide,
+        rand(-1.6, 1.6),
+        rand(-0.5, 1.8),
+        rand(-1.6, 1.6),
+        floor,
+        LEAVES[i % LEAVES.length],
+        rand(0.06, 0.13),
+      );
+  }
   fx.smash = ({ prop, spec, x, y, z, nx, nz, speed }: Smash) => {
     const size = Math.sqrt(Math.max(prop.w, 0.3) * Math.min(2.5, prop.h)),
       floor = prop.y + 0.02;
@@ -768,6 +802,8 @@ export function createImpactFx(
         CHIPS[spec.stuff],
         0.09,
       );
+    if (isTree(prop))
+      shed(prop.x, prop.y + prop.h * 0.7, prop.z, 0.6 * prop.h, 55, floor);
     // Dust off whatever it stood on.
     for (let i = 0; i < 4 + 4 * size; i++)
       smoke.spawn(
@@ -781,10 +817,80 @@ export function createImpactFx(
       );
   };
 
-  fx.explode = (x: number, y: number, z: number) => {
-    Object.assign(flash, { x, y: y + 1.6, z, life: 1 });
+  // A piece coming apart, or something heavy coming down.
+  fx.crack = ({ x, y, z, stuff, speed, tree, mass }: Crack) => {
+    const n = Math.min(14, Math.round(2 + 0.8 * speed));
+    if (stuff === "metal")
+      burst(x, y, z, rand(-1, 1), rand(-1, 1), n, 2, y - 0.5, 0.8);
+    for (let i = 0; i < n; i++)
+      debris.spawn(
+        x,
+        y,
+        z,
+        rand(-2, 2),
+        rand(0.5, 2.5),
+        rand(-2, 2),
+        y - 0.3,
+        CHIPS[stuff],
+        0.07,
+      );
+    if (tree) shed(x, y + 0.6, z, 3, 40, y - 0.5);
+    if (mass < 60) return;
+    for (let i = 0; i < 12; i++)
+      smoke.spawn(
+        x + rand(-1.6, 1.6),
+        y + rand(-0.2, 0.2),
+        z + rand(-1.6, 1.6),
+        rand(-1.4, 1.4),
+        rand(-1.4, 1.4),
+        -0.5,
+        { vy: rand(0.1, 0.5), size: rand(0.3, 0.6), life: rand(0.8, 1.7) },
+      );
+    const gap = eyeAt ? Math.hypot(eyeAt.x - x, eyeAt.z - z) : 0;
+    fx.shake = Math.max(
+      fx.shake,
+      Math.min(0.5, mass / 900) * Math.max(0, 1 - gap / 22),
+    );
+  };
+
+  // Plaster and brick dust bursting out of a wall; force 0..1.
+  fx.crumble = (p: T.Vector3, n: T.Vector3, force: number) => {
+    const count = 8 + 22 * force;
+    for (let i = 0; i < count; i++) {
+      const out = rand(0.6, 2.2 + 3 * force),
+        along = rand(-1.8, 1.8);
+      smoke.spawn(
+        p.x + n.x * 0.15 - n.z * rand(-0.5, 0.5),
+        p.y + rand(-0.4, 0.8),
+        p.z + n.z * 0.15 + n.x * rand(-0.5, 0.5),
+        n.x * out - n.z * along,
+        n.z * out + n.x * along,
+        -0.8,
+        {
+          vy: rand(0, 0.9),
+          size: rand(0.25, 0.4 + 0.5 * force),
+          life: rand(0.9, 2.4),
+        },
+      );
+      debris.spawn(
+        p.x + n.x * 0.1,
+        p.y + rand(-0.3, 0.6),
+        p.z + n.z * 0.1,
+        n.x * out * 1.3 - n.z * along,
+        rand(0.5, 3),
+        n.z * out * 1.3 + n.x * along,
+        p.y - 0.6,
+        i % 3 ? CHIPS.stone : 0x8d5840,
+        rand(0.04, 0.1),
+      );
+    }
+  };
+
+  // `size` 1 is a car's tank.
+  fx.explode = (x: number, y: number, z: number, size = 1) => {
+    Object.assign(flash, { x, y: y + 1.6, z, life: size });
     // A ball of burning petrol that rolls up into black smoke.
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 150 * size; i++) {
       const a = rand(0, 2 * Math.PI),
         up = Math.random() ** 0.7,
         out = Math.sqrt(1 - up * up) * rand(1, 7);
@@ -792,7 +898,7 @@ export function createImpactFx(
         x + Math.cos(a) * 0.5,
         y + rand(0.3, 1.2),
         z + Math.sin(a) * 0.5,
-        rand(0.7, 1.9),
+        rand(0.7, 1.9) * size,
         rand(0.5, 1),
         {
           vx: Math.cos(a) * out,
@@ -802,7 +908,7 @@ export function createImpactFx(
         },
       );
     }
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 70 * size; i++) {
       const a = rand(0, 2 * Math.PI),
         out = rand(0.5, 5);
       smoke.spawn(
@@ -815,7 +921,7 @@ export function createImpactFx(
         { vy: rand(1.5, 5), size: rand(0.7, 1.5), life: rand(1.8, 3.8) },
       );
     }
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 110 * size; i++) {
       const a = rand(0, 2 * Math.PI),
         out = rand(3, 15);
       sparks.spawn(
@@ -829,7 +935,7 @@ export function createImpactFx(
         2.2,
       );
     }
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 40 * size; i++) {
       const a = rand(0, 2 * Math.PI),
         out = rand(2, 10);
       debris.spawn(
@@ -845,7 +951,10 @@ export function createImpactFx(
       );
     }
     const gap = eyeAt ? Math.hypot(eyeAt.x - x, eyeAt.z - z) : 0;
-    fx.shake = Math.max(fx.shake, 1.6 * Math.max(0, 1 - gap / 55) ** 1.5);
+    fx.shake = Math.max(
+      fx.shake,
+      1.6 * size * Math.max(0, 1 - gap / 55) ** 1.5,
+    );
   };
 
   // Sag of each corner from flat tyres, as (pitch, roll) offsets.

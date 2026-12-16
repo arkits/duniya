@@ -1,3 +1,4 @@
+import { marketStalls } from "../../src/world/open/station-layout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -5,6 +6,10 @@ import * as T from "three";
 import { populate, POSE } from "../../src/crowd/crowd.ts";
 import { marketGrip } from "../../src/crowd/shopping.ts";
 import * as beach from "../../src/districts/chowpatty.ts";
+import {
+  handcarts,
+  cartVisitors,
+} from "../../src/world/open/district-layout.ts";
 import { fruitCarts } from "../../src/world/market.ts";
 import * as plaza from "../../src/districts/gateway.ts";
 
@@ -38,9 +43,17 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     height: () => 0.11,
     spawn: { x: 76.74, z: 31 },
   };
+  // Isolate fixed cart staff from the travelling street crowd.
+  const markets = {
+    count: 0,
+    live: true,
+    clear: () => true,
+    height: () => 0.6,
+    open: { covers: () => false },
+  };
   const update = await populate(
     scene,
-    { chowpatty, gateway, fort },
+    { chowpatty, gateway, fort, street: markets },
     () => new T.Mesh(new T.PlaneGeometry()),
     [],
   );
@@ -429,4 +442,61 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     }
   }
   assert.equal(fitted, 2);
+
+  const orders = update.agents.filter(
+    (a) => a.role === "ordering" && a.site?.height === chowpatty.height,
+  );
+  assert.ok(orders.length >= beach.layout.stalls.length / 2);
+  for (const customer of orders) {
+    const vendor = customer.server;
+    assert.equal(vendor.guest, customer);
+    assert.equal(vendor.site, customer.site);
+    assert.equal(vendor.pose, POSE.vend);
+    assert.ok(customer.x < vendor.x && Math.abs(customer.z - vendor.z) < 0.5);
+    assert.ok(beach.beachClear(customer.x, customer.z, 0.28));
+  }
+  const customer = orders.find((a) => a.z > 121 && a.z < 124);
+  const vendor = customer.server;
+  // Stay outside the approach lane. Jumping the focus to the customer
+  // would look like an oncoming car to the avoidance simulation.
+  focus.set(customer.x - 6, 0, customer.z + 5);
+  cam.copy(focus).add(new T.Vector3(0, 1.6, 0));
+  let asked = false,
+    received = false,
+    acknowledged = false;
+  for (let i = 0; i < 110; i++) {
+    const [ask, take] = sample(customer, 0.1);
+    assert.equal(customer.pose, POSE.talk);
+    assert.ok(ask >= 0 && take >= 0 && ask + take <= 1);
+    if (vendor.orderTime < 1.5 && ask > 0.56) asked = true;
+    if (vendor.serve > 0.98 && take > 0.27) received = true;
+    if (
+      vendor.orderTime > 4.1 &&
+      vendor.orderTime < 4.85 &&
+      customer.pitch > 0.14
+    )
+      acknowledged = true;
+  }
+  assert.ok(asked && received && acknowledged);
+
+  const sellers = update.agents.filter(
+    (a) => a.site === markets && a.pose === POSE.vend,
+  );
+  assert.equal(sellers.length, handcarts.length + marketStalls.length);
+  for (const site of new Set(handcarts.map((c) => c.site))) {
+    const cart = handcarts.find((c) => c.site === site);
+    const { vendor: v, customer: c } = cartVisitors(cart);
+    const seller = sellers.find((a) => a.x === v.x && a.z === v.z);
+    const buyer = seller.guest;
+    assert.equal(buyer.server, seller);
+    assert.equal(buyer.x, c.x);
+    assert.equal(buyer.z, c.z);
+    focus.set(c.x - 6, 0.6, c.z + 5);
+    cam.copy(focus).add(new T.Vector3(0, 1.6, 0));
+    const stir = sample(seller),
+      ask = sample(buyer);
+    for (let i = 0; i < 24; i++) update(0.1, focus, cam);
+    assert.notDeepEqual(sample(seller), stir, site.id);
+    assert.notDeepEqual(sample(buyer), ask, site.id);
+  }
 });

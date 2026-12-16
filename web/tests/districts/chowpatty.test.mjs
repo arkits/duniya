@@ -7,7 +7,10 @@ import {
   kerbShopping,
   stallCrates,
 } from "../../src/districts/chowpatty-detail.ts";
-import { createVendorModels } from "../../src/districts/chowpatty-vendors.ts";
+import {
+  COUNTER_HEIGHT,
+  createVendorModels,
+} from "../../src/districts/chowpatty-vendors.ts";
 import {
   BOUNDS,
   GAPS,
@@ -48,7 +51,14 @@ test("each menu has its own display and repeated carts share buffers", () => {
     }
     for (const stall of layout.stalls.filter((s) => kinds[s.menu] === kind)) {
       assert.ok(Math.max(-min.x, max.x) < stall.W / 2, kind);
-      assert.equal(min.y < -1, stall.stockZ != null, kind);
+      // Coolers, baskets and cans still reach the ground when the
+      // worktop is lowered. Everything else belongs up on the cart.
+      assert.equal(
+        Math.abs(min.y + COUNTER_HEIGHT) < 0.01,
+        stall.stockZ != null,
+        kind,
+      );
+      if (kind === "bhel") assert.ok(max.y + COUNTER_HEIGHT < 1.57);
       if (stall.stockZ != null)
         assert.equal(beachClear(-16.33, stall.stockZ, 0.1), false, kind);
     }

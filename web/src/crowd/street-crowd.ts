@@ -164,8 +164,16 @@ export function createStreetCrowd({
     );
   }
   function place(party: Party, pos: XZ, look: XZ, arriving: boolean) {
+    // On arrival give the promenade its share of the existing pool.
+    // Once in view, only replenish behind the player or in the distance.
+    const chance =
+      nearby[0]?.id === "juhu"
+        ? 0.62
+        : nearby[0]?.id === "dharavi"
+          ? 0.23
+          : 0.36;
     const walk =
-      nearby.length && rnd() < 0.16
+      nearby.length && rnd() < chance
         ? nearby[Math.floor(rnd() * nearby.length)]
         : null;
     const route = walk

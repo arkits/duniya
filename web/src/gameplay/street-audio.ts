@@ -8,7 +8,7 @@
 //   audio.whiff()                  a punch that met nothing
 //   audio.block()                  a blow taken on the forearms
 //   audio.smash(stuff, strength, [pan, gain])   something breaks: "metal",
-//                                  "wood" or "plastic", strength 0..1
+//                                  "wood", "plastic" or "stone", 0..1
 //   audio.boom([pan, gain])        an explosion; distant ones are duller
 //   audio.sirens(patrol)           every frame: what each patrol SUV's siren
 //                                  is doing (gameplay/siren.ts)
@@ -193,6 +193,19 @@ export function streetAudio() {
             to: f * 0.8,
             length: 0.25 + 0.6 * s * Math.random(),
             gain: 0.045 + 0.06 * s,
+            out,
+          });
+      } else if (stuff === "stone") {
+        // A dull blow, then rubble pattering down.
+        burst(now, { gain: 0.6 * s, from: 900, to: 90, length: 0.3, out });
+        for (let i = 0; i < 3 + 7 * s; i++)
+          burst(now + 0.12 + 0.7 * Math.random(), {
+            gain: 0.05 + 0.11 * s * Math.random(),
+            from: 1500 + 1400 * Math.random(),
+            to: 300,
+            length: 0.04 + 0.05 * Math.random(),
+            type: "bandpass",
+            q: 1.3,
             out,
           });
       } else

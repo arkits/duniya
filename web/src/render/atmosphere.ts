@@ -3,6 +3,7 @@
 // building ambient agree. Colours below are linear unless marked sRGB.
 import * as T from "three";
 import { TWILIGHT, CITY_REFLECTIONS } from "./coastal-water.ts";
+import { JUHU_SURF } from "../world/open/surf.ts";
 import { windTime } from "./breeze.ts";
 import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.ts";
 import { armourWashGLSL } from "../districts/tetrapod.ts";
@@ -152,6 +153,7 @@ void main(){
 ${SKY_GLSL}
 ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
 ${CITY_REFLECTIONS}
+${JUHU_SURF}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 s=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),s.x),mix(hash(i+vec2(0,1)),hash(i+1.),s.x),s.y);}
@@ -204,6 +206,16 @@ void main(){
   float pier=abs(mod(along,30.)-15.+g.y*1.7);
   float span=smoothstep(30.,40.,along)*(1.-smoothstep(795.,810.,along));
   col*=1.-span*(.35*(1.-smoothstep(-1.,2.,strip))+.43*(1.-smoothstep(.8,1.9,pier))*(1.-smoothstep(-6.,1.,strip)));
+  vec2 beach=beachFrame(p);
+  if(abs(beach.y)<61. && beach.x>-49. && beach.x< -15.){
+    float shoal=smoothstep(-49.,-25.,beach.x)*(1.-smoothstep(32.,61.,abs(beach.y)));
+    float crest=cos(breakerPhase(beach,time)+.74*(ripple-.5));
+    float bubbles=noise(beach*vec2(3.7,2.6)-vec2(time*1.24,.0));
+    float lace=smoothstep(.34,.8,bubbles+.24*ripple);
+    float white=smoothstep(.76,.996,crest+.105*(bubbles-.5))*(.21+.66*lace);
+    col=mix(col,vec3(.13,.24,.24),.24*shoal*(1.-evening));
+    col=mix(col,vec3(.78,.82,.8)*(1.-.77*evening),white*shoal);
+  }
   // light wash against the seawall
   float wall=(1.-smoothstep(0.,2.2,shoreX-wPos.x))*step(wPos.x,shoreX+.5)*step(abs(wPos.z),275.);
   float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
@@ -333,7 +345,8 @@ export function setupAtmosphere(
       SUN: { value: direction },
     });
   const dayFog = new T.Color(0xe3d4c1),
-    duskFog = new T.Color(0x645c66);
+    duskFog = new T.Color(0x645c66),
+    woodFog = new T.Color(0x8f9c80);
   const daySun = new T.Color(0xffe0b6),
     lampLight = new T.Color(0xffb97c);
   const dayBounce = bounce.color.clone(),
@@ -353,6 +366,7 @@ export function setupAtmosphere(
     pos: { x: number; z: number },
     beach?: { setNight(k: number): void } | null,
     open = 0,
+    forest = 0,
   ) {
     if (open > 0) pos = inland;
     windTime.value = performance.now() * 0.001;
@@ -365,12 +379,14 @@ export function setupAtmosphere(
     Object.assign(zones, { night, bridge, harbour });
     Object.assign(aerial, aerialWeights(zones));
     beach?.setNight(0.07 + 0.93 * night);
-    scene.fog!.color.copy(dayFog).lerp(duskFog, night);
+    scene.fog!.color.copy(dayFog).lerp(duskFog, night).lerp(woodFog, forest);
     (scene.fog as T.FogExp2).density =
       T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open) -
       0.0018 * bridge -
       0.00083 * harbour -
-      0.00097 * night;
+      0.00097 * night +
+      // Damp air held under the trees at Aarey.
+      0.0071 * forest;
     // Daylight keeps the sun well above the sky fill so shade reads as shade
     // (roughly 3:1 key to fill, like a clear afternoon).
     scene.environmentIntensity = 0.6 - 0.32 * night;
@@ -381,7 +397,7 @@ export function setupAtmosphere(
     // At dusk the lamp row becomes the shadow caster. Keep the sunset
     // over the water as the key swings round to the promenade.
     sun.color.copy(daySun).lerp(lampLight, night);
-    sun.intensity = 4.75 - 3.16 * night;
+    sun.intensity = 4.75 - 3.16 * night - 0.9 * forest;
     sun.userData.offset
       .copy(fortSun)
       .lerp(shoreSun, harbour)

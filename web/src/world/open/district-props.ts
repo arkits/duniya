@@ -63,7 +63,14 @@ export function props({ box, put, ring, fine }: Workshop) {
       }
     }
   }
-  function cable(a: Point, b: Point, sag: number, color = iron, finish = 0) {
+  function cable(
+    a: Point,
+    b: Point,
+    sag: number,
+    color = iron,
+    finish = 0,
+    radius = 0.023,
+  ) {
     const pts = Array.from({ length: 9 }, (_, i) => {
       const t = i / 8;
       return new T.Vector3(
@@ -73,7 +80,7 @@ export function props({ box, put, ring, fine }: Workshop) {
       );
     });
     put(
-      new T.TubeGeometry(new T.CatmullRomCurve3(pts), 10, 0.023, 4, false),
+      new T.TubeGeometry(new T.CatmullRomCurve3(pts), 10, radius, 4, false),
       0,
       0,
       0,
@@ -109,24 +116,37 @@ export function props({ box, put, ring, fine }: Workshop) {
       }
     if (parasols) {
       ring(x, y + 1, z, 0.035, 1.93, iron, 0.035, 0, 6);
+      // The valance shares the last row of the canopy, so a gust can
+      // lift the lip without opening a gap between the two fabrics.
+      const bolt = [
+        [0xd1392a, 0xf7ae23, 0x206775, 0x3c5593],
+        [0xf1cd7c, 0x226b76],
+        [0xd43b28, 0xe79226, 0x344678],
+      ][i % 3];
+      const cols = fine ? 6 : 2,
+        rows = fine ? 4 : 1;
       for (let j = 0; j < 12; j++) {
-        const a = (j * Math.PI) / 6,
-          color = colors[(j + i) % 4];
-        put(
-          new T.CylinderGeometry(0.075, 1.64, 0.59, 2, 1, true, a, Math.PI / 6),
-          x,
-          y + 2.62,
-          z,
-          color,
-        );
-        put(
-          new T.CylinderGeometry(1.64, 1.64, 0.14, 2, 1, true, a, Math.PI / 6),
-          x,
-          y + 2.255,
-          z,
-          color,
-        );
+        const g = new T.PlaneGeometry(1, 1, cols, rows + 1);
+        const { position, uv } = g.attributes;
+        for (let n = 0; n < position.count; n++) {
+          const u = uv.getX(n),
+            a = ((j + u) * Math.PI) / 6;
+          const row = Math.floor(n / (cols + 1)),
+            t = Math.min(row / rows, 1);
+          const scallop = Math.sin(Math.PI * u),
+            r = 0.052 + 1.588 * t;
+          const height =
+            2.92 -
+            0.59 * t ** 1.52 -
+            0.047 * t * scallop -
+            (row > rows ? 0.085 + 0.094 * scallop : 0);
+          position.setXYZ(n, r * Math.sin(a), height, r * Math.cos(a));
+          uv.setY(n, row > rows ? 0 : 1 - 0.75 * t);
+        }
+        g.computeVertexNormals();
+        put(g, x, y, z, bolt[j % bolt.length], 28);
       }
+      ring(x, y + 2.91, z, 0.083, 0.115, cream, 0.034, 0, 8);
       board(
         i % 3 === 0 ? 10 : 11 + (i % 2),
         x - 0.637,
@@ -136,24 +156,63 @@ export function props({ box, put, ring, fine }: Workshop) {
         -Math.PI / 2,
       );
     }
+    const end = i % 2 ? 1 : -1;
+    if (!parasols) {
+      // Hinged preparation board on the seller's end of the narrow cart.
+      box(x, y + 0.964, z + 1.525 * end, 1.14, 0.072, 0.65, 0xb08253);
+      box(x, y + 0.615, z, 1.045, 0.49, 2.04, paint, 30);
+      for (const side of [-1, 1])
+        bar(
+          [x + side * 0.42, y + 0.57, z + end],
+          [x + side * 0.42, y + 0.94, z + 1.7 * end],
+          0.048,
+          timber,
+        );
+    }
     if (!fine) return;
+    for (const side of [-1, 1]) {
+      box(x + side * 0.603, y + 1.033, z, 0.047, 0.066, 2.4, 0xd79b54);
+      box(x + side * 0.624, y + 0.859, z, 0.013, 0.021, 2.35, cream);
+    }
+    const prepX = parasols ? x + 0.48 : x - 0.19 * Math.sign(x);
+    const prepZ = z + (parasols ? 0.38 : 1.56) * end;
+    ring(prepX, y + 1, prepZ, 0.107, 0.135, 0xb6b2a2, 0.178, 0, 12);
+    ring(prepX, y + 1.13, prepZ, 0.184, 0.019, 0xe1ddce, 0.184, 0, 12);
+    ring(prepX, y + 1.147, prepZ, 0.155, 0.009, 0xc37823, 0.155, 0, 12);
+    for (let n = 0; n < 3; n++) {
+      const u = parasols ? x - 0.5 : x + Math.sign(x) * 0.335,
+        v = z + end * ((parasols ? 0.23 : 1.34) + n * 0.156);
+      const sauce = [0xa62e16, 0x658234, 0xe9a432][n];
+      ring(u, y + 1, v, 0.061, 0.225, sauce, 0.056, 0, 7);
+      ring(u, y + 1.08, v, 0.063, 0.063, cream, 0.063, 0, 7);
+      ring(u, y + 1.225, v, 0.048, 0.086, sauce, 0.016, 0, 7);
+    }
     for (let j = 0; j < 3; j++) {
       const v = z + 0.74 * (j - 1);
-      if ((i + j) % 3 === 0) {
+      if ((i + j) % 3 === 0 && !(parasols && j === 1)) {
         ring(x, y + 1, v, 0.24, 0.38, 0xbebeb3, 0.29, 0, 10);
         ring(x, y + 1.38, v, 0.31, 0.09, 0xe0ded4, 0.09, 0, 10);
         ring(x, y + 1.47, v, 0.05, 0.052, iron, 0.05, 0, 8);
       } else {
-        box(x, y + 1.08, v, 1.03, 0.17, 0.65, 0xb37e49);
+        box(x, y + 1.046, v, 0.816, 0.092, 0.65, 0x684526);
+        for (const side of [-1, 1])
+          box(x + side * 0.406, y + 1.1, v, 0.032, 0.134, 0.67, 0xc2915a);
         const color = [0xf2b936, 0x89a82c, 0xd9522f, 0xd28d44][(i + j) % 4];
-        for (let k = 0; k < 9; k++)
-          put(
-            new T.IcosahedronGeometry(0.143),
-            x + ((k % 3) - 1) * 0.26,
-            y + 1.21 + (k > 5 ? 0.16 : 0),
-            v + (Math.floor(k / 3) - 0.65) * 0.18,
-            color,
-          );
+        for (let layer = 0; layer < 2; layer++)
+          for (let row = 0; row < 3 - layer; row++)
+            for (let f = 0; f < 4 - layer; f++) {
+              const u = (f - 1.5 + layer * 0.5) * 0.18,
+                d = (row - 1 + layer * 0.5) * 0.184;
+              if (parasols && j === 1 && Math.abs(u) + Math.abs(d) < 0.16)
+                continue;
+              put(
+                new T.IcosahedronGeometry(0.101).rotateY(f + row),
+                x + u,
+                y + 1.166 + layer * 0.134,
+                v + d,
+                color,
+              );
+            }
       }
     }
   }

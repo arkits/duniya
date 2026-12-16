@@ -1,4 +1,4 @@
-// Street furniture that gives way: lamp posts, stalls, benches, bins.
+// Street furniture that gives way: lamp posts, stalls, benches, bins, trees.
 //
 //   const breakables = createBreakables({ space, yards, scene });
 //   breakables.strike(root, next, v)   a vehicle about to stand at `next`
@@ -6,6 +6,8 @@
 //                                      returns the velocity it has left
 //   breakables.blast(x, y, z, reach, power)
 //   breakables.hit(point, dir, power)  a bullet; returns the prop it hit
+//   breakables.crumble(point, normal, speed, count, tint)
+//                                      masonry knocked out of a wall
 //   breakables.update(dt, focus)       draw the pieces, age them, mend what
 //                                      was left far behind
 //   breakables.reset()                 everything stands again
@@ -18,9 +20,18 @@
 // Broken, a prop stops blocking anyone (`broken`, read by every collision
 // query), its instances leave the static scenery, and the same instances
 // become rigid bodies in the world the vehicles crash in: a lamp topples over
-// its foot and can land on the car, planks and crates scatter.
+// its foot and can land on the car, planks and crates scatter. A tree snaps
+// off above its stump.
+//
+// Breaking goes on from there. What comes down on something weaker breaks
+// that too, pieces that land hard come apart further, and a holed gas
+// cylinder goes up a moment later (onBurst).
 
 import * as T from "three";
+import type {
+  RigidBody as RapierBody,
+  Cuboid,
+} from "@dimforge/rapier3d-compat";
 import RAPIER, {
   GROUND,
   FRUIT,
@@ -34,8 +45,9 @@ import { applyImpulse, inverseMassAlong, massOf } from "./rigid.ts";
 import type { RigidBody } from "./rigid.ts";
 import type { Space } from "./space.ts";
 import type { Part, Prop, Spec, Yard } from "./props.ts";
-import { specOf } from "./props.ts";
+import { isTree, specOf } from "./props.ts";
 import { createWreckage } from "../render/wreckage.ts";
+import { rubble } from "../render/rubble.ts";
 import { damageVehicle } from "../vehicles/damage.ts";
 import type { Point, Vehicle, XZ } from "../types/vehicles.ts";
 
@@ -47,6 +59,16 @@ const BUMPER = 0.55; // m above the ground that vehicles strike at
 const LAUNCHED = 0.55; // share of a prop's mass a vehicle has to shove along
 const AWAY = 170, // m from the player at which broken props are put back,
   GONE = 45; // and s after they broke
+const FELLS = 12, // kg and
+  SWING = 2.5, // m/s a piece needs to break what it lands on
+  BITE = 0.5; // share of its mass behind one end of it
+const CRACK = { wood: 5, plastic: 7, metal: 10, stone: Infinity }; // m/s lost
+// at once that pulls a piece apart
+const DOWN = 2; // s a tree takes to come down
+const SLOW = 3; // m/s below which a post tips over rather than flies
+const THUD = 60; // kg: what lands with a thud
+const WICK = [0.05, 0.5]; // s from a holed cylinder to its blast
+const HOLED = 6; // m/s a vehicle has to send it off at to hole it
 const BULLET = 16; // N·s of wear per m/s of shot power
 const BULLETPROOF = 1000; // N·s of hold that bullets make no difference to
 const STILL = PART | GROUND | WALL,
@@ -58,7 +80,10 @@ export interface Velocity extends XZ {
 export interface Blow extends Velocity {
   loss: number; // m/s the vehicle lost
 }
+/** What broke it: a vehicle, a shot, a blast or something falling on it. */
+export type Cause = "vehicle" | "bullet" | "blast" | "debris";
 export interface Smash {
+  cause: Cause;
   prop: Prop;
   spec: Spec;
   x: number;
@@ -69,15 +94,30 @@ export interface Smash {
   speed: number; // m/s the pieces left at
 }
 
+/** A piece coming apart, or a heavy one landing. */
+export interface Crack extends Point {
+  stuff: Spec["stuff"];
+  speed: number; // m/s lost
+  mass: number;
+  tree: boolean;
+}
+
 interface Piece {
-  body: any;
+  body: RapierBody;
   reach: number;
-  prop: Prop;
+  mass: number;
+  spec: Spec;
+  prop: Prop | null; // null for masonry
+  parts: Part[]; // placed on the body
+  life: number; // s
+  was: T.Vector3; // its velocity a frame ago
   age: number;
   fading: number; // s left once it is on its way out
   striker: Vehicle | null;
   solid: boolean; // touches vehicles
   still: boolean; // drawn where it came to rest
+  landed: boolean; // heard coming down
+  foot: RapierBody | null; // what a falling trunk still hangs on to
   draw: { move(m: T.Matrix4): void; free(): void };
 }
 
@@ -87,6 +127,9 @@ const _m = new T.Matrix4(),
   _q = new T.Quaternion(),
   _s = new T.Vector3(),
   _box = new T.Box3(),
+  _v = new T.Vector3(),
+  _w = new T.Vector3(),
+  _end = new T.Vector3(),
   _one = new T.Vector3(1, 1, 1),
   UP = new T.Vector3(0, 1, 0);
 
@@ -174,6 +217,9 @@ export function cluster(centres: T.Vector3[], n: number): number[] {
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const MASONRY: Spec = { mass: 0, hold: 0, pieces: 1, stuff: "stone" };
+const holdOf = (prop: Prop, spec: Spec) =>
+  spec.hold * (1 - 0.8 * (prop.worn ?? 0));
 
 export function createBreakables({
   space,
@@ -181,16 +227,27 @@ export function createBreakables({
   scene,
   onSmash = () => {},
   onMend = () => {},
+  onCrack = () => {},
+  onBurst = () => {},
 }: {
   space: Space;
   yards: Yard[];
   scene: T.Object3D;
   onSmash?: (smash: Smash) => void;
   onMend?: (prop: Prop) => void;
+  onCrack?: (crack: Crack) => void;
+  onBurst?: (at: Point) => void;
 }) {
-  const wreckage = createWreckage(scene);
+  const wreckage = createWreckage(scene),
+    { chunk, stump } = rubble();
+  wreckage.stock({ ...chunk, color: new T.Color() });
+  wreckage.stock({ ...stump, color: null });
   const pieces: Piece[] = [];
-  const broken = new Map<Prop, { yard: Yard; age: number }>();
+  const broken = new Map<
+    Prop,
+    { yard: Yard; age: number; stump: Piece["draw"] | null }
+  >();
+  const wicks: { left: number; at: Point }[] = [];
 
   function around(
     x: number,
@@ -206,8 +263,17 @@ export function createBreakables({
       });
   }
 
+  function unhinge(piece: Piece) {
+    if (!piece.foot) return;
+    space.world.removeRigidBody(piece.foot);
+    piece.foot = null;
+    // Its branches dig in where it lands.
+    piece.body.setAngularDamping(3);
+    piece.body.setLinearDamping(0.8);
+  }
   function remove(piece: Piece) {
     piece.draw.free();
+    unhinge(piece);
     space.remove(piece);
   }
 
@@ -220,13 +286,21 @@ export function createBreakables({
     push: T.Vector3,
     at: Point,
     striker: Vehicle | null,
+    cause: Cause,
   ) {
     const parts = yard.take(prop);
     prop.broken = true;
-    broken.set(prop, { yard, age: 0 });
+    const record = { yard, age: 0, stump: null as Piece["draw"] | null };
+    broken.set(prop, record);
     space.terrain.drop(prop.x, prop.z, Math.hypot(prop.w, prop.d) / 2 + 0.4);
     const speed = push.length();
+    if (spec.fuel && (cause !== "vehicle" || speed > HOLED))
+      wicks.push({
+        left: rand(WICK[0], WICK[1]),
+        at: { x: prop.x, y: prop.y + 0.4, z: prop.z },
+      });
     onSmash({
+      cause,
       prop,
       spec,
       x: at.x,
@@ -244,74 +318,105 @@ export function createBreakables({
       _q,
       _one,
     );
+    if (spec.stump) {
+      const high = rand(0.35, 0.6);
+      record.stump = wreckage.add(
+        [
+          {
+            ...stump,
+            color: null,
+            matrix: new T.Matrix4().multiplyMatrices(
+              frame,
+              _m
+                .makeRotationY(rand(0, 6.28))
+                .scale(_s.set(spec.stump, high, spec.stump)),
+            ),
+          },
+        ],
+        frame,
+      );
+    }
     _inverse.copy(frame).invert();
+    for (const part of parts) part.matrix.premultiply(_inverse);
+    const groupsOf = apart(parts, spec.pieces),
+      total = groupsOf.reduce((v, g) => v + g.volume, 0),
+      whole = groupsOf.length === 1;
+    for (const { parts: own, box, volume } of groupsOf) {
+      const piece = add(
+        own,
+        box,
+        Math.max(0.6, (spec.mass * volume) / total),
+        frame,
+        spec,
+        prop,
+        whole,
+        speed > 6,
+      );
+      piece.striker = striker;
+      if (whole) topple(piece, push, at);
+      else scatter(piece, push, at);
+    }
+    thin();
+  }
+
+  // Sort parts placed in one frame into at most n groups that lie together.
+  function apart(parts: Part[], n: number) {
     const boxes = parts.map(({ geometry, matrix }) => {
       if (!geometry.boundingBox) geometry.computeBoundingBox();
-      return geometry
-        .boundingBox!.clone()
-        .applyMatrix4(_m.multiplyMatrices(_inverse, matrix));
+      return geometry.boundingBox!.clone().applyMatrix4(matrix);
     });
     const of = cluster(
       boxes.map((b) => b.getCenter(new T.Vector3())),
-      spec.pieces,
+      n,
     );
-    const count = Math.max(...of) + 1;
-    const groupsOf = Array.from({ length: count }, (_, k) =>
-      parts.map((_, i) => i).filter((i) => of[i] === k),
-    ).filter((g) => g.length);
-    const sizes = groupsOf.map((g) => {
-      const box = new T.Box3();
-      for (const i of g) box.union(boxes[i]);
+    return Array.from({ length: Math.max(...of) + 1 }, (_, k) => {
+      const box = new T.Box3(),
+        own = parts.filter((_, i) => of[i] === k);
+      boxes.forEach((b, i) => {
+        if (of[i] === k) box.union(b);
+      });
       const s = box.getSize(new T.Vector3());
-      return { box, volume: Math.max(1e-4, s.x * s.y * s.z) };
-    });
-    const total = sizes.reduce((v, s) => v + s.volume, 0);
-    groupsOf.forEach((g, k) =>
-      launch(
-        g.map((i) => parts[i]),
-        sizes[k].box,
-        Math.max(0.6, (spec.mass * sizes[k].volume) / total),
-        frame,
-        prop,
-        spec,
-        push,
-        at,
-        striker,
-        groupsOf.length === 1,
-      ),
-    );
-    while (pieces.length > MAX_PIECES) remove(pieces.shift()!);
+      return { parts: own, box, volume: Math.max(1e-4, s.x * s.y * s.z) };
+    }).filter((g) => g.parts.length);
   }
 
-  function launch(
+  const thin = () => {
+    while (pieces.length > MAX_PIECES) remove(pieces.shift()!);
+  };
+
+  // A body for some parts placed in `frame`, which they fill `box` of.
+  function add(
     parts: Part[],
     box: T.Box3,
     mass: number,
     frame: T.Matrix4,
-    prop: Prop,
     spec: Spec,
-    push: T.Vector3,
-    at: Point,
-    striker: Vehicle | null,
+    prop: Prop | null,
     whole: boolean,
-  ) {
+    fast: boolean,
+  ): Piece {
     const slabs = whole ? spec.slabs : undefined;
     // A long thin whole is light at the ends: model it part by part.
     const compound = whole && !slabs && parts.length > 1;
     const centre = slabs
-      ? new T.Vector3(0, prop.h * 0.52, 0)
+      ? new T.Vector3(0, prop!.h * 0.52, 0)
       : box.getCenter(new T.Vector3());
-    const pose = new T.Matrix4().copy(frame).setPosition(0, 0, 0);
-    _q.setFromRotationMatrix(pose);
+    const local = parts.map((part) => ({
+      ...part,
+      matrix: part.matrix
+        .clone()
+        .premultiply(_m.makeTranslation(-centre.x, -centre.y, -centre.z)),
+    }));
+    _q.setFromRotationMatrix(frame);
     _p.copy(centre).applyMatrix4(frame);
-    pose.copy(frame).setPosition(_p);
-    const speed = push.length();
+    const pose = new T.Matrix4().compose(_p, _q, _one);
     const body = space.add(
       RAPIER.RigidBodyDesc.dynamic()
         .setRotation(_q)
         .setLinearDamping(0.05)
-        .setAngularDamping(0.35)
-        .setCcdEnabled(speed > 6),
+        // Branches catch the air and the ground.
+        .setAngularDamping(spec.stump ? 0.6 : 0.35)
+        .setCcdEnabled(fast),
       _p.x,
       _p.y,
       _p.z,
@@ -324,13 +429,12 @@ export function createBreakables({
           new T.Vector3(hx, hy, hz),
           new T.Quaternion(),
         ]);
-    else if (compound) {
-      _inverse.copy(pose).invert();
-      for (const { geometry, matrix } of parts) {
+    else if (compound)
+      for (const { geometry, matrix } of local) {
         const p = new T.Vector3(),
           q = new T.Quaternion(),
           s = new T.Vector3();
-        _m.multiplyMatrices(_inverse, matrix).decompose(p, q, s);
+        matrix.decompose(p, q, s);
         _box.copy(geometry.boundingBox!);
         const half = _box
           .getSize(new T.Vector3())
@@ -340,7 +444,6 @@ export function createBreakables({
         p.add(_box.getCenter(_s).multiply(s).applyQuaternion(q));
         shapes.push([p, half, q]);
       }
-    }
     if (!shapes.length)
       // Drawn in, so neighbours don't start out wedged into each other.
       shapes.push([
@@ -363,79 +466,285 @@ export function createBreakables({
           .setTranslation(p.x, p.y, p.z)
           .setRotation(q)
           .setMass((mass * size(h)) / volume)
-          .setFriction(spec.stuff === "metal" ? 0.45 : 0.6)
+          .setFriction(spec.stuff === "metal" ? 0.45 : spec.stump ? 0.9 : 0.6)
           .setRestitution(spec.stuff === "plastic" ? 0.3 : 0.12)
           .setCollisionGroups(groups(PART, STILL)),
         body,
       );
     }
-    if (whole) {
-      // Struck low down, it is knocked off its feet and comes down behind.
-      const rise = at.y - (prop.y + centre.y),
-        along = Math.max(reach * reach * 0.36, 0.02),
-        kick = mass / (1 + (rise * rise) / along);
-      body.applyImpulseAtPoint(
-        {
-          x: push.x * kick,
-          y: push.y * kick + mass * Math.min(1.2, speed * 0.08),
-          z: push.z * kick,
-        },
-        {
-          x: at.x - space.origin.x,
-          y: at.y,
-          z: at.z - space.origin.z,
-        },
-        true,
-      );
-    } else {
-      // What was hit leads; the rest is dragged along and thrown outward.
-      const dx = _p.x - at.x,
-        dy = _p.y - at.y,
-        dz = _p.z - at.z,
-        away = Math.hypot(dx, dy, dz) || 1,
-        lead = rand(0.75, 1.15) / (1 + 0.35 * away),
-        out = 0.22 * speed * Math.random();
-      body.setLinvel(
-        {
-          x: push.x * lead + (dx / away) * out + rand(-0.3, 0.3),
-          y: push.y * lead + Math.min(4, 0.16 * speed) * Math.random() + 0.2,
-          z: push.z * lead + (dz / away) * out + rand(-0.3, 0.3),
-        },
-        true,
-      );
-      const spin = Math.min(9, 0.6 * speed);
-      body.setAngvel(
-        { x: rand(-spin, spin), y: rand(-spin, spin), z: rand(-spin, spin) },
-        true,
-      );
-    }
     const piece: Piece = {
       body,
       reach,
+      mass,
+      spec,
       prop,
+      parts: local,
+      life: LIFE,
+      was: new T.Vector3(),
       age: 0,
       fading: 0,
-      striker,
+      striker: null,
       solid: false,
       still: false,
-      draw: wreckage.add(parts, pose),
+      landed: mass < THUD,
+      foot: null,
+      draw: wreckage.add(
+        local.map((part) => ({
+          ...part,
+          matrix: new T.Matrix4().multiplyMatrices(pose, part.matrix),
+        })),
+        pose,
+      ),
     };
     pieces.push(piece);
     space.loose.add(piece);
+    return piece;
   }
+
+  // Which way a trunk goes over: ahead and to the side it was hit off centre,
+  // or the nearest to that without a wall or a post to come to rest against.
+  function wayDown({ x, z, h }: Prop, way: number, at: Point) {
+    const off = Math.cos(way) * (z - at.z) - Math.sin(way) * (x - at.x),
+      side = off < 0 ? -1 : 1;
+    let best = way,
+      least = Infinity;
+    for (const bend of [0.9, 0.5, 1.4, -0.9, -1.4, 0]) {
+      const turn = side * bend;
+      let blocked = 0.1 * Math.abs(bend - 0.9);
+      for (const far of [0.15, 0.3, 0.45, 0.6])
+        if (
+          !space.clear?.(
+            x + Math.cos(way + turn) * far * h,
+            z + Math.sin(way + turn) * far * h,
+            0.3,
+            space.ground(x, z) + 1.5,
+          )
+        )
+          blocked++;
+      if (blocked < least) [best, least] = [way + turn, blocked];
+    }
+    return best;
+  }
+
+  // A trunk tears through slowly and swings down about its stump. A post
+  // struck hard low down is knocked off its feet and comes down behind.
+  function topple(piece: Piece, push: T.Vector3, at: Point) {
+    const { body, reach, mass, spec, prop } = piece;
+    space.at(body, _p);
+    const pace = Math.hypot(push.x, push.z),
+      high = prop ? prop.h : 0;
+    if (high > 2.5 && pace && (spec.stump || pace < SLOW)) {
+      let way = Math.atan2(push.z, push.x);
+      if (spec.stump) {
+        way = wayDown(prop!, way, at);
+        const foot = space.add(
+          RAPIER.RigidBodyDesc.fixed(),
+          prop!.x,
+          prop!.y + 0.3,
+          prop!.z,
+        );
+        space.world.createImpulseJoint(
+          RAPIER.JointData.spherical(
+            { x: 0, y: 0, z: 0 },
+            { x: 0, y: prop!.y + 0.3 - _p.y, z: 0 },
+          ),
+          foot,
+          body,
+          true,
+        );
+        piece.foot = foot;
+        // Nothing small stops it on its way down.
+        for (let i = 0; i < body.numColliders(); i++)
+          body.collider(i).setCollisionGroups(groups(PART, GROUND | WALL));
+      }
+      const turn = Math.min(1.6, (4.5 + 0.8 * pace) / high),
+        along = turn * (_p.y - prop!.y) + (spec.stump ? 0 : 0.6) * pace,
+        x = Math.cos(way),
+        z = Math.sin(way);
+      body.setLinvel({ x: x * along, y: 0.4, z: z * along }, true);
+      body.setAngvel({ x: z * turn, y: rand(-0.3, 0.3), z: -x * turn }, true);
+      return;
+    }
+    const rise = at.y - _p.y,
+      along = Math.max(reach * reach * 0.36, 0.02),
+      kick = mass / (1 + (rise * rise) / along);
+    body.applyImpulseAtPoint(
+      {
+        x: push.x * kick,
+        y: push.y * kick + mass * Math.min(1.2, push.length() * 0.08),
+        z: push.z * kick,
+      },
+      { x: at.x - space.origin.x, y: at.y, z: at.z - space.origin.z },
+      true,
+    );
+  }
+
+  // What was hit leads; the rest is dragged along and thrown outward.
+  function scatter({ body }: Piece, push: T.Vector3, at: Point) {
+    space.at(body, _p);
+    const speed = push.length(),
+      dx = _p.x - at.x,
+      dy = _p.y - at.y,
+      dz = _p.z - at.z,
+      away = Math.hypot(dx, dy, dz) || 1,
+      lead = rand(0.75, 1.15) / (1 + 0.35 * away),
+      out = 0.22 * speed * Math.random(),
+      spin = Math.min(9, 0.6 * speed);
+    body.setLinvel(
+      {
+        x: push.x * lead + (dx / away) * out + rand(-0.3, 0.3),
+        y: push.y * lead + Math.min(4, 0.16 * speed) * Math.random() + 0.2,
+        z: push.z * lead + (dz / away) * out + rand(-0.3, 0.3),
+      },
+      true,
+    );
+    body.setAngvel(
+      { x: rand(-spin, spin), y: rand(-spin, spin), z: rand(-spin, spin) },
+      true,
+    );
+  }
+
+  function tell({ body, spec, mass, prop }: Piece, speed: number) {
+    space.at(body, _p);
+    onCrack({
+      x: _p.x,
+      y: _p.y,
+      z: _p.z,
+      stuff: spec.stuff,
+      speed,
+      mass,
+      tree: !!prop && isTree(prop),
+    });
+  }
+
+  // Stopped too hard, a piece comes apart along its joints.
+  function split(piece: Piece, jolt: number) {
+    const { body, parts, spec, prop } = piece;
+    space.at(body, _p);
+    _q.copy(body.rotation());
+    const frame = new T.Matrix4().compose(_p, _q, _one),
+      from = _p.clone(),
+      v = new T.Vector3().copy(body.linvel()),
+      w = new T.Vector3().copy(body.angvel());
+    const groupsOf = apart(parts, jolt > 1.6 * CRACK[spec.stuff] ? 3 : 2);
+    if (groupsOf.length < 2) return;
+    const total = groupsOf.reduce((sum, g) => sum + g.volume, 0);
+    for (const { parts: own, box, volume } of groupsOf) {
+      const part = add(
+        own,
+        box,
+        Math.max(0.4, (piece.mass * volume) / total),
+        frame,
+        spec,
+        prop,
+        false,
+        false,
+      );
+      part.life = piece.life - piece.age;
+      space.at(part.body, _p);
+      _end.copy(_p).sub(from);
+      const out = (0.12 * jolt) / (_end.length() || 1);
+      _v.crossVectors(w, _end).add(v).addScaledVector(_end, out);
+      part.body.setLinvel(_v, true);
+      part.body.setAngvel(w, true);
+      part.was.copy(_v);
+    }
+    tell(piece, jolt);
+    const at = pieces.indexOf(piece);
+    if (at >= 0) pieces.splice(at, 1);
+    remove(piece);
+  }
+
+  // A lamp post or a tree coming down on something, a plank flung at it:
+  // whatever is too weak for the blow breaks in turn.
+  function crush(piece: Piece) {
+    const { body, mass } = piece;
+    const v = body.linvel(),
+      w = body.angvel(),
+      fastest =
+        Math.hypot(v.x, v.y, v.z) +
+        Math.hypot(w.x, w.y, w.z) * Math.max(0.3, piece.reach);
+    if (fastest < SWING) return;
+    space.at(body, _p);
+    for (let i = 0; i < body.numColliders(); i++) {
+      const collider = body.collider(i),
+        half = (collider.shape as Cuboid).halfExtents,
+        c = collider.translation(),
+        long =
+          half.y >= half.x && half.y >= half.z
+            ? "y"
+            : half.x > half.z
+              ? "x"
+              : "z",
+        // A point every 80 cm along it.
+        n = 1 + 2 * Math.ceil(half[long] / 0.8 - 0.5);
+      _q.copy(collider.rotation());
+      for (let k = 0; k < n; k++) {
+        _end.set(0, 0, 0);
+        if (n > 1) _end[long] = ((2 * k) / (n - 1) - 1) * 0.95 * half[long];
+        _end
+          .applyQuaternion(_q)
+          .add(_s.set(c.x + space.origin.x, c.y, c.z + space.origin.z));
+        _v.copy(_end).sub(_p);
+        _v.crossVectors(_w.copy(w), _v).add(v);
+        const speed = _v.length();
+        if (speed < SWING) continue;
+        const { x, y, z } = _end,
+          thick = Math.min(half.x, half.y, half.z);
+        around(x, z, thick + 0.3, (prop, spec, yard) => {
+          if (prop === piece.prop) return;
+          if (y > prop.y + prop.h + thick + 0.15 || y < prop.y) return;
+          if (gapTo(prop, x, z, x, z).gap > thick + 0.15) return;
+          const hold = holdOf(prop, spec),
+            blow = BITE * mass * speed;
+          if (blow <= hold) return;
+          const left = (blow - hold) / (BITE * mass + spec.mass);
+          const go = new T.Vector3(_v.x, 0.2 * speed, _v.z)
+            .multiplyScalar(left / speed)
+            .clampLength(1, 12);
+          felled.push(() => {
+            if (prop.broken) return;
+            shatter(prop, spec, yard, go, { x, y, z }, null, "debris");
+            if (!space.loose.has(piece)) return; // thinned out meanwhile
+            // It took the sting out of the blow.
+            const keep = 1 - Math.min(0.8, hold / blow),
+              now = body.linvel();
+            body.setLinvel(
+              { x: now.x * keep, y: now.y * keep, z: now.z * keep },
+              true,
+            );
+          });
+        });
+      }
+    }
+  }
+  // Seen to once the round of pieces is over: both change the list.
+  const felled: (() => void)[] = [],
+    cracked: [Piece, number][] = [];
 
   // Off the vehicle that broke it loose, pieces can touch every vehicle.
   function solidify(piece: Piece) {
     const car = piece.striker;
     if (piece.age < CLEAR) return;
-    if (car && piece.age < 2.5) {
+    const tree = piece.spec.stump ? piece.prop : null;
+    // A tree may land on cars, but lets the one that felled it pass first.
+    if (tree && piece.age < DOWN) {
+      if (
+        !car ||
+        Math.hypot(car.position.x - tree.x, car.position.z - tree.z) >
+          tree.h + 2
+      )
+        piece.body.collider(1)?.setCollisionGroups(groups(PART, ALL));
+      return;
+    }
+    if (car && piece.age < (tree ? 8 : 2.5)) {
       space.at(piece.body, _p);
       const { half = 1.19, halfWidth = 0.94 } = car.userData;
       const dx = _p.x - car.position.x,
         dz = _p.z - car.position.z,
         s = Math.sin(car.rotation.y),
         c = Math.cos(car.rotation.y);
-      const r = Math.min(piece.reach, 0.6);
+      const r = Math.min(piece.reach, tree ? 0.6 * tree.h : 0.6);
       if (
         Math.abs(dx * c - dz * s) < halfWidth + r &&
         Math.abs(dx * s + dz * c) < half + halfWidth + r &&
@@ -450,6 +759,7 @@ export function createBreakables({
   }
 
   function mend(prop: Prop, yard: Yard) {
+    broken.get(prop)?.stump?.free();
     broken.delete(prop);
     prop.broken = false;
     prop.worn = 0;
@@ -514,7 +824,7 @@ export function createBreakables({
         if (closing < 0.5) return;
         const heft = 1 / inverseMassAlong(self, rx, rz, n.x, n.z),
           momentum = heft * closing,
-          hold = spec.hold * (1 - 0.8 * (prop.worn ?? 0));
+          hold = holdOf(prop, spec);
         if (momentum <= hold) {
           if (momentum > 0.3 * spec.hold)
             prop.worn = Math.min(
@@ -545,6 +855,7 @@ export function createBreakables({
           go.multiplyScalar(speed),
           { x: at.x, y, z: at.z },
           root,
+          "vehicle",
         );
         gave = true;
         // A post bites into the bodywork deeper than a crate does.
@@ -577,7 +888,7 @@ export function createBreakables({
             Math.max(0.35, prop.w * Math.min(2.4, prop.h)),
           ),
           impulse = power * (1 - at.gap / reach) ** 2 * face;
-        const hold = spec.hold * (1 - 0.8 * (prop.worn ?? 0));
+        const hold = holdOf(prop, spec);
         if (impulse <= hold) return;
         const n = at.normal ?? { x: rand(-1, 1), z: rand(-1, 1) };
         const speed = Math.min(16, 2 + (impulse - hold) / spec.mass);
@@ -589,6 +900,7 @@ export function createBreakables({
             new T.Vector3(n.x * speed, speed * 0.45, n.z * speed),
             { x: at.x, y: prop.y + Math.min(1, prop.h / 2), z: at.z },
             null,
+            "blast",
           ),
         );
       });
@@ -616,9 +928,75 @@ export function createBreakables({
           dir.clone().setLength(1.5 + 60 / (spec.mass + 20)),
           point,
           null,
+          "bullet",
         );
       });
       return struck;
+    },
+    /**
+     * Chunks of a wall fly off `point` the way its surface faces. `size` is
+     * that of the largest, in metres.
+     */
+    crumble(
+      point: Point,
+      normal: T.Vector3,
+      speed: number,
+      count: number,
+      size: number,
+      tint: T.Color,
+    ) {
+      _w.set(-normal.z, 0, normal.x);
+      for (let i = 0; i < count; i++) {
+        const big = size * rand(0.35, 1),
+          side = rand(-1, 1) * size * 2,
+          box = new T.Box3().setFromCenterAndSize(
+            new T.Vector3(),
+            new T.Vector3(big, 0.7 * big, 0.85 * big),
+          );
+        const frame = new T.Matrix4().compose(
+          _p
+            .copy(point as T.Vector3)
+            .addScaledVector(normal, 0.6 * big + 0.05)
+            .addScaledVector(_w, side)
+            .setY(Math.max(point.y - 0.3, point.y + rand(-0.3, 0.9))),
+          _q.setFromEuler(
+            new T.Euler(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)),
+          ),
+          _one,
+        );
+        const piece = add(
+          [
+            {
+              ...chunk,
+              matrix: new T.Matrix4().makeScale(big, big, big),
+              color: tint.clone().multiplyScalar(rand(0.75, 1.1)),
+            },
+          ],
+          box,
+          Math.max(0.3, 1100 * big ** 3),
+          frame,
+          MASONRY,
+          null,
+          false,
+          false,
+        );
+        piece.life = rand(22, 34);
+        const out = speed * rand(0.15, 0.5);
+        piece.body.setLinvel(
+          {
+            x: normal.x * out + _w.x * rand(-1.5, 1.5),
+            y: rand(0.3, 2.2),
+            z: normal.z * out + _w.z * rand(-1.5, 1.5),
+          },
+          true,
+        );
+        piece.body.setAngvel(
+          { x: rand(-8, 8), y: rand(-8, 8), z: rand(-8, 8) },
+          true,
+        );
+        piece.was.copy(piece.body.linvel());
+      }
+      thin();
     },
     update(dt: number, focus: XZ | null = null) {
       if (!(dt > 0)) return;
@@ -627,7 +1005,7 @@ export function createBreakables({
         piece.age += dt;
         if (!piece.solid) solidify(piece);
         if (piece.fading) piece.fading -= dt;
-        else if (piece.age > LIFE) piece.fading = FADE;
+        else if (piece.age > piece.life) piece.fading = FADE;
         if (piece.fading < 0) {
           remove(piece);
           pieces.splice(i, 1);
@@ -636,12 +1014,42 @@ export function createBreakables({
         const asleep = piece.body.isSleeping();
         if (asleep && piece.still && !piece.fading) continue;
         piece.still = asleep;
+        if (!asleep) {
+          const v = piece.body.linvel(),
+            jolt = piece.was.distanceTo(v as T.Vector3);
+          piece.was.copy(v);
+          if (piece.foot) {
+            const { x, z } = piece.body.rotation();
+            // cos of its tilt; it tears loose close to the ground
+            if (1 - 2 * (x * x + z * z) < 0.16 || piece.age > 1.6 * DOWN)
+              unhinge(piece);
+          }
+          if (
+            piece.age > 0.15 &&
+            piece.parts.length > 1 &&
+            !piece.spec.stump &&
+            jolt > CRACK[piece.spec.stuff]
+          )
+            cracked.push([piece, jolt]);
+          else if (piece.mass >= FELLS) crush(piece);
+          if (!piece.landed && piece.age > 0.4 && jolt > 1.6) {
+            piece.landed = true;
+            tell(piece, jolt);
+          }
+        }
         space.at(piece.body, _p);
         _q.copy(piece.body.rotation());
         _s.setScalar(piece.fading ? Math.max(0.01, piece.fading / FADE) : 1);
         piece.draw.move(_m.compose(_p, _q, _s));
       }
+      for (const [piece, jolt] of cracked) split(piece, jolt);
+      cracked.length = 0;
+      for (const go of felled) go();
+      felled.length = 0;
+      thin();
       wreckage.flush();
+      for (let i = wicks.length - 1; i >= 0; i--)
+        if ((wicks[i].left -= dt) <= 0) onBurst(wicks.splice(i, 1)[0].at);
       for (const [prop, record] of broken) {
         record.age += dt;
         if (
@@ -655,9 +1063,9 @@ export function createBreakables({
     },
     reset() {
       for (const piece of pieces) remove(piece);
-      pieces.length = 0;
-      wreckage.flush();
+      pieces.length = wicks.length = 0;
       for (const [prop, { yard }] of broken) mend(prop, yard);
+      wreckage.flush();
     },
   };
 }

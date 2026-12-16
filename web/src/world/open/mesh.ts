@@ -1,5 +1,8 @@
 // Meshes for the streamed map. One kit holds the shared materials and
 // geometry; build() turns a decoded tile into a group, retire() frees it.
+import { JUHU_SURF } from "./surf.ts";
+import { SEA_LEVEL } from "../../render/atmosphere.ts";
+import { SAND_PRINTS } from "../../render/sand.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.ts";
@@ -10,6 +13,8 @@ import { hideBehind } from "../../render/occlusion.ts";
 import { createDetails, detailShader } from "./details.ts";
 import { createMonuments, monumentShader } from "./monuments.ts";
 import { createFlock } from "./flamingos.ts";
+import { createFlora } from "./flora.ts";
+import { createFauna } from "./fauna.ts";
 import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
 import { KERB } from "./streets.ts";
@@ -262,7 +267,7 @@ function materials({
     {
       pars: "varying vec3 vAt;varying vec4 vCourt;varying float vPaving;",
       vertex: world + "vCourt=vec4(0.);vPaving=0.;" + courts,
-      head: `uniform sampler2D asphaltMap,floorMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}`,
+      head: `uniform sampler2D asphaltMap,floorMap;varying vec3 vAt;varying vec4 vCourt;varying float vPaving;${NOISE}${SAND_PRINTS}${JUHU_SURF}uniform float windTime;float wetFilm;`,
       color: `
         vec3 base=vColor.rgb;
         float grain=texture2D(asphaltMap,vAt.xz/3.1).g;
@@ -292,11 +297,33 @@ function materials({
         paved*=.69+1.55*grain;
         yard=mix(yard,paved,smoothstep(.46,.54,tread));
         base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
+        wetFilm=0.;
         // Wet sand at the tide line, with wind ripples higher up the beach.
         if(vColor.r>.37){
           float dry=smoothstep(-1.42,.55,vAt.y+.3*patches);
           float ripple=sin(vAt.x*12.+vAt.z*3.+5.*litter);
-          base*=mix(.53,1.,dry)*(.79+1.32*grain+.08*ripple*(1.-smoothstep(.06,.4,fp)));
+          base*=vec3(1.,.91,.77)*mix(.5,1.,dry)*(.79+1.32*grain+.05*ripple*(1.-smoothstep(.06,.4,fp)));
+          float nearby=1.-smoothstep(9.,27.,length(vViewPosition));
+          if(nearby>0.){
+            vec3 foot=footprints(vAt.xz);
+            base*=1.+nearby*dry*clamp(.78*foot.x+.018*(foot.y+foot.z),-.66,.31);
+          }
+        }
+        // The beach cover blends into sea-bed colours at the last row
+        // of terrain vertices. Follow the actual height through that blend.
+        if(vAt.y<-.52){
+          vec2 beach=beachFrame(vAt.xz);
+          if(abs(beach.y)<48. && abs(beach.x+20.)<10.){
+            float reach=(1.-smoothstep(32.,48.,abs(beach.y)))*(1.-smoothstep(6.,10.,abs(beach.x+20.)));
+            float phase=breakerPhase(vec2(-20.8,beach.y),windTime);
+            float height=vAt.y-(${SEA_LEVEL})+.07*(litter-.5);
+            float rim=height-.17-.141*cos(phase+.94);
+            wetFilm=reach*(1.-smoothstep(.0,.42,rim));
+            float bubbles=oNoise(vAt.xz*5.-windTime*.74);
+            float line=(1.-smoothstep(.009,.09,abs(rim)))*(.25+.69*bubbles);
+            base=mix(base,vec3(.115,.15,.148),reach*(1.-smoothstep(-.09,.06,rim)));
+            base=mix(base,vec3(.89,.87,.8),line*reach);
+          }
         }
         if(vCourt.z>1. && vCourt.y<1.25*vCourt.w && abs(vCourt.x)<1.25*vCourt.z){
           float dist=length(vCourt.xy)/vCourt.z;
@@ -342,8 +369,9 @@ function materials({
           base=mix(base,tile,max(path,1.-smoothstep(1.08,1.16,dist)));
         }
         diffuseColor.rgb=base;`,
+      rough: "roughnessFactor=mix(roughnessFactor,.16,wetFilm);",
     },
-    maps,
+    { ...maps, windTime },
   );
   const road = shade(
     new T.MeshStandardMaterial({ roughness: 0.9 }),
@@ -564,7 +592,8 @@ function materials({
         float leaf=dot(diffuseColor.rgb,vec3(.3,.59,.11));
         vec3 pigment=vLeaf;
         if(vMapUv.y<.5&&vLeaf.r>.129)
-          pigment=vLeaf.r>.138?vec3(.95,.125,.028):vec3(.94,.6,.045);
+          pigment=vLeaf.r>.29?vec3(.74,.03,.21):vLeaf.r>.138?vec3(.95,.125,.028):vec3(.94,.6,.045);
+        else if(vLeaf.r>.29)pigment=vec3(.09,.17,.04);
         diffuseColor.rgb=pigment*(.5+2.1*leaf)*(.6+.7*n)*(.5+.75*smoothstep(.42,1.,vUp));`,
     },
     {},
@@ -612,7 +641,7 @@ function materials({
       ...monumentShader,
       head: monumentShader.pars + NOISE + "uniform sampler2D boards;",
     },
-    { boards: { value: boards }, breeze: { value: windTime } },
+    { boards: { value: boards }, breeze: windTime },
   );
   const detail = shade(
     new T.MeshStandardMaterial({ roughness: 0.82 }),
@@ -691,7 +720,7 @@ function across(street: Street, k: number) {
  * Fort's sheet, set in tufts around a low dome. Normals point away from the
  * middle, so the crown is lit as one soft mass.
  */
-function canopy(sprays: number) {
+function canopy(sprays: number, every = 4) {
   const position = [],
     normal = [],
     uv = [],
@@ -717,7 +746,7 @@ function canopy(sprays: number) {
     const from = 0.05 + 0.13 * random(k + 70),
       length = 0.27 + 0.1 * random(k + 140),
       wide = length * 0.62,
-      flower = sprays > 20 && k > 12 && k % 4 === 0,
+      flower = sprays > 20 && k > 12 && k % every < 1,
       tile = flower ? 1 : k % 3 ? 0 : 1,
       base = position.length / 3;
     for (const v of [0, 1])
@@ -769,7 +798,17 @@ export function createKit({
   // Distant canopies need a round lighting response more than extra faces.
   const bush = new T.IcosahedronGeometry(1, 0);
   bush.setAttribute("normal", bush.attributes.position.clone());
+  const lump = new T.IcosahedronGeometry(1, 1);
+  lump.setAttribute("normal", lump.attributes.position.clone());
   const shrub = canopy(12);
+  const flora = createFlora(
+    mats.palmLeaves,
+    mats.sprigs,
+    canopy(38, 1.5),
+    shrub,
+    low,
+  );
+  const fauna = createFauna();
   const trunk = mergeGeometries([
     new T.CylinderGeometry(0.042, 0.078, 1, 6, 1, true).translate(0, 0.5, 0),
     ...[-1, 1].map((s) =>
@@ -856,6 +895,7 @@ export function createKit({
           );
       },
       true,
+      palms,
     );
   }
   const lamp = (() => {
@@ -1264,6 +1304,35 @@ export function createKit({
       ),
     );
   }
+  // Dense woodland is batched in cells this wide. Each has both crowns.
+  const GROVE = 64,
+    woods = new Map<
+      T.InstancedMesh,
+      { clump: T.InstancedMesh; x: number; z: number }
+    >();
+  const clumps = (tile: Tile, list: Tree[]) =>
+    instances(
+      lump,
+      mats.leaves,
+      list.length,
+      (m, k) => {
+        const t = list[k],
+          h = tall(t);
+        put(
+          m,
+          k,
+          t.x - tile.ox,
+          t.y + h * 0.66,
+          t.z - tile.oz,
+          t.tone * 6.28,
+          h * (0.36 + 0.1 * t.tone),
+          h * 0.31,
+          h * (0.38 + 0.07 * t.tone),
+        );
+        leafy(m, k, t);
+      },
+      false,
+    );
   function trees(
     tile: Tile,
     fine: boolean,
@@ -1273,13 +1342,33 @@ export function createKit({
       // Split dense woodland so off-camera trees can be culled. A single
       // tile-wide batch can otherwise fill even a 40 m shadow pass.
       if (grove === tile.trees && grove.length > 500) {
-        const quarters: Tree[][] = [[], [], [], []];
+        // Batches also draw nearest first, which saves shading the leaves
+        // hidden behind the closest trees.
+        const cells = new Map<string, Tree[]>();
         for (const t of grove) {
-          const east = t.x >= tile.ox + TILE / 2;
-          const south = t.z >= tile.oz + TILE / 2;
-          quarters[Number(east) + 2 * Number(south)].push(t);
+          const key = Math.floor(t.x / GROVE) + "_" + Math.floor(t.z / GROVE);
+          if (!cells.has(key)) cells.set(key, []);
+          cells.get(key)!.push(t);
         }
-        return quarters.flatMap((list) => trees(tile, true, list));
+        return [...cells.values()].flatMap((list) => {
+          const parts = trees(tile, true, list),
+            leaves = parts.find((m) => m?.geometry === crown);
+          if (!leaves) return parts;
+          // Past the mist line a solid clump passes for a crown and costs a
+          // fraction of its overlapping leaf cards.
+          const clump = clumps(
+            tile,
+            list.filter((t) => !t.palm),
+          )!;
+          clump.visible = false;
+          const { x, z } = list[0];
+          woods.set(leaves, {
+            clump,
+            x: (Math.floor(x / GROVE) + 0.5) * GROVE,
+            z: (Math.floor(z / GROVE) + 0.5) * GROVE,
+          });
+          return [...parts, clump];
+        });
       }
       const palms = grove.filter((t) => t.palm);
       const broadleaf = grove.filter((t) => !t.palm);
@@ -1370,6 +1459,7 @@ export function createKit({
             leafy(m, k, t);
           },
           true,
+          broadleaf,
         ),
         instances(
           trunk,
@@ -1390,6 +1480,7 @@ export function createKit({
             );
           },
           true,
+          broadleaf,
         ),
       ];
     }
@@ -1418,13 +1509,21 @@ export function createKit({
           leafy(m, k, t);
         },
         false,
+        some,
       ),
     ];
   }
 
   return {
     materials: mats,
-    focus: details.update,
+    focus(x: number, z: number) {
+      details.update(x, z);
+      for (const [leaves, { clump, ...at }] of woods) {
+        const near = Math.hypot(at.x - x, at.z - z) < (low ? 80 : 105);
+        leaves.visible = near;
+        clump.visible = !near;
+      }
+    },
     /** @returns level 2 in full detail, level 1 for the distance */
     build(tile: Tile, level: number, key: string): T.Group {
       const fine = level === 2,
@@ -1440,7 +1539,7 @@ export function createKit({
       ];
       if (fine) {
         details.add(group, tile);
-        parts.push(...moorings(tile));
+        parts.push(...moorings(tile), ...flora(tile), ...fauna(tile));
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
         parts.push(
@@ -1486,6 +1585,7 @@ export function createKit({
       for (const o of group.children) {
         if (o.material === mats.monument) continue; // cached per site and level
         if (o.isInstancedMesh) {
+          woods.delete(o as T.InstancedMesh);
           o.dispose(); // its geometry is shared
           continue;
         }

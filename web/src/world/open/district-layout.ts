@@ -57,7 +57,7 @@ export const shores = [
     grade: 0,
   },
 ];
-const juhu = site(
+export const juhu = site(
   "juhu",
   "Juhu",
   72,
@@ -77,6 +77,16 @@ const hill = site(
   [[0, -11, 30, 31]],
   [0, -4.7, 0.084, 0.22],
 );
+const dharavi = site(
+  "dharavi",
+  "Dharavi",
+  919,
+  0.61,
+  -3882.5,
+  2.229,
+  [[0, 0, 13, 26]],
+  [0, 23],
+);
 export const districts = [
   ...shores,
   juhu,
@@ -85,16 +95,7 @@ export const districts = [
   site("harbour", "Trombay Harbour", 3685, 0.3, -2940, -2.356, [
     [0, 0, 96, 64],
   ]),
-  site(
-    "dharavi",
-    "Dharavi",
-    919,
-    0.61,
-    -3882.5,
-    2.229,
-    [[0, 0, 13, 26]],
-    [0, 23],
-  ),
+  dharavi,
   site(
     "malabar",
     "Malabar Hill",
@@ -127,11 +128,18 @@ export const districts = [
     -11012,
     0,
     [
-      [-19, 7, 5, 14],
+      [-34, 3, 20, 46],
       [19, 7, 5, 14],
     ],
-    [-12.6, 28, -0.26, -0.035],
+    [-21.6, 40.5, -0.1, 0.03],
   ),
+  // Across Powai Lake, right and left of the pier. No pins of their own.
+  site("hiranandani", "Hiranandani Gardens", 2865, 14.6, -7285, 0, [
+    [0, 0, 44, 24],
+  ]),
+  site("lakeHomes", "Hiranandani Gardens", 2670, 15.6, -7300, 0.16, [
+    [0, 0, 44, 24],
+  ]),
 ];
 function local(s: ReturnType<typeof site>, x: number, z: number) {
   const dx = x - s.x,
@@ -202,6 +210,61 @@ export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
 
 export const cartStops = [-32, -21, -12, 1, 10, 22, 31];
 export const stalls = [-18, -10, -2, 6, 14];
+// In the alley the seller stands at the narrow end of the cart.
+// On the beach the counter faces the sea. Use the same local frame for
+// the people and the cart, including the turn of each district.
+export const handcarts = [
+  ...cartStops.map((z, i) => ({
+    site: juhu,
+    x: 5 + (i % 3),
+    z,
+    i,
+    beach: true,
+  })),
+  ...[-1, 1].flatMap((side) =>
+    stalls.map((z, i) => ({
+      site: dharavi,
+      x: side * 3.53,
+      z,
+      i: i + (side === 1 ? 3 : 0),
+      beach: false,
+    })),
+  ),
+];
+export function cartVisitors({
+  site,
+  x,
+  z,
+  i,
+  beach,
+}: (typeof handcarts)[number]) {
+  const side = Math.sign(x);
+  function at(u: number, v: number, yaw: number) {
+    return {
+      x: site.x + u * site.cos + v * site.sin,
+      z: site.z - u * site.sin + v * site.cos,
+      yaw: site.yaw + yaw,
+    };
+  }
+  const end = i % 2 ? 1 : -1;
+  return beach
+    ? {
+        vendor: at(x + 1.13, z + 0.37 * end, -Math.PI / 2),
+        customer: at(x - 1.24, z + 0.08 * end, Math.PI / 2 - 0.15 * end),
+      }
+    : {
+        vendor: at(
+          x - 0.24 * side,
+          z + 2.37 * end,
+          (end > 0 ? Math.PI : 0) - side * end * 0.12,
+        ),
+        customer: at(
+          2.34 * side,
+          z + end * 0.88,
+          Math.atan2(side * 1.1, end * 0.46),
+        ),
+      };
+}
 export const windows = [-20, -12, -4, 4, 12, 20];
 export const lamps = [-36, -18, 0, 18, 36];
 export const tanks = [-70, -44, -18];
@@ -325,7 +388,7 @@ export function districtTrees(tile: Tile): Tree[] {
       for (let i = -4; i <= 4; i++)
         plant(12 + 2 * Math.sin(i * 7), 10 * i, true, 4.2);
     } else if (s.id === "malabar") {
-      for (const v of [-18, -10, 10, 18]) plant(16.1, v, true, 4.85);
+      for (const v of [-18, -10, 18]) plant(16.1, v, true, 4.85);
     } else if (s.id === "carter") {
       for (let i = -3; i <= 3; i++) plant(-10.18, 9 * i + 2.5, true, 4.4, s.y);
     }

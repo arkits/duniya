@@ -42,9 +42,14 @@ const DIP = 0.01, // m the ground dips over its last half metre
   TAIL = 0.2, // m a wall goes on
   TUCK = 0.01; // m further into the solid
 const PAD = 0.15; // m outside the solids the trace runs
-const TALL = 4, // m a wall rises above the ground
-  LOW = 1, // and something a jump clears: a bench, the seawall
-  HEAD = 1.25; // m: solid at this height means tall
+const TALL = 4; // m a wall rises above the ground
+// Something free at the first height is no taller than the second: a bench or
+// the seawall, a kiosk, a stall with its canopy.
+const TOPS = [
+  [1.25, 1],
+  [2.1, 2],
+  [3, 2.8],
+];
 const KEEP = 6; // s
 const DEEP = -30; // m: where there is no ground at all
 
@@ -324,9 +329,11 @@ export function createTerrain(
       const mx = (ax + bx) / 2 + ((bz - az) / l) * 0.02,
         mz = (az + bz) / 2 - ((bx - ax) / l) * 0.02;
       const floor = Math.max(DEEP, ground(mx, mz));
-      const top =
-        (floor > DEEP && clear!(mx, mz, PAD, floor + HEAD) ? LOW : TALL) +
-        Math.max(floor, low);
+      const height =
+        (floor > DEEP &&
+          TOPS.find(([over]) => clear!(mx, mz, PAD, floor + over))?.[1]) ||
+        TALL;
+      const top = height + Math.max(floor, low);
       const base = vertices.length / 3;
       for (const [x, z] of line)
         vertices.push(x - x0, low - 1, z - z0, x - x0, top, z - z0);

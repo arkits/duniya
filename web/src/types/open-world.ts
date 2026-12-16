@@ -34,7 +34,7 @@ export interface Pole extends Point {
   style?: undefined;
   landmark?: undefined;
   overhead?: undefined;
-  kind?: string; // of a lamp
+  kind?: string; // in physics/props.ts
   broken?: boolean;
 }
 export type Solid = Box | Pole;

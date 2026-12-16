@@ -3,6 +3,7 @@ import { kerbFrames, seatDrop, shoeCentre, sitOnKerb } from "./kerb-seat.ts";
 import { beachFootball, footballFrames } from "./beach-football.ts";
 import { feedingFrames, feedingProps } from "./feeding.ts";
 import type { Feeder } from "./feeding.ts";
+import { handcarts, cartVisitors } from "../world/open/district-layout.ts";
 import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
 import { crowdBags, marketGrip } from "./shopping.ts";
@@ -12,6 +13,10 @@ import { WIND, windTime } from "../render/breeze.ts";
 import { reduceDetail, wasHidden } from "../render/culling.ts";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
 import { ridingHelmet } from "../player/helmet.ts";
+import {
+  lightMarketVisitor,
+  type marketLight,
+} from "../render/market-light.ts";
 import { shadeFabric } from "../player/fabric.ts";
 import {
   createCrowdDetail,
@@ -48,6 +53,7 @@ import {
   PIECES,
 } from "./crowd-outfits.ts";
 import { createStreetCrowd } from "./street-crowd.ts";
+import { districtFolk } from "./district-folk.ts";
 import { createSim, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
 import { CARTS, GATE } from "../districts/gateway.ts";
 import { patchShader } from "../render/patch-shader.ts";
@@ -568,7 +574,10 @@ const GARMENT_COLOR =
  }
  diffuseColor.rgb=c;`;
 
-export async function loadCrowd(id: string) {
+export async function loadCrowd(
+  id: string,
+  { light }: { light?: ReturnType<typeof marketLight> } = {},
+) {
   const path = "/crowd/" + id;
   const [buffer, map, policeAtlas, twill, faceAtlas] = await Promise.all([
     fetch(T.DefaultLoadingManager.resolveURL(path + ".bin")).then((r) =>
@@ -749,13 +758,14 @@ export async function loadCrowd(id: string) {
       BODY_FRAGMENT +
       UNIFORM +
       patchShader(s.fragmentShader, ["#include <color_fragment>", BODY_COLOR]);
+    if (light) lightMarketVisitor(s, light);
     shadeFabric(
       s,
       "vec2(garment.x + .62 * garment.z, garment.y) * 3. + vExtra.z",
       "max(max(topW,legW),sleeve * vZone.y)",
     );
   };
-  mat.customProgramCacheKey = () => "crowd-body";
+  mat.customProgramCacheKey = () => (light ? "crowd-body-lit" : "crowd-body");
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = (s) => {
     s.uniforms.windTime = windTime;
@@ -808,9 +818,11 @@ export async function loadCrowd(id: string) {
         "#include <color_fragment>",
         GARMENT_COLOR,
       ]);
+    if (light) lightMarketVisitor(s, light);
     shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)");
   };
-  gMat.customProgramCacheKey = () => "crowd-garment";
+  gMat.customProgramCacheKey = () =>
+    light ? "crowd-garment-lit" : "crowd-garment";
   const gDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   gDepth.onBeforeCompile = (s) => {
     s.uniforms.windTime = windTime;
@@ -1023,7 +1035,11 @@ export async function populate(
   movers: TrafficEntry[],
   commuters: Commuter[] = [],
 ) {
-  const models = await Promise.all(["a46bc9", "acf520"].map(loadCrowd));
+  const models = await Promise.all(
+    ["a46bc9", "acf520"].map((id) =>
+      loadCrowd(id, { light: sites.chowpatty?.crowdLight }),
+    ),
+  );
   const officer = models.length;
   let seed = 7431;
   const rnd = () =>
@@ -1278,6 +1294,7 @@ export async function populate(
       const ang = turn + (j * 2 * Math.PI) / n;
       let pose = null;
       if (seated) pose = rnd() < 0.75 ? POSE.sit : POSE.lounge;
+      else if (opts.role === "beach") pose = Math.floor(rnd() * 3);
       // The first person with a clear spot uses the one-handed grip.
       else if (opts.role === "chai")
         pose = g.length ? Math.floor(rnd() * 3) : POSE.phone;
@@ -1814,6 +1831,35 @@ export async function populate(
       friends[1].lookSide = -1;
     }
   }
+  if (beach) {
+    // Face the customer towards the open end of the work surface.
+    // Keep the path behind them clear, especially by the side coolers.
+    const vendors = agents.filter(
+      (a) => a.site === beach && a.role === "vendor",
+    );
+    for (const [i, vendor] of vendors.entries()) {
+      if (i % 4 === 2) continue;
+      const dz = (vendor.extra[2] - 0.5) * 0.82;
+      const x = -16.46;
+      const guest = spawn(
+        beach,
+        x,
+        vendor.z + dz,
+        Math.atan2(vendor.x - x, -dz),
+        POSE.talk,
+        null,
+        { role: "ordering", gap: 0.72 },
+      );
+      if (!guest) continue;
+      vendor.guest = guest;
+      guest.server = vendor;
+    }
+    // Break up the long gaps between the picnic groups and the kerb.
+    for (const [i, z] of [48, 67, 89, 101, 116, 150, 175, 206].entries()) {
+      const x = -23.24 - 0.74 * (i % 3);
+      talkCircle(beach, x, z, 3, 0.71, false, { role: "beach" });
+    }
+  }
   const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
 
   // The streamed map shares one pool, placed as the player moves. Last, so
@@ -1848,6 +1894,67 @@ export async function populate(
       circles: circles as Agent[][],
       rnd,
     });
+    // The stall locations are known even while their tiles are unloaded.
+    // The simulation samples the ground as each resident comes into range.
+    for (const cart of handcarts) {
+      const { vendor: v, customer: c } = cartVisitors(cart);
+      const vendor = spawn(sites.street, v.x, v.z, v.yaw, POSE.vend, null, {
+        role: "vendor",
+        free: true,
+      });
+      if (!vendor || cart.i % 4 === 3) continue;
+      const guest = spawn(sites.street, c.x, c.z, c.yaw, POSE.talk, null, {
+        role: "ordering",
+        free: true,
+      });
+      if (guest) {
+        vendor.guest = guest;
+        guest.server = vendor;
+      }
+    }
+  }
+  if (sites.street) {
+    const circles = new Map<string, Agent[]>(),
+      placed: (Agent | null)[] = [];
+    for (const f of districtFolk()) {
+      const vendor = f.role === "vendor";
+      const who = person({
+        role: f.role,
+        female: f.role === "watchman" ? false : undefined,
+      });
+      if (f.role === "watchman")
+        // Khaki shirt, navy trousers, belt and a peaked cap.
+        Object.assign(who.o, {
+          kind: "uniform",
+          top: 0xa08d62,
+          bottom: 0x262c3a,
+          pattern: 0,
+          sleeve: 0,
+          mask: PIECES.cap | PIECES.belt,
+        });
+      const a = spawn(
+        sites.street,
+        f.x,
+        f.z,
+        f.yaw,
+        vendor ? POSE.vend : f.role === "idle" ? null : POSE.talk,
+        who,
+        { role: f.role, free: true, gap: 0.5 },
+      );
+      placed.push(a);
+      if (!a) continue;
+      const server = f.server == null ? null : placed[f.server];
+      if (server) {
+        server.guest = a;
+        a.server = server;
+      }
+      if (f.circle) {
+        if (!circles.has(f.circle)) circles.set(f.circle, []);
+        circles.get(f.circle)!.push(a);
+      }
+    }
+    for (const friends of circles.values())
+      if (friends.length > 1) sim.talkGroup(friends);
   }
   const heading = { x: 0, z: -1 };
 
@@ -2396,6 +2503,20 @@ export async function populate(
         0.044 +
         0.044 * Math.sin(phase * 1.78 + 0.8) +
         burst * 0.26 * (0.5 + 0.5 * Math.cos(phase * 0.9));
+      if (
+        a.role === "ordering" &&
+        a.server?.orderTime != null &&
+        a.server.pose === POSE.vend &&
+        a.mode === "idle"
+      ) {
+        // Indicate a choice, relax the hand while the vendor prepares it.
+        const t = a.server.orderTime;
+        const ask =
+          T.MathUtils.smoothstep(t, 0.15, 0.79) *
+          (1 - T.MathUtils.smoothstep(t, 1.04, 1.81));
+        pair.morphTargetInfluences[0] += ask * 0.73;
+        pair.morphTargetInfluences[1] += a.server.serve * 0.34;
+      }
       // Keep the three weights in the same frame order as the agent
       // changes batches. This eases into a new gesture instead of snapping.
       const w = pair.morphTargetInfluences;
@@ -2410,7 +2531,7 @@ export async function populate(
       w[1] = mix[k];
       b.mesh.setMorphAt(i, pair);
     } else if (pose === POSE.vend) {
-      if (a.role === "cook") {
+      if (a.orderTime != null) {
         pair.morphTargetInfluences[0] = a.stir * (1 - a.serve);
         pair.morphTargetInfluences[1] = a.serve;
       } else if (a.site === sites.fort) {
@@ -2526,6 +2647,22 @@ export async function populate(
     for (const a of active) {
       const x = a.x,
         z = a.z;
+      // Advance the order even if the cart is just outside the frustum
+      // and only the customer is visible.
+      const cooking =
+        a.pose === POSE.vend && (a.guest != null || a.role === "cook");
+      let clock = 0;
+      if (cooking) {
+        clock =
+          elapsed * (a.role === "cook" ? 1 : 0.8 + 0.34 * a.extra[2]) +
+          a.gesture;
+        const t = (a.orderTime = clock % 7.8);
+        a.serve =
+          T.MathUtils.smoothstep(t, 2.8, 3.85) *
+          (1 - T.MathUtils.smoothstep(t, 5.1, 6.25));
+        a.stir =
+          0.5 + 0.47 * Math.sin(3.9 * clock + 0.29 * Math.sin(clock * 6));
+      }
       const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
       let fall = falls.get(a);
       if (a.mode === "fallen") {
@@ -2594,7 +2731,7 @@ export async function populate(
         // follow the speaker, with occasional glances at a passer-by.
         let who = a.glanceAt?.who;
         if (!who && a.server?.serve > 0.3) who = a.server;
-        if (!who && a.role === "cook") {
+        if (!who && cooking) {
           if (a.serve > 0.25) who = a.guest;
           else target -= 0.23 + 0.15 * Math.sin(phase * 2);
         }
@@ -2695,15 +2832,8 @@ export async function populate(
         nod += 0.16 * (1 - a.server.serve) + 0.23 * answer;
         turn += 0.08 * a.server.serve;
       }
-      if (a.pose === POSE.vend && a.role === "cook") {
+      if (cooking) {
         // Set the plate down between orders and look back to the stove.
-        const clock = elapsed + a.gesture;
-        const t = (a.orderTime = clock % 7.8);
-        a.serve =
-          T.MathUtils.smoothstep(t, 2.8, 3.85) *
-          (1 - T.MathUtils.smoothstep(t, 5.1, 6.25));
-        a.stir =
-          0.5 + 0.47 * Math.sin(3.9 * clock + 0.29 * Math.sin(clock * 6));
         nod = 0.29 * (1 - a.serve) + 0.065 * Math.sin(clock * 4.1);
         turn = -0.08 * (1 - a.serve) + 0.045 * Math.sin(3.9 * clock);
       } else if (a.pose === POSE.vend && a.site === sites.fort) {

@@ -72,6 +72,7 @@ export interface Impact extends Point {
   nz: number;
   loss: number; // m/s
   amount: number; // of wear
+  wall?: boolean; // against something that can't move
 }
 
 export interface VehicleData {

@@ -47,7 +47,10 @@ export function createYard(posts: Post[]): SceneYard {
       owner = prop;
       draw();
       owner = outer;
-      for (let i = first; i < posts.length; i++) posts[i][4] = prop;
+      for (let i = first; i < posts.length; i++) {
+        posts[i][3] ??= y + h;
+        posts[i][4] = prop;
+      }
       props.push(prop);
       grid.insert(prop, x, z);
       return prop;

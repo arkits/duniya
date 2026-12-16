@@ -5,9 +5,15 @@ import * as T from "three";
 import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
-import { districts } from "../../src/world/open/district-layout.ts";
+import { createMonuments } from "../../src/world/open/monuments.ts";
+import {
+  districts,
+  handcarts,
+  cartVisitors,
+} from "../../src/world/open/district-layout.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
+import { windTime } from "../../src/render/breeze.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import {
   STAIRS,
@@ -709,6 +715,70 @@ test("water models reuse geometry across tile loads and release instance buffers
   assert.deepEqual(seen, new Set(["skiff", "launch", "lilies", "ducks"]));
 });
 
+test("market sellers and their customers face the counter from clear ground", async (t) => {
+  const open = await loadMap(t);
+  for (const site of new Set(handcarts.map((c) => c.site))) {
+    await open.prime(site.x, site.z);
+    for (let i = 0; i < 7; i++) open.update(site.x, site.z);
+    for (const cart of handcarts.filter((c) => c.site === site)) {
+      const { vendor, customer } = cartVisitors(cart);
+      const x = site.x + cart.x * site.cos + cart.z * site.sin;
+      const z = site.z - cart.x * site.sin + cart.z * site.cos;
+      for (const visitor of [vendor, customer]) {
+        const label =
+          site.id +
+          " " +
+          cart.x +
+          "," +
+          cart.z +
+          " " +
+          (visitor === vendor ? "vendor" : "customer");
+        assert.ok(open.clear(visitor, 0.3), label);
+        assert.ok(!open.streets.surfaceAt(visitor.x, visitor.z), label);
+        const toward =
+          (x - visitor.x) * Math.sin(visitor.yaw) +
+          (z - visitor.z) * Math.cos(visitor.yaw);
+        assert.ok(toward > 0.7, label);
+      }
+    }
+  }
+});
+
+test("district shaders receive the live wind clock", () => {
+  const kit = createKit({
+    textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const shader = { ...T.ShaderLib.standard, uniforms: {} };
+  kit.materials.monument.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.breeze, windTime);
+});
+
+test("market fabrics have anchored and loose edges in the merged meshes", () => {
+  const build = createMonuments(new T.MeshStandardMaterial());
+  for (const [id, finish] of [
+    ["dharavi", 27],
+    ["juhu", 28],
+  ]) {
+    const site = districts.find((s) => s.id === id);
+    const [{ geometry, customDepthMaterial }] = build(
+      { landmarks: [site], ox: 0, oz: 0 },
+      true,
+    );
+    const depth = { ...T.ShaderLib.depth, uniforms: {} };
+    customDepthMaterial.onBeforeCompile(depth);
+    assert.equal(depth.uniforms.breeze, windTime);
+    for (const a of Object.values(geometry.attributes))
+      assert.ok(a.array.every(Number.isFinite), id);
+    const { uv } = geometry.attributes;
+    const rows = new Set();
+    for (let i = 0; i < uv.count; i++)
+      if (Math.floor(uv.getX(i)) === finish) rows.add(uv.getY(i));
+    assert.ok(rows.has(0) && rows.has(1) && rows.size >= 4, id);
+  }
+});
+
 test("district walking routes turn back clear of traffic, vendor carts and the water", async (t) => {
   const open = await loadMap(t);
   for (const walk of walks) {
@@ -724,7 +794,11 @@ test("district walking routes turn back clear of traffic, vendor carts and the w
         for (let j = 0; j <= 16; j++) {
           const x = a.x + ((b.x - a.x) * j) / 16,
             z = a.z + ((b.z - a.z) * j) / 16;
-          assert.ok(!open.streets.surfaceAt(x, z), walk.id);
+          const surface = open.streets.surfaceAt(x, z);
+          assert.ok(
+            !surface || (walk.id === "borivali" && surface.kerb),
+            walk.id + " " + x + "," + z,
+          );
           assert.ok(open.clear({ x, z }, 0.32), walk.id + " " + x + "," + z);
         }
       }

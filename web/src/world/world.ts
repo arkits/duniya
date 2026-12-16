@@ -1040,9 +1040,13 @@ export async function world(
     roughness: 0.94,
   });
   function palm(x: number, z: number) {
-    posts.push([x, z]);
     const h = 4.65 + rand() * 3.6;
     const bend = rand() * Math.PI * 2;
+    const shape = { w: 0.42, d: 0.42, h, yaw: bend };
+    yard.declare("palm", x, z, shape, () => drawPalm(x, z, h, bend));
+  }
+  function drawPalm(x: number, z: number, h: number, bend: number) {
+    posts.push([x, z]);
     put(trunk, bark, 0xe1d5c4, x, h / 2, z, 1, h, 1, bend);
     const crownX = x + 0.78 * Math.cos(bend),
       crownZ = z - 0.78 * Math.sin(bend);
@@ -1178,7 +1182,10 @@ export async function world(
       art,
       declare: yard.declare,
     });
-    await plantTrees(trees.concat(gardenTrees), put);
+    await plantTrees(trees.concat(gardenTrees), put, {
+      posts,
+      declare: yard.declare,
+    });
     streetDress({
       put,
       beam,

@@ -35,7 +35,8 @@ export function teaCounter(scene: T.Object3D, box: Box) {
   const { x, z, depth } = TEA_HOUSE;
   const scale = 0.69;
   // Match the kettle's floor-standing milk cans to the raised threshold.
-  const top = 0.2465 + 1.115 * scale;
+  const counterHeight = 1.115;
+  const top = 0.2465 + counterHeight * scale;
   const timber = 0x583625,
     enamel = 0x215348,
     brass = 0xc99648;
@@ -89,7 +90,7 @@ export function teaCounter(scene: T.Object3D, box: Box) {
     tubes.setMatrixAt(i, socket.setPosition(x + 0.24, 2.531, z + u));
   }
   scene.add(tubes, snackStrips());
-  const food = createVendorModels();
+  const food = createVendorModels(undefined, counterHeight);
   const hot = [];
   for (const [kind, offset, size] of [
     ["vada", -1.52, 0.8],

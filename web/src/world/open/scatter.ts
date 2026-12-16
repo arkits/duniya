@@ -5,6 +5,7 @@ import { inDistrict } from "./district-layout.ts";
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import { gardenTrees, inGrounds } from "./landmarks.ts";
+import { forestDepth } from "./planting.ts";
 import { KERB, atCrossing, localStreet } from "./streets.ts";
 import type {
   Furniture,
@@ -170,6 +171,10 @@ export function scatter(
       const cover = tile.cover[coverAt(i, j)],
         gi = tile.tx * CELLS + i,
         gj = tile.tz * CELLS + j;
+      const forest = cover === COVER.forest;
+      const deep = forest
+        ? forestDepth(tile.ox + i * CELL, tile.oz + j * CELL)
+        : 0;
       if (hash(gi, gj) > (DENSITY[cover] ?? 0)) continue;
       const x = tile.ox + (i + 0.15 + 0.7 * hash(gi, gj, 1)) * CELL,
         z = tile.oz + (j + 0.15 + 0.7 * hash(gi, gj, 2)) * CELL;
@@ -183,7 +188,6 @@ export function scatter(
         continue;
       const y = groundAt(tile, x, z);
       if (y < -0.5) continue;
-      const wild = cover === COVER.forest;
       const palm =
         cover === COVER.beach ||
         (cover === COVER.park && hash(gi, gj, 9) < 0.22) ||
@@ -195,9 +199,10 @@ export function scatter(
         size:
           cover === COVER.mangrove
             ? 1.5 + hash(gi, gj, 3)
-            : 2.6 + 1.7 * hash(gi, gj, 3),
+            : // Old growth around the Aarey road closes over it.
+              (2.6 + 1.7 * hash(gi, gj, 3)) * (1 + 0.7 * deep),
         tone: hash(gi, gj, 4),
-        wild,
+        wild: forest,
         palm,
         mangrove: cover === COVER.mangrove,
       });

@@ -72,6 +72,7 @@ import { rollGroup, rollKick, rolled, unroll } from "./rollover.ts";
 import { setVelocity } from "../vehicles/physics.ts";
 import type { createBreakables } from "./breakables.ts";
 import type { Object3D } from "three";
+import type { Cuboid } from "@dimforge/rapier3d-compat";
 import type { Hull } from "./hull.ts";
 import type { RigidBody } from "./rigid.ts";
 import type { Agent, CrowdApi } from "../types/crowd.ts";
@@ -100,6 +101,9 @@ const KNOCK_SIDE = 1.1; // m/s lateral kick that throws an AI car off its lane
 const KNOCK_SPIN = 0.45; // rad/s
 const PED_COOLDOWN = 0.45; // s between reported hits on one person
 const PED_RANGE = 90; // m around the focus where people are simulated
+const LOADED = 0.3; // s without its weight before a load counts as a new one
+const HEAVY = 25, // kg and
+  FELLING = 2.5; // m/s at which a piece of something knocks people down
 const THROW = 10; // m/s at most that an explosion gives a vehicle
 
 const _q = new Quaternion(),
@@ -110,6 +114,7 @@ const _q = new Quaternion(),
   _fwd = new Vector3(),
   _com = new Vector3(),
   _pos = new Vector3(),
+  _axis = new Vector3(),
   _one = new Vector3(1, 1, 1),
   _euler = new Euler(0, 0, 0, "YXZ");
 
@@ -150,6 +155,7 @@ interface Body extends RigidBody {
   mode: number | null; // how the hull is set up: IDLE, UPRIGHT or THROWN
   kick: Kick | null; // to start a tumble with
   sent: { vx: number; vz: number; w: number; x: number; z: number };
+  loaded: number; // when something last lay on it
   good: XZ | null; // last place clear of static geometry
   touched: boolean;
   fresh: boolean; // no pose from last frame to go by
@@ -273,6 +279,7 @@ export function createPhysics({
         mode: null, // how the hull is set up: IDLE, UPRIGHT or THROWN
         kick: null, // { side, rate, lift } to start a tumble with
         sent: { vx: 0, vz: 0, w: 0, x: 0, z: 0 }, // as last read back
+        loaded: -Infinity,
         good: null, // last place clear of static geometry
         touched: false,
         fresh: true, // no pose from last frame to go by
@@ -755,6 +762,83 @@ export function createPhysics({
     }
   }
 
+  // A lamp post or a tree coming down on people, a wheel rolling into them.
+  const spot = { x: 0, y: 0, z: 0 };
+  function fellPeople(crowdApi: CrowdApi | null | undefined) {
+    for (const { body, reach } of space.loose) {
+      if (body.isSleeping()) continue;
+      const mass = body.mass();
+      if (mass < HEAVY) continue;
+      body.linvel(lin);
+      body.angvel(ang);
+      const turn = Math.hypot(ang.x, ang.y, ang.z);
+      if (Math.hypot(lin.x, lin.y, lin.z) + turn * reach < FELLING) continue;
+      space.at(body, tra);
+      for (let i = 0; i < body.numColliders(); i++) {
+        const collider = body.collider(i),
+          shape = collider.shape as Cuboid;
+        if (!shape.halfExtents) continue; // a wheel's: too small to matter
+        const { x: hx, y: hy, z: hz } = shape.halfExtents,
+          longest = Math.max(hx, hy, hz),
+          thick = Math.min(hx, hy, hz);
+        // Its long axis, from the middle to one end.
+        _axis
+          .set(hx === longest ? 1 : 0, 0, 0)
+          .setY(hx !== longest && hy === longest ? 1 : 0)
+          .setZ(hx !== longest && hy !== longest ? 1 : 0)
+          .applyQuaternion(_q.copy(collider.rotation()))
+          .multiplyScalar(longest);
+        const c = collider.translation(),
+          cx = c.x + space.origin.x,
+          cz = c.z + space.origin.z,
+          pad = thick + PED_RADIUS;
+        const wide = Math.abs(_axis.x) + pad,
+          deep = Math.abs(_axis.z) + pad;
+        grid.query(cx - wide, cz - deep, cx + wide, cz + deep, (p) => {
+          const t =
+            2 *
+              closestT(
+                p.x,
+                p.z,
+                cx - _axis.x,
+                cz - _axis.z,
+                cx + _axis.x,
+                cz + _axis.z,
+              ) -
+            1;
+          spot.x = cx + _axis.x * t;
+          spot.y = c.y + _axis.y * t;
+          spot.z = cz + _axis.z * t;
+          const feet = p.y ?? 0;
+          if (spot.y - thick > feet + 1.75 || spot.y + thick < feet) return;
+          const dx = p.x - spot.x,
+            dz = p.z - spot.z,
+            d = Math.hypot(dx, dz);
+          if (d > pad) return;
+          const rx = spot.x - tra.x,
+            ry = spot.y - tra.y,
+            rz = spot.z - tra.z,
+            vx = lin.x + ang.y * rz - ang.z * ry,
+            vy = lin.y + ang.z * rx - ang.x * rz,
+            vz = lin.z + ang.x * ry - ang.y * rx,
+            speed = Math.hypot(vx, vy, vz);
+          if (speed < FELLING) return;
+          // Along with it, and out from under it.
+          const nx = vx / speed + (d > 1e-3 ? (0.5 * dx) / d : 0.5),
+            nz = vz / speed + (d > 1e-3 ? (0.5 * dz) / d : 0),
+            l = Math.hypot(nx, nz) || 1;
+          react(
+            p,
+            nx / l,
+            nz / l,
+            Math.min(8, (1.4 * speed * mass) / (mass + PED_MASS)),
+            crowdApi ?? null,
+          );
+        });
+      }
+    }
+  }
+
   const strikes = new Map<string, Strike>(); // pair key -> impulse and where it landed
   const near = { x: 0, y: 0, z: 0 },
     dir = { x: 0, y: 0, z: 0 };
@@ -830,8 +914,17 @@ export function createPhysics({
       }
       if (a.root.userData.bike) continue;
       if (flat > Math.abs(ny)) {
-        damageVehicle(a.root, loss, nx / l, nz / l, px, pz);
+        const at = { wall: true };
+        damageVehicle(a.root, loss, nx / l, nz / l, px, pz, at);
         continue;
+      }
+      // Something lying on a car is a blow once, not for as long as it stays.
+      if (a.mode !== THROWN) {
+        if (clock - a.loaded < LOADED) {
+          a.loaded = clock;
+          continue;
+        }
+        a.loaded = clock;
       }
       // Came down on the road: crush that side, or the roof.
       a.hull.rb.rotation(rot);
@@ -1608,6 +1701,7 @@ export function createPhysics({
           continue;
         sweepPeople(b, crowdApi);
       }
+    if (grid.size) fellPeople(crowdApi);
     footPeople(foot as Walking | null, crowdApi);
     if (footPrev) {
       footPrev.x = foot!.root.position.x;

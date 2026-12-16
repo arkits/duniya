@@ -9,6 +9,8 @@
 // The pure half of this module (heights, layout, collision) has no DOM or GPU
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
+import { SAND_PRINTS } from "../render/sand.ts";
+import { marketLight } from "../render/market-light.ts";
 import { bufferSize } from "../render/buffer-size.ts";
 import * as T from "three";
 import {
@@ -21,7 +23,11 @@ import { TWILIGHT, CITY_REFLECTIONS } from "../render/coastal-water.ts";
 import { palmFrond } from "../world/trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createCarouselHorses } from "./chowpatty-horses.ts";
-import { createVendorModels, paintDish } from "./chowpatty-vendors.ts";
+import {
+  COUNTER_HEIGHT,
+  createVendorModels,
+  paintDish,
+} from "./chowpatty-vendors.ts";
 import {
   kerbScatter,
   kerbShopping,
@@ -214,10 +220,13 @@ function buildLayout() {
     while (true) {
       const W = 2.6 + rnd() * 0.8;
       if (z + W > b) break;
+      // Keep the tall ice shaver on the far side as people approach from
+      // the promenade entrance. The other displays alternate by row.
+      const kind = MENU[menu % MENU.length][4];
       const s: Stall = {
         z: z + W / 2,
         W,
-        reverse: Math.floor(menu / MENU.length) % 2 === 1,
+        reverse: kind !== "gola" && Math.floor(menu / MENU.length) % 2 === 1,
         menu: menu++ % MENU.length,
         tarp: TARPS[Math.floor(rnd() * TARPS.length)],
         body: [0x2a62c4, 0xd8a21e, 0xc4362c, 0x2f8a52, 0xe8e2d0, 0x3a3f8f][
@@ -227,9 +236,7 @@ function buildLayout() {
       };
       L.stalls.push(s);
       // Keep side stock out of the through lane, next to its own counter.
-      const stock = { falooda: -0.84, chai: -0.67, coco: 0.78 }[
-        MENU[s.menu][4]
-      ];
+      const stock = { falooda: -0.84, chai: -0.67, coco: 0.78 }[kind];
       if (stock != null) {
         s.stockZ = s.z + (s.reverse ? -stock : stock);
         L.boxes.push([-16.75, -15.95, s.stockZ - 0.42, s.stockZ + 0.42]);
@@ -344,7 +351,23 @@ function buildLayout() {
       L.people.push({ x, z, yaw, role });
   };
   for (const s of L.stalls) {
-    add(-13.8, s.z + (rnd() - 0.5) * 0.6, Math.PI / 2, "vendor");
+    // Work by the mixing bowl, clear of the towers of bhel jars and
+    // the ice shaver. The whole display flips on the return row.
+    const side = s.reverse ? -1 : 1;
+    const opening = {
+      bhel: 0.73,
+      sev: 0.53,
+      gola: 0.67,
+      chai: 0.33,
+      puri: 0.38,
+    }[MENU[s.menu][4]];
+    const drift = rnd() - 0.5;
+    add(
+      -13.8,
+      s.z + (opening == null ? drift * 0.6 : side * opening + drift * 0.12),
+      Math.PI / 2,
+      "vendor",
+    );
     const n = 1 + Math.floor(rnd() * 2);
     for (let k = 0; k < n; k++)
       add(
@@ -722,6 +745,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
   const bulbs = []; // [x, y, z, r, color, size, group?]
   const bulb = (p: T.Vector3, color = 0xffc46b, size = 1, r = 0.045) =>
     bulbs.push([p.x, p.y, p.z, r, color, size]);
+  const halos: number[][] = [];
   const tmp2 = new T.Vector2();
   const glowMat = new T.ShaderMaterial({
     transparent: true,
@@ -732,15 +756,21 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       time: uniforms.time,
       scale: { value: 800 },
     },
-    vertexShader: `attribute vec3 tint;attribute float size;varying vec3 vTint;uniform float scale,time;
+    vertexShader: `attribute vec3 tint;attribute float size;varying vec3 vTint;varying float haze;uniform float scale,time;
       void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;
       float phase=dot(position,vec3(13.,3.,7.));
       float tw=.96+.04*sin(time*3.2+phase)*sin(time*.91+phase*.3);
-      float px=size*scale/-mv.z;
-      vTint=tint*tw*min(1.,px/3.)*1.32;gl_PointSize=clamp(px*1.8,6.,180.);}`,
-    fragmentShader: `varying vec3 vTint;uniform float night;
+      // Negative sizes are soft pools of mist with no filament.
+      haze=step(size,0.);
+      float px=abs(size)*scale/max(.1,-mv.z);
+      vTint=tint*tw*min(1.,px/3.)*1.32;
+      if(haze>.5)vTint*=smoothstep(1.,4.,-mv.z)*(.95+.05*sin(.7*time+phase));
+      gl_PointSize=clamp(px*1.8,6.,mix(180.,420.,haze));}`,
+    fragmentShader: `varying vec3 vTint;varying float haze;uniform float night;
       void main(){vec2 c=gl_PointCoord-.5;float d=length(c)*2.;if(d>1.)discard;
-      float g=exp(-d*d*5.)*.105+exp(-d*d*24.)*.54+exp(-d*d*130.)*.48;gl_FragColor=vec4(vTint*g*night,1.);}`,
+      float g=exp(-d*d*5.)*.105+exp(-d*d*24.)*.54+exp(-d*d*130.)*.48;
+      if(haze>.5)g=.056*exp(-d*d*4.5)*(1.-d*d);
+      gl_FragColor=vec4(vTint*g*night,1.);}`,
   });
   function glowPoints(list: number[][]) {
     const g = new T.BufferGeometry(),
@@ -912,37 +942,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
             ${SHORE_REFLECTIONS}
             ${SWASH}
             uniform float time;
-            // Soft heel and forefoot impressions, each with a displaced rim.
-            vec3 pit(vec2 q, vec2 radii){
-              vec2 dv=q/(radii*radii);
-              float e=dot(q,dv);
-              // Flatten the compressed sole and bank sand around its edge.
-              float a=exp(-e*e),b=exp(-.56*e);
-              return vec3(.49*b-a,2.*dv*(2.*e*a-.2744*b));
-            }
-            vec3 footprints(vec2 p){
-              vec3 acc=vec3(0.);
-              // Three overlapping paths; stagger alternate feet across each
-              // line of travel. A slight meander keeps groups from marching.
-              for(int i=0;i<3;i++){
-                float angle=i==0?.07:i==1?-.38:1.9;
-                vec2 along=vec2(sin(angle),cos(angle)),across=vec2(along.y,-along.x);
-                vec2 t=vec2(dot(p,across),dot(p,along))+float(i)*5.18;
-                float lane=floor(t.x/1.04);
-                float stepLength=.49+.18*hh(vec2(lane,angle));
-                float stepId=floor(t.y/stepLength+hh(vec2(lane,5.)));
-                vec2 id=vec2(lane,stepId);
-                float r=hh(id+angle),side=mod(stepId,2.)*2.-1.;
-                float x=(lane+.5)*1.04+.20*sin(stepId*.24+lane*9.)+side*.105;
-                vec2 q=vec2(t.x-x,(fract(t.y/stepLength+hh(vec2(lane,5.)))-.5)*stepLength);
-                if(abs(q.x)>.27||r<.16)continue;
-                q.x-=q.y*(.14*side+.34*r-.17);
-                vec3 h=pit(q-vec2(.005*side,.055),vec2(.067,.105))+
-                  .92*pit(q+vec2(.008*side,.082),vec2(.055,.073));
-                acc+=vec3(h.x,across*h.y+along*h.z)*(.39+.62*r);
-              }
-              return acc;
-            }
+            ${SAND_PRINTS}
             void main() {
             float wet=0.,dampR=0.,wind=0.,grit=0.;vec3 foot=vec3(0.);`,
           ],
@@ -1589,11 +1589,14 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     stallCrates(s, plazaY(-15.62), box);
     // cart body: chassis, painted box with panels, steel counter
     box(-15.1, y0 + 0.58, z, 1.62, 0.06, W - 0.3, 0x2a2a2a, M.dark);
-    box(-15.1, y0 + 0.831, z, 1.5, 0.462, W - 0.4, s.body, M.paint, 0, RBOX);
-    box(-15.1, y0 + 1.09, z, 1.66, 0.05, W - 0.26, 0xd9dde0, M.steel);
-    box(-15.92, y0 + 1.08, z, 0.05, 0.08, W - 0.26, 0xb0b4b8, M.steel);
+    const top = y0 + COUNTER_HEIGHT;
+    const panel = COUNTER_HEIGHT - 0.65;
+    const mid = y0 + 0.6 + panel * 0.5;
+    box(-15.1, mid, z, 1.5, panel, W - 0.4, s.body, M.paint, 0, RBOX);
+    box(-15.1, top - 0.025, z, 1.66, 0.05, W - 0.26, 0xd9dde0, M.steel);
+    box(-15.92, top - 0.035, z, 0.05, 0.08, W - 0.26, 0xb0b4b8, M.steel);
     // front panel sign
-    sign(s.menu, new V(-15.865, y0 + 0.849, z), -pi / 2, W - 0.7, 0.45);
+    sign(s.menu, new V(-15.865, mid, z), -pi / 2, W - 0.7, panel - 0.012);
     // canopy posts (bamboo/steel), tarp, valance
     for (const side of [-1, 1]) {
       beam(
@@ -1691,11 +1694,13 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       M.dark,
     );
     bulb(new V(-15.1, y0 + 2.7, z), 0xfff0d0, 1.3, 0.06);
+    // A wider amber halo under the awning surrounds the individual lamps.
+    halos.push([-16.75, y0 + 2.05, z, 0, 0xffb368, -5.8]);
     lightSpots.push(new V(-15.72, y0 + 2.13, z));
     const counter = model(kind);
     counter.rotation.y = -pi / 2;
     counter.scale.x = s.reverse ? -1 : 1;
-    counter.position.set(-15.1, y0 + 1.115, z);
+    counter.position.set(-15.1, top, z);
     root.add(counter);
     counters.push(counter);
     const steam = steamSource(counter, kind);
@@ -1721,11 +1726,11 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         0x93805c,
         M.wood,
       );
-      box(-15.12, y0 + 0.85, end, 1.39, 0.45, 0.042, 0x44372d, M.wood);
-      for (const h of [0.649, 0.766, 0.887, 1.03])
+      box(-15.12, mid, end, 1.39, panel, 0.042, 0x44372d, M.wood);
+      for (const h of [-0.103, 0, 0.103])
         box(
           -15.12,
-          y0 + h,
+          mid + h,
           end + side * 0.028,
           1.31,
           0.087,
@@ -1833,6 +1838,8 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       const p = new V().lerpVectors(a, b, t);
       p.y -= sag * 4 * t * (1 - t);
       beam(prev, p, 0.006, 0x111111, M.dark, CYL6);
+      if (colors === warm && k % 4 === 2)
+        halos.push([p.x, p.y - 0.15, p.z, 0, 0xffad54, -3.7]);
       if (k < n)
         bulb(
           p.clone().add(new V(0, -0.06, 0)),
@@ -3145,7 +3152,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     m.name = "chowpatty-signs";
     root.add(m);
   }
-  root.add(bulbMesh(bulbs), glowPoints(bulbs));
+  root.add(bulbMesh(bulbs), glowPoints([...bulbs, ...halos]));
   const far = createFarShore(uniforms, SEA_Y);
   root.add(far.group);
   const skyGrade = createSkyGrade(uniforms);
@@ -3268,6 +3275,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
 
   return {
     height: beachHeight,
+    crowdLight: marketLight(L.lights, uniforms.night),
     reflectVisitor: tracks.reflectVisitor,
     footfall: tracks.step,
     waterLevel: tracks.waterLevel,

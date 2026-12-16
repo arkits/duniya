@@ -1,21 +1,28 @@
 import * as T from "three";
-import { GLASS, STONE, PAVING, type Workshop } from "./heritage.ts";
-import { props, iron, timber, tin, cream } from "./district-props.ts";
-import { stalls, windows, cartStops } from "./district-layout.ts";
+import { GLASS, STONE, type Workshop } from "./heritage.ts";
+import {
+  type Point,
+  props,
+  iron,
+  timber,
+  tin,
+  cream,
+} from "./district-props.ts";
+import { handcarts, windows, cartStops } from "./district-layout.ts";
 
 export function dharavi(w: Workshop) {
-  const { box, put, fine } = w,
+  const { box, put, ring, fine } = w,
     { board, bar, cart, cable } = props(w);
-  box(0, -0.112, 0, 8.96, 0.221, 49, 0x9a8d7e, PAVING);
+  box(0, -0.142, 0, 8.96, 0.221, 49, 0xb49a7e, 29);
   for (const side of [-1, 1]) {
-    box(side * 2.41, 0.012, 0, 0.185, 0.024, 48, 0x5f574f);
+    box(side * 2.41, -0.024, 0, 0.12, 0.018, 48, 0x74634e, 30);
     if (fine)
       for (let i = 0; i < 53; i++) {
         const v = ((i * 13) % 47) - 23;
         put(
           new T.BoxGeometry(0.125, 0.008, 0.17).rotateY(i),
           side * (1.56 + 0.63 * Math.sin(i * 5)),
-          0.012,
+          -0.026,
           v + 0.28 * Math.sin(i),
           [0xaba798, 0x927e63, 0x917b55, 0xd1bf98][i % 4],
         );
@@ -35,7 +42,7 @@ export function dharavi(w: Workshop) {
         h + 0.56,
         7.98,
         walls[k % 5],
-        k % 3 === 1 ? STONE : 0,
+        k % 3 === 1 ? STONE : 30,
       );
       box(8.04 * s, h, z, 8.9, 0.18, 8, 0x736f64);
       box(4.34 * s, 1.47, z, 0.18, 3.04, 6.8, 0x292a28);
@@ -76,6 +83,78 @@ export function dharavi(w: Workshop) {
         }
       }
       if (!fine) continue;
+      // Recessed kirana shelves. Keep the stock inside the jambs so the
+      // seller can use the gap between adjacent carts.
+      for (const edge of [-3.31, -0.08])
+        box(4.115 * s, 1.47, z + edge, 0.27, 2.94, 0.116, timber);
+      box(
+        4.08 * s,
+        0.415,
+        z - 1.69,
+        0.342,
+        0.83,
+        3.15,
+        k % 2 ? 0x396064 : 0x805137,
+        30,
+      );
+      for (let row = 0; row < 3; row++) {
+        const y = 0.86 + row * 0.48;
+        box(4.066 * s, y, z - 1.69, 0.394, 0.064, 3.13, timber);
+        for (let n = 0; n < 10; n++) {
+          const v = z - 3.04 + n * 0.3;
+          const seed = k + row * 7 + n * 3,
+            hue = cloth[(seed + Math.floor(n / 3)) % 6];
+          const h = 0.19 + 0.047 * (seed % 5);
+          if (seed % 5 === 0) continue;
+          if (seed % 3 === 0) {
+            ring(4.064 * s, y + 0.032, v, 0.104, h, hue, 0.11, 31, 7);
+            ring(4.064 * s, y + 0.032 + h, v, 0.113, 0.039, cream, 0.113, 0, 7);
+          } else
+            box(4.065 * s, y + 0.032 + h * 0.5, v, 0.214, h, 0.232, hue, 31);
+        }
+      }
+      // Unpacked stock at the foot of the counter. The alley side
+      // remains open for the customers at the cart next door.
+      if (k % 3 === 1) {
+        for (let n = 0; n < 3; n++) {
+          const v = z - 1.2 - 0.68 * n,
+            u = s * (3.66 + 0.06 * n),
+            h = 0.42 + 0.08 * ((n + k) % 3);
+          ring(u, -0.04, v, 0.23, h, 0x99693f, 0.31, 30, 10);
+          ring(u, h - 0.04, v, 0.31, 0.09, 0xcb9c62, 0.262, 0, 10);
+          ring(u, h + 0.05, v, 0.28, 0.046, 0xdcb483, 0.29, 0, 10);
+          ring(
+            u,
+            h + 0.095,
+            v,
+            0.256,
+            0.086,
+            [0xd38923, 0xd9bd86, 0x9d5234][n],
+            0.08,
+            0,
+            10,
+          );
+        }
+      } else if (k % 3 === 2) {
+        for (let n = 0; n < 2; n++) {
+          const u = 3.655 * s,
+            v = z - 1.52 - 0.74 * n;
+          ring(u, -0.035, v, 0.286, 0.33, 0xac603b, 0.342, 0, 10);
+          ring(u, 0.295, v, 0.342, 0.24, 0xc17047, 0.173, 0, 10);
+          ring(u, 0.535, v, 0.168, 0.065, 0x934022, 0.22, 0, 10);
+          ring(u, 0.6, v, 0.174, 0.004, 0x352922, 0.174, 0, 10);
+        }
+      } else {
+        box(s * 3.68, 0.19, z - 2.1, 0.65, 0.44, 0.83, 0x80552f, 30);
+        for (let j = 0; j < 3; j++)
+          box(s * 3.34, 0.096 + j * 0.115, z - 2.1, 0.039, 0.074, 0.85, timber);
+        ring(s * 3.66, -0.04, z - 1.23, 0.248, 0.66, 0x346377, 0.265, 30, 10);
+        for (const y of [0.12, 0.45, 0.62])
+          ring(s * 3.66, y, z - 1.23, 0.275, 0.032, iron, 0.275, 0, 10);
+      }
+      // A lip of corrugated metal and a timber batten under each awning.
+      box(2.56 * s, 2.828, z, 0.076, 0.115, 7.86, cloth[k % 6], 30);
+      box(3.81 * s, 2.76, z - 1.69, 0.085, 0.073, 3.36, timber);
       board(5 + (k % 5), 4.18 * s, 3.96, z, 2.63, (-s * Math.PI) / 2);
       box(4.05 * s, 5.58, z, 0.58, 0.61, 0.95, 0xd6cfc2);
       put(
@@ -95,34 +174,47 @@ export function dharavi(w: Workshop) {
             0.202,
             0.17,
             cloth[(k + j * 3 + l) % 6],
+            31,
           );
       cable([3.84 * s, 5.28, z - 4], [3.84 * s, 5.28, z + 4], 0.77);
       box(4.03 * s, 3.04, z - 3.82, 0.109, 6.24, 0.12, iron);
     }
-    for (const [i, z] of stalls.entries())
-      cart(s * 3.53, 0, z, i + (s + 1), false);
   }
+  for (const { x, z, i, beach } of handcarts)
+    if (!beach) cart(x, -0.029, z, i, false);
   if (!fine) return;
   for (const [i, z] of [-19, -9, 1, 11, 19].entries()) {
-    cable([-4.33, 6.1, z], [4.33, 6.1, z + 1], 0.67);
+    const line = 4.74 + 0.48 * (i % 3);
+    cable([-4.33, line, z], [4.33, line, z + 1], 0.67);
     cable([-4.33, 6.64, z + 1], [4.33, 6.2, z - 2], 1.42);
     for (let j = 0; j < 9; j++) {
+      if ((j + 3 * i) % 5 === 2 || (i === 4 && j > 2)) continue;
       const t = (j + 1) / 10,
         h = 0.63 + (0.41 * ((i * 13 + j) % 5)) / 4;
       const x = (t - 0.5) * 8.66,
-        y = 6.11 - 2.68 * t * (1 - t);
+        y = line - 2.68 * t * (1 - t);
       const col = cloth[(i * 3 + j) % 6];
-      put(
-        new T.BoxGeometry(0.59, h, 0.03)
-          .rotateX(0.15 * Math.sin(j))
-          .rotateY(-0.15),
-        x,
-        y - h / 2,
-        z + t,
-        col,
-        27,
-      );
-      if (j % 3 === 1) box(x, y - 0.16, z + t, 0.805, 0.26, 0.036, col, 27);
+      // Pin the top edge along the sloping line. The sleeves and the
+      // pleats are part of the same surface as the moving hem.
+      const garment = new T.PlaneGeometry(1, 1, 8, 8);
+      const { position, uv } = garment.attributes;
+      for (let n = 0; n < position.count; n++) {
+        const u = uv.getX(n),
+          drop = 1 - uv.getY(n);
+        const width = j % 3 === 1 ? (drop <= 0.25 ? 0.795 : 0.52) : 0.61;
+        const dx = (u - 0.5) * width;
+        const fold =
+          0.052 * Math.sin(14 * u + j) * (0.3 + drop) +
+          0.08 * drop * Math.cos(j);
+        position.setXYZ(
+          n,
+          dx,
+          -drop * h + (dx * (2 * t - 1) * 2.68) / 8.66,
+          dx / 8.66 + fold,
+        );
+      }
+      garment.computeVertexNormals();
+      put(garment, x, y, z + t, col, 27);
     }
   }
 }
@@ -130,15 +222,15 @@ export function dharavi(w: Workshop) {
 export function juhu(w: Workshop) {
   const { put, box, fine } = w,
     { cart, cable, bar } = props(w);
-  for (const [i, z] of cartStops.entries())
-    cart(5 + (i % 3), i === 5 ? -0.08 : 0, z, i, true);
+  for (const { x, z, i, beach } of handcarts)
+    if (beach) cart(x, (x - 5) * 0.046 - (i === 5 ? 0.07 : 0), z, i, true);
   // Four triangular panels meet at a bowed spine. Tails and tethers follow
   // the same cross-shore wind.
-  for (const [i, [x, y, z]] of [
-    [-6, 11, -13],
-    [-13, 15, -23],
-    [-16, 9, -2],
-    [1, 13, -34],
+  for (const [i, [x, y, z, size]] of [
+    [-5, 9, -19, 0.65],
+    [-14, 13, -37, 0.49],
+    [-13, 7, -16, 0.48],
+    [1, 15, -32, 0.57],
   ].entries()) {
     const col = [0xf8ae15, 0xd93525, 0x188c9b, 0xa9326e];
     const corners = [
@@ -155,7 +247,10 @@ export function juhu(w: Workshop) {
         new T.Vector2(...corners[j + 1]),
       ]);
       put(
-        new T.ShapeGeometry(cut).rotateZ(-0.52).rotateY(0.42),
+        new T.ShapeGeometry(cut)
+          .scale(size, size, size)
+          .rotateZ(-0.52)
+          .rotateY(0.42),
         x,
         y,
         z,
@@ -164,34 +259,31 @@ export function juhu(w: Workshop) {
       );
     }
     if (fine) {
-      cable([5 + (i % 3), 2.91, cartStops[i]], [x, y, z], 1.24, timber, 26);
-      for (let r = 0; r < 7; r++)
-        bar(
-          [
-            x - 0.58 - r * 0.44,
-            y - 1.12 - 0.33 * r + 0.23 * Math.sin(r * 2),
-            z + 0.26,
-          ],
-          [
-            x - 1.02 - r * 0.44,
-            y - 1.45 - 0.33 * r + 0.23 * Math.sin((r + 1) * 2),
-            z + 0.26,
-          ],
-          0.064,
-          col[(i + r) % 4],
-          26,
-        );
-      for (let j = 0; j < 3; j++)
-        box(
-          x - 1.15 - j * 0.88,
-          y - 1.49 - j * 0.66,
-          z + 0.26,
-          0.14,
-          0.36,
-          0.064,
-          col[(j + i) % 4],
-          26,
-        );
+      cable(
+        [5 + (i % 3), 2.94 + (i % 3) * 0.046, cartStops[i]],
+        [x, y, z],
+        0.64,
+        timber,
+        26,
+        0.012,
+      );
+      const tail = (r: number): Point => [
+        x - size * (0.58 + r * 0.44),
+        y - size * (1.11 + 0.33 * r - 0.23 * Math.sin(r * 2)),
+        z + size * 0.26,
+      ];
+      for (let r = 0; r < 7; r++) {
+        bar(tail(r), tail(r + 1), size * 0.06, col[(i + r) % 4], 26);
+        if (r % 2)
+          box(
+            ...tail(r),
+            size * 0.14,
+            size * 0.36,
+            size * 0.064,
+            col[(r + i) % 4],
+            26,
+          );
+      }
     }
   }
 }

@@ -10,6 +10,9 @@ import {
   PAVING,
   TILE_ROOF,
 } from "./heritage.ts";
+import { patchShader } from "../../render/patch-shader.ts";
+import { windTime } from "../../render/breeze.ts";
+import { stalls } from "./district-layout.ts";
 import { districtBuilders } from "./districts.ts";
 import { powai } from "./pier.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
@@ -37,7 +40,15 @@ export const monumentShader = {
       transformed.x+=wave*max(position.y-3.,0.)*.34;
       transformed.y+=wave*smoothstep(3.,8.,position.y);
     }else if(vFinish==27.){
-      transformed.z+=.106*(1.-uv.y)*sin(2.4*breeze+.8*position.x+position.z);
+      float loose=1.-uv.y;
+      float gust=sin(2.4*breeze+.8*position.x+position.z-.8*loose);
+      transformed.z+=loose*(.154*gust+.036*sin(4.6*breeze+7.*position.x));
+      transformed.y+=loose*loose*.047*gust*gust;
+    }else if(vFinish==28.){
+      float lift=1.-smoothstep(.12,.78,uv.y);
+      float gust=sin(2.1*breeze+position.z*.7+position.x);
+      transformed.x+=.046*lift*gust;
+      transformed.y+=.029*lift*gust;
     }`,
   color: `
     float finish=floor(vFinish+.5);
@@ -49,6 +60,48 @@ export const monumentShader = {
       float id=finish-10.;
       vec2 cell=vec2(mod(id,4.),3.-floor(id*.25));
       paint=texture2D(boards,(cell+.01+vBoard*.98)*.25).rgb;
+    }else if(finish==27.){
+      paint*=.9+.1*sin(27.*vLocal.x);
+      paint=mix(paint,vec3(.84,.72,.53),.52*(1.-smoothstep(.016,.032,abs(vBoard.y-.09))));
+    }else if(finish==28.){
+      float seam=smoothstep(.44,.495,abs(vBoard.x-.5));
+      float trim=1.-smoothstep(.014,.036,abs(vBoard.y-.05));
+      paint=mix(paint,vec3(.98,.74,.4),.33*seam+.62*trim);
+      paint*=.86+.14*cos(6.283*vBoard.x)+.31*vBoard.y;
+    }else if(finish==29.){
+      // Dust builds up along the fronts and in the broken asphalt,
+      // leaving a pair of darker ruts down the centre.
+      vec2 q=vLocal.xz;
+      float grit=oNoise(q*31.);
+      float rut=abs(abs(q.x+.13*sin(q.y*.71)+.07*patina)-.84);
+      float wear=oNoise(q*vec2(9.,.79));
+      float crack=abs(oNoise(q*1.35+grit*.074)-.51);
+      paint*=.76+.43*patina+.51*(grit-.5)+.23*wear;
+      paint*=1.-.43*smoothstep(1.85,4.21,abs(q.x));
+      // Ambient shade at the wheels persists under the shop awnings,
+      // where the sun's shadow map cannot separate the carts from the road.
+      float stop=clamp(round((q.y-(${stalls[0]}.))/8.),0.,${stalls.length - 1}.);
+      vec2 delta=abs(vec2(abs(q.x)-3.53,q.y-(${stalls[0]}.+8.*stop)));
+      float under=length(delta*vec2(1.03,.62));
+      float wheel=length((delta-vec2(.54,.77))*vec2(1.55,1.));
+      paint*=.44+.56*smoothstep(.25,1.24,under);
+      paint*=.35+.65*smoothstep(.05,.32,wheel);
+      paint*=1.-.31*(1.-smoothstep(.05,.32,rut))*wear;
+      paint*=1.-.44*(1.-smoothstep(.002,.034,crack))*detail*wear;
+    }else if(finish==30.){
+      float stain=oNoise(p*vec2(3.5,.39));
+      float chips=oNoise(p*18.)*.24+stain*.46+.3*patina;
+      paint=mix(paint,vec3(.157,.078,.038),.67*smoothstep(.62,.75,chips));
+      paint*=.56+.65*stain+.25*patina;
+    }else if(finish==31.){
+      vec2 label=abs(vBoard-.5);
+      float carton=step(.19,vColor.g);
+      float emblem=mix(length(label*vec2(.7,1.)),max(label.x*.6,label.y),carton);
+      float stripe=1.-smoothstep(.014,.037,abs(label.y-.325));
+      paint*=.84+.41*patina;
+      paint=mix(paint,vec3(.98,.78,.46),.77*(1.-smoothstep(.14,.185,emblem))+.42*stripe);
+      paint*=1.-.4*step(.41,label.y)-.31*(1.-smoothstep(.02,.053,emblem));
+      paint*=.65+.35*smoothstep(.0,.19,vBoard.y);
     }else if(finish==9.){
       float rust=oNoise(p*vec2(2.,.45));
       paint*=.73+.29*rust+.18*detail*cos(p.x*47.);
@@ -118,7 +171,9 @@ function workshop(fine: boolean) {
       tone.toArray(rgb, i * 3);
       uv.setX(
         i,
-        finish >= 10 && finish < 26 ? finish + uv.getX(i) * 0.5 : finish,
+        (finish >= 10 && finish < 26) || finish === 28 || finish === 31
+          ? finish + uv.getX(i) * 0.5
+          : finish,
       );
     }
     g.setAttribute("color", new T.BufferAttribute(rgb, 3));
@@ -1032,6 +1087,22 @@ const builders = {
   hajiAli,
   gilbert,
 };
+// Apply the identical vertex displacement to the sun's depth pass.
+const fabricDepth = new T.MeshDepthMaterial({
+  depthPacking: T.RGBADepthPacking,
+});
+fabricDepth.customProgramCacheKey = () => "district-fabric";
+fabricDepth.onBeforeCompile = (shader) => {
+  shader.uniforms.breeze = windTime;
+  shader.vertexShader =
+    monumentShader.pars +
+    "\n" +
+    patchShader(shader.vertexShader, [
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\n" + monumentShader.vertex,
+    ]);
+};
+
 export function createMonuments(material: T.MeshStandardMaterial) {
   const geometries = new Map<string, T.BufferGeometry>();
   return (tile: Tile, fine: boolean) =>
@@ -1050,6 +1121,8 @@ export function createMonuments(material: T.MeshStandardMaterial) {
         mesh.name = s.name;
         mesh.receiveShadow = true;
         mesh.castShadow = fine;
+        if (fine && (s.id === "dharavi" || s.id === "juhu"))
+          mesh.customDepthMaterial = fabricDepth;
         return mesh;
       });
 }

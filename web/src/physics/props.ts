@@ -52,13 +52,15 @@ export interface Spec {
   mass: number; // kg
   hold: number; // N·s a blow needs to break it off or apart
   pieces: number; // bodies it comes apart into; 1 stays whole
-  stuff: "metal" | "wood" | "plastic";
+  stuff: "metal" | "wood" | "plastic" | "stone";
   slabs?: Slab[]; // its shape, where the drawn parts don't give it away
+  stump?: number; // m, radius of what stays in the ground: a trunk snaps
+  fuel?: boolean; // gas under pressure: goes up when it is holed
 }
 
 // A 1150 kg taxi carries 1150 N·s for every m/s, so it needs about 13 km/h
 // to fell a lamp post and loses that much doing it.
-const SPECS: Record<string, Spec> = {
+const SPECS: Record<string, Spec | ((prop: Prop) => Spec)> = {
   // The streamed map draws its lamps as one merged mesh.
   lamp: {
     mass: 150,
@@ -89,12 +91,52 @@ const SPECS: Record<string, Spec> = {
   sacks: { mass: 150, hold: 150, pieces: 5, stuff: "wood" },
   drum: { mass: 24, hold: 40, pieces: 1, stuff: "plastic" },
   stools: { mass: 8, hold: 12, pieces: 7, stuff: "plastic" },
-  cylinders: { mass: 48, hold: 70, pieces: 3, stuff: "metal" },
+  cylinders: { mass: 48, hold: 70, pieces: 3, stuff: "metal", fuel: true },
   bin: { mass: 14, hold: 30, pieces: 1, stuff: "plastic" },
   aboard: { mass: 11, hold: 16, pieces: 1, stuff: "wood" },
+  // `h` sets a tree's size. A street tree of 6 m goes over at about 15 km/h,
+  // one of 9 m takes a taxi doing 35.
+  tree: ({ h, w }) => ({
+    mass: 6 * h * h,
+    hold: 135 * h * h,
+    pieces: 1,
+    stuff: "wood",
+    stump: 0.6 * w,
+    slabs: trunkAndCrown(0.026 * h, 0.64 * h, 0.1 * h),
+  }),
+  palm: ({ h, w }) => ({
+    mass: 4.5 * h * h,
+    hold: 105 * h * h,
+    pieces: 1,
+    stuff: "wood",
+    stump: 0.55 * w,
+    // It leans towards its own +X.
+    slabs: trunkAndCrown(0.12, 0.97 * h, 0.4, 0.085 * h),
+  }),
 };
 
-export const specOf = (prop: Prop): Spec | undefined => SPECS[prop.kind];
+// The crown is far smaller than its leaves reach: they give way.
+/** Trunk, then crown: half width of the trunk, then height, half size and lean of the crown. */
+const trunkAndCrown = (
+  r: number,
+  top: number,
+  crown: number,
+  lean = 0,
+): Slab[] => [
+  [lean / 3, top / 2 + 0.15, 0, r, top / 2 - 0.15, r],
+  [lean, top, 0, crown, 1.4 * crown, crown],
+];
+
+const sized = new WeakMap<Prop, Spec>();
+export function specOf(prop: Prop): Spec | undefined {
+  const spec = SPECS[prop.kind];
+  if (typeof spec !== "function") return spec;
+  let own = sized.get(prop);
+  if (!own) sized.set(prop, (own = spec(prop)));
+  return own;
+}
+export const isTree = (prop: Prop) =>
+  prop.kind === "tree" || prop.kind === "palm";
 
 // Which prop each instance of a batch belongs to. Kept off userData, which
 // the Unreal exporter would try to write out.

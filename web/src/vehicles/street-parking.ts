@@ -14,6 +14,8 @@ import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 interface Bay extends Point {
   yaw: number;
   pitch: number;
+  /** A place in an auto-rickshaw rank rather than at the kerb. */
+  rank?: boolean;
 }
 
 const span = 128;
@@ -85,15 +87,20 @@ export function createStreetParking(
   open: Pick<OpenWorld, "streets" | "covers" | "streamer" | "clear">,
   stops: FareStop[],
   cars: Vehicle[],
-  make: (i: number) => Vehicle,
+  make: (i: number, rank: boolean) => Vehicle,
   low = false,
+  ranks: Bay[] = [],
 ) {
   const cells: Map<string, Bay[]> = new Map(),
     occupied: Map<Bay, Vehicle> = new Map(),
-    spare: Vehicle[] = [];
+    spare: Vehicle[] = [],
+    idle: Vehicle[] = []; // autos kept for the next rank
   const range = low ? 88 : 118,
     limit = low ? 12 : 24;
-  for (const b of parkingBays(open.streets, stops)) {
+  for (const b of [
+    ...parkingBays(open.streets, stops),
+    ...ranks.map((r) => ({ ...r, rank: true })),
+  ]) {
     const key = Math.floor(b.x / span) + "_" + Math.floor(b.z / span);
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key)!.push(b);
@@ -108,7 +115,7 @@ export function createStreetParking(
     car.position.y = -1000;
     repair(car);
     delete car.userData.physics;
-    spare.push(car);
+    (bay.rank ? idle : spare).push(car);
   }
   function update(p: XZ, active: Vehicle | null, movers: TrafficEntry[]) {
     if (last && distance(last, p) < 16 && !last.loading) return;
@@ -150,14 +157,15 @@ export function createStreetParking(
       if (
         Math.abs(groundAt(tile, b.x, b.z) - b.y) > 0.35 ||
         !open.clear(b, 1, true) ||
-        cars.some((c) => distance(c.position, b) < 36) ||
+        cars.some((c) => distance(c.position, b) < (b.rank ? 9 : 36)) ||
         movers.some(
           (m) => m.live !== false && distance(m.root.position, b) < 25,
         )
       )
         continue;
       if (occupied.size >= limit) retire(distant.pop()!.bay);
-      const car = spare.pop() ?? make(created++);
+      const car =
+        (b.rank ? idle.pop() : spare.pop()) ?? make(created++, !!b.rank);
       car.position.set(b.x, b.y + 0.015, b.z);
       car.rotation.set(b.pitch, b.yaw, 0, "YXZ");
       car.visible = true;

@@ -1,9 +1,12 @@
 import * as T from "three";
 import { TILE_ROOF, type Workshop } from "./heritage.ts";
 import { props, tin } from "./district-props.ts";
-import { pier, posts, rows } from "./pier-layout.ts";
+import { lakeside } from "./lakeside.ts";
+import { lakeWalk, pier, posts, rows } from "./pier-layout.ts";
 
-export function powai({ put, box, ring, fine }: Workshop) {
+export function powai(workshop: Workshop) {
+  const { put, box, ring, fine } = workshop;
+  lakeside(workshop);
   const { board } = props({ box, put, ring, fine });
   // Timber launch shed on piles beyond the left rail. The main pier
   // remains open along its full length.
@@ -72,13 +75,13 @@ export function powai({ put, box, ring, fine }: Workshop) {
         y === 0.49 ? teal : wood,
       );
   }
-  railing(-half, 0, -half, -walk);
+  railing(-half, -lakeWalk.depth, -half, -walk);
   railing(-half, -walk, -wing, -walk);
   railing(-wing, -walk, -wing, -tip);
   railing(-wing, -tip, wing, -tip);
   railing(wing, -tip, wing, -walk);
   railing(wing, -walk, half, -walk);
-  railing(half, -walk, half, 0);
+  railing(half, -walk, half, -lakeWalk.depth);
   for (const side of [-1, 1]) {
     const x = side * half;
     box(x, -0.11, 0, 0.2, 2.44, 0.2, teal);

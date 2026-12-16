@@ -2,6 +2,9 @@
 // as the large landmark buildings.
 import * as T from "three";
 import { borivali, dharavi, juhu } from "./bazaars.ts";
+import { stationYard } from "./station-yard.ts";
+import { hiranandani } from "./lakeside.ts";
+import { banyan } from "./planting.ts";
 import { shores, lamps, tanks } from "./district-layout.ts";
 import { props, iron, cream, timber, tin } from "./district-props.ts";
 import { STONE, GLASS, TILE_ROOF, PAVING, type Workshop } from "./heritage.ts";
@@ -77,6 +80,77 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
   }
 }
 
+// A fused, fluted trunk and the aerial roots it has let down over the years.
+// The crown is made of ordinary street-tree canopies (planting.ts).
+function banyanRoots({ put, fine }: Workshop) {
+  const { u, v, trunk } = banyan;
+  const noise = (k: number) => {
+    const n = Math.sin(k * 37.7) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const bark = [0x6b5a48, 0x5a4a3b, 0x7a6853, 0x66543f];
+  function root(points: number[][], r: number, tip: number, colour: number) {
+    const curve = new T.CatmullRomCurve3(
+      points.map(([x, y, z]) => new T.Vector3(x, y, z)),
+    );
+    const steps = fine ? 10 : 4;
+    const g = new T.TubeGeometry(curve, steps, 1, fine ? 7 : 4, false);
+    const { position, normal, uv } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const k = 1 - (r + (tip - r) * uv.getX(i));
+      position.setXYZ(
+        i,
+        position.getX(i) - normal.getX(i) * k,
+        position.getY(i) - normal.getY(i) * k,
+        position.getZ(i) - normal.getZ(i) * k,
+      );
+    }
+    put(g, u, 0, v, colour);
+  }
+  // Strands wind up the core and flare into surface roots.
+  for (let i = 0; i < 18; i++) {
+    const a = i * 2.4,
+      b = a + 0.5 + noise(i),
+      r = trunk * (0.42 + 0.36 * noise(i + 5));
+    root(
+      [
+        [
+          Math.sin(a) * trunk * (1.6 + noise(i)),
+          -0.25,
+          Math.cos(a) * trunk * (1.6 + noise(i)),
+        ],
+        [Math.sin(a) * r * 1.25, 0.7, Math.cos(a) * r * 1.25],
+        [Math.sin((a + b) / 2) * r, 2.6, Math.cos((a + b) / 2) * r],
+        [Math.sin(b) * r * 1.1, 4.7, Math.cos(b) * r * 1.1],
+        [Math.sin(b) * (r + 1.5), 6.6 + noise(i), Math.cos(b) * (r + 1.5)],
+        [Math.sin(b) * (r + 3.3), 8.1 + noise(i), Math.cos(b) * (r + 3.3)],
+      ],
+      0.15 + 0.17 * noise(i + 2),
+      0.07,
+      bark[i % 4],
+    );
+  }
+  // Curtains of aerial roots, some of which have reached the ground.
+  for (let i = 0; i < (fine ? 64 : 10); i++) {
+    const a = i * 2.4,
+      r = 1.1 + 2.7 * noise(i + 60),
+      x = Math.sin(a) * r,
+      z = Math.cos(a) * r;
+    const foot = i % 7 === 0 && x > -1.6 ? -0.1 : 2.7 + 2.5 * noise(i + 70);
+    root(
+      [
+        [x * 0.86, 7.7 + noise(i), z * 0.86],
+        [x, 5.9, z],
+        [x + 0.2 * (noise(i + 9) - 0.5), (5.9 + foot) / 2, z],
+        [x + 0.12, foot, z + 0.14 * noise(i)],
+      ],
+      foot < 0 ? 0.08 : 0.026,
+      foot < 0 ? 0.11 : 0.008,
+      bark[(i + 1) % 4],
+    );
+  }
+}
+
 function malabar(w: Workshop) {
   const { box, ring, put, fine } = w,
     { lantern } = props(w);
@@ -91,14 +165,6 @@ function malabar(w: Workshop) {
     if (!gate) {
       box(12, 0.27, z + 2, 0.4, 1.94, 4, plaster, STONE);
       box(12, 1.26, z + 2, 0.47, 0.12, 4, cream);
-      for (let k = 0; k < 6; k++)
-        put(
-          new T.DodecahedronGeometry(1, 0).scale(1.12, 1.45, 1.25),
-          13.27,
-          1.49 + 0.18 * Math.cos(i * k),
-          z + k * 0.76,
-          k % 2 ? 0x40572b : 0x627033,
-        );
     }
     for (const y of [gate ? 0.29 : 1.45, 2.27])
       box(12, y, z + 2, 0.09, 0.084, 4, iron);
@@ -109,6 +175,7 @@ function malabar(w: Workshop) {
       if (fine) ring(12, top, v, 0.059, 0.126, 0xb6984f, 0.004, 0, 5);
     }
   }
+  banyanRoots(w);
   // The curved road reveals the villa above its boundary wall.
   box(28, 4.2, 0, 16, 12, 28, plaster);
   for (const y of [1.7, 5.86, 10.26])
@@ -338,7 +405,12 @@ function harbour(w: Workshop) {
   }
 }
 export const districtBuilders = {
-  borivali,
+  borivali(w: Workshop) {
+    borivali(w);
+    stationYard(w);
+  },
+  hiranandani,
+  lakeHomes: hiranandani,
   dharavi,
   juhu,
   malabar,

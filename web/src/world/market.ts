@@ -3,6 +3,7 @@ import { crate, cratePlastic } from "./produce-crate.ts";
 import { cartCanopy, canvasDye } from "./cart-canopy.ts";
 import { treeGeometry, treeMaterials } from "./trees.ts";
 import { unbreakable } from "../physics/props.ts";
+import type { Declare, Post } from "../physics/props.ts";
 import type { Dressing, Put } from "../types/dressing.ts";
 const V = T.Vector3,
   pi = Math.PI;
@@ -83,6 +84,10 @@ export async function marketMaterials(
 export async function plantMarketTrees(
   sites: ReturnType<typeof marketStreet>[number][],
   put: Put,
+  {
+    posts = [],
+    declare = unbreakable,
+  }: { posts?: Post[]; declare?: Declare } = {},
 ) {
   const mat = await treeMaterials();
   const models = new Map<
@@ -110,19 +115,28 @@ export async function plantMarketTrees(
       models.set(kind, tree);
     }
     const width = size / (kind === "rain" ? 12.8 : 11.5);
-    for (const [part, geometry] of Object.entries(models.get(kind)!))
-      put(
-        geometry,
-        mat[part as keyof typeof mat],
-        0xffffff,
-        x,
-        0.11,
-        z,
-        width,
-        height,
-        width,
-        yaw,
-      );
+    const model = models.get(kind)!;
+    model.foliage.computeBoundingBox();
+    const h = height * model.foliage.boundingBox!.max.y,
+      shape = { w: 0.4, d: 0.4, h, yaw, y: 0.11 };
+    const prop = declare("tree", x, z, shape, () => {
+      for (const [part, geometry] of Object.entries(model))
+        put(
+          geometry,
+          mat[part as keyof typeof mat],
+          0xffffff,
+          x,
+          0.11,
+          z,
+          width,
+          height,
+          width,
+          yaw,
+        );
+    });
+    // Its trunk got in the way when the street was laid out.
+    const post = posts.find(([a, b]) => a === x && b === z);
+    if (prop && post) post[4] = prop;
   }
 }
 

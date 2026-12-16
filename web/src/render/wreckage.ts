@@ -7,6 +7,9 @@
 //                                             world, on a body posed there
 //   draw.move(matrix)                         the body's new pose
 //   draw.free()
+//   wreckage.stock(part)                      have a batch ready for parts
+//                                             that aren't in the scenery, so
+//                                             its shader is compiled early
 //   wreckage.flush()                          after a round of moves
 
 import * as T from "three";
@@ -70,6 +73,9 @@ export function createWreckage(scene: T.Object3D) {
 
   return {
     batches,
+    stock(part: Pick<Part, "geometry" | "material" | "color">) {
+      batchFor({ ...part, matrix: _m });
+    },
     add(parts: Part[], pose: T.Matrix4) {
       const back = pose.clone().invert();
       const items = parts.map((part) => {
