@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as T from "three";
 import { populate, POSE } from "../../src/crowd/crowd.ts";
+import { station } from "../../src/world/open/station-layout.ts";
 import { marketGrip } from "../../src/crowd/shopping.ts";
 import * as beach from "../../src/districts/chowpatty.ts";
 import {
@@ -514,6 +515,35 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
   );
   assert.ok(shoppers.length > 0);
   assert.equal(bags.count, shoppers.length);
+
+  focus.set(station.sight.x, 0.6, station.sight.z);
+  cam.copy(focus).add(new T.Vector3(0, 1.6, 0));
+  update(1 / 30, focus, cam);
+  const queue = update.agents.filter(
+    (a) =>
+      a.site === markets && Math.hypot(a.x - station.x, a.z - station.z) < 45,
+  );
+  assert.ok(queue.some((a) => a.role === "passenger"));
+  assert.ok(
+    queue.some(
+      (a) =>
+        a.role === "driver" && a.kind === "uniform" && a.group?.kind === "talk",
+    ),
+  );
+  assert.ok(bags.count >= 5);
+  const trims = new Set();
+  for (let i = 0; i < bags.count; i++) {
+    const colour = new T.Color();
+    bags.getColorAt(i, colour);
+    trims.add(colour.getHex());
+  }
+  assert.ok(trims.size > 1);
+  const { dyeWeight, position } = bags.geometry.attributes;
+  assert.equal(dyeWeight.count, position.count);
+  assert.ok(
+    dyeWeight.array.some((w) => w === 0) &&
+      dyeWeight.array.some((w) => w === 1),
+  );
 
   const sellers = update.agents.filter(
     (a) => a.site === markets && a.pose === POSE.vend,

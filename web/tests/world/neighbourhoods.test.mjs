@@ -39,10 +39,13 @@ import { forestDepth, planting } from "../../src/world/open/planting.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import {
   autoRank,
+  buses,
+  crossing,
   marketStalls,
   station,
   yardLevel,
 } from "../../src/world/open/station-layout.ts";
+import { depotWalk, walks, walkPoint } from "../../src/world/open/walks.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
@@ -158,6 +161,9 @@ test("stallholders, friends and the watchman stand on clear ground", async (t) =
 test("the Borivali market can be walked from end to end", async (t) => {
   const open = await loadMap(t);
   await visit(open, station);
+  const under = { x: station.x + crossing.u, y: station.y, z: station.z };
+  assert.ok(open.clear(under, 1, true));
+  assert.ok(Math.abs(open.ray(under, { x: 0, y: 1, z: 0 }, 20) - 6) < 0.1);
   let y = open.height(station.x - 22.5, station.z + 44);
   for (let v = 44; v > -36; v -= 0.2) {
     const p = { x: station.x - 22.5, z: station.z + v, y };
@@ -176,10 +182,49 @@ test("the Borivali market can be walked from end to end", async (t) => {
     );
 });
 
+test("Borivali queues and walking routes clear the parked buses and autos", () => {
+  function check({ x, z }) {
+    for (const bus of buses)
+      assert.ok(
+        Math.abs(x - station.x - bus.u) > 1.67 ||
+          Math.abs(z - station.z - bus.v) > 4.45,
+        `bus at ${x},${z}`,
+      );
+    for (const auto of autoRank) {
+      const dx = x - auto.x,
+        dz = z - auto.z,
+        c = Math.cos(auto.yaw),
+        s = Math.sin(auto.yaw);
+      assert.ok(
+        Math.abs(dx * c - dz * s) > 1.05 || Math.abs(dx * s + dz * c) > 1.85,
+        `auto at ${x},${z}`,
+      );
+    }
+  }
+  for (const f of districtFolk()) {
+    if (Math.hypot(f.x - station.x, f.z - station.z) > 60) continue;
+    check(f);
+    assert.ok(Math.abs(f.z - station.z - crossing.v) > crossing.depth / 2);
+  }
+  for (const walk of walks.filter((w) => w.id === "borivali"))
+    for (const off of [0.75, 1.5, 2.25])
+      for (let s = walk.start; s <= walk.end; s += 0.25)
+        check(walkPoint({ walk, off, s, dir: 1 }));
+  assert.ok(
+    depotWalk.start < crossing.u - crossing.width / 2 &&
+      depotWalk.end > crossing.u + crossing.width / 2,
+  );
+  assert.equal(depotWalk.z, station.z + crossing.v);
+});
+
 test("autos wait in their rank without parking on one another", async (t) => {
   const open = await loadMap(t);
   await visit(open, station);
-  const cars = [],
+  const cars = buses.map(({ u, v }) => {
+      const bus = new T.Group();
+      bus.position.set(station.x + u, station.y + yardLevel(v), station.z + v);
+      return bus;
+    }),
     autos = [];
   const parking = createStreetParking(
     open,

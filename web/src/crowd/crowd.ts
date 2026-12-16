@@ -1943,7 +1943,8 @@ export async function populate(
       const vendor = f.role === "vendor";
       const who = person({
         role: f.role,
-        female: f.role === "watchman" ? false : undefined,
+        female:
+          f.role === "watchman" || f.role === "driver" ? false : undefined,
       });
       if (f.role === "watchman")
         // Khaki shirt, navy trousers, belt and a peaked cap.
@@ -1964,7 +1965,7 @@ export async function populate(
           ? POSE.vend
           : f.role === "sightseer"
             ? POSE.photo
-            : f.role === "idle"
+            : f.role === "idle" || f.role === "passenger"
               ? null
               : POSE.talk,
         who,

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as T from "three";
-import { walks } from "../../src/world/open/walks.ts";
+import { crossing, station } from "../../src/world/open/station-layout.ts";
+import { depotWalk, walks } from "../../src/world/open/walks.ts";
 import { FORT, SIGHTS, isOpen } from "../../src/world/open/geo.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { createFootpaths } from "../../src/world/open/footpaths.ts";
@@ -325,6 +326,21 @@ test("the existing crowd pool walks the new paths and returns to city streets", 
   }
   step(onStreet(SIGHTS[3]), 3);
   assert.ok(around(walkers, onStreet(SIGHTS[3])).every((a) => a.route?.street));
+});
+
+test("Borivali commuters cross the yard while friends chat off the crossing", () => {
+  const { step, walkers, circles } = crowd(84);
+  step(station.sight, 1);
+  const across = walkers.filter((a) => a.route?.walk === depotWalk);
+  assert.ok(across.length > 0);
+  const from = across.map((a) => a.x);
+  for (const a of circles.flat()) {
+    const u = a.x - station.x;
+    if (u >= depotWalk.start && u <= depotWalk.end)
+      assert.ok(Math.abs(a.z - depotWalk.z) > crossing.depth / 2);
+  }
+  step(station.sight, 120);
+  assert.ok(across.some((a, i) => Math.abs(a.x - from[i]) > 2));
 });
 
 test("the hiking trails have small groups even in a busy city", () => {

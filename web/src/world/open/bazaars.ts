@@ -14,6 +14,7 @@ import {
   beachCarts,
   beachShops,
 } from "./district-layout.ts";
+import { stationSpan } from "./station-layout.ts";
 
 export const PLASTER = 44;
 export const DRAIN = 45;
@@ -448,26 +449,46 @@ export function borivali(w: Workshop) {
   const blue = 0x46758c,
     steel = 0x56626a,
     stone = 0xb3a491;
-  box(0, 6.44, 0, 39, 0.84, 3.86, steel);
+  const { x: centre, length, height } = stationSpan;
+  const west = centre - length / 2;
+  box(centre, height - 0.42, 0, length, 0.84, 3.86, steel);
+  box(west + 0.6, 2.89, 0, 1.2, 7.5, 2.6, stone);
+  box(west + 0.9, 5.68, 0, 2.4, 0.77, 3.64, stone);
+  if (fine) {
+    for (let i = 0; i < 20; i++)
+      box(west + ((i + 0.5) * length) / 20, 6.03, 0, 0.18, 0.24, 3.8, iron);
+    box(centre, 9.97, 0, length + 1, 0.13, 0.24, steel);
+  }
   for (const s of [-1, 1]) {
     const x = 17.4 * s;
     box(x, 2.89, 0, 1.3, 7.5, 2.6, stone);
     box(x, 5.68, 0, 3.66, 0.77, 3.64, stone);
-    box(0, 7.49, 1.83 * s, 39, 0.09, 0.08, cream);
-    box(0, 8.03, 1.83 * s, 39, 0.1, 0.13, steel);
+    box(centre, 7.49, 1.83 * s, length, 0.09, 0.08, cream);
+    box(centre, 8.03, 1.83 * s, length, 0.1, 0.13, steel);
     put(
-      new T.BoxGeometry(40, 0.15, 2.34).rotateX(0.2 * s),
-      0,
+      new T.BoxGeometry(length + 1, 0.15, 2.34).rotateX(0.2 * s),
+      centre,
       9.73,
       s * 1.125,
       blue,
       tin,
     );
-    for (let i = -6; i <= 6; i++)
-      box(i * 3.18, 8.17, s * 1.77, 0.11, 2.95, 0.11, steel);
-    if (fine)
-      for (let i = -64; i <= 64; i++)
-        box(i * 0.3, 7.44, 1.83 * s, 0.048, 1.14, 0.05, steel);
+    for (let i = 0; i <= 20; i++) {
+      const u = west + (i * length) / 20;
+      box(u, 8.17, s * 1.77, 0.11, 2.95, 0.11, steel);
+      if (fine && i < 20) {
+        for (let k = 1; k < 10; k++)
+          box(u + (k * length) / 200, 7.44, 1.83 * s, 0.048, 1.14, 0.05, steel);
+        bar([u, 8.97, s * 1.77], [u + 0.58, 9.51, s * 1.77], 0.065, steel);
+        bar(
+          [u + length / 20, 8.97, s * 1.77],
+          [u + length / 20 - 0.58, 9.51, s * 1.77],
+          0.065,
+          steel,
+        );
+      }
+    }
+    board(0, -28.2, 7.33, s * 2, 7.1, s < 0 ? Math.PI : 0);
     for (let i = 0; i < 36; i++) {
       const z = 2 + i * 0.38,
         h = 6.88 - i * 0.187;
@@ -503,6 +524,6 @@ export function borivali(w: Workshop) {
     board(s === 1 ? 1 : 0, x, 0.78, 15.89, 3.34);
   }
   for (const side of [-1, 1])
-    for (const i of [-1, 0, 1])
-      board(i + 1, i * 8, 7.4, side * 2, 6.74, side < 0 ? Math.PI : 0);
+    for (const i of [0, 1])
+      board(i + 1, i * 9 - 6, 7.4, side * 2, 6.74, side < 0 ? Math.PI : 0);
 }

@@ -4,6 +4,7 @@
 import { bandra } from "./footbridges.ts";
 import { approaches } from "./approaches.ts";
 import { districts } from "./district-layout.ts";
+import { crossing, station } from "./station-layout.ts";
 import { pier } from "./pier-layout.ts";
 
 function path(id: string, u: number, start: number, end: number, spread = 1) {
@@ -14,6 +15,13 @@ function path(id: string, u: number, start: number, end: number, spread = 1) {
     cos = Math.cos(yaw);
   return { id, x: x + u * cos, z: z - u * sin, sin, cos, start, end, spread };
 }
+// Across the depot entrance from the shops to the footbridge steps.
+export const depotWalk = {
+  ...path("borivali", 0, -37, -13, 1.42),
+  z: station.z + crossing.v,
+  sin: 1,
+  cos: 0,
+};
 export const walks = [
   // Leave both sides free for the flower sellers. A second stream
   // returns from the shrine, with room for friends to walk abreast.
@@ -46,9 +54,13 @@ export const walks = [
   { ...path("powai", 0, -55, 10), z: pier.z - 4.4, sin: 1, cos: 0 },
   { ...path("powai", 0, -55, 10), z: pier.z - 3.4, sin: 1, cos: 0 },
   // The aisle of the Borivali market, and the front of the shops.
-  path("borivali", -22.6, -34, 43),
-  path("borivali", -22.1, -8, 43),
-  path("borivali", -34.6, -36, 40),
+  path("borivali", -22.7, -34, 43, 1.65),
+  path("borivali", -23.1, -8, 43, 2.24),
+  // Shoppers turn back at the crossing. Keep both rows of counters busy.
+  path("borivali", -24.7, 17.4, 43, 1.16),
+  path("borivali", -20.52, 17.4, 43, 1.16),
+  path("borivali", -34.3, -36, 40, 0.82),
+  depotWalk,
   path("carter", -12.6, -36, 36),
   path("worli", -14.6, -36, 36),
 ];

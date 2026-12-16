@@ -116,6 +116,18 @@ export function dress(
     shoe: rnd() * 0.5,
     mask: 0,
   };
+  if (role === "driver" && !child) {
+    const khaki = pick(rnd, [0xa58c65, 0xab9777, 0x907552, 0xae9267]);
+    return {
+      ...base,
+      kind: "uniform",
+      top: khaki,
+      bottom: khaki,
+      drape: khaki,
+      sleeve: 0,
+      mask: P.belt,
+    };
+  }
   if (role === "police" && !child) {
     const pattern = policeKit(rnd, kits ?? []);
     return {
@@ -285,7 +297,7 @@ export function styleResident(
   if (role === "vendor") o.mask |= P.apron;
   else if (!seated && role !== "seller" && !(o.mask & P.shawl)) {
     const bag = roll();
-    if (bag < (child ? 0.65 : 0.19)) {
+    if (bag < (role === "passenger" ? 0.72 : child ? 0.65 : 0.19)) {
       o.mask &= ~P.plait;
       o.mask |= P.pack;
     } else if (!child && bag < 0.38) o.mask |= P.sling;

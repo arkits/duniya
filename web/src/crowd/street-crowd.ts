@@ -10,8 +10,14 @@
 //   walkers  agents who follow the footpaths, some in pairs
 //   circles  arrays of two or three agents who stand and talk
 import { COVER, FOOTPATH, TILE, tileKey } from "../world/open/geo.ts";
+import { crossing } from "../world/open/station-layout.ts";
 import { createFootpaths } from "../world/open/footpaths.ts";
-import { walks, walkPoint, followWalk } from "../world/open/walks.ts";
+import {
+  depotWalk,
+  walks,
+  walkPoint,
+  followWalk,
+} from "../world/open/walks.ts";
 import { freshen, POSE } from "./crowd-ai.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { OpenWorld, PathRoute } from "../types/open-world.ts";
@@ -158,7 +164,9 @@ export function createStreetCrowd({
     // On arrival give the promenade its share of the existing pool.
     // Once in view, only replenish behind the player or in the distance.
     const chance =
-      nearby[0]?.id === "juhu" || nearby[0]?.id === "bandraStation"
+      nearby[0]?.id === "juhu" ||
+      nearby[0]?.id === "bandraStation" ||
+      nearby[0]?.id === "borivali"
         ? 0.62
         : nearby[0]?.id === "dharavi"
           ? 0.23
@@ -206,8 +214,15 @@ export function createStreetCrowd({
     const { members } = party;
     if (!party.walk) {
       if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
-      const c = point(route),
-        turn = rnd() * Math.PI * 2,
+      const c = point(route);
+      // The two market streams meet the east-west path here. Leave room
+      // for walkers on all three approaches, including the outermost friend.
+      if (
+        walk?.id === "borivali" &&
+        Math.abs(c.z - depotWalk.z) < crossing.depth / 2 + 0.7
+      )
+        return false;
+      const turn = rnd() * Math.PI * 2,
         r = members.length > 2 ? 0.66 : 0.52,
         spots = members.map((_, k) => {
           const a = turn + (k / members.length) * Math.PI * 2;

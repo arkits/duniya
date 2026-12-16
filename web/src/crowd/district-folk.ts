@@ -23,7 +23,12 @@ import {
 } from "../world/open/district-layout.ts";
 import { lakeWalk, lakeSeats, pier } from "../world/open/pier-layout.ts";
 import { bandra } from "../world/open/footbridges.ts";
-import { marketStalls, STALL } from "../world/open/station-layout.ts";
+import {
+  buses,
+  ranks,
+  marketStalls,
+  STALL,
+} from "../world/open/station-layout.ts";
 
 export type Folk = {
   x: number;
@@ -36,6 +41,8 @@ export type Folk = {
     | "group"
     | "watchman"
     | "sightseer"
+    | "driver"
+    | "passenger"
     | "shopper";
   /** Who they are serving or being served by, as an index into the list. */
   server?: number;
@@ -96,11 +103,12 @@ export function districtFolk(): Folk[] {
     v: number,
     n: number,
     label: string,
+    role: Folk["role"] = "group",
   ) => {
     for (let k = 0; k < n; k++) {
       const a = k * ((Math.PI * 2) / n) + u;
       const r = n > 2 ? 0.68 : 0.5;
-      add(id, u + Math.sin(a) * r, v + Math.cos(a) * r, a + Math.PI, "group", {
+      add(id, u + Math.sin(a) * r, v + Math.cos(a) * r, a + Math.PI, role, {
         circle: label,
       });
     }
@@ -125,12 +133,47 @@ export function districtFolk(): Folk[] {
         more,
       );
     if (s.i % 5 !== 4) at(0.62, (s.i % 3) * 0.3 - 0.1, "ordering", { server });
-    if (s.i % 2 === 0) at(0.7, s.i % 4 ? 1.15 : -1.2, "idle");
-    if (s.i % 4 === 1) at(0.86, -1.1, "idle");
+    if (s.i % 2 === 0) at(0.7, s.i % 4 ? 1.15 : -1.2, "shopper");
+    if (s.i % 4 === 1) at(0.86, -1.1, "shopper");
   }
-  circle("borivali", -22.4, -11.2, 3, "drivers");
-  circle("borivali", -21.8, -24.5, 2, "drivers by the bus");
+  // A staggered line curves round the front of the bus. Leave the
+  // crossing free for people coming from the shops and the bridge.
+  const bus = buses[0],
+    rank = ranks[0];
+  for (const [i, [du, dv, yaw]] of [
+    [-1.95, 3.65, 2.8],
+    [-1.84, 4.55, -3],
+    [-1.21, 5.16, -2.46],
+    [-0.27, 5.35, -1.68],
+    [0.78, 5.27, -1.25],
+    [1.73, 5.49, -1.79],
+  ].entries())
+    add(
+      "borivali",
+      bus.u + du,
+      bus.v + dv,
+      yaw,
+      i === 2 ? "shopper" : "passenger",
+    );
+  circle(
+    "borivali",
+    rank.u + 0.4,
+    rank.stops[0] + 2.25,
+    3,
+    "front rank",
+    "driver",
+  );
+  circle("borivali", -22.4, -11.2, 3, "drivers", "driver");
+  circle("borivali", -21.8, -24.5, 2, "drivers by the bus", "driver");
   circle("borivali", -24.6, -1.4, 3, "stairs");
+  for (const [i, v] of [11.3, 10.23, 9.28, 8.31].entries())
+    add(
+      "borivali",
+      -25.2 + 0.14 * (i % 2),
+      v,
+      i === 0 ? -1.75 : -0.21,
+      i === 1 ? "shopper" : "passenger",
+    );
   circle("borivali", -34.4, 24, 2, "shops");
   circle("borivali", -35, -13, 3, "shops further on");
 

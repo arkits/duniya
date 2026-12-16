@@ -1,16 +1,61 @@
 // Stalls under blue tarpaulins, hoardings and the tangle of cables around
 // Borivali station. station-layout.ts has the positions.
 import * as T from "three";
-import { PAVING, type Workshop } from "./heritage.ts";
+import type { Workshop } from "./heritage.ts";
 import { props, cream, iron, timber, tin } from "./district-props.ts";
 import {
   blocks,
+  crossing,
+  ranks,
   marketStalls,
   yard,
   yardLevel,
   STALL,
   type Stall,
 } from "./station-layout.ts";
+
+// One continuous surface keeps the marks flush with the sloping yard.
+export const YARD = 46;
+export const yardColour = `
+  vec2 q=vLocal.xz;
+  vec2 zebra=q-vec2(${crossing.u},${crossing.v});
+  vec2 halfSize=vec2(${crossing.width / 2},${(crossing.depth / 2).toFixed(2)});
+  vec2 footprint=fwidth(q);
+  float closeUp=1.-smoothstep(.035,.16,max(footprint.x,footprint.y));
+  float grit=oNoise(q*32.);
+  float dirt=.45*oNoise(q*.67)+.3*patina+.25*grit;
+
+  // Granite slabs with a course of red pavers along the stalls.
+  vec2 grid=vec2(zebra.x,zebra.y-halfSize.y)/.64;
+  vec2 edge=.5-abs(fract(grid)-.5);
+  vec2 joint=1.-smoothstep(vec2(.0),.025+1.6*footprint,edge);
+  float border=step(3.2,abs(zebra.x))*step(abs(zebra.x),4.48);
+  paint*=mix(vec3(1.),vec3(.91,.53,.41),border);
+  paint*=.65+.43*oHash(floor(grid))+.26*dirt;
+  paint*=1.-.65*max(joint.x,joint.y)*closeUp;
+  paint*=1.-.29*smoothstep(2.9,4.8,abs(zebra.x))*smoothstep(20.,22.,q.y);
+
+  vec2 stall=abs(vec2(abs(q.x+22.5)-5.5,mod(q.y-(q.x<-22.5?32.8:30.6)+2.4,4.8)-2.4));
+  float shade=length(max(stall-vec2(.46,1.44),vec2(0.)));
+  paint*=1.-.58*(1.-smoothstep(.05,.91,shade))*smoothstep(20.5,22.,q.y);
+
+  // Asphalt branches into the depot behind the crossing.
+  float lane=abs(zebra.y)-halfSize.y;
+  float depot=max(max(-33.6-q.x,q.x+20.2),max(-36.-q.y,zebra.y));
+  float road=1.-smoothstep(-.05,.05,min(lane,depot)+.16*(dirt-.5));
+  vec3 tar=mix(vec3(.062,.058,.054),vec3(.14,.126,.113),smoothstep(.38,.61,dirt));
+  tar*=.81+.33*oNoise(q*vec2(.46,4.3));
+  paint=mix(paint,tar,road);
+  float stripe=1.-smoothstep(.19,.24+footprint.y,abs(mod(zebra.y,.86)-.43));
+  float bars=stripe*step(abs(zebra.x),halfSize.x)*step(lane,0.);
+  vec2 bay=q-vec2(${ranks[0].u},${ranks[0].stops[0].toFixed(2)});
+  float slot=abs(mod(bay.y-bay.x*tan(${ranks[0].turn}),3.5)-1.75);
+  float yellow=(1.-smoothstep(.025,.06+footprint.y,slot))*step(abs(bay.x),1.85)*step(abs(bay.y+5.25),8.);
+  float worn=smoothstep(.25,.5,dirt)*(.53+.42*patina);
+  paint=mix(paint,vec3(.77,.48,.06),yellow*worn);
+  paint=mix(paint,vec3(.77,.73,.63),bars*worn);
+  paint*=.75+.44*patina+.54*(grit-.5)*closeUp;
+`;
 
 const CLOTH = 27; // stirs in the wind
 const tarps = [0x1f5fb0, 0x2a73c4, 0x1c569c, 0x3a82c2, 0x2262a8];
@@ -21,7 +66,9 @@ const produce = [
   [0x4b7f2b, 0xe9e0c6, 0xd0442b],
 ];
 
-function stall({ put, box, ring, fine }: Workshop, s: Stall) {
+function stall(tools: Workshop, s: Stall) {
+  const { put, box, ring, fine } = tools,
+    { bar } = props(tools);
   const { u, v, side, i } = s,
     y = yardLevel(v);
   const { w, d } = STALL;
@@ -32,25 +79,28 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
     return n - Math.floor(n);
   };
   // Sloping tarpaulin, sagging between its poles with a ragged front edge.
-  const sheet = new T.PlaneGeometry(1, 1, fine ? 8 : 2, fine ? 6 : 2);
+  const rows = fine ? 6 : 2;
+  const sheet = new T.PlaneGeometry(1, 1, fine ? 18 : 4, rows + 1);
   const { position, uv } = sheet.attributes;
-  const span = w + 0.75,
-    reach = d + 2.5;
+  const span = w + 0.55,
+    rail = front + side * 0.83,
+    height = 2.3 + 0.19 * noise(112),
+    high = 2.65 + 0.23 * noise(113);
   for (let k = 0; k < position.count; k++) {
     const a = position.getX(k),
-      b = position.getY(k) + 0.5;
-    const sag =
-      0.28 * (1 - 4 * a * a) * Math.sin(b * Math.PI) +
-      0.09 * Math.cos(a * 4 * Math.PI) * b;
-    const edge = b > 0.99 ? 0.2 + 0.07 * Math.sin(a * 23 + i) : 0;
+      row = Math.round(uv.getY(k) * (rows + 1)),
+      b = Math.min(1, row / rows),
+      lip = row > rows;
+    const fold = Math.sin(a * 37 + i) * 0.036 + 0.022 * Math.cos(a * 19);
+    const sag = (0.19 * (1 - 4 * a * a) - fold) * Math.sin(b * Math.PI);
     position.setXYZ(
       k,
-      back - side * 0.25 + side * b * reach,
-      2.72 - 0.42 * b - sag - edge,
+      back + (rail - back) * b + (lip ? side * (0.14 + fold) : 0),
+      high + (height - high) * b - sag - (lip ? 0.145 + fold : 0),
       a * span,
     );
-    // Only the loose front edge lifts in the breeze.
-    uv.setY(k, 1 - 0.5 * b * b);
+    // The hem moves, the two crossbars stay tied to their poles.
+    uv.setY(k, lip ? 0.35 : 1 - 0.17 * Math.sin(b * Math.PI));
   }
   sheet.computeVertexNormals();
   put(sheet, 0, y, v, tarps[i % tarps.length], CLOTH);
@@ -66,19 +116,49 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
   under.deleteAttribute("color");
   under.computeVertexNormals();
   put(under, 0, y - 0.012, v, 0x3f86cf, CLOTH);
-  for (const end of [-1, 1]) {
-    ring(back, y, v + end * (w / 2 + 0.2), 0.035, 2.74, 0x9a7d4c, 0.03, 0, 6);
-    ring(
-      front + side * 0.95,
-      y,
-      v + end * (w / 2 + 0.2),
-      0.035,
-      2.34,
-      0x9a7d4c,
-      0.03,
-      0,
-      6,
-    );
+  for (const [x, h] of [
+    [back, high],
+    [rail, height],
+  ]) {
+    box(x, y + h - 0.034, v, 0.067, 0.066, span, timber);
+    for (const end of [-1, 1]) {
+      const z = v + end * (w / 2 + 0.18);
+      ring(x, y, z, 0.038, h - 0.05, 0xa1814b, 0.032, 0, 6);
+      if (fine) {
+        ring(x, y + h - 0.16, z, 0.048, 0.095, 0x6e4929, 0.048, 0, 6);
+        bar(
+          [x, y + h - 0.46, z],
+          [x, y + h - 0.061, z - end * 0.39],
+          0.039,
+          timber,
+        );
+      }
+    }
+  }
+  // Put stock over the counter, out of the way of the shoppers' heads.
+  const stock = front - side * 0.13;
+  if (fine) {
+    box(stock, y + height - 0.12, v, 0.05, 0.065, span - 0.18, timber);
+    for (const end of [-1, 1]) {
+      const z = v + end * (w / 2 + 0.18);
+      bar(
+        [back, y + high - 0.144, z],
+        [rail, y + height - 0.12, z],
+        0.055,
+        timber,
+      );
+    }
+    if (i % 3 !== 1)
+      box(
+        back,
+        y + high - 0.69,
+        v,
+        0.033,
+        1.32,
+        w + 0.35,
+        tarps[(i + 2) % tarps.length],
+        CLOTH,
+      );
   }
   // A trestle table with sacking down the front.
   box(u, y + 0.74, v, d, 0.06, w, timber);
@@ -107,9 +187,58 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
     box(u, y + 0.9, v, d - 0.2, 0.24, w - 0.3, produce[i % 4][0]);
     return;
   }
-  const kind = i % 5;
+  // Spoked handcart wheels stand proud of the counter skirt.
+  if (i % 3 !== 1) {
+    const axle = front + side * 0.032;
+    for (const end of [-1, 1]) {
+      const z = v + end * 1.04,
+        h = yardLevel(z) + 0.365;
+      put(
+        new T.TorusGeometry(0.317, 0.032, 4, 16).rotateY(Math.PI / 2),
+        axle,
+        h,
+        z,
+        iron,
+      );
+      put(
+        new T.CylinderGeometry(0.061, 0.061, 0.19, 8).rotateZ(Math.PI / 2),
+        axle,
+        h,
+        z,
+        timber,
+      );
+      for (let j = 0; j < 7; j++)
+        put(
+          new T.BoxGeometry(0.018, 0.019, 0.62).rotateX((j * Math.PI) / 7),
+          axle,
+          h,
+          z,
+          0xbfa680,
+        );
+    }
+  }
+  // Printed wrappers, leaves and handbills catch along the stall edges.
+  for (let k = 0; k < 9; k++) {
+    const a = front + side * (0.12 + noise(150 + k) ** 2 * 2.55),
+      b = v + (noise(160 + k) - 0.5) * w;
+    put(
+      new T.PlaneGeometry(
+        0.05 + 0.096 * noise(170 + k),
+        0.044 + 0.05 * noise(180 + k),
+        2,
+        1,
+      )
+        .rotateX(-Math.PI / 2)
+        .rotateY(6 * noise(190 + k)),
+      a,
+      yardLevel(b) + 0.023,
+      b,
+      [0xe5d8bd, 0x918157, 0xb48345, 0x73713e, 0xe7ddd1][(k + i) % 5],
+    );
+  }
+  const kind = i === 3 || i === 13 ? 1 : i % 5;
   if (kind === 3) {
-    // Shirts and saris on a rail, folded stock below.
+    // Shirts and saris on a stock, folded stock below.
     for (let k = 0; k < 13; k++) {
       const h = 0.72 + 0.34 * noise(k),
         c = [
@@ -117,14 +246,14 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
         ][Math.floor(noise(k + 30) * 7)];
       put(
         new T.BoxGeometry(0.42, h, 0.05).rotateY(0.2 * (noise(k + 9) - 0.5)),
-        front + side * 0.3,
-        y + 2.16 - h / 2,
+        stock,
+        y + height - 0.128 - h / 2,
         v - w / 2 + 0.2 + (k * (w - 0.4)) / 12,
         c,
         CLOTH,
       );
     }
-    box(front + side * 0.3, y + 2.2, v, 0.035, 0.035, w, iron);
+
     for (let k = 0; k < 18; k++)
       box(
         u - d / 2 + 0.3 + (k % 3) * 0.46,
@@ -137,17 +266,23 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
       );
   } else if (kind === 4) {
     // Packets on strings and jars of farsan along the counter.
-    for (let k = 0; k < 15; k++)
-      for (let l = 0; l < 4; l++)
+    for (let k = 0; k < 15; k++) {
+      if (k >= 6 && k <= 8) continue;
+      const z = v - w / 2 + 0.25 + (k * (w - 0.5)) / 14;
+      const count = 3 + Math.floor(3 * noise(k));
+      for (let l = 0; l < count; l++)
         box(
-          front + side * 0.24,
-          y + 2.04 - l * 0.21,
-          v - w / 2 + 0.25 + (k * (w - 0.5)) / 14,
-          0.05,
-          0.19,
-          0.15,
-          [0xd9392b, 0xf1b51c, 0x2f7f55, 0x2b5f9c, 0xe36f1e][(k + l * 2) % 5],
+          stock + side * 0.037 * Math.sin(k + l),
+          y + height - 0.235 - l * 0.206,
+          z,
+          0.073,
+          0.216,
+          0.167,
+          [0xd9392b, 0xf1b51c, 0x2f7f55, 0x2b5f9c, 0xe36f1e][k % 5],
+          31,
+          0.26 * Math.sin(l + k),
         );
+    }
     for (let k = 0; k < 14; k++) {
       const a = u + (k % 2 ? 0.3 : -0.22),
         b = v - w / 2 + 0.3 + (k * (w - 0.6)) / 13;
@@ -172,17 +307,28 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
         const a = u + side * (r * 0.66 - 0.34),
           b = v - w / 2 + 0.5 + c * 0.83,
           h = y + 0.83 + (1 - r) * 0.12;
-        box(a, h, b, 0.6, 0.12, 0.76, 0xa87f4a);
+        box(a, h - 0.018, b, 0.61, 0.09, 0.78, 0x72492c);
+        for (const end of [-1, 1]) {
+          box(a + end * 0.29, h + 0.041, b, 0.033, 0.145, 0.78, 0xb18b54);
+          box(a, h + 0.041, b + end * 0.37, 0.54, 0.145, 0.032, 0x996a42);
+        }
         const colour = colours[(c + r + i) % 3],
           tone = new T.Color(colour);
         for (let k = 0; k < 17; k++) {
           const heap = k > 11,
             q = heap ? k - 12 : k;
           tone.setHex(colour).multiplyScalar(0.84 + 0.3 * noise(k + c * 20));
+          const shape = new T.IcosahedronGeometry(
+            0.08 + 0.013 * noise(k + c * 5),
+            0,
+          );
+          if (colour === 0x6d3a68 || colour === 0x5f8f2c)
+            shape.scale(0.74, 1.55, 0.7);
+          shape.rotateZ(noise(12 + k) - 0.5).rotateY(5 * noise(85 + k));
           put(
-            new T.IcosahedronGeometry(0.083, 1),
+            shape,
             a + (heap ? ((q % 2) - 0.5) * 0.16 : ((q % 3) - 1) * 0.17),
-            h + (heap ? 0.2 : 0.09),
+            h + (heap ? 0.242 : 0.115),
             b +
               (heap
                 ? (Math.floor(q / 2) - 0.8) * 0.17
@@ -191,11 +337,37 @@ function stall({ put, box, ring, fine }: Workshop, s: Stall) {
           );
         }
       }
-    // Scales hung from the pole, a bulb, and spare crates behind.
-    const b = v + w / 2 - 0.35;
-    ring(front - side * 0.1, y + 1.62, b, 0.004, 0.68, iron, 0.004, 0, 4);
-    ring(front - side * 0.1, y + 1.5, b, 0.09, 0.12, 0xc9ccc6, 0.09, 0, 12);
-    ring(front - side * 0.1, y + 1.22, b, 0.05, 0.05, 0xb7bab4, 0.17, 0, 14);
+    // Hang a spring scale and its three-point pan from the crossbar.
+    const b = v + w / 2 - 0.57;
+    ring(stock, y + 1.8, b, 0.008, height - 1.9, iron, 0.008, 0, 4);
+    ring(stock, y + 1.63, b, 0.066, 0.19, 0x536461, 0.066, 0, 8);
+    ring(stock, y + 1.31, b, 0.079, 0.064, 0xa7adaa, 0.193, 0, 12);
+    for (let k = 0; k < 3; k++) {
+      const angle = (k * 2 * Math.PI) / 3;
+      bar(
+        [stock, y + 1.63, b],
+        [stock + 0.18 * Math.sin(angle), y + 1.37, b + 0.18 * Math.cos(angle)],
+        0.009,
+        iron,
+      );
+    }
+    // Two hands of bananas curling up around the cut stem.
+    const z = v - w / 2 + 0.57;
+    ring(stock, y + 1.62, z, 0.019, height - 1.72, 0x635426, 0.009, 0, 5);
+    for (let k = 0; k < 14; k++) {
+      const angle = (k * 2 * Math.PI) / 7 + 0.45 * Math.floor(k / 7);
+      const banana = new T.TorusGeometry(0.12, 0.032, 5, 5, 2.2)
+        .rotateZ(-2.79)
+        .translate(0.107, 0, 0)
+        .rotateY(angle);
+      put(
+        banana,
+        stock,
+        y + 1.81 - 0.097 * Math.floor(k / 7) + noise(k) * 0.033,
+        z,
+        [0xd89e1d, 0xeeba23, 0xd0b531, 0xe6b927][k % 4],
+      );
+    }
   }
   for (let k = 0; k < 4; k++)
     box(
@@ -244,7 +416,7 @@ export function stationYard(w: Workshop) {
   for (let i = 0; i < p.count; i++)
     p.setY(i, p.getY(i) + yardLevel(mid + p.getZ(i)));
   floor.computeVertexNormals();
-  put(floor, (left + right) / 2, -0.135, mid, 0xb5a189, PAVING);
+  put(floor, (left + right) / 2, -0.135, mid, 0x928678, YARD);
   for (const s of marketStalls) stall(w, s);
 
   // Awnings and bilingual boards over the shops behind the stalls.
@@ -292,7 +464,7 @@ export function stationYard(w: Workshop) {
   hoarding(w, 33, 17, 5, 10);
 
   // Poles with transformer cans and far too many cables.
-  const poles = [40, 16, -12, -38];
+  const poles = [40, 14.35, -12, -38];
   for (const v of poles) {
     const y = yardLevel(v);
     ring(-31.6, y - 0.5, v, 0.15, 9.4, 0x77746c, 0.1, 0, 8);
@@ -310,22 +482,20 @@ export function stationYard(w: Workshop) {
         );
     }
   }
+  // The junction pole on the opposite curb also carries a street light.
+  const mast = -14.8,
+    corner = 22.3,
+    ground = yardLevel(corner);
+  ring(mast, ground, corner, 0.13, 8.9, 0x646565, 0.085, 0, 8);
+  bar(
+    [mast, ground + 7.9, corner],
+    [mast + 2.4, ground + 8.5, corner],
+    0.083,
+    iron,
+  );
+  box(mast + 2.56, ground + 8.47, corner, 1.02, 0.17, 0.4, iron);
+  box(mast + 2.56, ground + 8.38, corner, 0.87, 0.055, 0.33, cream);
   if (!fine) return;
-  for (let i = 0; i + 1 < poles.length; i++)
-    for (const [k, off] of [-0.95, -0.45, 0.1, 0.5, 0.95].entries())
-      cable(
-        [
-          -31.6,
-          yardLevel(poles[i]) + (k % 2 ? 7.2 : 8.2),
-          poles[i] + off * 0.1,
-        ],
-        [
-          -31.6 + off * 0.2,
-          yardLevel(poles[i + 1]) + (k % 2 ? 7.2 : 8.2),
-          poles[i + 1],
-        ],
-        0.5 + 0.22 * k,
-      );
   for (const [i, v] of poles.entries()) {
     for (let k = 0; k < 4; k++)
       cable(
@@ -333,23 +503,37 @@ export function stationYard(w: Workshop) {
         [-41.2, yardLevel(v) + 5.2 + k * 0.9, v - 7 + k * 4.4],
         0.35 + 0.1 * k,
       );
-    cable([-31.6, 8, v], [-15.3, 9, i === 0 ? 34 : v + 3], 0.95);
-  }
-  // Bunting between the bridge stair and the market.
-  for (const z of [17.5, 27]) {
-    cable([-19.5, 5.6, z], [-31.6, 6.1, z - 1.5], 0.7);
-    for (let k = 1; k < 22; k++) {
-      const t = k / 22;
-      put(
-        new T.ConeGeometry(0.13, 0.3, 3).rotateX(Math.PI).scale(1, 1, 0.12),
-        -19.5 - 12.1 * t,
-        5.42 + 0.5 * t - 2.8 * t * (1 - t),
-        z - 1.5 * t,
-        [0xe9701d, 0xf2e9d6, 0x2f8a4b][k % 3],
-        CLOTH,
-      );
+    // End each run at the bridge fascia so wires never cut through the deck.
+    const next = poles[i + 1];
+    if (next === undefined) continue;
+    for (let k = 0; k < 5; k++) {
+      const h = k % 2 ? 7.2 : 8.2,
+        x = -31.6 + 0.041 * (k - 2);
+      if (v > 0 && next < 0) {
+        for (const end of [v, next])
+          cable(
+            [x, yardLevel(end) + h, end],
+            [x, 6.35 + k * 0.09, Math.sign(end) * 1.91],
+            0.34 + 0.08 * k,
+          );
+      } else
+        cable(
+          [x, yardLevel(v) + h, v],
+          [x, yardLevel(next) + h, next],
+          0.5 + 0.22 * k,
+        );
     }
   }
+  for (const v of poles.slice(0, 2))
+    for (let k = 0; k < 4; k++)
+      cable(
+        [-31.6, yardLevel(v) + 8.2 - k * 0.29, v],
+        [mast, ground + 8.33 - k * 0.34, corner],
+        0.82 + 0.23 * k,
+        iron,
+        0,
+        k === 2 ? 0.038 : 0.018,
+      );
   // Queue barrier in front of the autos.
   for (let v = -33; v <= -7; v += 2.6) {
     ring(-20.3, yardLevel(v), v, 0.035, 0.98, 0xd4ab2a, 0.035, 0, 7);

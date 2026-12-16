@@ -140,7 +140,7 @@ export const districts = [
       [-34, 3, 20, 46],
       [19, 7, 5, 14],
     ],
-    [-21.6, 40.5, -0.1, 0.03],
+    [-22.5, 32.1, -0.067, 0.078],
   ),
   // Across Powai Lake, right and left of the pier. No pins of their own.
   site("hiranandani", "Hiranandani Gardens", 2865, 14.6, -7285, 0, [
@@ -336,7 +336,7 @@ type Box = (
   depth: number,
   top: number,
 ) => void;
-export function districtWalls(id: string, box: Box, ceiling: Box) {
+export function districtWalls(id: string, box: Box) {
   const shore = shores.find((s) => s.id === id);
   if (shore) {
     const x = -shore.edge;
@@ -372,7 +372,6 @@ export function districtWalls(id: string, box: Box, ceiling: Box) {
       break;
     case "borivali":
       for (const side of [-1, 1]) box(17.4 * side, 7, 4.1, 18, 9.9);
-      ceiling(0, 0, 38.8, 3.9, 6);
       break;
     case "trombay":
       box(-12, -1, 5, 6, 28);
@@ -446,6 +445,16 @@ export function districtTrees(tile: Tile): Tree[] {
           );
           plant(side * 16.8, v + 2, false, 4.7);
         }
+    } else if (s.id === "borivali") {
+      // Shade the back of the queue and frame the station roof.
+      for (const [u, v, size] of [
+        [-32.5, 23.1, 4.3],
+        [-32.4, -10, 5.1],
+        [-25.6, -8, 5.4],
+        [17.7, -6.5, 5.3],
+        [17, 21, 4.2],
+      ])
+        plant(u, v, false, size);
     } else if (s.id === "juhu") {
       for (let i = -4; i <= 4; i++)
         plant(12 + 2 * Math.sin(i * 7), 10 * i, true, 4.2);

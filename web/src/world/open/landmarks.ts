@@ -10,7 +10,12 @@ import {
 } from "./district-layout.ts";
 import { pier, pierWalls, skyline } from "./pier-layout.ts";
 import { plantedTrees } from "./planting.ts";
-import { station, prepareYard, yardWalls } from "./station-layout.ts";
+import {
+  station,
+  stationSpan,
+  prepareYard,
+  yardWalls,
+} from "./station-layout.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import type { Box, Site, Tile, Tree } from "../../types/open-world.ts";
@@ -236,10 +241,11 @@ export function foundations(s: Site): Box[] {
       box(x, z, r * 1.9, r * 0.76, h, a);
     }
   }
-  districtWalls(s.id, box, ceiling);
+  districtWalls(s.id, box);
   switch (s.id) {
     case "borivali":
       yardWalls(box);
+      ceiling(stationSpan.x, 0, stationSpan.length, 3.9, 6);
       break;
     case "hiranandani":
     case "lakeHomes":

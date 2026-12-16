@@ -15,6 +15,7 @@ import { patchShader } from "../../render/patch-shader.ts";
 import { windTime } from "../../render/breeze.ts";
 import { stalls } from "./district-layout.ts";
 import { DRAIN, PLASTER } from "./bazaars.ts";
+import { YARD, yardColour } from "./station-yard.ts";
 import { districtBuilders } from "./districts.ts";
 import { props } from "./district-props.ts";
 import { bandraPlatforms, bookingArch, stationClock } from "./bandra.ts";
@@ -179,6 +180,8 @@ export const monumentShader = {
       vec2 edge=abs(fract(q)-.5);
       float joint=smoothstep(.43,.49,max(edge.x,edge.y));
       paint*=.85+.25*oHash(floor(q))-.23*joint*detail;
+    }else if(finish==${YARD}.){
+      ${yardColour}
     }else if(finish==${PAVING}.){
       vec2 q=vLocal.xz*vec2(1.78,3.2);
       q.x+=.5*mod(floor(q.y),2.);
@@ -1306,7 +1309,10 @@ export function createMonuments(material: T.MeshStandardMaterial) {
         mesh.name = s.name;
         mesh.receiveShadow = true;
         mesh.castShadow = fine;
-        if (fine && (s.id === "dharavi" || s.id === "juhu"))
+        if (
+          fine &&
+          (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
+        )
           mesh.customDepthMaterial = fabricDepth;
         return mesh;
       });

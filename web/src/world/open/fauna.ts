@@ -94,8 +94,8 @@ export const animals: Animal[] = [
   {
     kind: "dog",
     site: "borivali",
-    u: -23.6,
-    v: 19.5,
+    u: -30.4,
+    v: 22.1,
     yaw: 1.1,
     size: 1,
     coat: 0xc28d58,
@@ -103,8 +103,8 @@ export const animals: Animal[] = [
   {
     kind: "asleep",
     site: "borivali",
-    u: -20.7,
-    v: 30.6,
+    u: -17.62,
+    v: 28.18,
     yaw: 2.2,
     size: 1,
     coat: 0xd9c6a4,

@@ -14,7 +14,7 @@ These eighteen supplied concept images guide the environments. Open **M** and se
 | Powai Lake   | [Boathouse](powai-lake.jpg)              | A railed lakefront walk just after sunset, with lit lamps, benches and a crocodile warning either side of the pier. The domed Hiranandani towers stand across the water.                                                                                 |
 | Trombay Hill | [Harbour overlook](trombay-hill.jpg)     | Look over a rubble wall in clear air to a working harbour: ships at the quay, gantry cranes, containers, a refinery with smoking stacks and the creek beyond.                                                                                            |
 | Aarey Hills  | [Forest road](aarey-forest.jpg)          | Tall woods with bamboo, ferns, mist and sunbeams. Zebu cattle and egrets graze by the dairy shed and macaques sit on the crash barrier.                                                                                                                  |
-| Borivali     | [Station approach](borivali-station.jpg) | A market of 14 stalls under blue tarpaulins, with sellers and customers, beside the covered footbridge. Autos wait in a rank and two buses stand in the yard. The stairways are closed.                                                                  |
+| Borivali     | [Station approach](borivali-station.jpg) | [In-game view](../../borivali.jpg) of shoppers at 14 tarp-covered stalls, drivers beside two auto ranks and passengers queuing for a bus. Commuters cross the yard and the covered footbridge. The stairs remain closed.                                 |
 
 ## Landmarks
 
