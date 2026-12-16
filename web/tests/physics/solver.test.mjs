@@ -111,6 +111,25 @@ test("ramming a parked car shoves it forward and costs the rammer speed", () => 
   assert.ok(Math.abs(parked.rotation.y) < 0.2, "straight hit, little spin");
 });
 
+test("a car spinning against a parked one does not pick up speed from it", () => {
+  for (const side of [1.9, 2, 2.1, 2.3])
+    for (const z of [-1.5, 0, 1.5])
+      for (const spin of [-4, -2, 2, 4]) {
+        const me = vehicle(0, 0),
+          sim = setup({ cars: [me, vehicle(side, z)] });
+        let v = 5,
+          most = 0;
+        for (let i = 0; i < 120; i++) {
+          v = drive(me, v, DT, new Set(), sim.roadClear);
+          // Something keeps turning it for the first half second.
+          if (i < 30) me.userData.physics.spin = spin;
+          v = sim.physics.step(DT, { active: me, speed: v });
+          most = Math.max(most, Math.hypot(v, me.userData.physics.lat));
+        }
+        assert.ok(most < 6.5, `${most} m/s from 5: ${[side, z, spin]}`);
+      }
+});
+
 test("a car can push a parked car along with steady throttle", () => {
   const me = vehicle(0, 0),
     parked = vehicle(0, -4.8);

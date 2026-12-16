@@ -366,26 +366,46 @@ test("a wheel that keeps being hit comes off, but never the last two", () => {
   assert.ok(partsOf(root).wheels.every((w) => !w.lost));
 });
 
-test("a tree snaps off its stump and comes to lie on the ground", () => {
-  const world = street([tree(9)]);
-  run(world, 17, 6);
-  const [prop] = world.yard.props,
-    [trunk] = world.breakables.pieces;
-  assert.ok(prop.broken);
-  assert.equal(world.breakables.pieces.length, 1, "in one piece");
-  assert.ok(Math.abs(upright(trunk)) < 0.35, "lies down: " + upright(trunk));
-  const { x, y, z } = trunk.body.translation();
-  assert.ok(Math.hypot(x, z + 8) < 8, "near where it stood");
-  assert.ok(y < 1.8, "on the ground: " + y);
-  const drawn = world.scene.children.filter(
-    (o) => o.name === "Wreckage" && o.count,
-  ).length;
-  world.breakables.reset();
-  assert.ok(drawn >= 2, "trunk and stump");
-  assert.ok(
-    world.scene.children.every((o) => o.name !== "Wreckage" || !o.count),
-    "the stump goes when the tree is back",
-  );
+// The way a tree comes down is partly chance: the same chances every run.
+function seeded(a) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("a tree snaps off its stump and comes to lie on the ground", (t) => {
+  // The last three drop the trunk against the moving car, which once sent it
+  // off at 100 km/h.
+  for (const seed of [1, 2, 3, 122, 2142, 2770]) {
+    t.mock.method(Math, "random", seeded(seed));
+    const world = street([tree(9)]);
+    run(world, 17, 6);
+    const [prop] = world.yard.props,
+      [trunk] = world.breakables.pieces,
+      [me] = world.cars;
+    assert.ok(prop.broken);
+    assert.equal(world.breakables.pieces.length, 1, "in one piece");
+    assert.ok(Math.abs(upright(trunk)) < 0.35, "lies down: " + upright(trunk));
+    const { x, y, z } = trunk.body.translation();
+    assert.ok(Math.hypot(x, z + 8) < 8, "near where it stood");
+    assert.ok(y < 1.8, "on the ground: " + y);
+    assert.ok(
+      Math.abs(me.position.x) < 2 && me.position.z > -22,
+      "the car is not flung away: " + me.position.toArray(),
+    );
+    const drawn = world.scene.children.filter(
+      (o) => o.name === "Wreckage" && o.count,
+    ).length;
+    world.breakables.reset();
+    assert.ok(drawn >= 2, "trunk and stump");
+    assert.ok(
+      world.scene.children.every((o) => o.name !== "Wreckage" || !o.count),
+      "the stump goes when the tree is back",
+    );
+  }
 });
 
 test("the bigger the tree, the more it takes to fell", () => {

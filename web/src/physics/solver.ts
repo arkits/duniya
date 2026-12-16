@@ -163,6 +163,7 @@ interface Body extends RigidBody {
   mode: number | null; // how the hull is set up: IDLE, UPRIGHT or THROWN
   kick: Kick | null; // to start a tumble with
   sent: { vx: number; vz: number; w: number; x: number; z: number };
+  swing: XZ; // how its centre moved beyond its own velocity (m/s)
   loaded: number; // when something last lay on it
   good: XZ | null; // last place clear of static geometry
   touched: boolean;
@@ -289,6 +290,7 @@ export function createPhysics({
         mode: null, // how the hull is set up: IDLE, UPRIGHT or THROWN
         kick: null, // { side, rate, lift } to start a tumble with
         sent: { vx: 0, vz: 0, w: 0, x: 0, z: 0 }, // as last read back
+        swing: { x: 0, z: 0 },
         loaded: -Infinity,
         good: null, // last place clear of static geometry
         touched: false,
@@ -444,9 +446,14 @@ export function createPhysics({
     const x = again ? b.px : b.x,
       z = again ? b.pz : b.z,
       yaw = again ? b.pyaw : b.yaw;
+    b.swing.x = b.swing.z = 0;
     if (again) {
-      b.vx = (b.x - b.px) / b.dt;
-      b.vz = (b.z - b.pz) / b.dt;
+      const vx = (b.x - b.px) / b.dt,
+        vz = (b.z - b.pz) / b.dt;
+      b.swing.x = vx - b.vx;
+      b.swing.z = vz - b.vz;
+      b.vx = vx;
+      b.vz = vz;
       b.w = wrap(b.yaw - b.pyaw) / b.dt;
     } else if (b.hitV) {
       b.vx = b.hitV.x;
@@ -1655,6 +1662,10 @@ export function createPhysics({
       if (b.kind === "player") {
         follow(b);
         b.shoved = clock;
+        // drive() swings the car about its rear axle by itself. Handed back
+        // as speed, that would be added again every frame it is touched.
+        b.vx -= b.swing.x;
+        b.vz -= b.swing.z;
         if (dv > 1e-4 || Math.abs(dw) > 1e-4) {
           out = setVelocity(b.root, b.vx, b.vz, dw);
           const st = b.root.userData.physics!;
