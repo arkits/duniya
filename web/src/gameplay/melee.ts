@@ -125,6 +125,10 @@ export const LOCK = 2.6; // m: turn to face the nearest person this close
 export const CONE = 1.0; // rad either side of facing a punch can land
 
 export function createCombo() {
+  // Keep animation choices independent of the combo window. Spaced taps
+  // still vary, and a buffered press only advances when it actually starts.
+  const takes = new Map<Move, number>();
+  let variation = 0;
   let blow: Move | null = null, // in progress
     last: Move | null = null, // the one before
     t = 0,
@@ -140,6 +144,8 @@ export function createCombo() {
       // A kick or a pause puts the next attack back at the start.
       blow = moves[(moves.indexOf(chain!) + 1) % moves.length];
     }
+    variation = takes.get(blow) ?? 0;
+    takes.set(blow, (variation + 1) % 3);
     last = blow;
     t = 0;
     struck = false;
@@ -179,6 +185,9 @@ export function createCombo() {
     },
     get current() {
       return blow;
+    },
+    get variation() {
+      return variation;
     },
     get progress() {
       return blow ? Math.min(1, t / blow.time) : 0;

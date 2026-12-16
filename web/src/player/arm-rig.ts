@@ -6,7 +6,8 @@
 //   rig.begin()                         after the mixer: remember its pose
 //   rig.twist(angle)                    turn the chest about the vertical
 //   rig.lean(angle)                     tip the trunk back, or forward if < 0
-//   rig.kick("Right", target, bend, { turn, toes })
+//   rig.stance(offset, turn, weight, freeSide?)     plant supporting feet
+//   rig.kick("Right", target, bend, toes, weight)
 //                                       one foot to target, the other planted
 //   rig.reach("Right", target, bend, { fist, palm, grip })
 //   rig.end(weight)                     blend from the mixer pose by weight
@@ -62,7 +63,8 @@ export function createArmRig(root: Object3D) {
       length: 0,
     };
   }
-  const hips = bone("Hips"),
+  const neck = bone("Neck"),
+    hips = bone("Hips"),
     waist = bone("Spine");
   const legs: Record<string, Leg> = {};
   for (const side of ["Right", "Left"])
@@ -75,13 +77,14 @@ export function createArmRig(root: Object3D) {
   const legged = [hips, ...Object.values(legs).flatMap(Object.values)].every(
     Boolean,
   );
-  const bones = [...new Set([chest, waist, hips])];
+  const bones = [...new Set([chest, waist, hips, neck])];
   for (const l of Object.values(legs)) bones.push(l.thigh, l.shin, l.foot);
   for (const a of Object.values(arms))
     bones.push(a.arm, a.fore, a.hand, ...a.fingers.flat());
   const live = bones.filter(Boolean);
   const saved = live.map(() => new Q()),
     posed = live.map(() => new Q());
+  const base = new V();
   let open = false,
     held = false;
   const up = new V(0, 1, 0);
@@ -159,6 +162,7 @@ export function createArmRig(root: Object3D) {
     begin() {
       if (open) return;
       open = true;
+      if (hips) base.copy(hips.position);
       for (const [i, b] of live.entries()) saved[i].copy(b!.quaternion);
     },
     twist(angle: number) {
@@ -169,6 +173,17 @@ export function createArmRig(root: Object3D) {
       if (open && waist && angle)
         rotate(waist, new Q().setFromAxisAngle(local(1, 0, 0), angle));
     },
+    // Side bend and partial head counter-rotation keep the gaze forward.
+    balance(bank: number, yaw: number, lean = 0) {
+      if (!open) return;
+      if (waist && bank)
+        rotate(waist, new Q().setFromAxisAngle(local(0, 0, 1), bank));
+      if (neck && yaw) rotate(neck, new Q().setFromAxisAngle(up, -0.72 * yaw));
+      if (neck && lean) {
+        rotate(neck, new Q().setFromAxisAngle(local(1, 0, 0), -0.78 * lean));
+        rotate(neck, new Q().setFromAxisAngle(local(0, 0, 1), -0.54 * bank));
+      }
+    },
     hip: (side: string) => at(legs[side].thigh),
     foot: (side: string) => at(legs[side].foot),
     legLength(side: string) {
@@ -177,29 +192,53 @@ export function createArmRig(root: Object3D) {
         at(l.shin).distanceTo(at(l.thigh)) + at(l.foot).distanceTo(at(l.shin))
       );
     },
-    // target is a function, read once the pelvis has turned.
+    // Transfer weight without translating the player or dragging the soles.
+    // Blend the knee poles in from the current stride as the pose takes over.
+    stance(offset: T.Vector3, turn: number, weight: number, free?: string) {
+      if (!open || !legged || !hips || !weight) return;
+      const contacts = [];
+      for (const side of ["Left", "Right"]) {
+        if (side === free) continue;
+        const l = legs[side];
+        const bend = at(l.shin)
+          .sub(at(l.thigh))
+          .projectOnPlane(at(l.foot).sub(at(l.thigh)).normalize())
+          .normalize();
+        contacts.push({
+          l,
+          point: at(l.foot),
+          sole: l.foot.getWorldQuaternion(new Q()),
+          pole: bend.lerp(
+            local((side === "Left" ? -1 : 1) * 0.3 - turn * 0.45, 0, 1),
+            weight,
+          ),
+        });
+      }
+      hips.position.copy(hips.parent!.worldToLocal(at(hips).add(offset)));
+      if (turn) rotate(hips, new Q().setFromAxisAngle(up, turn));
+      for (const { l, point, sole, pole } of contacts) {
+        limb(l.thigh, l.shin, l.foot, point, pole);
+        rotate(
+          l.foot,
+          sole.multiply(l.foot.getWorldQuaternion(new Q()).invert()),
+        );
+      }
+    },
     kick(
       side: string,
-      target: () => T.Vector3,
+      target: T.Vector3,
       bend: T.Vector3,
-      {
-        turn = 0,
-        toes = null,
-      }: { turn?: number; toes?: T.Vector3 | null } = {},
+      toes: T.Vector3,
+      weight: number,
     ) {
-      if (!open || !legged) return;
-      const stand = legs[side === "Right" ? "Left" : "Right"],
-        l = legs[side];
-      const planted = at(stand.foot),
-        sole = stand.foot.getWorldQuaternion(new Q());
-      if (turn) rotate(hips, new Q().setFromAxisAngle(up, turn));
-      limb(stand.thigh, stand.shin, stand.foot, planted, local(0, 0, 1));
-      rotate(
-        stand.foot,
-        sole.multiply(stand.foot.getWorldQuaternion(new Q()).invert()),
-      );
-      limb(l.thigh, l.shin, l.foot, target(), bend.clone());
-      if (toes) aim(l.foot, l.toe, at(l.foot).add(toes));
+      if (!open || !legged || !weight) return;
+      const l = legs[side];
+      const chain = [l.thigh, l.shin, l.foot];
+      const gait = chain.map((b) => b.quaternion.clone());
+      limb(l.thigh, l.shin, l.foot, target, bend);
+      aim(l.foot, l.toe, at(l.foot).add(toes));
+      for (const [i, b] of chain.entries())
+        b.quaternion.slerp(gait[i], 1 - weight);
     },
     reach(
       side: string,
@@ -236,6 +275,7 @@ export function createArmRig(root: Object3D) {
       open = false;
       held = true;
       if (weight >= 1) return;
+      hips?.position.lerp(base, 1 - Math.max(0, weight));
       for (const [i, b] of live.entries()) {
         posed[i].copy(b!.quaternion);
         b!.quaternion.slerpQuaternions(saved[i], posed[i], Math.max(0, weight));
@@ -244,6 +284,7 @@ export function createArmRig(root: Object3D) {
     restore() {
       if (!held) return;
       held = false;
+      hips?.position.copy(base);
       for (const [i, b] of live.entries()) b!.quaternion.copy(saved[i]);
     },
   };

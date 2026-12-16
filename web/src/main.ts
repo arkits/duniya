@@ -11,7 +11,7 @@ import { nearestSpot, roomyHeading } from "./gameplay/arrival.ts";
 import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
 import { pinPrompt } from "./gameplay/prompt-chip.ts";
-import { cuffPose, fightPose, kickPose } from "./player/fight-pose.ts";
+import { cuffPose, fightPose } from "./player/fight-pose.ts";
 import { createPauseMenu } from "./gameplay/pause-menu.ts";
 import { createTouchControls } from "./gameplay/touch.ts";
 import { createFilm } from "./render/film.ts";
@@ -1397,7 +1397,7 @@ function melee(dt: number) {
   if (sidearms.knife || guard < 0.01) return;
   const rig = rigFor(player.root);
   rig.begin();
-  fightPose(rig, combo.current, combo.progress, cover, jolt);
+  fightPose(rig, combo.current, combo.progress, cover, jolt, combo.variation);
   rig.end(guard);
 }
 // A blow reaches the player: soaked up by the guard, or felt. Returns true
@@ -2425,9 +2425,17 @@ const sidearms = createSidearms({
     const rig = rigFor(player.root);
     const blow = combo.current;
     rig.begin();
-    if (blow?.foot)
-      kickPose(rig, blow, combo.progress, blow.strike / blow.time);
-    kukriPose(rig, model, blow, combo.progress, cover, jolt, camera, eyeBlend);
+    kukriPose(
+      rig,
+      model,
+      blow,
+      combo.progress,
+      cover,
+      jolt,
+      camera,
+      eyeBlend,
+      combo.variation,
+    );
     rig.end();
   },
   objects: cityScenery,

@@ -73,6 +73,26 @@ test("a late press during a punch queues the next one", () => {
   assert.equal(combo.busy, false);
 });
 
+test("spaced taps vary independently and queued inputs never change a pose mid-move", () => {
+  const combo = createCombo();
+  for (const take of [0, 1, 2, 0]) {
+    for (const kind of ["punch", "kick", "kukri"]) {
+      combo.press(kind);
+      assert.equal(combo.variation, take);
+      throwOne(combo);
+      combo.step(COMBO_WINDOW + dt);
+    }
+  }
+  combo.press("punch");
+  combo.step(PUNCHES[0].time * 0.7);
+  combo.press("punch");
+  combo.press("punch");
+  assert.equal(combo.variation, 1);
+  combo.step(PUNCHES[0].time * 0.31);
+  assert.equal(combo.current, PUNCHES[1]);
+  assert.equal(combo.variation, 0);
+});
+
 test("cancel drops the punch and the queue", () => {
   const combo = createCombo();
   combo.press();

@@ -20,7 +20,8 @@ import { scooterModel } from "../../src/world/scooter.ts";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 import { specFor, SPECS } from "../../src/vehicles/handling.ts";
 import { mountRider } from "../../src/player/rider.ts";
-import { KUKRI } from "../../src/gameplay/melee.ts";
+import { fightPose } from "../../src/player/fight-pose.ts";
+import { KUKRI, PUNCHES, KICKS } from "../../src/gameplay/melee.ts";
 import { createArmRig } from "../../src/player/arm-rig.ts";
 import { kukriModel } from "../../src/player/kukri.ts";
 import { kukriPose } from "../../src/player/kukri-pose.ts";
@@ -310,9 +311,9 @@ for (const name of ["kabir", "mira"]) {
         if (o.isBone) rest.set(o, o.quaternion.clone());
       });
       for (const first of [0, 1]) {
-        function sample(move, t, block = 0) {
+        function sample(move, t, block = 0, variation = 0) {
           rig.begin();
-          kukriPose(rig, prop, move, t, block, 0, camera, first);
+          kukriPose(rig, prop, move, t, block, 0, camera, first, variation);
           rig.end();
           const center = pos("RightHandMiddle1").lerp(
             pos("RightHandRing1"),
@@ -336,17 +337,91 @@ for (const name of ["kabir", "mira"]) {
         assert.ok(ready.distanceTo(sample(null, 0, 1)) > 0.1);
         const hits = [];
         for (const move of KUKRI) {
-          assert.ok(ready.distanceTo(sample(move, 0)) < 1e-5);
-          for (let i = 1; i < 20; i++) sample(move, i / 20);
-          const hit = sample(move, move.strike / move.time);
-          assert.ok(hit.z < ready.z - 0.1);
-          for (const other of hits) assert.ok(hit.distanceTo(other) > 0.1);
-          hits.push(hit);
-          assert.ok(ready.distanceTo(sample(move, 1)) < 1e-5);
+          const paths = [];
+          for (const take of [0, 1, 2]) {
+            const pose = (t) => sample(move, t, 0, take);
+            assert.ok(ready.distanceTo(pose(0)) < 1e-5);
+            for (let i = 1; i < 20; i++) pose(i / 20);
+            const k = move.strike / move.time;
+            const hit = pose(k);
+            if (!take) {
+              assert.ok(hit.z < ready.z - 0.1);
+              for (const other of hits) assert.ok(hit.distanceTo(other) > 0.1);
+              hits.push(hit);
+            }
+            const start = pose(k * 0.48),
+              finish = pose(k + 0.2);
+            assert.ok(start.distanceTo(finish) > 0.52, move.name);
+            for (const [a, b] of paths)
+              assert.ok(
+                start.distanceTo(a) + finish.distanceTo(b) > 0.23,
+                move.name,
+              );
+            paths.push([start, finish]);
+            assert.ok(ready.distanceTo(pose(1)) < 1e-5);
+          }
         }
       }
       for (const [bone, q] of rest)
         assert.ok(bone.quaternion.equals(q), bone.name);
+    },
+  );
+  test(
+    name +
+      " shifts weight without sliding the supporting boot or clipping the face",
+    () => {
+      const { root, advance, pos } = player(model);
+      root.rotation.y = 0.8;
+      advance(0, 6);
+      const rig = createArmRig(root);
+      const hips = root.getObjectByName("Hips");
+      const rest = hips.position.clone();
+      const sides = ["Right", "Left"];
+      const feet = sides.map((side) => pos(side + "Foot"));
+      const joints = ["RightHand", "LeftHand", "RightFoot", "LeftFoot", "Hips"];
+      function sample(move, t, take) {
+        rig.begin();
+        fightPose(rig, move, t, 0, 0, take);
+        rig.end();
+        const frame = joints.map(pos);
+        const [right, left] = sides.map((side) => pos(side + "HandMiddle1"));
+        for (const hand of [left, right])
+          assert.ok(hand.distanceTo(pos("Head")) > 0.13, move?.name);
+        const drift = feet.map((foot, i) => foot.distanceTo(frame[i + 2]));
+        assert.ok(
+          (move?.foot ? Math.min(...drift) : Math.max(...drift)) < 0.004,
+          move?.name,
+        );
+        rig.restore();
+        assert.ok(hips.position.equals(rest));
+        return frame;
+      }
+      const guard = sample(null, 0, 0);
+      for (const move of [...PUNCHES, ...KICKS]) {
+        const paths = [];
+        for (const take of [0, 1, 2]) {
+          for (const t of [0, 1])
+            sample(move, t, take).forEach((p, i) =>
+              assert.ok(p.distanceTo(guard[i]) < 1e-5),
+            );
+          for (let i = 1; i < 20; i++) sample(move, i / 20, take);
+          const k = move.strike / move.time;
+          const contact = sample(move, k, take);
+          assert.ok(contact[4].distanceTo(guard[4]) > 0.05);
+          if (move.foot) assert.ok(Math.max(contact[2].y, contact[3].y) > 0.69);
+          const path = [
+            ...sample(move, k * 0.5, take),
+            ...contact,
+            ...sample(move, k + 0.16, take),
+          ];
+          for (const other of paths)
+            assert.ok(
+              path.some((p, i) => p.distanceTo(other[i]) > 0.15),
+              move.name,
+            );
+          paths.push(path);
+        }
+      }
     },
   );
   test(name + " holds both sidearms and restores the walking pose", () => {
