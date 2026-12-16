@@ -81,3 +81,16 @@ export interface FareRoute {
   pts: number[][];
   len: number;
 }
+
+/** The traffic light for those who drive one way along a street. */
+export interface Signal extends Point {
+  yaw: number; // its lights face the other way
+  street: Street;
+  dir: number;
+  /** m along the street, the line to stop at. */
+  stop: number;
+  node: number;
+  /** Which half of the cycle is its own, as in signalAspect(). */
+  axis: number;
+  offset: number; // s ahead of the first junction
+}

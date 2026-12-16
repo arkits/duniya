@@ -59,7 +59,9 @@ export function ironCover() {
 
 // Bake once at ~19 mm/texel. The red channel holds fissures, the green
 // channel holds oil stains. Mipmaps keep the fine branches quiet at speed.
-export function roadWear() {
+let wear: T.Texture | undefined;
+export const roadWear = () => (wear ??= paintWear());
+function paintWear() {
   const size = 1024;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;

@@ -71,13 +71,14 @@ export function encodeTile({ heights, cover, buildings, lakes }: TileData) {
 
 /**
  * Ground height at a world position inside a decoded tile, on the same two
- * triangles per cell that mesh.ts draws.
+ * triangles per cell that mesh.ts draws. A tile also knows one row of cells
+ * `past` its edges, for streets that overhang them.
  */
-export function groundAt(tile: TileGround, x: number, z: number) {
-  const u = Math.min(CELLS, Math.max(0, (x - tile.ox) / CELL)),
-    v = Math.min(CELLS, Math.max(0, (z - tile.oz) / CELL)),
-    i = Math.min(CELLS - 1, Math.floor(u)),
-    j = Math.min(CELLS - 1, Math.floor(v)),
+export function groundAt(tile: TileGround, x: number, z: number, past = 0) {
+  const u = Math.min(CELLS + past, Math.max(-past, (x - tile.ox) / CELL)),
+    v = Math.min(CELLS + past, Math.max(-past, (z - tile.oz) / CELL)),
+    i = Math.min(CELLS - 1 + past, Math.floor(u)),
+    j = Math.min(CELLS - 1 + past, Math.floor(v)),
     s = u - i,
     t = v - j,
     h = tile.heights,

@@ -10,6 +10,7 @@
 //
 // Vehicles keep left. Each one steers toward a point a little way ahead on
 // its lane, which rounds the corners where one street leads into the next.
+// They wait at red lights, and behind whoever is waiting there.
 import { localStreet } from "../world/open/streets.ts";
 import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
@@ -26,6 +27,8 @@ const SPAWN = [85, 230]; // m from the player that vehicles appear at
 const GONE = 290; // m at which they are recycled
 const AHEAD = 70; // m nearest spawn in the direction the player looks
 const PATIENCE = 5; // s blocked by another mover before easing past it
+const LINE = 2.6; // m from a car's middle to the stop line, at rest
+const BRAKING = 3.2; // m/s², for a light that changes
 const CRUISE = [9, 12, 17]; // m/s by street class
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -66,13 +69,14 @@ export function chooseExit(
 }
 
 export function createStreetTraffic(
-  open: Pick<OpenWorld, "streets" | "covers" | "height" | "streamer">,
+  open: Pick<OpenWorld, "streets" | "covers" | "height" | "streamer"> &
+    Partial<Pick<OpenWorld, "signals">>,
   make: MakeVehicle,
   { count = 26, seed = 11 } = {},
 ) {
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  const { streets } = open;
+  const { streets, signals } = open;
   const traffic: StreetCar[] = [],
     p = {} as StreetPoint,
     q = {} as StreetPoint;
@@ -105,6 +109,7 @@ export function createStreetTraffic(
     car.live = car.knocked = car.rejoin = car.wreck = false;
     car.v = car.lastSpeed = car.blocked = 0;
     car.next = null;
+    delete car.root.userData.waiting;
     car.root.visible = false;
     car.root.position.y = -1000;
   }
@@ -184,7 +189,8 @@ export function createStreetTraffic(
       fx = -Math.sin(yaw),
       fz = -Math.cos(yaw);
     let gap = Infinity,
-      mover = false;
+      mover = false,
+      waiting = false;
     for (const o of obstacles) {
       const at = o.position;
       if (at === root.position) continue;
@@ -199,9 +205,22 @@ export function createStreetTraffic(
       if (room < gap) {
         gap = room;
         mover = !!o.userData?.streetMover;
+        waiting = !!o.userData?.waiting;
       }
     }
-    return { gap, mover };
+    return { gap, mover, waiting };
+  }
+
+  /** Metres to the line of a light it must stop for, or Infinity. */
+  function redAhead(car: StreetCar) {
+    const light = signals?.ahead(car.street, car.dir);
+    if (!light) return Infinity;
+    const aspect = signals!.aspect(light),
+      room = (light.stop - car.s) * car.dir - LINE - extraLength(car.root);
+    // Already over the line, or too close to stop at amber.
+    if (aspect === 2 || room < -1.5) return Infinity;
+    if (aspect === 1 && room < car.v ** 2 / (2 * BRAKING)) return Infinity;
+    return Math.max(0, room);
   }
 
   function step(
@@ -211,8 +230,13 @@ export function createStreetTraffic(
     sirens: Object3D[],
   ) {
     const { root } = car;
-    let { gap, mover } = gapAhead(car, obstacles);
-    if (car.v < 0.4 && gap < 7) car.blocked += dt;
+    let { gap, mover, waiting } = gapAhead(car, obstacles);
+    const red = redAhead(car);
+    // Nobody eases past a queue at a light.
+    const queued = red < 9 || (waiting && gap < 12);
+    root.userData.waiting = queued && car.v < 2;
+    if (queued) car.blocked = 0;
+    else if (car.v < 0.4 && gap < 7) car.blocked += dt;
     else if (gap > 9) car.blocked = 0;
     // Two vehicles waiting on each other at a junction: the one with more
     // patience left lets the other go.
@@ -258,7 +282,10 @@ export function createStreetTraffic(
         3.2,
         cruise * (1 - Math.min(0.8, Math.abs(turn) * 1.5)),
       ),
-      target = Math.max(0, Math.min(cruise, corner, (gap - 7) * 0.9));
+      target = Math.max(
+        0,
+        Math.min(cruise, corner, (gap - 7) * 0.9, Math.sqrt(2 * BRAKING * red)),
+      );
     car.v +=
       Math.sign(target - car.v) *
       Math.min(Math.abs(target - car.v), (target < car.v ? 9 : 2.6) * dt);
@@ -365,6 +392,7 @@ export function createStreetTraffic(
   function takeover(car: StreetCar) {
     const stolen = car.root;
     delete stolen.userData.streetMover;
+    delete stolen.userData.waiting;
     car.root = make(0, 0, 0, car.small);
     car.root.userData.streetMover = true;
     car.half = car.root.userData.half!;

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { ownInstances, unbreakable } from "../physics/props.ts";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { signalAspect } from "./signal-cycle.ts";
+import { drawSignal, lampColors, signalShapes } from "./signal-post.ts";
 import type { Post } from "../physics/props.ts";
 import type { SceneYard } from "./yard.ts";
 import type { Prop } from "../physics/props.ts";
@@ -102,16 +103,10 @@ function streetPlate(createCanvas: CreateCanvas, local: string, latin: string) {
   });
 }
 
+export { signalAspect };
+
 const avenues = [72, 144];
 const streets = [-168, -84, 0, 84, 168];
-const lampColors = [0xff1004, 0xff9905, 0x00ff8f];
-
-// Same 32 s cycle as MumbaiSurface.hlsl, including a second of all-red
-// clearance between directions. Indices follow the lights from top to bottom.
-export function signalAspect(axis: number, seconds: number) {
-  const phase = (seconds + (axis === 0 ? 16 : 0)) % 32;
-  return phase < 12 ? 2 : phase < 15 ? 1 : 0;
-}
 
 export function greenLight(
   x: number,
@@ -148,21 +143,9 @@ export function fitJunctions(
   >();
   const frame = new T.Object3D(),
     base = new T.Matrix4();
-  const pole = new T.CylinderGeometry(1, 1, 1, 12),
-    box = new T.BoxGeometry();
-  const backing = new RoundedBoxGeometry(0.47, 1.24, 0.19, 2, 0.056);
-  const hood = new T.CylinderGeometry(
-    0.147,
-    0.157,
-    0.218,
-    18,
-    1,
-    true,
-    -1.91,
-    3.82,
-  ).rotateX(-Math.PI / 2);
-  const lamp = new T.CircleGeometry(0.133, 24),
-    plane = new T.PlaneGeometry();
+  const shapes = signalShapes(),
+    { pole, box, lamp } = shapes;
+  const plane = new T.PlaneGeometry();
   const iron = new T.MeshStandardMaterial({ roughness: 0.48, metalness: 0.63 });
   const enamel = new T.MeshStandardMaterial({
     roughness: 0.44,
@@ -209,16 +192,6 @@ export function fitJunctions(
         yard?.owner,
       ]);
   }
-  function head(x: number, y: number, axis: number) {
-    put(backing, enamel, 0x191e21, x, y, 0.117);
-    put(box, iron, 0x494e4b, x, y, -0.018, 0.139, 1.02, 0.115);
-    for (let j = 0; j < 3; j++) {
-      const h = y + 0.37 * (1 - j);
-      put(pole, iron, 0x37383a, x, h, 0.22, 0.162, 0.055, 0.162, Math.PI / 2);
-      put(hood, enamel, 0x1b1e1a, x, h, 0.343);
-      put(lamp, lenses[axis], lampColors[j], x, h, 0.25);
-    }
-  }
   const oldCount = posts.length;
   for (const x of avenues)
     for (const z of streets) {
@@ -235,51 +208,10 @@ export function fitJunctions(
         declare("signal", origin.x, origin.z, shape, () => {
           posts.push([origin.x, origin.z]);
           const axis = turn % 2;
-          put(pole, iron, 0x54554f, 0, 3.21, 0, 0.098, 6.3, 0.098);
-          put(pole, iron, 0x333432, 0, 0.38, 0, 0.17, 0.54, 0.17);
-          for (let i = 0; i < 7; i++)
-            put(
-              pole,
-              enamel,
-              i % 2 ? 0xeeb63b : 0x242526,
-              0,
-              0.786 + i * 0.267,
-              0,
-              0.11,
-              0.264,
-              0.11,
-            );
-          put(
-            pole,
-            iron,
-            0x595956,
-            1.91,
-            6.13,
-            0,
-            0.088,
-            4.05,
-            0.088,
-            0,
-            Math.PI / 2,
+          const finishes = { iron, enamel, lens: lenses[axis] };
+          drawSignal((shape, finish, tint, ...at) =>
+            put(shapes[shape], finishes[finish], tint, ...at),
           );
-          put(
-            pole,
-            iron,
-            0x555858,
-            0.79,
-            5.68,
-            0,
-            0.047,
-            1.815,
-            0.047,
-            0,
-            -1.059,
-          );
-          put(pole, iron, 0x4f575a, 3.6, 5.76, 0, 0.059, 0.87, 0.059);
-          head(3.6, 5.363, axis);
-          head(0, 3.16, axis);
-          for (const dy of [2.49, 3.813, 5.17, 6.23])
-            put(pole, iron, 0x878781, 0, dy, 0, 0.119, 0.054, 0.119);
           const label = axis
             ? labels[x === 72 ? 0 : 1]
             : labels[z === 0 ? 2 : 3];
@@ -326,7 +258,7 @@ export function fitJunctions(
     scene.add(mesh);
   }
   if (!animate) return { kerbs, signals: posts.length - oldCount };
-  const bright = lampColors.map((c) => new T.Color(c).multiplyScalar(7));
+  const bright = lampColors.map((c) => new T.Color(c).multiplyScalar(1.4));
   const dark = lampColors.map((c) =>
     new T.Color(c).multiplyScalar(0.046).addScalar(0.012),
   );

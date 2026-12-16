@@ -82,6 +82,7 @@ import { createStreetTraffic } from "./vehicles/street-traffic.ts";
 import { makeRoadClear } from "./vehicles/collisions.ts";
 import { dressFort } from "./world/fort-frontages.ts";
 import { fitJunctions, greenLight } from "./world/fort-junctions.ts";
+import { roadWear } from "./world/road-wear.ts";
 import { architecture } from "./world/architecture.ts";
 import { createFareMap } from "./gameplay/fare-map.ts";
 import { createFares, district, route as gridRoute } from "./gameplay/fares.ts";
@@ -421,6 +422,7 @@ const open = await track(
   createOpenWorld(scene, {
     auto: auto.scene,
     seaMaterial: sun.userData.sea.material,
+    wear: roadWear(),
     quality: resolveQuality(),
     resolve: (url) => assets[url] ?? url,
   }),
@@ -3556,6 +3558,7 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       onFoot,
     );
   if (out < 900) bridge.update(dt, pos, active);
+  open.signals.tick(dt);
   streetTraffic.update(
     dt,
     pos,

@@ -15,11 +15,23 @@ type Visit = (street: Street, d: number, y: number, s: number) => void;
 export const KERB = 0.15; // footpath above the asphalt
 const raised =
   /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway/i;
+/** On the ground, where people cross and side streets join. */
+export const atGrade = (s: Pick<Street, "name">) => !raised.test(s.name);
 export const localStreet = (s: Pick<Street, "class" | "name">) =>
-  s.class < 2 && !raised.test(s.name);
+  s.class < 2 && atGrade(s);
 export const atCrossing = (street: Street, s: number, margin: number) =>
   street.crossings.some((c) => Math.abs(c - s) < margin);
 const CELL = 32;
+// Where streets overlap their levels are blended over this many metres, unless
+// one passes over the other.
+const BLEND = 2,
+  STOREY = 1.2;
+/** How far out `survey` sees: the reach of the cells past the carriageway. */
+export const SIGHT = FOOTPATH + 2;
+const ramp = (a: number, b: number, v: number) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 const key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
 
 export function createStreets(map: MapData) {
@@ -131,6 +143,38 @@ export function createStreets(map: MapData) {
     return hit;
   }
 
+  // The streets over the point last asked about: metres outside the
+  // carriageway (negative on the asphalt) and height.
+  const over: { street: Street; own: number; y: number; s: number }[] = [];
+  let met = 0;
+  const meet: Visit = (street, d, y, s) => {
+    const hit = (over[met++] ??= {} as (typeof over)[number]);
+    hit.street = street;
+    hit.own = d - street.half;
+    hit.y = y;
+    hit.s = s;
+  };
+  /**
+   * The level where streets run into each other. The nearest has the most say
+   * and, on the line between two, both have the same, so there is no step.
+   */
+  function level(y: number) {
+    let least = Infinity,
+      sum = 0,
+      total = 0;
+    for (let i = 0; i < met; i++)
+      if (Math.abs(over[i].y - y) < STOREY)
+        least = Math.min(least, over[i].own);
+    for (let i = 0; i < met; i++) {
+      const w =
+        Math.max(0, 1 - (over[i].own - least) / BLEND) ** 2 *
+        (1 - ramp(STOREY / 2, STOREY, Math.abs(over[i].y - y)));
+      sum += w * over[i].y;
+      total += w;
+    }
+    return total ? sum / total : y;
+  }
+
   const surface: {
     y: number;
     street: Street | null;
@@ -146,24 +190,82 @@ export function createStreets(map: MapData) {
     surface.y = -Infinity;
     surface.edge = 0;
     surface.kerb = true;
-    query(x, z, (street, d, y) => {
-      if (d > street.half + FOOTPATH) return;
-      const road = d <= street.half;
-      surface.edge = Math.max(surface.edge, street.half + FOOTPATH - d);
+    met = 0;
+    query(x, z, meet);
+    for (let i = 0; i < met; i++) {
+      const { street, own, y } = over[i];
+      if (own > FOOTPATH) continue;
+      const road = own <= 0;
+      surface.edge = Math.max(surface.edge, FOOTPATH - own);
       // Asphalt wins over a neighbour's footpath, as it does in the mesh.
       if (road && surface.kerb) {
         surface.kerb = false;
         surface.y = y;
         surface.street = street;
-      } else if (road === !surface.kerb) {
-        const top = road ? y : y + KERB;
-        if (top > surface.y) {
-          surface.y = top;
-          surface.street = street;
-        }
+      } else if (road === !surface.kerb && y > surface.y) {
+        surface.y = y;
+        surface.street = street;
       }
-    });
-    return surface.street ? surface : null;
+    }
+    if (!surface.street) return null;
+    surface.y = level(surface.y) + (surface.kerb ? KERB : 0);
+    return surface;
+  }
+
+  const view = { meet: 0, cut: 0, y: 0 };
+  /**
+   * What the mesh of a street needs to know at a point `own` metres outside its
+   * carriageway and `y` high. `meet` is the same distance for the nearest other
+   * street, which the ground belongs to where it is less than `own`. `cut` is
+   * how far off the mouth of a side street is, for the markings to stop at: a
+   * street that only carries this one on does not count. Both stop at SIGHT.
+   * `y` is the level to draw. Shared object.
+   */
+  function survey(
+    x: number,
+    z: number,
+    street: Street | null,
+    own: number,
+    y: number,
+  ) {
+    met = 0;
+    query(x, z, meet);
+    view.meet = view.cut = SIGHT;
+    for (let i = 0; i < met; i++) {
+      const hit = over[i],
+        other = hit.street;
+      if (other === street) {
+        hit.own = own;
+        hit.y = y;
+        continue;
+      }
+      const apart = Math.abs(hit.y - y);
+      if (apart > STOREY) continue;
+      const lift = SIGHT * ramp(STOREY / 2, STOREY, apart);
+      view.meet = Math.min(view.meet, hit.own + lift);
+      if (street && straight(street, other)) continue;
+      // Square ended, so the far side of a T keeps its markings.
+      let past = -Math.min(hit.s, other.length - hit.s),
+        side = hit.own;
+      if (past >= 0) {
+        const end = hit.s > 0 ? other.n - 1 : 0,
+          from = end ? end - 1 : 1,
+          dx = other.x[end] - other.x[from],
+          dz = other.z[end] - other.z[from],
+          l = Math.hypot(dx, dz) || 1,
+          px = x - other.x[end],
+          pz = z - other.z[end];
+        past = (px * dx + pz * dz) / l;
+        side = Math.abs(px * dz - pz * dx) / l - other.half;
+      }
+      view.cut = Math.min(
+        view.cut,
+        (past > 0 && side > 0 ? Math.hypot(past, side) : Math.max(past, side)) +
+          lift,
+      );
+    }
+    view.y = level(y);
+    return view;
   }
 
   /** Position and heading at distance s along a street. */
@@ -212,6 +314,8 @@ export function createStreets(map: MapData) {
     if (at[node].length < 3) return;
     for (let d = 13; d <= 27; d += 2) {
       const s = dir > 0 ? d : street.length - d;
+      // Short streets have room for one.
+      if (atCrossing(street, s, 18)) continue;
       const p = along(street, s);
       // Keep the full marking inside the playable map, including its edge buffer.
       const edge = 40 + street.half + FOOTPATH;
@@ -241,10 +345,39 @@ export function createStreets(map: MapData) {
     }
   }
   for (const street of streets) {
-    if (!localStreet(street) || street.length < 72) continue;
+    if (!atGrade(street) || street.length < 44) continue;
     crossing(street, street.a, 1);
     crossing(street, street.b, -1);
   }
+
+  /** Unit direction a street sets off in from one of its ends. */
+  function leaving(street: Street, node: number) {
+    const first = street.a === node,
+      p = along(street, first ? 0 : street.length),
+      way = first ? 1 : -1;
+    return { x: p.dx * way, z: p.dz * way };
+  }
+  // Streets are split where others join. Find which carries each one straight
+  // on, so its markings run through.
+  const onward: Map<Street, Street>[] = at.map((arms, node) => {
+    const pairs: { dot: number; p: Street; q: Street }[] = [],
+      partner = new Map<Street, Street>();
+    for (const [i, p] of arms.entries())
+      for (const q of arms.slice(i + 1)) {
+        if (p.half !== q.half || p.a === p.b || q.a === q.b) continue;
+        const u = leaving(p, node),
+          v = leaving(q, node),
+          dot = u.x * v.x + u.z * v.z;
+        if (dot < -0.8) pairs.push({ dot, p, q });
+      }
+    pairs.sort((u, v) => u.dot - v.dot);
+    for (const { p, q } of pairs)
+      if (!partner.has(p) && !partner.has(q)) partner.set(p, q).set(q, p);
+    return partner;
+  });
+  /** True when one street leads straight into the other. */
+  const straight = (p: Street, q: Street) =>
+    onward[p.a].get(p) === q || onward[p.b].get(p) === q;
 
   function district(x: number, z: number) {
     let id = -1,
@@ -270,6 +403,9 @@ export function createStreets(map: MapData) {
     query,
     paved,
     surfaceAt,
+    survey,
+    straight,
+    leaving,
     along,
     nearest,
   };

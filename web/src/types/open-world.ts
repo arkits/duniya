@@ -3,7 +3,7 @@ import type { Group } from "three";
 import type { createOpenWorld } from "../world/open/index.ts";
 import type { createStreets } from "../world/open/streets.ts";
 import type { decodeTile } from "../world/open/tile.ts";
-import type { Street } from "./streets.ts";
+import type { Signal, Street } from "./streets.ts";
 import type { Point, XZ } from "./vehicles.ts";
 
 export type OpenWorld = Awaited<ReturnType<typeof createOpenWorld>>;
@@ -26,7 +26,7 @@ export interface Box extends Point {
   tile?: Tile;
   r?: undefined;
 }
-/** A lamp post or a tree trunk. */
+/** A lamp post, a traffic light or a tree trunk. */
 export interface Pole extends Point {
   r: number;
   h: number;
@@ -83,6 +83,8 @@ export interface Tile extends ReturnType<typeof decodeTile> {
   trees: Tree[];
   posts: LampPost[];
   furniture: Furniture[];
+  /** Its traffic lights (signals.ts). */
+  signals?: Signal[];
   /** The hash buckets holding its solids. */
   buckets: Set<number>;
   ready?: boolean;

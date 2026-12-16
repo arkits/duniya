@@ -74,7 +74,19 @@ const SPECS: Record<string, Spec | ((prop: Prop) => Spec)> = {
     ],
   },
   fortLamp: { mass: 150, hold: 4200, pieces: 1, stuff: "metal" },
-  signal: { mass: 230, hold: 5200, pieces: 1, stuff: "metal" },
+  // Merged on the streamed map, like its lamps.
+  signal: ({ tile }) => ({
+    mass: 230,
+    hold: 5200,
+    pieces: 1,
+    stuff: "metal",
+    slabs: tile && [
+      [0, 3.2, 0, 0.1, 3.2, 0.1],
+      [1.9, 6.13, 0, 1.95, 0.08, 0.08],
+      [3.6, 5.4, 0.14, 0.24, 0.62, 0.2],
+      [0, 3.16, 0.14, 0.24, 0.62, 0.2],
+    ],
+  }),
   gantry: { mass: 380, hold: 6800, pieces: 1, stuff: "metal" },
   shelter: { mass: 520, hold: 4600, pieces: 6, stuff: "metal" },
   kiosk: { mass: 320, hold: 1900, pieces: 7, stuff: "wood" },

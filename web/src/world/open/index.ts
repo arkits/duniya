@@ -39,6 +39,7 @@ import {
   foundations,
   prepareLandmarks,
 } from "./landmarks.ts";
+import { createSignals } from "./signals.ts";
 import { LAMPS, scatter } from "./scatter.ts";
 import { shopDisplays } from "../shop-displays.ts";
 import { facadeAtlases } from "../facade-atlas.ts";
@@ -73,12 +74,15 @@ export async function createOpenWorld(
   {
     seaMaterial,
     auto,
+    wear,
     quality = "high",
     resolve = (url: string) => url,
     base = "/mumbai/",
   }: {
     seaMaterial: T.Material;
     auto?: T.Object3D;
+    /** Cracks and oil: roadWear(). */
+    wear?: T.Texture;
     quality?: string;
     /** Where a baked file is served from. */
     resolve?: (url: string) => string;
@@ -132,7 +136,8 @@ export async function createOpenWorld(
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
-  const streets = createStreets(map);
+  const streets = createStreets(map),
+    signals = createSignals(streets);
   const kit = createKit({
     textures: {
       asphalt,
@@ -149,11 +154,13 @@ export async function createOpenWorld(
       frontages,
       displays,
       boards,
+      wear,
     },
     streets,
     low: quality === "low",
     seaMaterial,
     auto,
+    clock: signals.clock,
   });
   const root = new T.Group();
   root.name = "open world";
@@ -196,7 +203,26 @@ export async function createOpenWorld(
       tile,
       scatter(tile, streets, key, (x, z, r) => !!building(x, z, r)),
     );
+    // Copies, which stay broken for as long as the tile does.
+    const lights = signals.inTile(key).map((s) => ({ ...s }));
+    tile.signals = lights;
+    const free = (p: XZ) =>
+      lights.every((s) => Math.hypot(s.x - p.x, s.z - p.z) > 2.2);
+    tile.posts = tile.posts.filter(free);
+    tile.trees = tile.trees.filter(free);
+    tile.furniture = tile.furniture.filter(free);
     tile.furniture.forEach(addBox);
+    for (const p of lights) {
+      const item: Pole = Object.assign(p, {
+        kind: "signal",
+        r: 0.17,
+        w: 0.34,
+        d: 0.34,
+        h: 6.6,
+        tile,
+      });
+      add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
+    }
     for (const p of tile.posts) {
       const item: Pole = Object.assign(p, {
         kind: "lamp",
@@ -586,6 +612,7 @@ export async function createOpenWorld(
     map,
     landmarks: LANDMARKS,
     streets,
+    signals,
     streamer,
     root,
     yard,

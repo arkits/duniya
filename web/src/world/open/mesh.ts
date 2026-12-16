@@ -24,12 +24,13 @@ import { createPlumes } from "./plumes.ts";
 import { createGulls } from "./gulls.ts";
 import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
-import { KERB } from "./streets.ts";
+import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
+import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
+import { across, paveStreets } from "./road-mesh.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
 import { hideBroken } from "../../render/owned.ts";
 import type { Streets, Tile, Tree } from "../../types/open-world.ts";
-import type { Street } from "../../types/streets.ts";
 import type { Prop } from "../../physics/props.ts";
 
 type TextureName =
@@ -48,11 +49,13 @@ type TextureName =
   | "displays"
   | "boards";
 export interface KitOptions {
-  textures: Record<TextureName, T.Texture>;
+  textures: Record<TextureName, T.Texture> & { wear?: T.Texture };
   streets: Streets;
   seaMaterial: T.Material;
   auto?: T.Object3D;
   low?: boolean;
+  /** s, for the traffic lights. */
+  clock?: T.IUniform<number>;
 }
 
 const SUNK = 3; // buildings continue below ground on slopes
@@ -249,8 +252,10 @@ function materials({
   frontages,
   displays,
   boards,
+  wear,
 }: KitOptions["textures"]) {
   const maps = {
+    wearMap: { value: wear ?? null },
     asphaltMap: { value: asphalt },
     floorMap: { value: floor },
     streetPrint: { value: print },
@@ -448,26 +453,67 @@ function materials({
       vertex:
         "vLane=lane;vCross=vec2(lane.y-crossings.x,crossings.y-lane.y);" +
         world,
-      head: `uniform sampler2D asphaltMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
+      head: `uniform sampler2D asphaltMap,wearMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
         ${WORLI_ROAD}
+        float rPolish=0.;vec2 rSlope=vec2(0.);
         // A painted line centred on x = 0, w wide, filtered to the pixel.
         float oLine(float x,float w){float a=fwidth(x)+.012;
           return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}`,
       color: `
         float a=abs(vLane.x),half_=vLane.z,s=vLane.y,fp=fwidth(s)+fwidth(vLane.x);
-        vec3 tar=texture2D(asphaltMap,vAt.xz/6.9).rgb;
-        float fine=texture2D(asphaltMap,vAt.xz*.46).g;
-        float worn=oNoise(vAt.xz*vec2(.11,.13));
-        vec3 base=tar*(.62+.5*worn)*(.75+1.1*fine)*vec3(1.,.96,.9);
-        // Repaired trenches and polished wheel tracks.
-        base*=mix(1.,.68,smoothstep(.76,.78,oNoise(vAt.xz*vec2(.19,.07)+9.)));
+        // How far off the mouth of a side street is. Nothing that follows the
+        // lanes may reach it: past there the ground is another street's.
+        float open_=vLane.w;
+        // Aggregate, from a photograph at two scales and angles so that no
+        // stain in it repeats. Divided by its own blur, it keeps only the grain.
+        vec2 at=vAt.xz,at2=mat2(.8,.6,-.6,.8)*at/4.3+.37;
+        float mixed=smoothstep(.36,.64,oNoise(at*.23+31.));
+        vec3 grain=mix(texture2D(asphaltMap,at/6.9).rgb/(textureLod(asphaltMap,at/6.9,6.).rgb+.012),
+          texture2D(asphaltMap,at2).rgb/(textureLod(asphaltMap,at2,6.).rgb+.012),mixed);
+        grain=mix(vec3(dot(grain,vec3(.34))),grain,.35);
+        float fine=texture2D(asphaltMap,at*.46).g;
+        float worn=oNoise(at*vec2(.11,.13)),streak=oNoise(vec2(vLane.x*2.3,s*.11)),
+          blot=oNoise(at*.63+3.);
+        // Sun-bleached bitumen, a little different from one stretch to the next.
+        vec3 base=vec3(.102,.098,.092)*grain*(.7+.42*worn+.2*blot)*(.5+2.5*fine);
         float lanes=half_>10.?3.:2.,width=(half_-1.)/lanes;
-        base*=.9+.12*cos(6.2832*a/width);
-        float paint=oLine(a-half_+.55,.14);
-        float dash=smoothstep(0.,.25,abs(fract(s/9.)-.5)-.16)*step(fp,2.5);
+        // Tyres polish two dark bands into each lane, and engines drip between
+        // them. Both are lost where traffic turns.
+        float within=(fract((a-.35)/width)-.5)*width;
+        float follow=smoothstep(.4,4.5,open_)*step(a,half_-.7)*smoothstep(.1,.5,a);
+        float track=smoothstep(.42,.05,abs(abs(within)-.78));
+        base*=1.-.27*track*follow*(.45+.75*streak);
+        base*=1.-.17*smoothstep(.36,.0,abs(within))*follow*smoothstep(.35,.8,streak);
+        base*=1.-.13*(1.-follow)*smoothstep(.3,.8,oNoise(at*.34+7.))*step(open_,4.5);
+        rPolish=.12*track*follow;
+        // Trenches dug for pipes and filled again, square to the street, with a
+        // line of tar round each.
+        vec2 plot=vec2(vLane.x/3.1,s/12.7+floor(vLane.x/3.1)*.381),cell=floor(plot);
+        float die=oHash(cell+half_),die2=oHash(cell.yx+17.3);
+        vec2 size=vec2(.42+.9*die2,.8+3.6*fract(die*7.3));
+        vec2 q=abs((fract(plot)-.5)*vec2(3.1,12.7)-(vec2(die2,fract(die*13.7))-.5)*(vec2(2.8,12.)-2.*size))-size;
+        float edge=max(q.x,q.y)+.05*(fine-.3);
+        float dug=step(.5,die)*smoothstep(2.,3.4,open_)*step(a,half_-.5)*(1.-smoothstep(.3,1.2,fp));
+        float fill=dug*clamp(.5-edge/(fp+.004),0.,1.);
+        float seal=dug*clamp((.028-abs(edge))/(fp+.004)+.5,0.,1.)*min(1.,.056/(fp+.004));
+        base*=mix(vec3(1.),die2>.45?vec3(.6,.62,.66):vec3(1.3,1.26,1.2),fill);
+        base*=1.-.62*seal;
+        // Cracks and oil, scattered at an angle to the grid.
+        vec2 harm=texture2D(wearMap,(at+vec2(.31,-.31)*at.yx)/17.3).rg;
+        harm*=smoothstep(.3,.62,oNoise(at*.085+51.));
+        base*=1.-.66*harm.r*(1.-.85*fill);
+        base*=mix(vec3(1.),vec3(.45,.47,.51),harm.g*(.35+.65*(1.-track*follow)));
+        rPolish+=.2*harm.g-.05*fill;
+        // Slopes of the grain, to catch a low sun close by.
+        vec2 tip=vec2(texture2D(asphaltMap,(at+vec2(.012,0.))*.46).g,texture2D(asphaltMap,(at+vec2(0.,.012))*.46).g);
+        rSlope=(fine-tip)*1.5*(1.-smoothstep(.012,.06,fp))*step(a,half_);
+        // Paint wears off the crown of the stones first.
+        float paint=oLine(a-half_+.55,.13);
+        float dash=smoothstep(0.,.25,abs(fract(s/9.)-.5)-.16)*step(fp,2.5)*step(4.2,open_);
         for(float k=1.;k<3.;k++)if(k<lanes)paint=max(paint,oLine(a-k*width-.35,.12)*dash);
         float middle=half_>7.?oLine(a-.2,.13):oLine(a,.14)*smoothstep(0.,.25,abs(fract(s/6.)-.5)-.2);
-        float keep=(1.-clamp(vLane.w*1.6,0.,1.))*(.45+.5*smoothstep(.2,.6,worn+fine*.6));
+        float chip=smoothstep(.14,.4,worn*.3+blot*.3+streak*.2-fine*.75+.08);
+        float keep=step(.6,open_)*(.16+.72*chip);
         // Local metres from the nearer zebra. The sign of the lane flips
         // between the two ends of the street (left-hand traffic).
         bool start=abs(vCross.x)<abs(vCross.y);
@@ -481,23 +527,29 @@ function materials({
         middle*=1.-zone;
         base=mix(base,vec3(.68,.65,.57),paint*keep);
         base=mix(base,vec3(.74,.47,.1),middle*keep);
-        base=mix(base,vec3(.2,.17,.13),.5*(1.-smoothstep(.1,1.3,half_-a))*step(a,half_));
+        rPolish+=.16*max(paint,middle)*keep;
+        rSlope*=1.-.6*max(paint,middle)*keep;
+        // Dust settles in the gutter, in drifts.
+        float drift=1.-smoothstep(.04,.45+1.1*blot*(.5+streak),half_-a);
+        base=mix(base,vec3(.19,.165,.13)*(.75+.8*fine),.5*drift*smoothstep(0.,1.6,open_)*step(a,half_));
         // Slotted storm drains in the gutter, away from junctions.
         float drain=abs(mod(s+4.,18.)-9.);
         float grate=oLine(a-half_+.32,.46)*(1.-smoothstep(.44,.49,drain));
         float slot=oLine(mod(s,.095)-.0475,.052);
-        base=mix(base,vec3(.105,.10,.087)*(1.-.86*slot),grate*keep);
+        base=mix(base,vec3(.105,.10,.087)*(1.-.86*slot),grate*step(1.5,open_));
         // Cast-iron inspection covers with a recessed rim and a hatched lid.
         vec2 lid=vec2(a-half_+1.9,mod(s+step(0.,vLane.x)*21.,43.)-21.5);
         float r=length(lid);
-        if(r<.52 && abs(approach)>3. && vLane.w<.1){
+        if(r<.52 && abs(approach)>3. && open_>2.6){
           float hatch=step(.32,fract((lid.x+lid.y)*12.))*step(.32,fract((lid.x-lid.y)*12.));
           float cap=mix(.047,.092,hatch*step(r,.32))+.07*step(.37,r);
           base=mix(base,vec3(cap)*vec3(1.06,.94,.85),(1.-smoothstep(.4,.44,r))*(1.-smoothstep(.05,.24,fp)));
         }
         // Painted kerb, then paving slabs.
         float stone=mix(step(.5,fract(s*.5)),.5,smoothstep(.4,1.4,fp));
-        vec3 kerb=mix(vec3(.045),vec3(.63,.4,.08),stone)*(.7+.5*fine+.3*worn);
+        float chipped=smoothstep(.62,.75,oNoise(vec2(s*3.1,a*9.)+71.)+.35*fine);
+        vec3 kerb=mix(mix(vec3(.045),vec3(.63,.4,.08),stone),vec3(.27,.25,.22),.7*chipped)*(.7+.5*fine+.3*worn);
+        kerb*=1.-.6*oLine(fract(s+.5)-.5,.03);
         vec2 block=vec2((a-half_-.3)/.45,s/.66);
         block.y+=.5*mod(floor(block.x),2.);
         vec2 slab=abs(fract(block)-.5);
@@ -526,7 +578,9 @@ function materials({
         }
         diffuseColor.rgb=base;`,
       rough:
-        "roughnessFactor=mix(roughnessFactor,.26,wetRoad);totalEmissiveRadiance+=roadReflection;",
+        "roughnessFactor=mix(roughnessFactor-rPolish,.26,wetRoad);totalEmissiveRadiance+=roadReflection;",
+      normal:
+        "normal=normalize(normal+(viewMatrix*vec4(rSlope.x,0.,rSlope.y,0.)).xyz);",
     },
     maps,
   );
@@ -759,15 +813,11 @@ function materials({
 }
 
 /** Grows typed vertex data for one merged mesh. */
-function soup(extra = 0) {
+function soup() {
   const position: number[] = [],
     normal: number[] = [],
-    lane: number[] = [],
     index: number[] = [];
   return {
-    get size() {
-      return position.length / 3;
-    },
     vertex(
       x: number,
       y: number,
@@ -775,11 +825,9 @@ function soup(extra = 0) {
       nx: number,
       ny: number,
       nz: number,
-      ...rest: number[]
     ) {
       position.push(x, y, z);
       normal.push(nx, ny, nz);
-      if (extra) lane.push(...rest);
       return position.length / 3 - 1;
     },
     tri: (a: number, b: number, c: number) => index.push(a, b, c),
@@ -788,22 +836,75 @@ function soup(extra = 0) {
       const g = new T.BufferGeometry();
       g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
       g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
-      if (extra)
-        g.setAttribute("lane", new T.Float32BufferAttribute(lane, extra));
       g.setIndex(index);
       return g;
     },
   };
 }
 
-/** Unit direction across a street at point k, averaged over both segments. */
-function across(street: Street, k: number) {
-  const a = Math.max(0, k - 1),
-    b = Math.min(street.n - 1, k + 1),
-    dx = street.x[b] - street.x[a],
-    dz = street.z[b] - street.z[a],
-    l = Math.hypot(dx, dz) || 1;
-  return [-dz / l, dx / l];
+/** A traffic light: its painted metal, and all its lenses as one shape. */
+function signalModel(clock: T.IUniform<number>) {
+  const shapes = signalShapes(),
+    solid: T.BufferGeometry[] = [],
+    lenses: T.BufferGeometry[] = [],
+    frame = new T.Object3D(),
+    tone = new T.Color();
+  drawSignal(
+    (shape, finish, tint, x, y, z, w = 1, h = 1, d = 1, rx = 0, rz = 0) => {
+      frame.position.set(x, y, z);
+      frame.rotation.set(rx, 0, rz);
+      frame.scale.set(w, h, d);
+      frame.updateMatrix();
+      const lens = finish === "lens",
+        shared = shapes[shape],
+        g = (
+          shared.index ? shared.toNonIndexed() : shared.clone()
+        ).applyMatrix4(frame.matrix),
+        n = g.attributes.position.count,
+        color = new Float32Array(n * 3);
+      tone.set(tint);
+      for (let k = 0; k < n; k++)
+        if (lens) color[k * 3] = lampColors.indexOf(tint);
+        else tone.toArray(color, k * 3);
+      g.deleteAttribute("uv");
+      g.setAttribute(lens ? "lens" : "color", new T.BufferAttribute(color, 3));
+      (lens ? lenses : solid).push(g);
+    },
+  );
+  const glow = new T.MeshBasicMaterial();
+  glow.onBeforeCompile = (s) => {
+    s.uniforms.signalClock = clock;
+    s.vertexShader =
+      "attribute vec3 lens;varying vec3 vLight;uniform float signalClock;\n" +
+      SIGNAL_LIGHTS +
+      patchShader(s.vertexShader, [
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING_COLOR
+        // Knocked over, it has no supply: render/owned.ts dims the colour.
+        vLight=signalLight(lens.x,instanceColor.g,signalClock+instanceColor.r*64.,instanceColor.b);
+        #else
+        vLight=signalLight(lens.x,0.,0.,0.);
+        #endif`,
+      ]);
+    s.fragmentShader =
+      "varying vec3 vLight;\n" +
+      patchShader(s.fragmentShader, [
+        "#include <color_fragment>",
+        "diffuseColor.rgb=vLight;",
+      ]);
+  };
+  glow.customProgramCacheKey = () => "open-signal";
+  return {
+    post: mergeGeometries(solid),
+    lights: mergeGeometries(lenses),
+    paint: new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.47,
+      metalness: 0.45,
+    }),
+    glow,
+  };
 }
 
 /**
@@ -873,6 +974,7 @@ export function createKit({
   seaMaterial,
   auto,
   low = false,
+  clock = { value: 0 },
 }: KitOptions) {
   const mats = materials(textures);
   const flock = createFlock();
@@ -1012,6 +1114,7 @@ export function createKit({
       );
     return g;
   })();
+  const signal = signalModel(clock);
   const matrix = new T.Matrix4(),
     place = new T.Vector3(),
     turn = new T.Quaternion(),
@@ -1082,9 +1185,7 @@ export function createKit({
 
   /** Streets of a tile: the surface, then bridge sides and piers. */
   function roads(tile: Tile, key: string, fine: boolean) {
-    const skin = soup(4),
-      crossings: number[] = [],
-      stone = soup();
+    const stone = soup();
     const quad = (
       a: number[],
       b: number[],
@@ -1100,94 +1201,15 @@ export function createKit({
       stone.tri(p, q, r);
       stone.tri(p, r, s);
     };
-    const rows = fine ? 3 : 1;
-    let previous, start, end;
     for (const { street, k } of streets.inTile(key)) {
-      // Both crossing distances must interpolate linearly across segments.
-      // Suppress markings where the terrain drops away below a road deck.
-      if (previous !== street) {
-        previous = street;
-        start = -100;
-        end = street.length + 100;
-        for (const s of street.crossings) {
-          const p = streets.along(street, s);
-          if (p.y - groundAt(tile, p.x, p.z) > 1.5) continue;
-          if (s < street.length / 2) start = s;
-          else end = s;
-        }
-      }
-      const first = skin.size;
-      const n0 = across(street, k),
-        n1 = across(street, k + 1),
-        { half } = street,
-        edge = half + FOOTPATH;
-      let before = null;
-      const ends = [];
-      for (let r = 0; r <= rows; r++) {
-        const t = r / rows,
-          x = street.x[k] + (street.x[k + 1] - street.x[k]) * t - tile.ox,
-          y = street.y[k] + (street.y[k + 1] - street.y[k]) * t,
-          z = street.z[k] + (street.z[k + 1] - street.z[k]) * t - tile.oz,
-          nx = n0[0] + (n1[0] - n0[0]) * t,
-          nz = n0[1] + (n1[1] - n0[1]) * t,
-          s = street.s[k] + (street.s[k + 1] - street.s[k]) * t;
-        const cover = (off: number, margin: number) =>
-          streets.paved(
-            x + tile.ox + nx * off,
-            z + tile.oz + nz * off,
-            street,
-            margin,
-          )
-            ? 1
-            : 0;
-        const row: number[] = [];
-        const add = (
-          off: number,
-          lift: number,
-          mark: number,
-          plain: number,
-          side = 0,
-        ) =>
-          row.push(
-            skin.vertex(
-              x + nx * off,
-              y + lift,
-              z + nz * off,
-              nx * side,
-              side ? 0.35 : 1,
-              nz * side,
-              mark,
-              s,
-              half,
-              plain,
-            ),
-          );
-        for (const side of [-1, 1]) {
-          // No footpath where it would cross another street's asphalt.
-          const gone = cover(side * (half + FOOTPATH * 0.6), 1.2);
-          const w = gone ? half : edge,
-            top = gone ? 0 : KERB;
-          const cols = [
-            () =>
-              add(side * w, gone ? -0.02 : -0.5, side * (half + 3.01), 1, side),
-            () => add(side * w, top, side * (gone ? half : half + FOOTPATH), 1),
-            () => add(side * half, top, side * (half + (gone ? 0 : 0.05)), 1),
-            () => add(side * half, 0, side * (half + (gone ? 0 : 0.01)), 1),
-            () => add(side * half, 0, side * half, cover(side * half, 0)),
-          ];
-          (side < 0 ? cols : cols.reverse()).forEach((c) => c());
-          if (side < 0) add(0, 0, 0, cover(0, 0));
-        }
-        if (before)
-          for (let c = 0; c + 1 < row.length; c++) {
-            skin.tri(before[c], before[c + 1], row[c]);
-            skin.tri(before[c + 1], row[c + 1], row[c]);
-          }
-        before = row;
-        if (r === 0 || r === rows) ends.push([x, y, z, nx, nz]);
-      }
-      for (let v = first; v < skin.size; v++) crossings.push(start!, end!);
-      const [a, b] = ends;
+      const edge = street.half + FOOTPATH,
+        { half } = street;
+      const [a, b] = [k, k + 1].map((at) => [
+        street.x[at] - tile.ox,
+        street.y[at],
+        street.z[at] - tile.oz,
+        ...across(street, at),
+      ]);
       const gap = (e: number[]) =>
         e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
       if (Math.max(gap(a), gap(b)) < 1.6) continue;
@@ -1275,52 +1297,35 @@ export function createKit({
         });
       }
     }
-    // A patch of asphalt closes the wedge where streets meet at an angle.
-    const [tx, tz] = [tile.tx, tile.tz];
-    for (const [node, [x, y, z]] of streets.nodes.entries()) {
-      if (Math.floor(x / TILE) !== tx || Math.floor(z / TILE) !== tz) continue;
-      const meet = streets.at(node);
-      if (meet.length < 2) continue;
-      const r = Math.max(...meet.map((m) => m.half)),
-        mark = (p: number, q: number) =>
-          skin.vertex(
-            x - tile.ox + p,
-            y - 0.008,
-            z - tile.oz + q,
-            0,
-            1,
-            0,
-            0,
-            0,
-            r,
-            1,
-          ),
-        hub = mark(0, 0);
-      let last = mark(r, 0);
-      for (let q = 1; q <= 20; q++) {
-        const angle = (q / 20) * Math.PI * 2,
-          next = mark(Math.cos(angle) * r, Math.sin(angle) * r);
-        skin.tri(hub, next, last);
-        last = next;
-      }
+    const meshes: T.Mesh<T.BufferGeometry, any>[] = [];
+    const g = new T.BufferGeometry(),
+      // Suppress zebras where the terrain drops away below a road deck.
+      skin = paveStreets(
+        streets,
+        key,
+        tile,
+        fine,
+        (street, s) => {
+          const p = streets.along(street, s);
+          return p.y - groundAt(tile, p.x, p.z) > 1.5;
+        },
+        (x, z) => groundAt(tile, x, z, 1),
+      );
+    if (skin) {
+      g.setAttribute("position", new T.BufferAttribute(skin.position, 3));
+      g.setAttribute("normal", new T.BufferAttribute(skin.normal, 3));
+      g.setAttribute("lane", new T.BufferAttribute(skin.lane, 4));
+      g.setAttribute("crossings", new T.BufferAttribute(skin.crossings, 2));
+      g.setIndex(skin.index);
+      meshes.push(new T.Mesh(g, mats.road));
     }
-    const meshes = [];
-    for (const [s, m] of [
-      [skin, mats.road],
-      [stone, mats.concrete],
-    ] as [ReturnType<typeof soup>, T.Material][]) {
-      const g = s.geometry();
-      if (!g) continue;
-      if (s === skin) {
-        // Junction centre discs have no markings.
-        while (crossings.length < skin.size * 2) crossings.push(-100, 100);
-        g.setAttribute("crossings", new T.Float32BufferAttribute(crossings, 2));
-      }
-      const mesh = new T.Mesh(g, m);
-      mesh.receiveShadow = true;
-      mesh.castShadow = fine && m === mats.concrete;
+    const deck = stone.geometry();
+    if (deck) {
+      const mesh = new T.Mesh(deck, mats.concrete);
+      mesh.castShadow = fine;
       meshes.push(mesh);
     }
+    for (const mesh of meshes) mesh.receiveShadow = true;
     return meshes;
   }
 
@@ -1673,6 +1678,27 @@ export function createKit({
         );
         if (lamps) lamps.userData.still = true;
         parts.push(lamps);
+        const lights = tile.signals ?? [];
+        for (const [geometry, material, lit] of [
+          [signal.post, signal.paint, false],
+          [signal.lights, signal.glow, true],
+        ] as const) {
+          const mesh = instances(
+            geometry,
+            material,
+            lights.length,
+            (m, k) => {
+              const p = lights[k];
+              put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
+              // Read by the shader as its place in the cycle, not as a colour.
+              if (lit) m.setColorAt(k, tone.setRGB(p.offset / 64, p.axis, 1));
+            },
+            !lit,
+            lights,
+          );
+          if (mesh) mesh.userData.still = true;
+          parts.push(mesh);
+        }
       }
       for (const l of tile.lakes) {
         const pond = new T.Mesh(
