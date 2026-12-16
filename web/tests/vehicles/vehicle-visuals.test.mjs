@@ -40,6 +40,9 @@ for (const [file, count] of [
         assert.ok(Math.abs(wheel.rotation.x * wheel.position.y + 1) < 1e-5);
         assert.equal(wheel.rotation.y > 0, wheel.position.z < 0);
       }
+      // What the hands of whoever drives it go by (crowd/motorist.ts).
+      const { steered } = scene.userData;
+      assert.ok(steered > 0 && steered < 0.35);
       assert.ok(lamps.every((m) => m.emissiveIntensity > 1));
       if (file === "motorbike") {
         const fork = scene.getObjectByName("Fork");

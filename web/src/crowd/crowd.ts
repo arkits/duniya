@@ -2348,6 +2348,8 @@ export async function populate(
     if (tip || fire?.heat || (police && parked)) return false;
     return !!(bike || auto || cabinFor(root));
   };
+  // Blend of the keys in `driving` for whoever is being drawn.
+  const controls = { morphTargetInfluences: driving.slice(1).map(() => 0) };
   type Riders = {
     mesh: T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial>;
     attrs: ReturnType<typeof instanced>;
@@ -2358,7 +2360,7 @@ export async function populate(
     const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
     mesh.name = name;
     if (geometry.morphAttributes.position)
-      mesh.setMorphAt(0, { morphTargetInfluences: [0, 0] } as T.Mesh);
+      mesh.setMorphAt(0, controls as unknown as T.Mesh);
     mesh.setColorAt(0, new T.Color());
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -2619,7 +2621,6 @@ export async function populate(
     dummy.scale.setScalar(0.985 * riderScale);
     seat.compose(dummy.position, facing, dummy.scale);
   }
-  const controls = { morphTargetInfluences: [0, 0] };
   function seatDrivers(pos: T.Vector3, camera: T.Vector3) {
     let h = 0;
     for (const b of riderBatches) b.n = 0;
@@ -2634,7 +2635,7 @@ export async function populate(
         root.position.distanceToSquared(pos) > 65 ** 2
       )
         continue;
-      const { bike } = root.userData;
+      const { bike, steered } = root.userData;
       if (bike) saddle();
       else
         takeSeat(
@@ -2642,6 +2643,7 @@ export async function populate(
           models[0].height,
           seat,
           controls.morphTargetInfluences,
+          steered,
         );
       // A car that has been thrown over turns inside its root.
       const { rollBody } = root.userData;
@@ -2657,7 +2659,7 @@ export async function populate(
       );
       const b = (bike ? riders : motorists)[+entry.farRider];
       b.mesh.setMatrixAt(b.n, ridePose);
-      if (!bike) b.mesh.setMorphAt(b.n, controls as T.Mesh);
+      if (!bike) b.mesh.setMorphAt(b.n, controls as unknown as T.Mesh);
       write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
       if (bike) {
         mounted.set(entry, root);

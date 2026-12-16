@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { loadCrowd, populate } from "../../src/crowd/crowd.ts";
 import { rollGroup } from "../../src/physics/rollover.ts";
+import { AUTO_BARS } from "../../src/vehicles/vehicle-visuals.ts";
 import { cabinFor, steeringWheel } from "../../src/vehicles/cabin-layout.ts";
 
 // Load the crowd bakes from public/ without a browser.
@@ -53,10 +54,10 @@ function body(meshes, root) {
       mesh.getMatrixAt(i, m);
       m.premultiply(root.matrixWorld.clone().invert());
       if (Math.abs(m.elements[12]) > 1) continue;
-      const blend = { morphTargetInfluences: [0, 0] };
-      mesh.getMorphAt(i, blend);
       const { position } = mesh.geometry.attributes,
         keys = mesh.geometry.morphAttributes.position;
+      const blend = { morphTargetInfluences: keys.map(() => 0) };
+      mesh.getMorphAt(i, blend);
       const p = new T.Vector3(),
         q = new T.Vector3();
       return Array.from({ length: position.count }, (_, k) => {
@@ -133,6 +134,63 @@ test("an auto's driver sits under the hood with both hands on the bars", async (
     const grip = new T.Vector3(-side * 0.285, 1.17, -0.666);
     assert.ok(hand.distanceTo(grip) < 0.05, hand.toArray().join(" "));
   }
+});
+
+// Where both hands are with the front wheels turned this far.
+function handsAt(w, i, meshes, steered) {
+  const { root } = w.movers[i];
+  root.userData.steered = steered;
+  w.draw(i);
+  root.updateMatrixWorld(true);
+  const points = body(meshes, root);
+  return [-1, 1].map((side) => middle(part(points, 0.43, 0.48, side)));
+}
+const STEERS = [0.55, 0.3, 0.12, -0.12, -0.3, -0.55];
+
+test("hands go round with the steering wheel and stay on its rim", async () => {
+  const w = await street(MODELS.map((model) => ({ model })));
+  const X = new T.Vector3(1, 0, 0);
+  for (const [i, { root }] of w.movers.entries()) {
+    const name = root.userData.model;
+    const { centre, radius, tilt } = steeringWheel(cabinFor(root));
+    // Into the plane of the wheel, as its driver sees it.
+    const onWheel = (steered) =>
+      handsAt(w, i, w.drivers, steered).map((hand) =>
+        hand.sub(new T.Vector3(...centre)).applyAxisAngle(X, -tilt),
+      );
+    const angle = ({ x, y }) => Math.atan2(y, x);
+    const straight = onWheel(0);
+    for (const steered of STEERS)
+      for (const [side, hand] of onWheel(steered).entries()) {
+        const at = [name, steered, side].join(" ");
+        const off = Math.hypot(Math.hypot(hand.x, hand.y) - radius, hand.z);
+        assert.ok(off < 0.06, at + " off the rim by " + off);
+        // Anticlockwise for a turn to the left.
+        const turned = angle(hand) - angle(straight[side]);
+        const around = Math.atan2(Math.sin(turned), Math.cos(turned));
+        assert.ok(
+          Math.abs(around - 1.6 * steered) < 0.16,
+          at + " turned " + around,
+        );
+      }
+  }
+});
+
+test("an auto's driver keeps hold of the bars as they turn", async () => {
+  const w = await street([{ auto: true, half: 0.65 }]);
+  const column = new T.Vector3(0, 1.16, -0.72), // in coachwork.ts
+    up = new T.Vector3(0, 1, 0);
+  const straight = handsAt(w, 0, w.drivers, 0);
+  for (const steered of STEERS)
+    for (const [side, hand] of handsAt(w, 0, w.drivers, steered).entries()) {
+      const grip = straight[side]
+        .clone()
+        .sub(column)
+        .applyAxisAngle(up, AUTO_BARS * steered)
+        .add(column);
+      const off = hand.distanceTo(grip);
+      assert.ok(off < 0.02, [steered, side, off].join(" "));
+    }
 });
 
 test("a driver goes over with their car", async () => {

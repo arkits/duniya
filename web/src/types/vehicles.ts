@@ -100,6 +100,7 @@ export interface VehicleData {
   truck?: boolean;
   parkedBus?: boolean;
   physics?: DriveState;
+  steered?: number; // rad the front wheels are turned to the left, as drawn
   tip?: TipState;
   roll?: RollState;
   damage?: number; // 0..1

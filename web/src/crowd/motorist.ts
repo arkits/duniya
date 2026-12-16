@@ -4,22 +4,28 @@
 // auto's driver hunches under the hood with both hands on the bars.
 //
 // Cabins differ mostly in how far the wheel sits below the eyes, so there is
-// a key for each end of that range and a third for the auto. Everyone is drawn
-// in one batch with a blend between them. takeSeat() gives the blend and the
-// place of the scan in the vehicle.
+// a key for each end of that range and a third for the auto. Each comes again
+// at full lock either way, with the hands carried round by what they hold.
+// Everyone is drawn in one batch with a blend between the keys. takeSeat()
+// gives the blend and the place of the scan in the vehicle.
 import * as T from "three";
 import { sharedPanels } from "./detail.ts";
 import { bakedJoints } from "./fall.ts";
 import { POSE } from "./crowd-ai.ts";
 import { segment } from "../physics/ragdoll.ts";
 import { steeringWheel } from "../vehicles/cabin-layout.ts";
+import { AUTO_BARS } from "../vehicles/vehicle-visuals.ts";
 import type { Joints } from "../physics/ragdoll.ts";
 import type { CrowdModel } from "../types/crowd.ts";
 import type { CabinLayout } from "../vehicles/cabin-layout.ts";
 
 const V = T.Vector3;
 const ramp = T.MathUtils.smoothstep;
-const X = new V(1, 0, 0);
+const X = new V(1, 0, 0),
+  Y = new V(0, 1, 0),
+  Z = new V(0, 0, 1);
+const LOCK = 0.55; // rad of front wheel at the outer keys, as in animateVehicle
+const LOCKS = [0, LOCK, -LOCK] as const; // left is positive
 
 /** How someone sits at the controls, metres from the point between the eyes. */
 interface Posture {
@@ -39,7 +45,10 @@ const RADIUS = 0.168,
   HOLD = 0.3; // rad above the spokes, about ten to two
 const REACH = 0.43; // m from the eyes ahead to the wheel
 const DROPS = [0.17, 0.39] as const; // m from the eyes down to it
-const atWheel = (drop: number): Posture => ({
+// Far less than the gearing of a real one, so that both hands stay on the rim.
+// The wheels of the exterior models are fixed and don't give it away.
+const TURN = 1.6;
+const atWheel = (drop: number, steer = 0): Posture => ({
   tall: 1.72,
   lean: -0.36,
   nod: -0.2,
@@ -47,25 +56,35 @@ const atWheel = (drop: number): Posture => ({
   grip: (side) =>
     new V(side * Math.cos(HOLD), Math.sin(HOLD), 0)
       .multiplyScalar(RADIUS)
+      .applyAxisAngle(Z, -steer * TURN) // seen from behind the wheel
       .applyAxisAngle(X, TILT)
       .add(new V(0, -drop, REACH)),
   along: (side) =>
-    new V(-side * Math.sin(HOLD), Math.cos(HOLD), 0).applyAxisAngle(X, TILT),
+    new V(-side * Math.sin(HOLD), Math.cos(HOLD), 0)
+      .applyAxisAngle(Z, -steer * TURN)
+      .applyAxisAngle(X, TILT),
   turn: 0.55, // any more bends the wrist double
 });
 // The bars are autoHandlebar() in vehicles/coachwork.ts and the eyes are in
 // the auto's own space. The hood lining is at 1.668 m, the seat at 0.885 m.
 const AUTO_EYES = [0, 1.5, -0.42] as const;
-const inAuto: Posture = {
+const AUTO_COLUMN = new V(0, 0, 0.72 + AUTO_EYES[2]);
+const inAuto = (steer = 0): Posture => ({
   tall: 1.62,
   lean: 0.2,
   nod: -0.24,
   ankle: [0.19, -0.77, 0.2],
   grip: (side) =>
-    new V(side * 0.285, 1.1705 - AUTO_EYES[1], 0.666 + AUTO_EYES[2]),
-  along: (side) => new V(-side * 0.13, 0.009, 0.027).normalize(),
+    new V(side * 0.285, 1.1705 - AUTO_EYES[1], 0.666 + AUTO_EYES[2])
+      .sub(AUTO_COLUMN)
+      .applyAxisAngle(Y, steer * AUTO_BARS)
+      .add(AUTO_COLUMN),
+  along: (side) =>
+    new V(-side * 0.13, 0.009, 0.027)
+      .normalize()
+      .applyAxisAngle(Y, steer * AUTO_BARS),
   turn: 1,
-};
+});
 // Between the eyes of the standing scan, as a share of its height.
 const EYES = new V(0, 0.926, 0.06);
 const GRASP = 0.029, // m from the middle of a grip to that of the fingers
@@ -85,7 +104,10 @@ function bend(a: T.Vector3, l: number, r: number, end: T.Vector3, pole: Vec3) {
     .add(a);
 }
 
-/** The three keys, in scan units about the point between the eyes. */
+/**
+ * The three keys, then the same at full lock to the left and to the right, in
+ * scan units about the point between the eyes.
+ */
 export function drivingFrames(
   model: Pick<CrowdModel, "frames" | "height">,
 ): T.BufferGeometry[] {
@@ -120,7 +142,11 @@ export function drivingFrames(
     return { knuckles, fingers, across };
   });
 
-  return [...DROPS.map(atWheel), inAuto].map((posture) => {
+  const postures = LOCKS.flatMap((steer) => [
+    ...DROPS.map((drop) => atWheel(drop, steer)),
+    inAuto(steer),
+  ]);
+  return postures.map((posture) => {
     const { lean, nod } = posture,
       unit = height / posture.tall;
     // Lean back about the hips, then bring the head level on the neck.
@@ -266,36 +292,55 @@ export function drivingFrames(
   });
 }
 
+// Weights of the straight, left and right keys. A parabola through all three
+// keeps the hands on the rim in between, where a straight blend would cut in.
+function lockWeights(steer: number) {
+  const s = T.MathUtils.clamp(steer / LOCK, -1, 1);
+  return [1 - s * s, (s * s + s) / 2, (s * s - s) / 2];
+}
+
 /**
  * Puts the scan's place in the vehicle into `seat`, for a scan of this height,
  * and how far to blend from the first key to the others into `weights`.
- * `layout` is null in an auto.
+ * `layout` is null in an auto, and `steer` is how far the front wheels are
+ * turned to the left.
  */
 export function takeSeat(
   layout: CabinLayout | null,
   height: number,
   seat: T.Matrix4,
   weights: number[],
+  steer = 0,
 ) {
   // Scans face +z, vehicles -z.
   seat.makeRotationY(Math.PI);
   if (!layout) {
-    weights[0] = 0;
-    weights[1] = 1;
-    seat.scale(size.setScalar(inAuto.tall / height)).setPosition(...AUTO_EYES);
+    blend(weights, [0, 0, 1], steer);
+    seat
+      .scale(size.setScalar(inAuto().tall / height))
+      .setPosition(...AUTO_EYES);
     return;
   }
   const [x, y] = layout.eye;
   const { centre } = steeringWheel(layout);
-  weights[0] = T.MathUtils.clamp(
+  const low = T.MathUtils.clamp(
     (y - centre[1] - DROPS[0]) / (DROPS[1] - DROPS[0]),
     0,
     1,
   );
-  weights[1] = 0;
+  blend(weights, [1 - low, low, 0], steer);
   // The seat slides to suit the wheel.
   seat
     .scale(size.setScalar(atWheel(0).tall / height))
     .setPosition(x, y, centre[2] + REACH);
 }
 const size = new V();
+// The first key is the one the others are blended into, so it has no weight.
+function blend(weights: number[], shares: number[], steer: number) {
+  let i = -1;
+  for (const lock of lockWeights(steer))
+    for (const share of shares) {
+      if (i >= 0) weights[i] = lock * share;
+      i++;
+    }
+}

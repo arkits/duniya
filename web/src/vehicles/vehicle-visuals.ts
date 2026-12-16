@@ -163,7 +163,7 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
       ],
     );
 }
-const AUTO_BARS = 0.5; // of the wheel's lock, which is past the driver's reach
+export const AUTO_BARS = 0.5; // of the wheel's lock, which is past the driver's reach
 const DROOP = 0.045; // m a wheel hangs down when its side lifts
 const forward = new T.Vector3(),
   delta = new T.Vector3(),
@@ -219,7 +219,6 @@ export function animateVehicle(root: Vehicle) {
       : cruiser
         ? new T.Vector3(0, 1, 0.625).normalize()
         : steeringAxis;
-  let forkAngle = 0;
   if (fork) fork.rotation.order = "YZX";
   root.traverse((o) => {
     if (o.name.startsWith("Wheel")) {
@@ -261,6 +260,8 @@ export function animateVehicle(root: Vehicle) {
           )
         : 0;
     const steer = root.userData.physics?.steer ?? angle;
+    const steered = T.MathUtils.damp(root.userData.steered ?? 0, steer, 13, dt);
+    root.userData.steered = steered;
     speedometer?.(
       root.userData.physics?.speed ?? distance / Math.max(dt, 0.001),
     );
@@ -278,19 +279,13 @@ export function animateVehicle(root: Vehicle) {
     walk?.(dt, distance, turn, steer);
     if (steering) steering.rotation.z = steer * 1.82;
     if (handlebar) {
-      handlebar.rotation.y = T.MathUtils.damp(
-        handlebar.rotation.y,
-        steer * AUTO_BARS,
-        13,
-        dt,
-      );
+      handlebar.rotation.y = steered * AUTO_BARS;
       root
         .getObjectByName("Rider")
         ?.userData.followFork?.(handlebar as T.Object3D);
     }
     if (fork) {
-      forkAngle = T.MathUtils.damp(forkAngle, steer, 13, dt);
-      fork.quaternion.setFromAxisAngle(axis, forkAngle);
+      fork.quaternion.setFromAxisAngle(axis, steered);
       if (stand) {
         const rider = root.getObjectByName("Rider");
         stand.visible = !rider && Math.abs(distance) < 0.001;
@@ -335,8 +330,7 @@ export function animateVehicle(root: Vehicle) {
           // Share the angled axle but keep the independent wheel spin.
           wheel.rotation.y = fork.rotation.y;
           wheel.rotation.z = fork.rotation.z;
-        } else
-          wheel.rotation.y = T.MathUtils.damp(wheel.rotation.y, steer, 13, dt);
+        } else wheel.rotation.y = steered;
       }
     }
     // Smashed tail-lamps stay dark.
