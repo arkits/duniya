@@ -71,6 +71,7 @@ function body(meshes, root) {
   return null;
 }
 const rest = frames[0].attributes.position;
+const { zone } = frames[0].attributes;
 /** The part of a body that has this share of the height when standing. */
 const part = (points, low, high, side = 0) =>
   points.filter((_, i) => {
@@ -199,6 +200,59 @@ test("an auto's driver and a motorcyclist keep hold of turned bars", async () =>
         const off = hand.distanceTo(grip);
         assert.ok(off < 0.02, [i, steered, side, off].join(" "));
       }
+  }
+});
+
+test("a motorcyclist's fingers close round the grips", async () => {
+  const w = await street([{ bike: true, half: 0.65 }]);
+  const [{ root }] = w.movers;
+  // Ends of the left grip in motorbike.py, and the line the fork turns about.
+  const ends = [
+    [-0.24, 1.048, -0.372],
+    [-0.363, 1.048, -0.35],
+  ];
+  const axle = new T.Vector3(0, 0.318, -0.68),
+    line = new T.Vector3(...BIKE_STEERING).normalize();
+  // Trousers reach as low and as wide as the fingers do.
+  const skin = (points) =>
+    points.map((p, i) =>
+      zone.getZ(i) + zone.getW(i) < 0.5 ? p : new T.Vector3(NaN, 0, 0),
+    );
+  for (const steered of [0, ...STEERS]) {
+    root.userData.steered = steered;
+    w.draw(0);
+    root.updateMatrixWorld(true);
+    const points = skin(body(w.bikers, root));
+    // Scans face +z, so their left hand is on the bike's left, -x.
+    for (const side of [1, -1]) {
+      const [a, b] = ends.map(([x, y, z]) =>
+        new T.Vector3(side * x, y, z)
+          .sub(axle)
+          .applyAxisAngle(line, steered)
+          .add(axle),
+      );
+      const along = b.clone().sub(a).normalize();
+      const at = [steered, side].join(" ");
+      // All round it: over the top, down the front and back underneath.
+      const sides = { over: 0, front: 0, under: 0 };
+      for (const p of part(points, 0.43, 0.475, side)) {
+        if (Number.isNaN(p.x)) continue;
+        const off = p.sub(a).projectOnPlane(along);
+        const r = off.length();
+        assert.ok(r < 0.075, at + " finger " + r + " from the grip");
+        if (off.y > 0.02) sides.over++;
+        if (off.y < -0.02) sides.under++;
+        if (
+          off
+            .clone()
+            .setY(0)
+            .dot(new T.Vector3(0, 0, -1)) > 0.02
+        )
+          sides.front++;
+      }
+      for (const [where, n] of Object.entries(sides))
+        assert.ok(n > 3, [at, where, n].join(" "));
+    }
   }
 });
 

@@ -108,30 +108,36 @@ function bend(a: T.Vector3, l: number, r: number, end: T.Vector3, pole: Vec3) {
 }
 
 // How much of a vertex goes with the arm, by its place on the standing scan in
-// shares of the height and how far it belongs to the lower body.
-const armWeight = (h: number, x: number, lower: number) =>
-  (1 - lower) * ramp(Math.abs(x), 0.082, 0.112) * (1 - ramp(h, 0.71, 0.81));
+// shares of the height and how far it belongs to the lower body. The sleeve
+// hangs against the side there, so below the armpit it goes by how far the
+// riding pose brings the vertex forward, where the arm leads the trunk.
+function armWeight(h: number, x: number, lower: number, forward: number) {
+  const led = 0.04 + 0.19 * (0.74 - h);
+  const sleeve =
+    ramp(Math.abs(x), 0.072, 0.084) * ramp(forward, led - 0.008, led + 0.008);
+  const shoulder = ramp(Math.abs(x), 0.082, 0.112);
+  return (
+    (1 - lower) *
+    T.MathUtils.lerp(sleeve, shoulder, ramp(h, 0.72, 0.77)) *
+    (1 - ramp(h, 0.71, 0.81))
+  );
+}
 
-/**
- * The three keys, then the same at full lock to the left and to the right, in
- * scan units about the point between the eyes.
- */
-export function drivingFrames(
-  model: Pick<CrowdModel, "frames" | "height">,
-): T.BufferGeometry[] {
-  const { frames, height } = model;
+/** What a hand is closed on, in scan units. */
+interface Hold {
+  grip: T.Vector3; // the middle of it
+  along: T.Vector3; // its direction, from the little finger to the thumb
+  turn: number; // share of the turn to line up with it made at the wrist
+  lift?: number; // rad the wrist bends back
+}
+
+// The flat hands of the riding scan: where the fingers start, the way they
+// point and the line of the knuckles, which has to lie along the grip.
+function flatHands({ frames, height }: Pick<CrowdModel, "frames" | "height">) {
   const standing = frames[0].attributes.position,
-    { zone } = frames[0].attributes,
     ride = frames[POSE.ride].attributes.position;
-  const rest = bakedJoints(model, POSE.ride);
-  const p = new V(),
-    q = new V(),
-    r = new V(),
-    v = new V();
-
-  // The flat hands of the scan: where the fingers start, the way they point
-  // and the line of the knuckles, which has to lie along the rim.
-  const hands = [-1, 1].map((side) => {
+  const p = new V();
+  return [-1, 1].map((side) => {
     const middle = (low: number, high: number) => {
       const sum = new V();
       let n = 0;
@@ -149,7 +155,109 @@ export function drivingFrames(
     const across = new V(0, 1, 0).projectOnPlane(fingers).normalize();
     return { knuckles, fingers, across };
   });
+}
 
+/**
+ * Reaches from the shoulder in `points` and closes the hand on a grip. Returns
+ * a function that moves a vertex of that arm, given how high it is on the
+ * standing scan. `unit` is a metre in scan units; the elbow goes toward `pole`.
+ */
+function takeHold(
+  { rest, points }: { rest: Joints; points: Joints },
+  side: number,
+  { knuckles, fingers, across }: ReturnType<typeof flatHands>[number],
+  { grip, along, turn, lift = 0 }: Hold,
+  unit: number,
+  pole: Vec3,
+) {
+  const s = side < 0 ? "R" : "L";
+  const length = (a: string, b: string) => rest[s + a].distanceTo(rest[s + b]);
+  const part = (a: string, b: string) =>
+    segment({ rest, points }, s + a, s + b);
+  const p = new V(),
+    v = new V();
+  const wrist = grip.clone(),
+    hand = new T.Matrix4(),
+    ahead = new V(),
+    back = new V();
+  // Where the fingers end up depends on the arm, so settle it.
+  for (let i = 0; i < 8; i++) {
+    points[s + "Wrist"] = wrist;
+    points[s + "Elbow"] = bend(
+      points[s + "Shoulder"],
+      length("Shoulder", "Elbow"),
+      length("Elbow", "Wrist"),
+      wrist,
+      pole,
+    );
+    // Turn the hand at the wrist to lay the knuckles along the grip.
+    const fore = part("Elbow", "Wrist");
+    const twist = new T.Quaternion().slerp(
+      new T.Quaternion().setFromUnitVectors(
+        p.copy(across).transformDirection(fore),
+        along,
+      ),
+      turn,
+    );
+    twist.premultiply(new T.Quaternion().setFromAxisAngle(along, side * lift));
+    hand
+      .makeRotationFromQuaternion(twist)
+      .setPosition(wrist.clone().sub(p.copy(wrist).applyQuaternion(twist)))
+      .multiply(fore);
+    ahead.copy(fingers).transformDirection(hand);
+    back.crossVectors(ahead, along).multiplyScalar(-side).normalize();
+    p.copy(knuckles).applyMatrix4(hand);
+    wrist
+      .add(grip)
+      .addScaledVector(back, GRASP * unit)
+      .sub(p);
+  }
+  // Bend what lies beyond the knuckles round the grip, but not the thumb.
+  const clench = (v: T.Vector3) => {
+    v.sub(grip);
+    const a = v.dot(along),
+      u = v.dot(ahead) / unit,
+      w = v.dot(back) / unit;
+    if (u > 0 && w > 0) {
+      const angle = Math.min(u / GRASP, CLENCH) * ramp(w, 0, 0.014),
+        over = u - angle * GRASP,
+        c = Math.cos(angle),
+        n = Math.sin(angle);
+      v.copy(along)
+        .multiplyScalar(a)
+        .addScaledVector(back, (w * c - over * n) * unit)
+        .addScaledVector(ahead, (w * n + over * c) * unit);
+    }
+    return v.add(grip);
+  };
+  const arm = part("Shoulder", "Elbow"),
+    fore = part("Elbow", "Wrist");
+  return (out: T.Vector3, h: number) => {
+    p.copy(out);
+    out.applyMatrix4(fore);
+    if (h < 0.54)
+      out.lerp(clench(v.copy(p).applyMatrix4(hand)), 1 - ramp(h, 0.5, 0.54));
+    return out.lerp(p.applyMatrix4(arm), ramp(h, 0.6, 0.69));
+  };
+}
+
+/**
+ * The three keys, then the same at full lock to the left and to the right, in
+ * scan units about the point between the eyes.
+ */
+export function drivingFrames(
+  model: Pick<CrowdModel, "frames" | "height">,
+): T.BufferGeometry[] {
+  const { frames, height } = model;
+  const standing = frames[0].attributes.position,
+    { zone } = frames[0].attributes,
+    ride = frames[POSE.ride].attributes.position;
+  const rest = bakedJoints(model, POSE.ride);
+  const p = new V(),
+    q = new V(),
+    r = new V();
+
+  const hands = flatHands(model);
   const postures = LOCKS.flatMap((steer) => [
     ...DROPS.map((drop) => atWheel(drop, steer)),
     inAuto(steer),
@@ -180,64 +288,20 @@ export function drivingFrames(
         rest[s + a].distanceTo(rest[s + b]);
       for (const joint of ["Shoulder", "Hip"])
         points[s + joint] = rest[s + joint].clone().applyMatrix4(trunk);
-      const along = posture.along(side);
-      const rim = posture.grip(side).multiplyScalar(unit).add(eyes);
-      const wrist = rim.clone();
+      const hold = takeHold(
+        { rest, points },
+        side,
+        hands[+(side > 0)],
+        {
+          grip: posture.grip(side).multiplyScalar(unit).add(eyes),
+          along: posture.along(side),
+          turn: posture.turn,
+        },
+        unit,
+        [side * 0.5, -1, -0.25],
+      );
       const part = (a: string, b: string) =>
         segment({ rest, points }, s + a, s + b);
-      const { knuckles, fingers, across } = hands[+(side > 0)];
-      const hand = new T.Matrix4(),
-        ahead = new V(),
-        back = new V();
-      // Where the fingers end up depends on the arm, so settle it.
-      for (let i = 0; i < 8; i++) {
-        points[s + "Wrist"] = wrist;
-        points[s + "Elbow"] = bend(
-          points[s + "Shoulder"],
-          length("Shoulder", "Elbow"),
-          length("Elbow", "Wrist"),
-          wrist,
-          [side * 0.5, -1, -0.25],
-        );
-        // Turn the hand at the wrist to lay the knuckles along the grip.
-        const fore = part("Elbow", "Wrist");
-        const turn = new T.Quaternion().slerp(
-          new T.Quaternion().setFromUnitVectors(
-            p.copy(across).transformDirection(fore),
-            along,
-          ),
-          posture.turn,
-        );
-        hand
-          .makeRotationFromQuaternion(turn)
-          .setPosition(wrist.clone().sub(p.copy(wrist).applyQuaternion(turn)))
-          .multiply(fore);
-        ahead.copy(fingers).transformDirection(hand);
-        back.crossVectors(ahead, along).multiplyScalar(-side).normalize();
-        p.copy(knuckles).applyMatrix4(hand);
-        wrist
-          .add(rim)
-          .addScaledVector(back, GRASP * unit)
-          .sub(p);
-      }
-      // Bend what lies beyond the knuckles round the rim, but not the thumb.
-      const clench = (v: T.Vector3) => {
-        v.sub(rim);
-        const a = v.dot(along),
-          u = v.dot(ahead) / unit,
-          w = v.dot(back) / unit;
-        if (u > 0 && w > 0) {
-          const angle = Math.min(u / GRASP, CLENCH) * ramp(w, 0, 0.014),
-            over = u - angle * GRASP,
-            c = Math.cos(angle),
-            n = Math.sin(angle);
-          v.copy(along)
-            .multiplyScalar(a)
-            .addScaledVector(back, (w * c - over * n) * unit)
-            .addScaledVector(ahead, (w * n + over * c) * unit);
-        }
-        return v.add(rim);
-      };
       const ankle = new V(side * posture.ankle[0], ...posture.ankle.slice(1))
         .multiplyScalar(unit)
         .add(eyes);
@@ -250,12 +314,9 @@ export function drivingFrames(
         [side * 0.22, 1, 0],
       );
       return {
-        arm: part("Shoulder", "Elbow"),
-        fore: part("Elbow", "Wrist"),
+        hold,
         thigh: part("Hip", "Knee"),
         shin: part("Knee", "Ankle"),
-        hand,
-        clench,
       };
     });
     // The weights go by the standing scan, as in fall.ts.
@@ -263,22 +324,17 @@ export function drivingFrames(
     for (let i = 0; i < ride.count; i++) {
       p.fromBufferAttribute(ride, i);
       const h = standing.getY(i) / height,
-        x = standing.getX(i) / height;
-      const { arm, fore, thigh, shin, hand, clench } = limbs[+(x > 0)];
+        x = standing.getX(i) / height,
+        forward = (ride.getZ(i) - standing.getZ(i)) / height;
+      const { hold, thigh, shin } = limbs[+(x > 0)];
       q.copy(p).applyMatrix4(trunk);
       if (h > 0.8) q.lerp(r.copy(p).applyMatrix4(head), ramp(h, 0.81, 0.88));
       else {
         const lower = zone.getZ(i) + zone.getW(i);
-        const upperLimb = armWeight(h, x, lower);
+        const upperLimb = armWeight(h, x, lower, forward);
         const leg = lower * (1 - ramp(h, 0.47, 0.56));
         if (upperLimb > leg) {
-          r.copy(p).applyMatrix4(fore);
-          if (h < 0.54)
-            r.lerp(
-              clench(v.copy(p).applyMatrix4(hand)),
-              1 - ramp(h, 0.5, 0.54),
-            );
-          r.lerp(p.applyMatrix4(arm), ramp(h, 0.6, 0.69));
+          hold(r.copy(p), h);
           q.lerp(r, upperLimb);
         } else if (leg > 0) {
           r.copy(p).applyMatrix4(shin);
@@ -299,8 +355,17 @@ export function drivingFrames(
 
 // Where the scan sits on a motorcycle, and its size there.
 const SADDLE = new V(0, 0.296, 0.114);
-const AXLE = [0, 0.318, -0.68] as const; // front, in motorbike.py
 const saddleScale = (height: number) => (0.985 * 1.859) / height;
+// The left grip and the front axle in motorbike.py, in the vehicle's space.
+const BIKE_GRIP = [
+    [-0.24, 1.048, -0.372],
+    [-0.363, 1.048, -0.35],
+  ] as const,
+  AXLE = [0, 0.318, -0.68] as const;
+// To reach the far grip the shoulders turn by as much as the bars, and the one
+// on that side comes forward.
+const SWIVEL = 1,
+  STRETCH = 0.05; // m
 /** The motorcyclist with the bars straight, at full left and full right lock. */
 export function ridingFrames(
   model: Pick<CrowdModel, "frames" | "height">,
@@ -310,54 +375,82 @@ export function ridingFrames(
     { zone } = frames[0].attributes,
     ride = frames[POSE.ride].attributes.position;
   const rest = bakedJoints(model, POSE.ride);
+  const hands = flatHands(model);
   const p = new V(),
-    q = new V(),
     r = new V();
+  const unit = 1 / saddleScale(height);
+  const onScan = (at: readonly [number, number, number]) =>
+    new V(...at).sub(SADDLE).applyAxisAngle(Y, Math.PI).multiplyScalar(unit);
   // The fork turns about a raked line through the front axle.
-  const axis = new V(...BIKE_STEERING).normalize();
-  const axle = new V(...AXLE).sub(SADDLE);
-  for (const v of [axis, axle]) v.applyAxisAngle(Y, Math.PI);
-  axle.divideScalar(saddleScale(height));
+  const axis = new V(...BIKE_STEERING).normalize().applyAxisAngle(Y, Math.PI);
+  const axle = onScan(AXLE);
+  const [inner, outer] = BIKE_GRIP.map(onScan);
+  const spine = rest.neck.clone().sub(rest.hips).normalize();
 
   return LOCKS.map((steer) => {
-    const frame = sharedPanels(frames[POSE.ride]);
-    frame.morphAttributes = {};
-    if (!steer) return frame;
-    const turn = new T.Quaternion().setFromAxisAngle(axis, steer);
-    const hand = new T.Matrix4()
-      .makeRotationFromQuaternion(turn)
-      .setPosition(axle.clone().sub(p.copy(axle).applyQuaternion(turn)));
+    // The trunk turns into the corner from the waist up, and the head, which
+    // wears a helmet of its own, stays where it is.
+    const swivel = (v: T.Vector3, h: number) =>
+      v
+        .sub(rest.hips)
+        .applyAxisAngle(
+          spine,
+          SWIVEL * steer * ramp(h, 0.54, 0.76) * (1 - ramp(h, 0.81, 0.87)),
+        )
+        .add(rest.hips);
     const points: Joints = { ...rest };
-    const arms = ["R", "L"].map((s) => {
-      const shoulder = rest[s + "Shoulder"],
-        elbow = rest[s + "Elbow"],
-        wrist = rest[s + "Wrist"];
-      points[s + "Wrist"] = wrist.clone().applyMatrix4(hand);
-      points[s + "Elbow"] = bend(
-        shoulder,
-        shoulder.distanceTo(elbow),
-        elbow.distanceTo(wrist),
-        points[s + "Wrist"],
-        p.copy(shoulder).add(wrist).multiplyScalar(-0.5).add(elbow).toArray(),
+    for (const joint of ["LShoulder", "RShoulder"])
+      points[joint] = swivel(rest[joint].clone(), 0.79);
+    const arms = [-1, 1].map((side) => {
+      const [a, b] = [inner, outer].map((end) =>
+        end
+          .clone()
+          .setX(side * end.x)
+          .sub(axle)
+          .applyAxisAngle(axis, steer)
+          .add(axle),
       );
-      const part = (a: string, b: string) =>
-        segment({ rest, points }, s + a, s + b);
-      return { arm: part("Shoulder", "Elbow"), fore: part("Elbow", "Wrist") };
+      const s = side < 0 ? "R" : "L";
+      const grip = a.clone().lerp(b, 0.22);
+      const shoulder = points[s + "Shoulder"];
+      const far = Math.max(0, (-side * steer) / LOCK);
+      shoulder.addScaledVector(
+        grip.clone().sub(shoulder).normalize(),
+        far * STRETCH * unit,
+      );
+      // The elbows stay out to the side they are baked on.
+      const pole = rest[s + "Shoulder"]
+        .clone()
+        .add(rest[s + "Wrist"])
+        .multiplyScalar(-0.5)
+        .add(rest[s + "Elbow"]);
+      return takeHold(
+        { rest, points },
+        side,
+        hands[+(side > 0)],
+        {
+          grip,
+          along: a.clone().sub(b).normalize(),
+          turn: 1,
+          lift: 0.6 - 0.5 * far, // a straight arm, a straight wrist
+        },
+        unit,
+        pole.toArray(),
+      );
     });
     const out = new T.BufferAttribute(new Float32Array(ride.array), 3);
     for (let i = 0; i < ride.count; i++) {
       const h = standing.getY(i) / height,
-        x = standing.getX(i) / height;
-      const weight = armWeight(h, x, zone.getZ(i) + zone.getW(i));
-      if (!weight) continue;
-      const { arm, fore } = arms[+(x > 0)];
+        x = standing.getX(i) / height,
+        forward = (ride.getZ(i) - standing.getZ(i)) / height;
+      const lower = zone.getZ(i) + zone.getW(i);
       p.fromBufferAttribute(ride, i);
-      r.copy(p).applyMatrix4(fore);
-      r.lerp(q.copy(p).applyMatrix4(hand), 1 - ramp(h, 0.5, 0.54));
-      r.lerp(q.copy(p).applyMatrix4(arm), ramp(h, 0.6, 0.69));
-      p.lerp(r, weight);
+      const arm = arms[+(x > 0)](r.copy(p), h);
+      swivel(p, h * (1 - lower)).lerp(arm, armWeight(h, x, lower, forward));
       out.setXYZ(i, p.x, p.y, p.z);
     }
+    const frame = sharedPanels(frames[POSE.ride]);
+    frame.morphAttributes = {};
     frame.setAttribute("position", out);
     frame.deleteAttribute("normal");
     return frame;

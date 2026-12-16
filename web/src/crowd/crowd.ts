@@ -2213,7 +2213,7 @@ export async function populate(
     if (!count && !onDeck) continue;
     if (!model && drivers.length) {
       weldNormals(driving);
-      weldNormals(riding.slice(1)); // the first is the baked pose
+      weldNormals(riding);
       for (const [first, ...keys] of [driving, riding])
         for (const attr of ["position", "normal"] as const)
           first.morphAttributes[attr] = keys.map((g) => g.attributes[attr]);
