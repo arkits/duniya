@@ -29,10 +29,43 @@ globalThis.document ??= {
 };
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
 const { streetDress } = await import("../../src/world/street-dress.ts");
-const { world, canMove, blocks, posts, propHeight, frontage } =
+const { world, canMove, blocks, posts, propHeight, frontage, fronts } =
   await import("../../src/world/world.ts");
 const scene = new T.Scene();
 await world(scene);
+
+test("Fort display windows, projecting signs and shop stock agree", () => {
+  const trades = "chai fruit chemist repair cloth books grocer flowers".split(
+    " ",
+  );
+  const displays = new Set(),
+    signs = new Set();
+  const matrix = new T.Matrix4(),
+    colour = new T.Color();
+  scene.traverse((mesh) => {
+    if (
+      !mesh.isInstancedMesh ||
+      mesh.material.customProgramCacheKey() !== "shop-displays"
+    )
+      return;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getColorAt(i, colour);
+      mesh.getMatrixAt(i, matrix);
+      const { r: id, g: part } = colour;
+      assert.ok(id >= 0 && id < 32);
+      const window = part === 0;
+      // Bring the board back to the opening plane and query the registered shop.
+      const pos = new T.Vector3(0, 0, window ? 0 : -0.422).applyMatrix4(matrix);
+      pos.y = 1;
+      const front = fronts.at(pos);
+      assert.equal(front?.trade, trades[id % 8]);
+      (window ? displays : signs).add(front.key + " " + id);
+    }
+  });
+  assert.ok(displays.size > 200);
+  assert.deepEqual(displays, signs);
+  assert.equal(new Set(fronts.list.map((f) => f.trade)).size, 8);
+});
 
 const low = []; // world-space AABBs of every box/pole that reaches below head height
 const land = [];

@@ -10,7 +10,7 @@ test("neighbouring shops never repeat their interior", () => {
       const n = r === Math.PI || r === Math.PI / 2 ? 4 - i : i;
       for (const u of [-3, 3]) bays.push(shopAt(0, 0, n, n, r, u));
     }
-    assert.equal(new Set(bays).size, 4);
+    assert.ok(new Set(bays).size >= 7);
     for (let i = 1; i < bays.length; i++) assert.notEqual(bays[i], bays[i - 1]);
   }
 });

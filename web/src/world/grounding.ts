@@ -1,5 +1,5 @@
 import { walls } from "./coast.ts";
-import { shopAt } from "./shop-layout.ts";
+import { shopAt, hasShopCrates } from "./shop-layout.ts";
 import { pavements, kerbs, cutStrips } from "./fort-perimeter.ts";
 import type { Object3D } from "three";
 import type { Prop } from "../physics/props.ts";
@@ -100,7 +100,7 @@ for (let i = 0; i < 3; i++)
             }
             const [sx, sz, sw, sd] = face(u, 6.28, 5.72, 0.58);
             rect(sx, sz, sw, sd, 0.2465, "step"); // shop threshold step
-            if (shop === 1 || shop === 3)
+            if (hasShopCrates(shop))
               for (let q = 0; q < 3; q++) {
                 // Produce crates plus their front slats (t 6.11 .. 6.845).
                 const [cx, cz, cw, cd] = face(

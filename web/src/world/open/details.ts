@@ -126,7 +126,9 @@ export const detailShader = {
       vec2 cell=vec2(mod(id,2.),1.-floor(id*.5));
       paint=textureGrad(streetPrint,(cell+.008+.984*vPanel)*.5,dx*.492,dy*.492).rgb;
     }else if(finish>=${SIGN}.&&vFace.z>.5){
-      paint=oFront(finish-${SIGN}.,vPanel,dx,dy);
+      float panel=finish-${SIGN}.;
+      paint=panel<8.?shopDisplay(mod(panel,2.),floor(panel*.5),vPaint.r,0.,vPanel,dx,dy)
+                    :oFront(panel,vPanel,dx,dy);
     }
     diffuseColor.rgb=paint*(.76+.42*wear);`,
 };
@@ -356,7 +358,7 @@ function streetProp(
       1.76,
       0.04,
       colour,
-      t < 0.5 ? SIGN : SIGN + 1,
+      SIGN + 2 * Math.floor((t * 8) % 4) + (t < 0.5 ? 0 : 1),
     );
     box(0, 0.72, 0.59, w + 0.08, 0.09, 0.34, STONE);
     for (const side of [-1, 1])
@@ -634,8 +636,30 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
     for (let i = 0; i < count; i++) {
       if (roll(11 + i) > 0.62) continue;
       const u = (i + 0.5) * bay - w / 2;
-      box(u, 3.6, front + 0.48, bay - 0.18, 0.065, 1.12, paint, STRIPES, 0.22);
-      box(u, 3.39, front + 1.02, bay - 0.18, 0.19, 0.05, paint, STRIPES);
+      const cloth = roll(80 + i) < 0.45 ? paint : pick(CANVAS, roll(90 + i));
+      const pattern = roll(100 + i) < 0.55 ? STRIPES : 0;
+      const reach = 0.86 + 0.46 * roll(110 + i);
+      box(
+        u,
+        3.6,
+        front + reach * 0.43,
+        bay - 0.18,
+        0.065,
+        reach,
+        cloth,
+        pattern,
+        0.22,
+      );
+      box(
+        u,
+        3.51 - reach * 0.11,
+        front + reach * 0.91,
+        bay - 0.18,
+        0.19,
+        0.05,
+        cloth,
+        pattern,
+      );
     }
     box(0, h, 0, w + 0.55, 0.32, d + 0.55, CREAM);
     box(-side * (w / 2 - 0.27), h * 0.5, front + 0.09, 0.13, h, 0.15, STEEL);

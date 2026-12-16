@@ -22,6 +22,7 @@ import {
   AWNING_WALL,
   awningAt,
   shopAt,
+  hasShopCrates,
   teaAwning,
   TEA_HOUSE,
 } from "./shop-layout.ts";
@@ -887,7 +888,7 @@ export async function world(
                       ),
                 );
               face(u, 0.174, 6.28, 5.72, 0.145, 0.58, 0xa6a099);
-              if (shop === 1 || shop === 3) {
+              if (hasShopCrates(shop)) {
                 for (let q = 0; q < 3; q++) {
                   const cx = u - 2.25 + q * 0.67;
                   face(cx, 0.46, 6.47, 0.64, 0.46, 0.72, 0x886441);

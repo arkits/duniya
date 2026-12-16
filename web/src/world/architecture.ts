@@ -1,4 +1,5 @@
 import { paintDish } from "../districts/chowpatty-vendors.ts";
+import { displayMaterial, shopDisplays } from "./shop-displays.ts";
 import { createFortDetails } from "./fort-detail.ts";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -413,8 +414,11 @@ function fascia([, marathi, english, color]: Board, look: Lettering) {
 }
 export async function shops(loader: T.TextureLoader) {
   const interiors: Record<string, T.MeshStandardMaterial> = {};
-  await Promise.all(
-    [...new Set(trades.map((t) => t[0]))].map(async (key) => {
+  const [sheet, archive] = await Promise.all([
+    shopDisplays(),
+    loader.loadAsync("/fort.jpg"),
+    loadLettering(),
+    ...[...new Set(trades.map((t) => t[0]))].map(async (key) => {
       const map = await loader.loadAsync("/shops/" + key + ".jpg");
       map.colorSpace = T.SRGBColorSpace;
       map.anisotropy = 8;
@@ -425,9 +429,7 @@ export async function shops(loader: T.TextureLoader) {
         roughness: 0.85,
       });
     }),
-  );
-  const lettering = loadLettering();
-  const archive = await loader.loadAsync("/fort.jpg");
+  ]);
   archive.anisotropy = 8;
   archive.colorSpace = T.SRGBColorSpace;
   const archPanels = [0, 0.5].map((x) => {
@@ -442,7 +444,7 @@ export async function shops(loader: T.TextureLoader) {
       roughness: 0.87,
     });
   });
-  await lettering;
+  const displays = displayMaterial(sheet);
   const signs = trades.map((t) => fascia(t, letterings[t[4]]));
   const teaSign = fascia(teaBoard, {
     ...letterings[0],
@@ -463,24 +465,44 @@ export async function shops(loader: T.TextureLoader) {
       face(u, 1.904, 6.036, 6, 3.562, 1, 0xffeedd, archPanels[u > 0 ? 1 : 0]);
       return;
     }
-    // shop picks the kind; any integer variant picks one of that kind's boards.
-    const boards = kinds[shop];
-    const id =
-      boards[((variant % boards.length) + boards.length) % boards.length];
-    const [key, , , color] = trades[id];
-    // The opening matches the full 2:1 interior photo. An independent 7:1 sign sits proud of the wall.
-    face(u, 1.613, 6.006 - recess, 5.5, 2.75, 1, 0xffffff, interiors[key]);
+    // Keep Fort's painted boards and the walk-in cafe among the new
+    // interiors. A display and its sign always share the same atlas cell.
+    const pick = ((variant % 16) + 16) % 16;
+    let color: T.ColorRepresentation;
     face(u, 3.207, 6.2, 5.9, 0.865, 0.44, 0x282923);
-    face(
-      u,
-      3.207,
-      6.428,
-      5.82,
-      0.819,
-      1,
-      0xffffff,
-      recess ? teaSign : signs[id],
-    );
+    if (recess || (shop < kinds.length && pick % 4 === 0)) {
+      const boards = kinds[recess ? 0 : shop];
+      const id =
+        boards[((variant % boards.length) + boards.length) % boards.length];
+      const [key, , , frame] = trades[id];
+      color = frame;
+      face(u, 1.613, 6.006 - recess, 5.5, 2.75, 1, 0xffffff, interiors[key]);
+      face(
+        u,
+        3.207,
+        6.428,
+        5.82,
+        0.819,
+        1,
+        0xffffff,
+        recess ? teaSign : signs[id],
+      );
+    } else {
+      const theme = [0, 1, 0, 3, 0, 2, 1, 3][pick % 8];
+      const cell = theme * 8 + shop;
+      color = [0x744737, 0x365771, 0x345347, 0x196f78][theme];
+      face(u, 1.613, 6.006, 5.5, 2.75, 1, new T.Color(cell, 0, 0), displays);
+      face(
+        u,
+        3.207,
+        6.428,
+        5.82,
+        0.819,
+        1,
+        new T.Color(cell, 1 + Math.floor(pick / 8), 0),
+        displays,
+      );
+    }
     for (const s of [-1, 1]) {
       face(u + s * 2.81, 1.48, 6.053, 0.15, 2.67, 0.095, color);
       if (!canvas) face(u + s * 2.67, 2.544, 6.52, 0.032, 0.21, 0.96, 0x343537);

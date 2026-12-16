@@ -40,6 +40,7 @@ import {
   prepareLandmarks,
 } from "./landmarks.ts";
 import { LAMPS, scatter } from "./scatter.ts";
+import { shopDisplays } from "../shop-displays.ts";
 import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
@@ -110,6 +111,7 @@ export async function createOpenWorld(
     print,
     districts,
     frontages,
+    displays,
     boards,
     chart,
   ] = await Promise.all([
@@ -126,6 +128,7 @@ export async function createOpenWorld(
     texture("/street-print.webp"),
     texture("/districts.webp"),
     texture("/shops/frontages.webp"),
+    shopDisplays(),
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
@@ -144,6 +147,7 @@ export async function createOpenWorld(
       print,
       districts,
       frontages,
+      displays,
       boards,
     },
     streets,

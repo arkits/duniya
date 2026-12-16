@@ -311,3 +311,30 @@ export function createFacades(streets: Streets) {
     }
   };
 }
+
+// The shop atlas has four sets of trades, from old arcades and bazaars
+// to contemporary avenues and coastal lanes. Follow the local architecture.
+const shopLooks = new Map<number, number>();
+for (const id of [gothic, deco, timber, arcade, sunburst, bands, gallery])
+  shopLooks.set(id, 0);
+for (const id of [
+  ochre,
+  blue,
+  mill,
+  dock,
+  patchwork,
+  mint,
+  jali,
+  lilac,
+  brick,
+  tin,
+])
+  shopLooks.set(id, 1);
+for (const id of [...towers, garden, slats]) shopLooks.set(id, 2);
+for (const id of [shutters, village, indigo, fishing]) shopLooks.set(id, 3);
+export function shopLook(wall: number, style: number) {
+  return (
+    shopLooks.get(wall) ??
+    (style === STYLE.heritage ? 0 : style === STYLE.tower ? 2 : 1)
+  );
+}

@@ -51,11 +51,11 @@ const SHEET: Trade[] = [
   "glass",
   "shutter",
 ];
-const SHUTTERS: Record<number, number> = {
-  8: 0x67938a,
-  9: 0x937b5c,
-  11: 0x5f788c,
-};
+// Two closed shops in each set. Match fragments to the painted door.
+const SHUTTERS = [
+  0x274c40, 0xa65523, 0x812457, 0x255686, 0x427a79, 0xbba489, 0x27394d,
+  0x687075,
+];
 const BAY = 4.8, // m, about
   STOREY = 3.5, // m, unless the building is lower
   EAVES = 0.15; // m, what then stays above the shops
@@ -97,7 +97,7 @@ vec3 oTint(float t){
   return vec3(${WASH.map((w) => `oWash(t,${w.map(f).join()})`).join()});
 }`;
 
-/** The third number a building's instance colour carries. */
+/** The fractional wash in the third channel of a building's instance colour. */
 export const washOf = (tint: number) => ((tint / 255) * 13.7) % 1;
 const paintOf = (tint: number) =>
   WASH.map(
@@ -150,7 +150,11 @@ export function cityFront(b: Box, { x, y, z }: Point): Front | null {
   let paint: Color | null = null;
   if (trade === "shutter") {
     const [red, green, blue] = paintOf(tint);
-    paint = new Color(SHUTTERS[id]);
+    paint = new Color(
+      id === SHUTTER
+        ? 0x5f788c
+        : SHUTTERS[2 * (Math.floor(tint / 10) % 4) + id - 8],
+    );
     paint.setRGB(paint.r * red, paint.g * green, paint.b * blue);
   }
   return {
@@ -163,7 +167,6 @@ export function cityFront(b: Box, { x, y, z }: Point): Front | null {
   };
 }
 
-const FORT: Trade[] = ["chai", "fruit", "chemist", "repair"]; // shop-layout.ts
 const OPENING = { out: 6, half: 2.75, top: 3 }; // m, in architecture.ts
 
 export function createFronts() {
@@ -174,7 +177,7 @@ export function createFronts() {
       const x = a + Math.sin(yaw) * OPENING.out + Math.cos(yaw) * u,
         z = b + Math.cos(yaw) * OPENING.out - Math.sin(yaw) * u;
       list.push({
-        trade: FORT[shop],
+        trade: SHEET[shop],
         key: `fort ${x.toFixed(1)} ${z.toFixed(1)}`,
         x,
         z,

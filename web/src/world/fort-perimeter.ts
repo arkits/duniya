@@ -142,7 +142,7 @@ export function perimeter({
         continue;
       }
       for (const u of [-3, 3]) {
-        const shop = (2 * index + (u > 0 ? 1 : 0)) % 4;
+        const shop = (2 * index + (u > 0 ? 1 : 0)) % 8;
         shopfront(face, u, shop, index >> 1, garden || heritage);
         if (!garden && !heritage) fronts.add(a, b, yaw, u, shop);
       }

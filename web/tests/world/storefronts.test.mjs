@@ -8,6 +8,7 @@ import {
   washOf,
 } from "../../src/world/storefronts.ts";
 import { STYLE } from "../../src/world/open/geo.ts";
+import { DISPLAY_CELL } from "../../src/world/shop-displays.ts";
 
 const house = (extra = {}) => {
   const yaw = extra.yaw ?? 0;
@@ -94,19 +95,25 @@ function glsl(source) {
   };
   return new Function(
     ...Object.keys(env),
-    js + "\nreturn { oBays, oStorey, oShop, oTint };",
+    js + "\nreturn { oBays, oStorey, oShop, oTint, oDisplayCell };",
   )(...Object.values(env));
 }
 
 test("the shader paints the shops that cityFront() finds", () => {
-  const { oBays, oStorey, oShop, oTint } = glsl(SHOP_BAYS);
+  const { oBays, oStorey, oShop, oTint, oDisplayCell } = glsl(
+    SHOP_BAYS + DISPLAY_CELL,
+  );
   // The order of frontages.webp.
   const sheet =
     "chai fruit chemist repair cloth books grocer flowers shutter shutter glass shutter".split(
       " ",
     );
-  const shutters = { 8: 0x67938a, 9: 0x937b5c, 11: 0x5f788c };
+  const shutters = [
+    0x274c40, 0xa65523, 0x812457, 0x255686, 0x427a79, 0xbba489, 0x27394d,
+    0x687075,
+  ];
   const seen = new Set();
+  const cells = new Set();
   for (let style = 0; style < 6; style++)
     for (let tint = 0; tint < 256; tint++) {
       const w = 4 + (tint % 41) / 2,
@@ -135,8 +142,21 @@ test("the shader paints the shops that cityFront() finds", () => {
           assert.equal(got?.trade ?? null, sheet[id] ?? null, where);
           if (!got) continue;
           seen.add(got.trade);
+          if (id !== 11) {
+            for (let theme = 0; theme < 4; theme++) {
+              const cell = oDisplayCell(id, tint, k, theme);
+              cells.add(cell);
+              const trade =
+                cell < 32 ? sheet[cell % 8] : cell < 40 ? "shutter" : "glass";
+              assert.equal(trade, got.trade, where);
+            }
+          }
           if (got.trade !== "shutter") continue;
-          const base = new Color(shutters[id]),
+          const base = new Color(
+              id === 11
+                ? 0x5f788c
+                : shutters[oDisplayCell(id, tint, k, 0) - 32],
+            ),
             wash = oTint(washOf(tint));
           ["r", "g", "b"].forEach((c, i) =>
             assert.ok(Math.abs(got.paint[c] - base[c] * wash[i]) < 1e-4, where),
@@ -151,4 +171,5 @@ test("the shader paints the shops that cityFront() finds", () => {
       }
     }
   assert.equal(seen.size, 10);
+  assert.deepEqual(cells, new Set(Array.from({ length: 48 }, (_, i) => i)));
 });

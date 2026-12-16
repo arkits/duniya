@@ -4,6 +4,7 @@ import { createBandraAutos } from "./bandra-autos.ts";
 import { stayTower } from "./sea-link.ts";
 import { JUHU_SURF, WORLI_ROAD } from "./surf.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
+import { DISPLAY_SHADER } from "../shop-displays.ts";
 import { SHOP_BAYS, washOf } from "../storefronts.ts";
 import { SAND_PRINTS } from "../../render/sand.ts";
 import * as T from "three";
@@ -13,7 +14,7 @@ import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { hideBehind } from "../../render/occlusion.ts";
-import { createFacades } from "./facades.ts";
+import { createFacades, shopLook } from "./facades.ts";
 import { createDetails, detailShader } from "./details.ts";
 import { createMonuments, monumentShader } from "./monuments.ts";
 import { createFlock } from "./flamingos.ts";
@@ -44,6 +45,7 @@ type TextureName =
   | "print"
   | "districts"
   | "frontages"
+  | "displays"
   | "boards";
 export interface KitOptions {
   textures: Record<TextureName, T.Texture>;
@@ -245,6 +247,7 @@ function materials({
   print,
   districts,
   frontages,
+  displays,
   boards,
 }: KitOptions["textures"]) {
   const maps = {
@@ -257,6 +260,7 @@ function materials({
     neighbourhoodMap2: { value: neighbourhoods2 },
     towerMap: { value: tower },
     fronts: { value: frontages },
+    displays: { value: displays },
   };
   const world = `vAt=(modelMatrix*vec4(transformed,1.)).xyz;`;
   // Interpolate courtyard distances on the ground itself so paving follows
@@ -537,10 +541,11 @@ function materials({
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
-        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}`,
+        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
-        float seed=floor(vLook.y*255.+.5)/255.,tint=vLook.z;
+        float local=floor(vLook.z*.5+.25),tint=vLook.z-local*2.;
+        float seed=floor(vLook.y*255.+.5)/255.;
         bool roof=abs(vSide.y)>.5;
         float across=dot(vIn.xz,vec2(vSide.z,-vSide.x));
         float u=across+seed*61.;
@@ -617,7 +622,7 @@ function materials({
           float id=oShop(style,seed,bay,bayCount,vSide);
           if(id>-.5){
             vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
-            vec3 retail=oFront(id,uv,sx,sy);
+            vec3 retail=id==11.?oFront(id,uv,sx,sy):shopDisplay(id,local,seed,bay,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
             base=mix(retail,paint*.41,step(.47,abs(uv.x-.5)));
             if(v<0.||v>storey)base=paint*.32;
@@ -734,7 +739,7 @@ function materials({
     "detail",
     {
       ...detailShader,
-      head: detailShader.pars + NOISE + FRONTAGES,
+      head: detailShader.pars + NOISE + FRONTAGES + DISPLAY_SHADER,
     },
     maps,
   );
@@ -1381,7 +1386,12 @@ export function createKit({
         const sheet = style === PLAIN ? 0 : facadeFor(b) + 1;
         mesh.setColorAt(
           k,
-          tone.setRGB(style + 8 * sheet, seed, washOf(b.tint)),
+          // Two units per theme keep the fractional wash clear of rounding.
+          tone.setRGB(
+            style + 8 * sheet,
+            seed,
+            2 * shopLook(sheet - 1, style) + washOf(b.tint),
+          ),
         );
       },
       fine,

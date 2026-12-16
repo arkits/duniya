@@ -1,6 +1,12 @@
 // Clockwise numbering of bays on a block. Alternate the business and the sign
 // independently. Both rendering and collision placement read this layout.
-const sequence = [0, 1, 2, 3, 1, 0, 3, 2, 1, 3, 0, 2];
+// Indices match the first eight trades in storefronts.ts. Keep crates
+// on the same thresholds as before, including around the tea house.
+const sequence = [
+  0, 1, 4, 3, 6, 7, 5, 2, 1, 3, 0, 4, 2, 6, 0, 5, 1, 4, 3, 7, 6, 5, 2, 7,
+];
+export const hasShopCrates = (shop: number) =>
+  shop === 1 || shop === 3 || shop === 5 || shop === 6;
 export function shopAt(
   i: number,
   j: number,
