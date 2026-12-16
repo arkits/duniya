@@ -22,6 +22,7 @@ import { createGraphics } from "./render/graphics.ts";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.ts";
 import { fitTextures, keepFullSize } from "./render/texture-budget.ts";
 import { cullGroup, splitBatches } from "./render/culling.ts";
+import { mergeCasters } from "./render/static-casters.ts";
 import { setAerialCity } from "./render/aerial.ts";
 import { upgradeGroundFiltering } from "./render/filtering.ts";
 import {
@@ -47,6 +48,7 @@ import { shoppingBag } from "./crowd/shopping.ts";
 import { dressCommuter } from "./crowd/commuter-wardrobe.ts";
 import { loadFaces } from "./crowd/faces.ts";
 import { wetAsphalt } from "./render/monsoon.ts";
+import { cloneFigure } from "./player/clone-figure.ts";
 import { createGait } from "./player/gait.ts";
 import { createLocomotion, overlapsVehicle } from "./player/locomotion.ts";
 import { createJump } from "./player/jump.ts";
@@ -174,7 +176,6 @@ import { keepOffline } from "./offline.ts";
 import * as T from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 
-import { clone } from "three/addons/utils/SkeletonUtils.js";
 import {
   world,
   blocks,
@@ -517,7 +518,7 @@ const footingAt = (x: number, z: number, r?: number) => {
 };
 function human(x: number, z: number, model: Model = person): Human {
   const root = new T.Group(),
-    body = clone(model.scene);
+    body = cloneFigure(model.scene);
   body.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -3009,6 +3010,8 @@ splitBatches([
   ),
 ]);
 yard.gather(scene);
+// Takes some 40 MB, which phones don't have. Their single map draws far less.
+if (!isHandheld()) await mergeCasters(scene);
 await fitImages(scene);
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();

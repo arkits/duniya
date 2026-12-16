@@ -73,7 +73,7 @@ function commuterDetail(commuters: Commuter[]) {
       low?: T.BufferGeometry;
     }[] = [];
     root.traverseVisible((mesh) => {
-      if (!mesh.isSkinnedMesh) return;
+      if (!mesh.isSkinnedMesh || mesh.userData.shadowOnly) return;
       const full = mesh.geometry;
       // The pack's metal buckles alone are over 10,000 triangles.
       if (mesh.material.name === "Buckles") {

@@ -157,9 +157,15 @@ test("far cascade: black shadow-only light, snapped, refreshed on demand", () =>
   // Standing still: only the idle refresh.
   const still = [step(), step(), step(), step()];
   assert.deepEqual(still, [false, false, false, true]);
-  // Driving fast: the box slides more than the slack every frame.
+  // Driving: a metre a frame stays well inside the map, so it keeps its pace.
+  const driving = [1, 2, 3, 4].map((f) => {
+    at = [0.17 + f, 0];
+    return step();
+  });
+  assert.deepEqual(driving, [false, false, false, true]);
+  // Travelling further than the slack every frame.
   for (let f = 1; f <= 3; f++) {
-    at = [0.17 + f * 3.3, -2.1 * f];
+    at = [4.17 + f * 13.2, -8.4 * f];
     assert.equal(step(), true, `moving frame ${f}`);
     assert.ok(dirOf(far).distanceTo(dirOf(sun)) < 1e-9);
     // Target on the far texel grid in the light basis.

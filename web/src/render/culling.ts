@@ -218,7 +218,7 @@ T.Mesh.prototype.intersectsFrustum = function (frustum) {
     ? worthDrawing(this as T.InstancedMesh, view, frustum)
     : !this.userData.split &&
         !this.userData.shadowOnly &&
-        plain.call(this, frustum);
+        (!!this.userData.always || plain.call(this, frustum));
 };
 
 /**

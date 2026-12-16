@@ -1,6 +1,6 @@
 import * as T from "three";
-import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { cloneFigure } from "./clone-figure.ts";
 import { dressPlayer } from "./wardrobe.ts";
 import { createExpression } from "./expression.ts";
 import { ridingHelmet } from "./helmet.ts";
@@ -172,7 +172,7 @@ export function mountRider(
     movingBars = bicycle || pose === "scooter" || pose === "cruiser";
   const arms: Arm[] = [],
     legs: Leg[] = [];
-  const body = clone(model.scene);
+  const body = cloneFigure(model.scene);
   const character = dressPlayer(body);
   const bone = (n: string) => body.getObjectByName(n);
   const x = new V(1, 0, 0);

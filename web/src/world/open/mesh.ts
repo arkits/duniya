@@ -1568,8 +1568,11 @@ export function createKit({
         houses(tile, fine),
         ...monuments(tile, fine),
         ...trees(tile, fine),
-        ...plumes(tile, fine),
       ];
+      // Culled by a close-fitting box (render/culling.ts). Their spheres are as
+      // tall as the tile is wide, which puts every street in every puddle.
+      for (const p of parts) if (p) p.userData.still = true;
+      parts.push(...plumes(tile, fine));
       if (fine) {
         details.add(group, tile);
         parts.push(
@@ -1582,19 +1585,19 @@ export function createKit({
           if (site.wetland) parts.push(...flock(tile, site));
           else if (site.id === "bandraStation" && rank)
             parts.push(...rank(tile));
-        parts.push(
-          instances(
-            lamp,
-            mats.metal,
-            tile.posts.length,
-            (m, k) => {
-              const p = tile.posts[k];
-              put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
-            },
-            true,
-            tile.posts,
-          ),
+        const lamps = instances(
+          lamp,
+          mats.metal,
+          tile.posts.length,
+          (m, k) => {
+            const p = tile.posts[k];
+            put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
+          },
+          true,
+          tile.posts,
         );
+        if (lamps) lamps.userData.still = true;
+        parts.push(lamps);
       }
       for (const l of tile.lakes) {
         const pond = new T.Mesh(
@@ -1662,6 +1665,7 @@ export function createKit({
           mats.ground,
         );
         mesh.position.set(tx * TILE, 0, tz * TILE);
+        mesh.userData.still = true;
         mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
         meshes.set(key, mesh);

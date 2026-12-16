@@ -7,10 +7,10 @@
 //   near  the sun's own shadow map: a tight box for crisp contact shadows.
 //   far   a black, shadow-only DirectionalLight sharing the sun's direction.
 //         Its map covers the street out to ~240 m at a coarser texel and is
-//         re-rendered only when its box has slid a few texels, the sun has
-//         turned, or every 4th frame (its matrix stays consistent with its
-//         map, so static shadows never lag; only distant movers trail by up
-//         to three frames). The patched lighting chunk below reads it wherever a
+//         re-rendered only when its box has slid some 9 m (of 300), the sun
+//         has turned, or every 4th frame (its matrix stays consistent with
+//         its map, so static shadows never lag; only distant movers trail by
+//         up to three frames). The patched lighting chunk below reads it wherever a
 //         fragment falls outside the near box, cross-fading over a band, and
 //         never lights with it.
 //
@@ -33,7 +33,7 @@ export const SHADOW_SETTINGS: Readonly<
       radius: 1.2,
       ahead: 0.62,
       every: 4,
-      slack: 8,
+      slack: 64,
     },
     // Used when the far cascade is unavailable: one map has to reach further.
     single: { size: 3072, half: 54, radius: 2.2, ahead: 0.55 },

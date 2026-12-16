@@ -4,6 +4,7 @@
 //   lift(mesh, index)      hide an instance; returns it as a loose part, or
 //                          null for the contact shadow painted under it
 //   lower(mesh, index)     show it again
+//   onPlaced(mesh, fn)     hear about either, to keep a baked copy in step
 //   hideBroken(mesh)       for batches built while some of it lies in pieces
 
 import * as T from "three";
@@ -13,12 +14,19 @@ import type { Part } from "../physics/props.ts";
 const hidden = new WeakMap<T.InstancedMesh, Map<number, T.Matrix4>>();
 const GONE = new T.Matrix4().makeScale(0, 0, 0);
 
+/** Told when an instance is hidden (false) or back in its place (true). */
+type Watcher = (index: number, there: boolean) => void;
+const watchers = new WeakMap<T.InstancedMesh, Watcher>();
+export const onPlaced = (mesh: T.InstancedMesh, fn: Watcher) =>
+  watchers.set(mesh, fn);
+
 const painted = (m: T.Material) => m.transparent && !m.depthWrite;
 
 function place(mesh: T.InstancedMesh, index: number, matrix: T.Matrix4) {
   mesh.setMatrixAt(index, matrix);
   mesh.instanceMatrix.addUpdateRange(index * 16, 16);
   mesh.instanceMatrix.needsUpdate = true;
+  watchers.get(mesh)?.(index, matrix !== GONE);
 }
 
 export function lift(mesh: T.InstancedMesh, index: number): Part | null {

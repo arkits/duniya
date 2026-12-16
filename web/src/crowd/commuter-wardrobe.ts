@@ -2,6 +2,7 @@ import * as T from "three";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
 import { commuterFace, hairGrey, FACE_VERTEX, FACE_FRAGMENT } from "./faces.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { castFigureAsOne } from "./figure-shadow.ts";
 import { shadeFabric } from "../player/fabric.ts";
 import { patchShader } from "../render/patch-shader.ts";
 
@@ -187,7 +188,27 @@ function fabric(
 }
 
 // Frames and wool cap follow the head bone through the animation mixer.
+const headwearShapes = new Map<number, T.BufferGeometry>();
 function headwear(head: T.Object3D, id: number, colour: T.ColorRepresentation) {
+  const geometry = headwearShape(id);
+  if (!geometry) return;
+  const piece = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({
+      color: id % 5 === 2 ? colour : 0x221815,
+      roughness: 0.74,
+    }),
+  );
+  piece.name = "Commuter headwear";
+  piece.castShadow = true;
+  piece.material.onBeforeCompile = fade;
+  head.add(piece);
+}
+// Glasses, a cap or both, shared by everyone who wears the same.
+function headwearShape(id: number) {
+  const kind = (id % 3 === 1 ? 1 : 0) + (id % 5 === 2 ? 2 : 0);
+  if (!kind) return null;
+  if (headwearShapes.has(kind)) return headwearShapes.get(kind)!;
   const parts = [];
   if (id % 3 === 1) {
     for (const side of [-1, 1]) {
@@ -220,19 +241,9 @@ function headwear(head: T.Object3D, id: number, colour: T.ColorRepresentation) {
         .translate(0, 0.139, -0.022),
     );
   }
-  if (parts.length) {
-    const piece = new T.Mesh(
-      mergeGeometries(parts),
-      new T.MeshStandardMaterial({
-        color: id % 5 === 2 ? colour : 0x221815,
-        roughness: 0.74,
-      }),
-    );
-    piece.name = "Commuter headwear";
-    piece.castShadow = true;
-    piece.material.onBeforeCompile = fade;
-    head.add(piece);
-  }
+  const geometry = mergeGeometries(parts);
+  headwearShapes.set(kind, geometry);
+  return geometry;
 }
 function fade(shader: T.WebGLProgramParametersWithUniforms) {
   shader.fragmentShader = patchShader(shader.fragmentShader, [
@@ -245,7 +256,8 @@ function fade(shader: T.WebGLProgramParametersWithUniforms) {
 
 // Use bind-pose landmarks, then add the offsets in character space so
 // swinging arms stay outside the jacket. Preserve the fabric shader's key.
-function fitMaterial(mat: T.Material, build: number[]) {
+// Merged shadow casters fit only the vertices with `fitted` set.
+function fitMaterial(mat: T.Material, build: number[], merged = false) {
   const compile = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey();
   mat.onBeforeCompile = (s, renderer) => {
@@ -254,13 +266,15 @@ function fitMaterial(mat: T.Material, build: number[]) {
     s.vertexShader =
       BODY_FIT +
       "uniform vec4 proportions;\n" +
+      (merged ? "attribute float fitted;\n" : "") +
       patchShader(s.vertexShader, [
         "#include <skinning_vertex>",
         `#include <skinning_vertex>
-        transformed.xz+=bodyDelta(position,1.874,proportions);`,
+        transformed.xz+=${merged ? "fitted*" : ""}bodyDelta(position,1.874,proportions);`,
       ]);
   };
-  mat.customProgramCacheKey = () => key + "-proportions";
+  mat.customProgramCacheKey = () =>
+    key + (merged ? "-proportions-merged" : "-proportions");
 }
 
 /** What a uniform is made of, instead of the everyday wardrobe. */
@@ -400,4 +414,9 @@ export function dressCommuter(
   });
   if (kit) kit.headwear?.(head);
   else headwear(head, id, pants);
+  const outline = new T.MeshDepthMaterial({
+    depthPacking: T.RGBADepthPacking,
+  });
+  fitMaterial(outline, build, true);
+  castFigureAsOne(root, (o) => o.customDepthMaterial === depth, outline);
 }
