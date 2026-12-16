@@ -225,11 +225,13 @@ const stationLevel = (tile: Tile) =>
   tile.landmarks.find((s) => s.id === bandra.id)?.y ?? 0;
 /** Paving, platform, railway ballast or quay over a point, or null. */
 export function madeGround(tile: Ground, x: number, z: number) {
+  return platform(tile, x, z) ?? railAt(x, z)?.bed ?? quayside(x, z);
+}
+/** Paving or platform of Bandra station over a point, or null. */
+export function platform(tile: Ground, x: number, z: number) {
   const at = tile && atBandra(x, z),
     paving = at && stationFloor(at.u, at.v);
-  return paving != null
-    ? stationLevel(tile!) + paving
-    : (railAt(x, z)?.bed ?? quayside(x, z));
+  return paving == null ? null : stationLevel(tile!) + paving;
 }
 /** The steps or deck of a Bandra footbridge over a point, or null. */
 export function footbridge(tile: Ground, x: number, z: number, boot = false) {

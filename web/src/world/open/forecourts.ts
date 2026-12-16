@@ -3,6 +3,7 @@
 import * as T from "three";
 import type { Box, Tile, Tree } from "../../types/open-world.ts";
 import { approaches, gardenSeats, onApproach, stalls } from "./approaches.ts";
+import { boardwalkWalls } from "./boardwalk.ts";
 import { lookout } from "./creek.ts";
 import { props, iron, timber, cream } from "./district-props.ts";
 import { STONE, LAMP, type Workshop } from "./heritage.ts";
@@ -309,13 +310,6 @@ function forecourtWalls(tile: Tile) {
     if (id === "pagoda")
       for (const { side, v } of gardenSeats)
         solid(side * 4.75, v, 0.7, 2.11, 1);
-    if (id === "creek") {
-      for (const x of [1.6, 4.66])
-        for (const side of [-1, 1]) solid(side * x, 13.12, 0.25, 0.25, 1.1);
-      // The front rail of the boardwalk, open in the middle for the view.
-      for (const side of [-1, 1]) solid(side * 3.12, 13.12, 3.3, 0.24, 1.1);
-      solid(-6.93, 13.12, 4.61, 0.24, 1.1);
-    }
     for (const side of [-1, 1]) {
       if (id === "tower")
         for (const v of lampsAt) solid(side * 5.47, v, 0.2, 0.2, 6);
@@ -341,6 +335,7 @@ export function bedWalls(trees: Tree[]) {
 /** Everything else on a tile that somebody could walk into. */
 export const sceneryWalls = (tile: Tile) => [
   ...forecourtWalls(tile),
+  ...boardwalkWalls(tile),
   ...plantingWalls(tile),
   ...railwayWalls(tile),
 ];

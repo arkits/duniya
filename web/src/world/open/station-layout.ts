@@ -19,6 +19,8 @@ export const mast = { u: -14.8, v: 22.3 };
 export type Stall = { u: number; v: number; side: number; i: number };
 export const STALL = { w: 3.5, d: 1.5 };
 /** `side` is the way the counter faces across the aisle. */
+/** Most have a sheet hanging behind the seller. */
+export const backdrop = (i: number) => i % 3 !== 1;
 export const marketStalls: Stall[] = [
   ...[42.4, 37.6, 32.8, 28, 23.2].map((v, i) => ({ u: -28, v, side: 1, i })),
   // Beyond the crossing the stalls back onto the shops, leaving room
@@ -109,6 +111,7 @@ export function yardWalls(box: Walls) {
     box(s.u, s.v, STALL.d, STALL.w, 1.2);
     // Crates behind the seller, and the posts of the awning.
     box(s.u - s.side * 2.15, s.v + 0.05, 0.5, 1.75, 0.9);
+    if (backdrop(s.i)) box(s.u - s.side * 1.9, s.v, 0.08, STALL.w + 0.4, 2.6);
     for (const end of [-1, 1])
       for (const off of [-1.9, 1.6])
         box(s.u + s.side * off, s.v + end * 1.95, 0.12, 0.12, 2.6);

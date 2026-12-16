@@ -293,7 +293,7 @@ export function createFlock() {
           Math.sin(i * 0.71) * 1.6 +
           hash(i, row, 13) * 1.3;
         // Keep the flock clear of the stilt walk on the east bank.
-        if (x - site.x > 7 && x - site.x < 12.6) continue;
+        if (x - site.x > 6.2 && x - site.x < 12.9) continue;
         if (groundAt(tile, x, z) > SEA_LEVEL - 0.14) continue;
         const scale = 0.83 + 0.28 * hash(i, row, 15);
         groups[(i + row) % 2].push(

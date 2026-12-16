@@ -22,7 +22,19 @@ import {
   festoon,
   tables,
 } from "../../src/world/open/cafe-layout.ts";
-import { approaches, stalls } from "../../src/world/open/approaches.ts";
+import {
+  approaches,
+  onApproach,
+  stalls,
+} from "../../src/world/open/approaches.ts";
+import {
+  boardwalkLevel,
+  deck,
+  hides,
+  pier as jetty,
+  rails,
+  screens,
+} from "../../src/world/open/boardwalk.ts";
 import {
   containers,
   districts,
@@ -35,7 +47,7 @@ import { plumes } from "../../src/world/open/plumes.ts";
 import { flocks } from "../../src/world/open/gulls.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import { animals } from "../../src/world/open/fauna.ts";
-import { prepareLandmarks } from "../../src/world/open/landmarks.ts";
+import { LANDMARKS, prepareLandmarks } from "../../src/world/open/landmarks.ts";
 import { GARLAND } from "../../src/world/open/forecourts.ts";
 import { monumentShader } from "../../src/world/open/monuments.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
@@ -46,6 +58,7 @@ import { boulders, seaRocks } from "../../src/world/open/sea-rocks.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import {
   autoRank,
+  backdrop,
   barrier,
   buses,
   crossing,
@@ -713,4 +726,78 @@ test("masts, containers, hedges and bamboo are solid", async (t) => {
       }
     }
   assert.ok(masts > 0);
+});
+
+test("the creek boardwalk carries you out to both hides, between its rails", async (t) => {
+  const open = await loadMap(t);
+  const creek = approaches.get("creek");
+  await visit(open, creek);
+  const level = boardwalkLevel(open.streamer.tileAt(creek.x, creek.z));
+  const on = (u, v) => onApproach("creek", u, v);
+  const free = (u, v, y = level) => open.clear({ ...on(u, v), y }, 0.32);
+  // Off the bank, along the deck, down the pier and into each hide.
+  let y = open.height(on(-3, 20).x, on(-3, 20).z);
+  const route = [
+    [-3, 20],
+    [-3, 15.5],
+    [jetty.u, 15.5],
+    [jetty.u, hides[0]],
+    [-11, hides[0]],
+    [jetty.u, hides[0]],
+    [jetty.u, hides[1]],
+    [-11, hides[1]],
+  ];
+  for (let i = 1; i < route.length; i++)
+    for (let k = 0; k <= 40; k++) {
+      const [u, v] = [0, 1].map(
+        (c) => route[i - 1][c] + ((route[i][c] - route[i - 1][c]) * k) / 40,
+      );
+      assert.ok(free(u, v, y), `${u},${v}`);
+      const { x, z } = on(u, v);
+      const next = open.height(x, z, y);
+      assert.ok(Math.abs(next - y) < 0.3, `step at ${u},${v}`);
+      y = next;
+      if (v < deck[2]) assert.ok(Math.abs(y - level) < 0.01, `${u},${v}`);
+    }
+  for (const [u0, v0, u1, v1] of [
+    ...rails,
+    ...screens.map((s) => [s.u0, s.v0, s.u1, s.v1]),
+  ])
+    for (const k of [0.1, 0.5, 0.9])
+      assert.ok(!free(u0 + (u1 - u0) * k, v0 + (v1 - v0) * k));
+  // No cars, and nobody up through the boards.
+  assert.ok(!open.clear({ ...on(jetty.u, 8), y: level }, 0.9, true));
+  assert.ok(!open.clear({ ...on(jetty.u, 8), y: level - 2 }, 0.3, false, true));
+});
+
+test("nobody leans into the side of a platform, or is stuck stepping off it", async (t) => {
+  const open = await loadMap(t);
+  const s = find("bandraStation");
+  const station = LANDMARKS.find((l) => l.id === s.id);
+  await visit(open, s);
+  const { x, z } = at(station, 45, -6.8);
+  const top = open.height(x, z);
+  for (const side of [-1, 1]) {
+    let y = top,
+      dropped = false;
+    for (let d = 0; d <= 0.8; d += 0.02) {
+      const p = at(station, side * 45, -6.8 + d);
+      const ground = open.height(p.x, p.z, y);
+      if (ground < y - 0.5) dropped = true;
+      y = Math.min(y, ground);
+      assert.ok(open.clear({ ...p, y }, 0.32), `${side} ${d}`);
+    }
+    assert.ok(dropped);
+    const p = at(station, side * 45, -6.4);
+    assert.ok(!open.clear({ ...p, y }, 0.32), "beside the platform");
+  }
+});
+
+test("sheets behind the Borivali sellers are solid", async (t) => {
+  const open = await loadMap(t);
+  await visit(open, station);
+  for (const { u, v, side, i } of marketStalls)
+    if (backdrop(i))
+      for (const d of [-1.3, 1.3])
+        assert.ok(!standing(open, station, u - side * 1.9, v + d));
 });

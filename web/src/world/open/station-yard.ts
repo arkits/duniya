@@ -4,6 +4,7 @@ import * as T from "three";
 import type { Workshop } from "./heritage.ts";
 import { props, cream, iron, timber, tin } from "./district-props.ts";
 import {
+  backdrop,
   barrier,
   blocks,
   crossing,
@@ -151,7 +152,7 @@ function stall(tools: Workshop, s: Stall) {
         timber,
       );
     }
-    if (i % 3 !== 1)
+    if (backdrop(i))
       box(
         back,
         y + high - 0.69,

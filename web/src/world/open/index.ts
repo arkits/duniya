@@ -34,10 +34,12 @@ import {
   hillHeight,
   islandHeight,
   madeGround,
+  platform,
   foundations,
   prepareLandmarks,
 } from "./landmarks.ts";
 import { skyline } from "./skyline.ts";
+import { boardwalk } from "./boardwalk.ts";
 import { seaRocks } from "./sea-rocks.ts";
 import { FIRST, STEP, points } from "./rail-line.ts";
 import { LAST } from "./rail-track.ts";
@@ -376,6 +378,21 @@ export async function createOpenWorld(
         ? far.height(x, z)
         : SEABED;
   };
+  // Floors with a sheer edge. A body hangs back from one it could not step up
+  // to, and leans on one it stands at the edge of until it is clear of it.
+  const ledge = (tile: Tile | null, x: number, z: number) =>
+    platform(tile, x, z) ?? boardwalk(tile, x, z);
+  const EDGE = 0.22,
+    KNEE = 0.45;
+  function ledgeBeside(x: number, z: number, test: (floor: number) => boolean) {
+    const tile = streamer.tileAt(x, z);
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4,
+        floor = ledge(tile, x + EDGE * Math.cos(a), z + EDGE * Math.sin(a));
+      if (floor !== null && test(floor)) return floor;
+    }
+    return null;
+  }
   // `boot` asks for the tread of a stair rather than the grade through them.
   function height(x: number, z: number, feet?: number, boot = false) {
     const on = streets.surfaceAt(x, z),
@@ -383,6 +400,14 @@ export async function createOpenWorld(
     if (feet !== undefined) {
       const floor = footbridgeUnder(tile, x, z, feet, boot);
       if (floor !== null) return floor;
+      if (!boot && !on && ledge(tile, x, z) === null) {
+        const held = ledgeBeside(
+          x,
+          z,
+          (level) => level < feet + 0.02 && level > feet - 0.1,
+        );
+        if (held !== null) return Math.max(held, ground(x, z, tile));
+      }
     }
     if (on) return Math.max(on.y, ground(x, z, tile));
     if (onPier(x, z)) return pier.y;
@@ -392,7 +417,7 @@ export async function createOpenWorld(
       seaRocks(x, z, bed, boot) ??
       islandHeight(x, z) ??
       hillHeight(tile, x, z) ??
-      Math.max(bed, madeGround(tile, x, z) ?? SEABED)
+      Math.max(bed, boardwalk(tile, x, z) ?? madeGround(tile, x, z) ?? SEABED)
     );
   }
   /** The lake over a point, if one is drawn there: its still level. */
@@ -450,6 +475,9 @@ export async function createOpenWorld(
       const deck = islandHeight(x, z)!;
       if (drive || below(deck)) return false;
       if (islandHeight(x, z, r) === null && !past(deck)) return false;
+    } else if (boardwalk(tile, x, z) !== null) {
+      const deck = boardwalk(tile, x, z)!;
+      if (drive || deck > (y ?? deck) + KNEE) return false;
     } else {
       const stair = hillHeight(tile, x, z);
       if (
@@ -483,6 +511,13 @@ export async function createOpenWorld(
       }
     }
     const feet = y ?? -Infinity;
+    if (
+      y !== undefined &&
+      !drive &&
+      !on &&
+      ledgeBeside(x, z, (floor) => floor > y + KNEE) !== null
+    )
+      return false;
     return !solid(
       x,
       z,

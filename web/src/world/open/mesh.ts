@@ -770,6 +770,7 @@ function materials(
       alphaTest: 0.42,
       roughness: 0.93,
     }),
+    true,
   );
   // The lamp posts, whose heads come on at dusk.
   const metal = shade(

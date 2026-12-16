@@ -1,3 +1,4 @@
+import { wader } from "./render/breeze.ts";
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
 import { riderJoints } from "./player/rider-fall.ts";
 import { mountRider } from "./player/rider.ts";
@@ -3525,7 +3526,7 @@ function poseBrawlers() {
   }
 }
 // Switch arenas and stream the map around the player.
-function followPlayer(pos: XZ) {
+function followPlayer(pos: T.Vector3) {
   // The reflector draws the city a second time. Skip it when none of the
   // patches within the shader's 46 m fade range can be visible.
   const arena = arenaAt(arenas, pos.x, pos.z) ?? null;
@@ -3551,6 +3552,8 @@ function followPlayer(pos: XZ) {
       -Math.sin(course) * pace,
       -Math.cos(course) * pace,
     );
+    // Ferns part round the legs, and further round a car.
+    wader.value.set(pos.x, pos.y, pos.z, active ? 1.5 : 0.6);
     parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
     for (const l of landmarks)
