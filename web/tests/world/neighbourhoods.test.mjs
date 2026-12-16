@@ -19,10 +19,15 @@ import {
   bungalow,
   cafe,
   CHAIR_GAP,
+  festoon,
   tables,
 } from "../../src/world/open/cafe-layout.ts";
 import { approaches, stalls } from "../../src/world/open/approaches.ts";
-import { districts } from "../../src/world/open/district-layout.ts";
+import {
+  containers,
+  districts,
+  shores,
+} from "../../src/world/open/district-layout.ts";
 import { HARBOUR } from "../../src/world/open/district-layout.ts";
 import { ships } from "../../src/world/open/docks.ts";
 import { moodAt } from "../../src/world/open/moods.ts";
@@ -36,9 +41,12 @@ import { monumentShader } from "../../src/world/open/monuments.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
 import { lakeSeats, lakeWalk, pier } from "../../src/world/open/pier-layout.ts";
 import { forestDepth, planting } from "../../src/world/open/planting.ts";
+import { railwayWalls } from "../../src/world/open/railway.ts";
+import { boulders, seaRocks } from "../../src/world/open/sea-rocks.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import {
   autoRank,
+  barrier,
   buses,
   crossing,
   marketStalls,
@@ -565,4 +573,144 @@ test("stalls along the ways in stop people and cars, and leave the path open", a
         );
       }
   }
+});
+
+/** Whether the player can stand at a point of a site. */
+function standing(open, s, u, v) {
+  const p = at(s, u, v);
+  return open.clear({ ...p, y: open.height(p.x, p.z) }, 0.3);
+}
+
+test("the queue barrier at Borivali is solid and lets every auto out", async (t) => {
+  const open = await loadMap(t);
+  await visit(open, station);
+  for (let v = barrier.from; v <= barrier.to; v += 0.5) {
+    assert.ok(!standing(open, station, barrier.u, v), `barrier at ${v}`);
+    assert.ok(!open.clear(at(station, barrier.u, v), 0.3), `resident at ${v}`);
+  }
+  for (const [i, auto] of autoRank.entries()) {
+    // Forward from its place in the rank, round whatever is in front.
+    const step = 0.5,
+      seen = new Set(["0,0"]),
+      queue = [[0, 0]];
+    const free = (x, z) =>
+      open.clear({ x, z }, 0.75, true) &&
+      autoRank.every((o, k) => {
+        if (k === i) return true;
+        const dx = x - o.x,
+          dz = z - o.z,
+          c = Math.cos(o.yaw),
+          s = Math.sin(o.yaw);
+        return (
+          Math.hypot(
+            Math.max(0, Math.abs(dx * c - dz * s) - 0.65),
+            Math.max(0, Math.abs(dx * s + dz * c) - 1.35),
+          ) > 0.75
+        );
+      });
+    let out = false;
+    for (const [a, b] of queue) {
+      const road = open.streets.surfaceAt(auto.x + a * step, auto.z + b * step);
+      if (road && !road.kerb) {
+        out = true;
+        break;
+      }
+      if (queue.length > 9000) break;
+      for (const [p, q] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const key = `${a + p},${b + q}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (free(auto.x + (a + p) * step, auto.z + (b + q) * step))
+          queue.push([a + p, b + q]);
+      }
+    }
+    assert.ok(out, `auto ${i} is shut in`);
+  }
+});
+
+test("café chairs stop the player and leave residents a way to their seats", async (t) => {
+  const open = await loadMap(t),
+    carter = find("carter");
+  await visit(open, carter);
+  for (const { u, v } of tables)
+    for (const side of [-1, 1]) {
+      const p = at(carter, u, v + side * (CHAIR_GAP + 0.12));
+      const on = { ...p, y: open.height(p.x, p.z) };
+      assert.ok(!open.clear(on, 0.1), `chair ${u},${v} ${side}`);
+      assert.ok(open.clear(p, 0.02), `resident's chair ${u},${v} ${side}`);
+    }
+  for (const v of festoon)
+    assert.ok(!standing(open, carter, cafe.deck + 0.15, v), `post ${v}`);
+});
+
+test("rocks below the sea wall hold up whoever climbs them, and no cars", async (t) => {
+  const open = await loadMap(t);
+  for (const shore of shores) {
+    await visit(open, shore);
+    let dry = 0;
+    for (const { u, v, y, shape } of boulders(shore)) {
+      if (Math.abs(v) > 38) continue;
+      const p = at(shore, u, v);
+      shape.computeBoundingBox();
+      const top = shore.y + y + shape.boundingBox.max.y;
+      const boot = seaRocks(p.x, p.z, -50, true);
+      // A taller neighbour may lie over it.
+      assert.ok(boot > shore.y + y + 0.3, `${shore.id} ${u},${v}`);
+      assert.ok(boot < top + 1, `${shore.id} ${u},${v}`);
+      const height = open.height(p.x, p.z);
+      const earth = groundAt(open.streamer.tileAt(p.x, p.z), p.x, p.z);
+      // Some are buried in the bank.
+      assert.ok(
+        Math.abs(height - Math.max(boot, earth)) < 0.6,
+        `${shore.id} ${u},${v}`,
+      );
+      assert.ok(!open.clear({ ...p, y: height }, 0.9, true));
+      if (open.clear({ ...p, y: height }, 0.3)) dry++;
+    }
+    assert.ok(dry > 50, `${shore.id}: ${dry}`);
+  }
+});
+
+test("masts, containers, hedges and bamboo are solid", async (t) => {
+  const open = await loadMap(t);
+  const harbour = find("harbour");
+  await visit(open, harbour);
+  for (const { u, v, dv } of containers)
+    assert.ok(!standing(open, harbour, u, v + dv), `containers at ${u}`);
+  for (const id of ["malabar", "aarey", "powai"]) {
+    const s = find(id);
+    await visit(open, s);
+    const tile = open.streamer.tileAt(s.x, s.z);
+    let count = 0;
+    for (const { kind, x, z } of planting(tile))
+      if (kind === "hedge" || kind === "bamboo") {
+        count++;
+        assert.ok(
+          !open.clear({ x, z, y: open.height(x, z) }, 0.3),
+          `${kind} ${id}`,
+        );
+      }
+    assert.ok(count > 5, id);
+  }
+  const bandraYard = find("bandraStation");
+  await visit(open, bandraYard);
+  let masts = 0;
+  for (const dx of [-1, 0, 1])
+    for (const dz of [-1, 0, 1]) {
+      const tile = open.streamer.tileAt(
+        bandraYard.x + dx * 200,
+        bandraYard.z + dz * 200,
+      );
+      if (!tile?.ready) continue;
+      for (const { x, z } of railwayWalls(tile)) {
+        masts++;
+        assert.ok(!open.clear({ x, z, y: open.height(x, z) }, 0.3), "mast");
+      }
+    }
+  assert.ok(masts > 0);
 });

@@ -22,6 +22,7 @@ export interface Box extends Point {
   tint?: number;
   landmark?: boolean;
   overhead?: boolean; // can be walked under
+  seat?: boolean; // a chair, which residents may walk up to and sit on
   kind?: string; // of furniture
   broken?: boolean; // furniture that no longer stands
   tile?: Tile;
@@ -35,6 +36,7 @@ export interface Pole extends Point {
   style?: undefined;
   landmark?: undefined;
   overhead?: undefined;
+  seat?: undefined;
   kind?: string; // in physics/props.ts
   broken?: boolean;
 }

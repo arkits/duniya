@@ -1,13 +1,16 @@
 // Ground the stalls, benches and planting on the same triangles as their
 // occupants. The upper and lower ends of a walk may live on different tiles.
 import * as T from "three";
-import type { Box, Tile } from "../../types/open-world.ts";
+import type { Box, Tile, Tree } from "../../types/open-world.ts";
 import { approaches, gardenSeats, onApproach, stalls } from "./approaches.ts";
 import { lookout } from "./creek.ts";
 import { props, iron, timber, cream } from "./district-props.ts";
 import { STONE, LAMP, type Workshop } from "./heritage.ts";
 import { TILE } from "./geo.ts";
 import { groundAt } from "./tile.ts";
+import { plantingWalls } from "./planting.ts";
+import { railwayWalls } from "./railway.ts";
+import { solidBox } from "./solid-box.ts";
 
 export const GARLAND = 37;
 
@@ -277,9 +280,9 @@ export const courts = [
 ].map((id) => approaches.get(id)!);
 
 /** Solid boxes for all of that whose middle is on a tile. */
-export function forecourtWalls(tile: Tile) {
+function forecourtWalls(tile: Tile) {
   const boxes: Box[] = [];
-  for (const { id, yaw, cos, sin } of courts) {
+  for (const { id, yaw } of courts) {
     const solid = (
       u: number,
       v: number,
@@ -292,29 +295,23 @@ export function forecourtWalls(tile: Tile) {
         dx = x - tile.ox,
         dz = z - tile.oz;
       if (dx < 0 || dx >= TILE || dz < 0 || dz >= TILE) return;
-      boxes.push({
-        x,
-        z,
-        y: groundAt(tile, x, z) + bottom,
-        w,
-        d,
-        h: h - bottom,
-        yaw,
-        cos,
-        sin,
-        landmark: true,
-      });
+      const y = groundAt(tile, x, z) + bottom;
+      boxes.push(solidBox(x, y, z, w, h - bottom, d, yaw));
     };
     for (const s of stalls) if (s.id === id) solid(s.u, s.v, 1.3, 2.52, 1.35);
     for (const b of boulders(id)) {
       const top = 0.89 * b.r - 0.17;
       if (top > 0.3) solid(b.x, b.v, 1.95 * b.r, 2.2 * b.r, top);
+      // The clump of leaves on the side of the path.
+      solid(b.x - b.side * b.r, b.v, 0.8, 0.8, 0.55);
     }
     for (const b of borders(id)) solid(b.x, b.v, 1.14, 2, 0.7);
     if (id === "pagoda")
       for (const { side, v } of gardenSeats)
         solid(side * 4.75, v, 0.7, 2.11, 1);
     if (id === "creek") {
+      for (const x of [1.6, 4.66])
+        for (const side of [-1, 1]) solid(side * x, 13.12, 0.25, 0.25, 1.1);
       // The front rail of the boardwalk, open in the middle for the view.
       for (const side of [-1, 1]) solid(side * 3.12, 13.12, 3.3, 0.24, 1.1);
       solid(-6.93, 13.12, 4.61, 0.24, 1.1);
@@ -332,3 +329,18 @@ export function forecourtWalls(tile: Tile) {
   }
   return boxes;
 }
+
+/** Low beds under the palms on the planted walks, drawn in mesh.ts. */
+export function bedWalls(trees: Tree[]) {
+  return trees.flatMap(({ x, y, z, palm, bedYaw }) =>
+    palm && bedYaw != null
+      ? [solidBox(x, y - 0.6, z, 1.7, 1.35, 9.4, bedYaw)]
+      : [],
+  );
+}
+/** Everything else on a tile that somebody could walk into. */
+export const sceneryWalls = (tile: Tile) => [
+  ...forecourtWalls(tile),
+  ...plantingWalls(tile),
+  ...railwayWalls(tile),
+];

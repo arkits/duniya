@@ -46,6 +46,8 @@ export interface CrowdSite extends Partial<Site> {
   coach?: Object3D;
   /** The streamed map: too wide and changeable for the memo of clear(). */
   live?: boolean;
+  /** A footbridge, over whatever is below: is it there to stand on yet? */
+  deck?: () => boolean;
   spawn?: XZ;
   clear(x: number, z: number, r: number): boolean;
   [detail: string]: any;

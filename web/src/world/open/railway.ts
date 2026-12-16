@@ -8,7 +8,8 @@ import { bandra } from "./footbridges.ts";
 import { FIRST, crossings } from "./rail-line.ts";
 import { BED, GAUGE, LAST, TRACKS, lineAt } from "./rail-track.ts";
 import { TILE } from "./geo.ts";
-import type { Tile } from "../../types/open-world.ts";
+import { solidBox } from "./solid-box.ts";
+import type { Box, Tile } from "../../types/open-world.ts";
 
 /** Broken stone, in monuments.ts. */
 export const BALLAST = 47;
@@ -162,6 +163,36 @@ export function railway(w: Workshop, tile: Tile) {
     }
   }
   return built;
+}
+/** The masts and the buffer stops on a tile. */
+export function railwayWalls(tile: Tile) {
+  const boxes: Box[] = [];
+  function solid(
+    f: Frame,
+    off: number,
+    along: number,
+    w: number,
+    d: number,
+    top: number,
+  ) {
+    const x = f.x + f.cos * off - f.sin * along,
+      z = f.z + f.sin * off + f.cos * along;
+    if (Math.floor(x / TILE) !== tile.tx || Math.floor(z / TILE) !== tile.tz)
+      return;
+    const yaw = -Math.atan2(f.sin, f.cos);
+    boxes.push(solidBox(x, f.y - DEEP, z, w, DEEP + top, d, yaw));
+  }
+  for (let z = FIRST + 12; z < LAST; z += MAST) {
+    const f = frameAt(mastAt(z));
+    solid(f, toe + 0.35, 0, 0.24, 0.24, 6.8);
+    solid(f, toe + 0.35, 0, 0.8, 0.8, 0.05);
+  }
+  for (const [z, way] of [
+    [FIRST, -1],
+    [LAST, 1],
+  ])
+    for (const t of TRACKS) solid(frameAt(z), t, -way * 0.7, 2.5, 0.4, 1.1);
+  return boxes;
 }
 /** Keeps a mast from standing in a street or under one of the footbridges. */
 function mastAt(z: number) {

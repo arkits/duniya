@@ -21,6 +21,8 @@ export const tables = [
   { u: 12.4, v: 5.2, parasol: true, seats: [-1] },
 ];
 export const CHAIR_GAP = 0.84;
+/** Posts by the kerb that hold up the lights. */
+export const festoon = [cafe.from + 0.4, cafe.middle, cafe.to - 0.4, 2.4, 8.2];
 export const menus = [
   { u: 9.95, v: -17.6, turn: -2.5 },
   { u: 10.2, v: -4.2, turn: -2.1 },
@@ -32,6 +34,7 @@ type Box = (
   width: number,
   depth: number,
   top: number,
+  seat?: boolean,
 ) => void;
 export function cafeWalls(box: Box) {
   const { front, back, from, to, height } = cafe;
@@ -41,6 +44,10 @@ export function cafeWalls(box: Box) {
   box(counter.u, counter.v, counter.w, counter.d, 1.1);
   for (const t of tables) {
     box(t.u, t.v, 0.8, 0.8, 0.9);
+    // Out to the backrest of each chair.
+    for (const side of [-1, 1])
+      box(t.u, t.v + side * CHAIR_GAP, 0.42, 0.43, 0.82, true);
   }
+  for (const v of festoon) box(cafe.deck + 0.15, v, 0.12, 0.12, 2.9);
   for (const m of menus) box(m.u, m.v, 0.55, 0.55, 1);
 }

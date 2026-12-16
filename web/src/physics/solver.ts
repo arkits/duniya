@@ -1185,7 +1185,15 @@ export function createPhysics({
   }
   function movePerson(p: Person, x: number, z: number) {
     const o = personPos(p);
-    if (p.kind === "player" && footClear && !footClear({ x, y: o.y, z })) {
+    // Up on a footbridge the ground below does not matter.
+    const deck = p.kind === "agent" && p.ref.site?.deck ? p.ref.site : null;
+    if (deck) {
+      if (!deck.clear(x, z, PED_RADIUS)) return false;
+    } else if (
+      p.kind === "player" &&
+      footClear &&
+      !footClear({ x, y: o.y, z })
+    ) {
       // Still get out of a car body: accept if the static world allows it.
       if (!pedClear(x, z, p.ref)) return false;
     } else if (!pedClear(x, z, p.kind === "agent" ? null : p.ref)) return false;
@@ -1274,6 +1282,7 @@ export function createPhysics({
     for (let i = 0; i < peopleUsed; i++) {
       const p = people[i];
       personVelocity(p);
+      if (p.kind === "agent" && p.ref.site?.deck) continue;
       roadPeople.push({ x: p.x, z: p.z, r: p.r });
     }
   }

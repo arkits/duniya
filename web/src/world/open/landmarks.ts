@@ -7,6 +7,7 @@ import {
   districtTrees,
   prepareDistricts,
   districtWalls,
+  quayside,
 } from "./district-layout.ts";
 import { pier, pierWalls, skyline } from "./pier-layout.ts";
 import { plantedTrees } from "./planting.ts";
@@ -81,6 +82,14 @@ export const CAUSEWAY = {
   level: 0.48,
   rise: 1.88,
 };
+export const flowerSeats = [
+  { side: -1, v: 51 },
+  { side: 1, v: 49 },
+  { side: -1, v: 36 },
+  { side: 1, v: 27 },
+  { side: 1, v: 73 },
+  { side: -1, v: 95 },
+];
 export const island = site("hajiAli", "Haji Ali Dargah", 18.985, 72.81, {
   pitch: 0.035,
   yard: 26,
@@ -89,7 +98,10 @@ export const island = site("hajiAli", "Haji Ali Dargah", 18.985, 72.81, {
 });
 const sin = Math.sin(island.yaw),
   cos = Math.cos(island.yaw);
+const PARAPET = 0.42; // m thick, all the way round
+/** The deck over a point, or null. With a margin, between the parapets. */
 export function islandHeight(x: number, z: number, margin = 0) {
+  if (margin) margin += PARAPET;
   const dx = x - island.x,
     dz = z - island.z;
   if (dx < -30 || dx > 110 || dz < -30 || dz > 102) return null;
@@ -134,8 +146,9 @@ export function hillHeight(
     a = Math.atan2(dx, dz);
   const { start, end, foot, top, inner, outer, landing } = STAIRS;
   const base = groundAt(tile, hill.x, hill.z);
-  if (r <= 15.55 - margin) return base + top;
   const join = a >= end + margin / 15 && a <= end + landing - margin / 15;
+  // A body stays inside the railing, except where the landing comes in.
+  if (r <= (margin && !join ? 14.92 : 15.55) - margin) return base + top;
   if (
     a < start ||
     a > end + landing - margin / outer ||
@@ -210,13 +223,13 @@ type Ground = Tile | null;
 /** Level of the station's paving. The earth under it slopes to the tracks. */
 const stationLevel = (tile: Tile) =>
   tile.landmarks.find((s) => s.id === bandra.id)?.y ?? 0;
-/** Paving, platform or railway ballast over a point, or null. */
+/** Paving, platform, railway ballast or quay over a point, or null. */
 export function madeGround(tile: Ground, x: number, z: number) {
   const at = tile && atBandra(x, z),
     paving = at && stationFloor(at.u, at.v);
   return paving != null
     ? stationLevel(tile!) + paving
-    : (railAt(x, z)?.bed ?? null);
+    : (railAt(x, z)?.bed ?? quayside(x, z));
 }
 /** The steps or deck of a Bandra footbridge over a point, or null. */
 export function footbridge(tile: Ground, x: number, z: number, boot = false) {
@@ -317,7 +330,10 @@ export function foundations(s: Site): Box[] {
     for (let i = 0; i < 8; i++)
       box(x, z, r * 1.97, r * 0.41, h, (Math.PI * i) / 8);
   }
-  districtWalls(s.id, box);
+  districtWalls(s.id, (u, v, w, d, top, seat) => {
+    box(u, v, w, d, top);
+    if (seat) boxes.at(-1)!.seat = true;
+  });
   switch (s.id) {
     case "borivali":
       yardWalls(box);
@@ -341,8 +357,20 @@ export function foundations(s: Site): Box[] {
       caveWalls(box, ceiling);
       break;
     case "hajiAli":
-      box(0, -1, 18, 15, 16);
-      round(13, -3, 1.9, 26);
+      box(0, -1, 18.4, 15.4, 16);
+      round(13, -3, 1.96, 26);
+      for (const side of [-1, 1])
+        for (const z of [-8, 6]) box(side * 8.48, z, 1.8, 1.8, 9);
+      for (const { side, v } of flowerSeats)
+        box(
+          side * 1.96,
+          v - 0.47,
+          0.56,
+          1.61,
+          ((v - CAUSEWAY.start) * CAUSEWAY.rise) /
+            (CAUSEWAY.end - CAUSEWAY.start) +
+            0.75,
+        );
       break;
     case "gilbert":
       round(0, 0, 18.4, STAIRS.top - 0.22);
@@ -351,11 +379,11 @@ export function foundations(s: Site): Box[] {
       for (const { x, z } of summitPlanters) box(x, z, 2.12, 2.12, 30.42);
       break;
     case "basilica":
-      box(0, 0, 16.2, 33, 18);
+      box(0, 0, 17.1, 33, 18);
       box(0, 13.3, 22, 8.6, 31);
       break;
     case "pagoda":
-      round(0, 0, 22.8, 50);
+      round(0, 0, 23.3, 50);
       box(0, 22.5, 7.6, 3, 8);
       for (const side of [-1, 1]) round(side * 26.5, 12, 4.3, 12);
       break;
@@ -365,7 +393,7 @@ export function foundations(s: Site): Box[] {
       box(0, 13, 9, 4, 4);
       break;
     case "tower":
-      round(0, 0, 14, 6);
+      round(0, 0, 14.4, 6);
       box(0, 0, 11, 11, 59);
       box(-18, 9, 32, 10.3, 10);
       for (let j = 0; j < 4; j++) box(-30 + j * 8, 3, 0.4, 0.4, 6.4);

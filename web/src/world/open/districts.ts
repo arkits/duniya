@@ -2,12 +2,18 @@
 // as the large landmark buildings.
 import * as T from "three";
 import { borivali, dharavi, juhu } from "./bazaars.ts";
+import { boulders } from "./sea-rocks.ts";
 import { stationYard } from "./station-yard.ts";
 import { hiranandani } from "./lakeside.ts";
 import { harbour, lookout } from "./docks.ts";
 import { cafes } from "./cafes.ts";
-import { banyan } from "./district-layout.ts";
-import { shores, lamps } from "./district-layout.ts";
+import {
+  aerialRoots,
+  banyan,
+  lamps,
+  ledge,
+  shores,
+} from "./district-layout.ts";
 import { props, iron, cream, timber, tin } from "./district-props.ts";
 import { STONE, GLASS, TILE_ROOF, type Workshop } from "./heritage.ts";
 
@@ -77,33 +83,8 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
   );
   if (carter) cafes(w);
   if (!fine) return;
-  // Basalt armour falls away from the lip to a broken tide line.
-  // Offset adjacent courses so the seams never form a continuous trench.
-  for (let row = 0; row < 4; row++) {
-    for (let i = 0; i < 50; i++) {
-      const k = row * 50 + i;
-      const z = -39.6 + i * 1.61 + 0.67 * (row % 2) + 0.28 * Math.sin(17 * k);
-      const size = 0.88 + 0.52 * Math.sin(k * 68.13) ** 2;
-      const h =
-        grade * z -
-        1.24 -
-        0.27 * row -
-        0.16 * row * row +
-        0.17 * Math.sin(k * 31);
-      const rock = new T.DodecahedronGeometry(size)
-        .scale(1.12, 0.82, 1.19)
-        .rotateY(k)
-        .rotateZ(0.44 * Math.cos(k * 5));
-      put(
-        rock,
-        x - 7.84 - row * 1.39 + 0.28 * Math.cos(k * 19),
-        h,
-        z,
-        [0x5c5449, 0x716357, 0x47403e, 0x373a39, 0x827569][(i + 3 * row) % 5],
-        35,
-      );
-    }
-  }
+  for (const { shape, u, v, y, color } of boulders(shore))
+    put(shape, u, y, v, color, 35);
 }
 
 // A fused, fluted trunk and the aerial roots it has let down over the years.
@@ -157,12 +138,10 @@ function banyanRoots({ put, fine }: Workshop) {
     );
   }
   // Curtains of aerial roots, some of which have reached the ground.
-  for (let i = 0; i < (fine ? 64 : 10); i++) {
-    const a = i * 2.4,
-      r = 1.1 + 2.7 * noise(i + 60),
-      x = Math.sin(a) * r,
-      z = Math.cos(a) * r;
-    const foot = i % 7 === 0 && x > -1.6 ? -0.1 : 2.7 + 2.5 * noise(i + 70);
+  for (const [i, { x, z, down }] of aerialRoots
+    .slice(0, fine ? 64 : 10)
+    .entries()) {
+    const foot = down ? -0.1 : 2.7 + 2.5 * noise(i + 70);
     root(
       [
         [x * 0.86, 7.7 + noise(i), z * 0.86],
@@ -295,19 +274,14 @@ function trombay(w: Workshop) {
     { bar } = props(w);
   lookout(w);
   if (fine) {
-    for (let i = 0; i < 44; i++) {
-      const x = (i % 2 ? 1 : -1) * (6 + 9 * Math.abs(Math.sin(i * 7.32))),
-        z = -7.2 - (i % 4) * 0.62;
+    for (const [i, { x, z, tall }] of ledge.entries())
       put(
-        new T.DodecahedronGeometry(1)
-          .rotateY(i)
-          .scale(1.11, 0.49 + 0.37 * Math.sin(i), 1.19),
+        new T.DodecahedronGeometry(1).rotateY(i).scale(1.11, tall, 1.19),
         x,
         -0.28,
         z,
         i % 2 ? 0x8d7358 : 0x685744,
       );
-    }
   }
   box(-12, 1.61, 5, 6, 3.36, 5, 0xb29677);
   box(-12, 3.33, 5, 6.5, 0.22, 5.5, cream);

@@ -70,16 +70,11 @@ import {
 import {
   crossings,
   bridgeCircuit,
+  deckClear,
+  followBridge,
   onBridge,
 } from "../world/open/footbridges.ts";
-import {
-  createSim,
-  freshen,
-  POSE,
-  ACTIVE,
-  STRIDE,
-  isSeated,
-} from "./crowd-ai.ts";
+import { createSim, freshen, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
 import { fightFrames } from "./fist-fight.ts";
 import { calm, swingOf } from "./mood.ts";
 import { extension } from "../player/fight-pose.ts";
@@ -2109,46 +2104,38 @@ export async function populate(
       if (friends.length > 1) sim.talkGroup(friends);
     }
   }
-  // The elevated decks have no ground-level navigation. Share the street
-  // walkers' scans and gait without putting pedestrians in traffic below.
-  const footTraffic = sites.street?.open?.ready
-    ? crossings.map((span) => {
-        const spacing = bridgeCircuit(span) / span.count;
-        const speed = 1.12 + 0.23 * rnd();
-        const people = Array.from({ length: span.count }, (_, i) => {
-          const seed = rnd(),
-            female = i % 2 === 1;
-          const { model, o, scale, girth } = person({ female, child: false });
-          const portraitId = chooseFace(female, false, seed);
-          const build = styleResident(o, seed, {
-            female,
-            child: false,
-            role: "walker",
-            seated: false,
-          });
-          if (!(o.mask & (PIECES.shawl | PIECES.sling)) && i % 3)
-            o.mask = (o.mask & ~PIECES.plait) | PIECES.pack;
-          o.mask |= PIECES.walking;
-          const look: RiderLook = {
-            pose: POSE.walk,
-            portraitId,
-            build,
-            extra: [0, hairGrey(portraitId, o.hair), seed, 0],
-            look3: outfit(o),
-          };
-          const stride = STRIDE * scale * (o.mask & PIECES.long ? 0.74 : 1);
-          return {
-            model,
-            scale,
-            girth,
-            look,
-            stride,
-            offset: (i + 0.62 * rnd()) * spacing,
-          };
-        });
-        return { span, speed, people };
-      })
-    : [];
+  // The elevated decks have no ground-level navigation. People go up and down
+  // one lane each way, bounded by the railings instead of the ground below.
+  const street = sites.street;
+  if (street?.open?.ready)
+    for (const span of crossings) {
+      const { site } = span;
+      const deck: CrowdSite = {
+        live: true,
+        deck: () => street.open.ready(site.x, site.z),
+        height: () =>
+          ("y" in site ? site.y : street.height!(site.x, site.z)) + span.height,
+        clear: (x, z, r) => deckClear(span, x, z, r),
+      };
+      const spacing = bridgeCircuit(span) / span.count;
+      const speed = 1.12 + 0.23 * rnd();
+      for (let i = 0; i < span.count; i++) {
+        const who = person({ female: i % 2 === 1, child: false });
+        if (!(who.o.mask & (PIECES.shawl | PIECES.sling)) && i % 3)
+          who.o.mask = (who.o.mask & ~PIECES.plait) | PIECES.pack;
+        const route = { s: (i + 0.62 * rnd()) * spacing };
+        const { x, z, yaw } = onBridge(span, route.s);
+        const a = spawn(deck, x, z, yaw, POSE.walk, who, {
+          role: "walker",
+          mode: "wander",
+          free: true,
+          gap: 0,
+        })!;
+        a.speed = speed; // nobody has to overtake in the narrow lanes
+        a.guide = () => followBridge(span, route, a);
+        a.home = {}; // on their feet again, they walk on
+      }
+    }
   if (sites.street) {
     for (const family of beachFamilies()) {
       const members = [];
@@ -2292,11 +2279,7 @@ export async function populate(
   ] of models.entries()) {
     const settled = agents.filter((p) => p.model === model).length;
     const count = settled + (model ? 0 : THROWN);
-    const onDeck = footTraffic.reduce(
-      (n, group) => n + group.people.filter((p) => p.model === model).length,
-      0,
-    );
-    if (!count && !onDeck) continue;
+    if (!count) continue;
     if (!model && drivers.length) {
       weldNormals(driving);
       weldNormals(riding);
@@ -2412,15 +2395,12 @@ export async function populate(
       brawl.clothes,
     );
     for (const pose of SHOWN) {
-      const capacity = count + (pose === POSE.walk ? onDeck : 0);
-      if (!capacity) continue;
       const far =
         farFrames &&
         batch(pose, farFrames[pose], sharedPanels(garments[pose]), {
-          capacity,
           distantBatch: true,
         });
-      const near = batch(pose, frames[pose], garments[pose], { capacity });
+      const near = batch(pose, frames[pose], garments[pose]);
       batchOf[model][pose] = { near, far };
     }
   }
@@ -2800,38 +2780,6 @@ export async function populate(
     }
     b.mesh.setMorphAt(i, weights);
   }
-  function drawCrossings(camera: T.Vector3) {
-    const street = sites.street;
-    if (!street?.height) return;
-    for (const { span, speed, people } of footTraffic) {
-      const { site } = span;
-      if (
-        Math.hypot(camera.x - site.x, camera.z - site.z) > 155 ||
-        !street.open.ready(site.x, site.z)
-      )
-        continue;
-      const y =
-        ("y" in site ? site.y : street.height(site.x, site.z)) + span.height;
-      for (const p of people) {
-        const metres = p.offset + elapsed * speed;
-        const { x, z, yaw } = onBridge(span, metres);
-        const distance = Math.hypot(camera.x - x, camera.z - z);
-        if (distance >= 104) continue;
-        const level = batchOf[p.model][POSE.walk],
-          b = level.far ?? level.near;
-        const i = b.n++;
-        dummy.position.set(x, y + 0.006, z);
-        dummy.scale.set(p.scale * p.girth, p.scale, p.scale * p.girth);
-        dummy.quaternion.setFromAxisAngle(up, yaw);
-        dummy.updateMatrix();
-        b.mesh.setMatrixAt(i, dummy.matrix);
-        p.look.look3.b[3] = T.MathUtils.smoothstep(distance, 78, 104);
-        p.look.extra[3] = 0.18 * Math.sin(elapsed + p.offset);
-        write(b.attrs, b.mesh, i, p.look);
-        walkFrame(b, i, (8 * metres) / p.stride);
-      }
-    }
-  }
   function animate(b: Batch, i: number, a: Agent) {
     const pose = b.pose;
     if (pose === POSE.walk) {
@@ -2995,7 +2943,6 @@ export async function populate(
       );
     }
     for (const b of batches) b.n = 0;
-    drawCrossings(camera);
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
@@ -3025,7 +2972,7 @@ export async function populate(
         fall.update(dt, a.timer);
         if (a.dead && !a.settled) a.settled = (a.downFor += dt) > 2.6;
       }
-      if (d > 104 ** 2) continue;
+      if (d > 104 ** 2 || a.site?.deck?.() === false) continue;
       if (view && d > 12 ** 2) {
         bounds.center.set(x, a.y + 1, z);
         if (!frustum.intersectsSphere(bounds)) continue;

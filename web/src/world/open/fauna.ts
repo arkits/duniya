@@ -46,7 +46,7 @@ export const animals: Animal[] = [
       ["resting", 15.1, 12.4, 2.9, 0.98, white],
       ["cow", 12.2, 16.1, -2.7, 0.64, tan], // a calf
       ["resting", -12.9, -22, 0.6, 1, grey],
-      ["egret", 15.6, -11.2, 2.1, 1, 0xffffff],
+      ["egret", 15.9, -9.6, 2.1, 1, 0xffffff],
       ["egret", 16.4, -13.5, 0.4, 0.93, 0xffffff],
       ["egret", 17.7, 11.6, 1.2, 1.05, 0xffffff],
       ["egret", 13.4, 10.7, 4.2, 0.97, 0xffffff],

@@ -669,12 +669,17 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     after = onDeck();
   assert.equal(before.length, 2 * deck.count);
   assert.equal(after.length, before.length);
-  for (const [i, { at, weights }] of before.entries()) {
-    const d = at.distanceTo(after[i].at);
-    assert.ok(d > 0.1 && d < 0.14);
-    assert.equal(weights.length, 7);
-    assert.notDeepEqual(weights, after[i].weights);
-  }
+  for (const { weights } of before) assert.equal(weights.length, 7);
+  const commuters = update.agents.filter(
+    (a) => a.site.deck && Math.hypot(a.x - bandra.x, a.z - bandra.z) < 60,
+  );
+  assert.equal(commuters.length, 2 * deck.count);
+  const from = commuters.map(({ x, z }) => ({ x, z }));
+  for (let i = 0; i < 30; i++) update(1 / 30, focus, cam);
+  const walked = commuters.filter(
+    (a, i) => Math.hypot(a.x - from[i].x, a.z - from[i].z) > 0.8,
+  );
+  assert.ok(walked.length > 0.8 * commuters.length, String(walked.length));
   markets.open.ready = () => false;
   assert.equal(onDeck().length, 0);
 });

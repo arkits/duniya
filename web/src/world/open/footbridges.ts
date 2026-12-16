@@ -3,6 +3,7 @@
 import { LANDMARKS } from "./landmarks.ts";
 import { BRIDGE } from "./bandra-bridges.ts";
 import { station, stationSpan } from "./station-layout.ts";
+import type { XZ } from "../../types/vehicles.ts";
 
 export const bandra = LANDMARKS.find((s) => s.id === "bandraStation")!;
 export const crossings = [
@@ -19,11 +20,14 @@ export const crossings = [
   })),
 ];
 
+export type Span = (typeof crossings)[number];
+
 const radius = 0.73;
-export const bridgeCircuit = (span: (typeof crossings)[number]) =>
+const RAIL = 1.47; // m from the centre line to the railings
+export const bridgeCircuit = (span: Span) =>
   2 * (span.length - 3.4 + Math.PI * radius);
 
-export function onBridge(span: (typeof crossings)[number], metres: number) {
+export function onBridge(span: Span, metres: number) {
   const half = bridgeCircuit(span) / 2,
     straight = half - Math.PI * radius;
   const d = metres % half,
@@ -44,4 +48,39 @@ export function onBridge(span: (typeof crossings)[number], metres: number) {
     z: z - u * s + v * c,
     yaw: yaw + span.turn + (side * Math.PI) / 2 + turn,
   };
+}
+
+/** May someone stand here, between the railings and short of the stairs? */
+export function deckClear(span: Span, x: number, z: number, r: number) {
+  const yaw = span.site.yaw,
+    dx = x - span.site.x,
+    dz = z - span.site.z;
+  const u = dx * Math.cos(yaw) - dz * Math.sin(yaw) - span.x,
+    v = dx * Math.sin(yaw) + dz * Math.cos(yaw) - span.z;
+  const ct = Math.cos(span.turn),
+    st = Math.sin(span.turn);
+  return (
+    Math.abs(u * ct - v * st) < span.length / 2 - 0.3 - r &&
+    Math.abs(u * st + v * ct) < RAIL - r
+  );
+}
+
+const PACE = 1.3; // m from one target to the next
+/** Where somebody at `at` heads next. `route.s` is how far round they are. */
+export function followBridge(span: Span, route: { s: number }, at: XZ) {
+  const off = (s: number) => {
+    const p = onBridge(span, s);
+    return Math.hypot(p.x - at.x, p.z - at.z);
+  };
+  const lap = bridgeCircuit(span);
+  // Pushed, or chased along the deck: join in again at the nearest point.
+  if (off(route.s) > 3) {
+    let best = Infinity;
+    for (let s = 0; s < lap; s += 0.5) {
+      const d = off(s);
+      if (d < best) [best, route.s] = [d, s];
+    }
+  }
+  route.s = (route.s + PACE) % lap;
+  return onBridge(span, route.s);
 }

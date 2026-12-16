@@ -4,6 +4,7 @@ import * as T from "three";
 import type { Workshop } from "./heritage.ts";
 import { props, cream, iron, timber, tin } from "./district-props.ts";
 import {
+  barrier,
   blocks,
   crossing,
   mast,
@@ -534,14 +535,17 @@ export function stationYard(w: Workshop) {
         0,
         k === 2 ? 0.038 : 0.018,
       );
-  // Queue barrier in front of the autos.
-  for (let v = -33; v <= -7; v += 2.6) {
-    ring(-20.3, yardLevel(v), v, 0.035, 0.98, 0xd4ab2a, 0.035, 0, 7);
-    if (v < -9)
+  // Queue barrier behind the second rank of autos.
+  const { u, from, to, bays } = barrier,
+    bay = (to - from) / bays;
+  for (let i = 0; i <= bays; i++) {
+    const v = from + i * bay;
+    ring(u, yardLevel(v), v, 0.035, 0.98, 0xd4ab2a, 0.035, 0, 7);
+    if (i < bays)
       for (const h of [0.55, 0.95])
         bar(
-          [-20.3, yardLevel(v) + h, v],
-          [-20.3, yardLevel(v + 2.6) + h, v + 2.6],
+          [u, yardLevel(v) + h, v],
+          [u, yardLevel(v + bay) + h, v + bay],
           0.045,
           0xd4ab2a,
         );

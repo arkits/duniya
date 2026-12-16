@@ -126,6 +126,9 @@ const wrap = (a: number) => {
 };
 const yawTo = (a: XZ, x: number, z: number) => Math.atan2(x - a.x, z - a.z);
 const dist = (a: XZ, x: number, z: number) => Math.hypot(x - a.x, z - a.z);
+const STOREY = 3; // m, further apart than this one is on a bridge over the other
+const level = (a: { y?: number }, b: { y?: number }) =>
+  a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < STOREY;
 
 /** On their feet at (x, z), with nothing that happened to them left over. */
 export function freshen(a: Agent, x: number, z: number, yaw: number) {
@@ -173,6 +176,7 @@ export function createSim({ rnd = Math.random } = {}) {
     fighters: Agent[] = [],
     grid = new Map<number, Agent[]>();
   const player: XZ & {
+    y?: number;
     vx: number;
     vz: number;
     speed: number;
@@ -514,7 +518,7 @@ export function createSim({ rnd = Math.random } = {}) {
     // Notice someone walking past, or the player coming close.
     let who: Agent | null = null,
       best = 25;
-    near(a.x, a.z, 5, (b) => {
+    near(a, 5, (b) => {
       if (b === a || !b.moving) return;
       const d = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
       if (d < best) {
@@ -584,7 +588,9 @@ export function createSim({ rnd = Math.random } = {}) {
       list.push(a);
     }
   }
-  function near(x: number, z: number, r: number, fn: (b: Agent) => void) {
+  /** Those around `at`, leaving out whoever is on a bridge above or below. */
+  function near(at: XZ & { y?: number }, r: number, fn: (b: Agent) => void) {
+    const { x, z } = at;
     const x0 = Math.floor((x - r) / CELL),
       x1 = Math.floor((x + r) / CELL),
       z0 = Math.floor((z - r) / CELL),
@@ -592,13 +598,13 @@ export function createSim({ rnd = Math.random } = {}) {
     for (let i = x0; i <= x1; i++)
       for (let j = z0; j <= z1; j++) {
         const list = grid.get(cellKey(i, j));
-        if (list) for (const b of list) fn(b);
+        if (list) for (const b of list) if (level(at, b)) fn(b);
       }
   }
   // Standing and seated people are obstacles a walker plans round.
   function blockedByPeople(self: Agent, x: number, z: number, r: number) {
     let hit = false;
-    near(x, z, r + 0.5, (b) => {
+    near({ x, y: self.y, z }, r + 0.5, (b) => {
       if (
         hit ||
         b === self ||
@@ -736,7 +742,7 @@ export function createSim({ rnd = Math.random } = {}) {
 
   // ───────────────────────── behaviour ─────────────────────────
   function react(a: Agent, dt: number) {
-    if (BUSY.has(a.mode) || a.seated) return;
+    if (BUSY.has(a.mode) || a.seated || !level(a, player)) return;
     const dx = a.x - player.x,
       dz = a.z - player.z;
     const d2 = dx * dx + dz * dz;
@@ -964,7 +970,7 @@ export function createSim({ rnd = Math.random } = {}) {
     if (walking) {
       const fx = Math.sin(a.yaw),
         fz = Math.cos(a.yaw);
-      near(a.x, a.z, 1.3, (b) => {
+      near(a, 1.3, (b) => {
         // Group members keep their own spacing through formation slots.
         if (b === a || (a.group && b.group === a.group)) return;
         const dx = a.x - b.x,
@@ -982,7 +988,7 @@ export function createSim({ rnd = Math.random } = {}) {
         }
       });
       // Look ahead: veer from walkers on a collision course within 2 s.
-      near(a.x, a.z, 3, (b) => {
+      near(a, 3, (b) => {
         if (b === a || !b.moving || (a.group && b.group === a.group)) return;
         const px = b.x - a.x,
           pz = b.z - a.z,
@@ -1013,7 +1019,7 @@ export function createSim({ rnd = Math.random } = {}) {
         dz = a.z - player.z,
         d = Math.hypot(dx, dz),
         R = a.radius + 0.85;
-      if (a.mode !== "fight" && d < R && d > 1e-4) {
+      if (a.mode !== "fight" && d < R && d > 1e-4 && level(a, player)) {
         const w = (1 - d / R) * 2.2;
         vx += (dx / d) * w + Math.cos(a.yaw) * w * 0.5;
         vz += (dz / d) * w - Math.sin(a.yaw) * w * 0.5;
@@ -1172,7 +1178,8 @@ export function createSim({ rnd = Math.random } = {}) {
     a.y = a.gy + (a.seated ? a.lift : 0);
   }
 
-  function track(pos: XZ, dt: number) {
+  function track(pos: XZ & { y?: number }, dt: number) {
+    player.y = pos.y;
     if (!player.ready || Math.hypot(pos.x - player.x, pos.z - player.z) > 30) {
       player.x = pos.x;
       player.z = pos.z;
@@ -1188,7 +1195,7 @@ export function createSim({ rnd = Math.random } = {}) {
     player.z = pos.z;
   }
 
-  function update(dt: number, pos: XZ, driving?: boolean) {
+  function update(dt: number, pos: XZ & { y?: number }, driving?: boolean) {
     if (!(dt > 0)) return active;
     dt = Math.min(dt, 0.1);
     clock++;
@@ -1307,7 +1314,7 @@ export function createSim({ rnd = Math.random } = {}) {
   function alarm(x: number, z: number, victim: Agent | null = null) {
     const friends = victim?.group?.members;
     let angry = active.filter((b) => b.mood.state === "angry").length;
-    near(x, z, 9, (b) => {
+    near({ x, y: victim?.y, z }, 9, (b) => {
       if (b === victim || b.dead || b.mode === "fallen") return;
       const moved = witness(b.mood, {
         friend: !!friends?.includes(b),
@@ -1464,7 +1471,7 @@ export function createSim({ rnd = Math.random } = {}) {
   }
   /** Somebody was killed at (x, z): bystanders flinch and stare at the body. */
   function horrify(x: number, z: number, victim: Agent | null = null) {
-    near(x, z, 9, (b) => {
+    near({ x, y: victim?.y, z }, 9, (b) => {
       if (b === victim || b.dead) return;
       // Fists are no match for that.
       if (b.mood.state === "angry") {

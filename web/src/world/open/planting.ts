@@ -5,7 +5,8 @@ import { banyan, districts } from "./district-layout.ts";
 import { pier } from "./pier-layout.ts";
 import { TILE } from "./geo.ts";
 import { groundAt, type decodeTile } from "./tile.ts";
-import type { Tree } from "../../types/open-world.ts";
+import { solidBox } from "./solid-box.ts";
+import type { Box, Tree } from "../../types/open-world.ts";
 
 export type Plant = {
   kind: "fern" | "bamboo" | "bloom" | "hedge" | "shaft";
@@ -116,6 +117,22 @@ export function planting(tile: GroundTile): Plant[] {
     if (i % 4 === 1) plant(lake, "fern", u, 0.5, 0.72 + 0.3 * noise(i));
   }
   return plants;
+}
+
+/** The clipped hedges and the culms of the bamboo. Ferns give way. */
+export function plantingWalls(tile: GroundTile) {
+  const boxes: Box[] = [];
+  for (const { kind, x, y, z, size } of planting(tile))
+    if (kind === "hedge") {
+      const yaw = Math.abs(x - malabar.x) < 60 ? malabar.yaw : lake.yaw;
+      boxes.push(solidBox(x, y - 1, z, 1.5 * size, 2, 1.5 * size, yaw));
+    } else if (kind === "bamboo")
+      for (const yaw of [0, Math.PI / 4])
+        boxes.push(
+          solidBox(x, y - 1, z, 1.7 * size, 6, 0.95 * size, yaw),
+          solidBox(x, y - 1, z, 0.95 * size, 6, 1.7 * size, yaw),
+        );
+  return boxes;
 }
 
 /** Canopies that belong to the same planting. Trunks block like any tree. */

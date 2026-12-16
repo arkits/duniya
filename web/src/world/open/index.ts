@@ -14,7 +14,7 @@
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import * as T from "three";
-import { forecourtWalls } from "./forecourts.ts";
+import { bedWalls, sceneryWalls } from "./forecourts.ts";
 import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
 import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
@@ -38,6 +38,7 @@ import {
   prepareLandmarks,
 } from "./landmarks.ts";
 import { skyline } from "./skyline.ts";
+import { seaRocks } from "./sea-rocks.ts";
 import { FIRST, STEP, points } from "./rail-line.ts";
 import { LAST } from "./rail-track.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
@@ -203,7 +204,7 @@ export async function createOpenWorld(
     tile.skyline.solids.forEach(addBox);
     tile.buildings.forEach(addBox);
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
-    forecourtWalls(tile).forEach(addBox);
+    sceneryWalls(tile).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     Object.assign(
       tile,
@@ -225,6 +226,7 @@ export async function createOpenWorld(
         towers.every((p) => Math.hypot(p.x - t.x, p.z - t.z) > 6) &&
         panels.every((p) => gap(p, t.x, t.z) > 2.5),
     );
+    bedWalls(tile.trees).forEach(addBox);
     tile.furniture = tile.furniture.filter(free);
     tile.furniture.forEach(addBox);
     for (const p of lights) {
@@ -384,11 +386,13 @@ export async function createOpenWorld(
     }
     if (on) return Math.max(on.y, ground(x, z, tile));
     if (onPier(x, z)) return pier.y;
+    const bed = ground(x, z, tile);
     return (
       promenade(x, z) ??
+      seaRocks(x, z, bed, boot) ??
       islandHeight(x, z) ??
       hillHeight(tile, x, z) ??
-      Math.max(ground(x, z, tile), madeGround(tile, x, z) ?? SEABED)
+      Math.max(bed, madeGround(tile, x, z) ?? SEABED)
     );
   }
   /** The lake over a point, if one is drawn there: its still level. */
@@ -455,8 +459,11 @@ export async function createOpenWorld(
           hillHeight(tile, x, z, r) === null)
       )
         return false;
-      const here = groundAt(tile, x, z);
+      const bed = groundAt(tile, x, z),
+        rocks = seaRocks(x, z, bed),
+        here = rocks ?? bed;
       if (here < WADE && !wet) return false;
+      if (rocks !== null && drive) return false;
       const i = Math.round((x - tile.ox) / 8),
         j = Math.round((z - tile.oz) / 8);
       if (tile.cover[coverAt(i, j)] === COVER.lake && !wet) return false;
@@ -464,8 +471,9 @@ export async function createOpenWorld(
         ground(x + 1, z) - ground(x - 1, z),
         ground(x, z + 1) - ground(x, z - 1),
       );
-      // Steep banks are nothing to someone the water carries.
-      if (rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) {
+      // Steep banks are nothing to someone the water carries, and boulders
+      // are for scrambling over.
+      if (rocks === null && rise / 2 > (drive ? CLIMB.drive : CLIMB.foot)) {
         if (!wet) return false;
         if (
           drive &&
@@ -479,7 +487,12 @@ export async function createOpenWorld(
       x,
       z,
       r,
-      (s) => s.style != null || (!s.overhead && feet < s.y + s.h),
+      (s) =>
+        s.style != null ||
+        (!s.overhead &&
+          feet < s.y + s.h &&
+          // Those who keep to the ground have to get back to their chairs.
+          !(s.seat && y === undefined && !drive)),
     );
   }
 
@@ -666,7 +679,10 @@ export async function createOpenWorld(
     footbridge: (x: number, z: number) =>
       footbridge(streamer.tileAt(x, z), x, z),
     /** The earth itself, whatever is built over it: a bed, under water. */
-    ground: (x: number, z: number) => ground(x, z),
+    ground(x: number, z: number) {
+      const bed = ground(x, z);
+      return seaRocks(x, z, bed) ?? bed;
+    },
     lake,
     clear,
     ray,

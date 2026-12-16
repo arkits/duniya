@@ -5,6 +5,7 @@ import {
   cafe,
   CHAIR,
   CHAIR_GAP,
+  festoon,
   counter,
   menus,
   tables,
@@ -304,11 +305,10 @@ export function cafes(w: Workshop) {
     }
 
   // Festoon lights from the awnings to posts by the kerb.
-  const posts = [from + 0.4, middle, to - 0.4, 2.4, 8.2];
-  for (const [i, v] of posts.entries()) {
+  for (const [i, v] of festoon.entries()) {
     ring(deck + 0.15, y, v, 0.05, 3.1, iron, 0.035, 0, 6);
     if (!i) continue;
-    const a = posts[i - 1],
+    const a = festoon[i - 1],
       sag = 0.38;
     cable([deck + 0.15, y + 3.05, a], [deck + 0.15, y + 3.05, v], sag);
     const n = fine ? 9 : 4;

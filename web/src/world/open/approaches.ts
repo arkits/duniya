@@ -1,6 +1,7 @@
 // The camera looks along the path, which can be oblique to the building.
 // Props, vendors and foot traffic all use the path's centre line.
 import { LANDMARKS } from "./landmarks.ts";
+export { flowerSeats } from "./landmarks.ts";
 
 export const approaches = new Map(
   LANDMARKS.map((site) => {
@@ -25,14 +26,6 @@ export const stalls = [
   { id: "bandraStation", u: -4.6, v: 33 },
   { id: "bandraStation", u: 4.8, v: 27 },
   { id: "bandraStation", u: -5.3, v: 16 },
-];
-export const flowerSeats = [
-  { side: -1, v: 51 },
-  { side: 1, v: 49 },
-  { side: -1, v: 36 },
-  { side: 1, v: 27 },
-  { side: 1, v: 73 },
-  { side: -1, v: 95 },
 ];
 export const gardenSeats = [-1, 1].flatMap((side) =>
   [43, 65, 82].map((v) => ({ side, v })),

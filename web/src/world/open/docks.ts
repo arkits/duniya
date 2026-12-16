@@ -2,7 +2,13 @@
 // looks down on. The dock basin itself is dredged in district-layout.ts.
 import * as T from "three";
 import { STONE, TILE_ROOF, type Workshop } from "./heritage.ts";
-import { HARBOUR, flare, stacks, tanks } from "./district-layout.ts";
+import {
+  HARBOUR,
+  containers,
+  flare,
+  stacks,
+  tanks,
+} from "./district-layout.ts";
 import { props, cream, iron, tin } from "./district-props.ts";
 
 const noise = (k: number) => {
@@ -295,22 +301,22 @@ export function harbour(w: Workshop) {
   // Made ground, quay wall and fenders.
   const { width, quay } = HARBOUR;
   box(0, -0.9, 5, width * 2, 2.5, 130, 0x8b8172);
-  box(0, -2.2, quay + 3, width * 2, 7.4, 8, 0x9d968a, STONE);
-  box(0, 1.56, quay - 0.6, width * 2, 0.3, 0.7, 0xd0a02c);
+  box(0, -3.34, quay + 3, width * 2, 7.4, 8, 0x9d968a, STONE);
+  box(0, 0.42, quay - 0.6, width * 2, 0.3, 0.7, 0xd0a02c);
   for (let x = -width + 6; x < width; x += 12)
-    box(x, -0.4, quay - 1.4, 1.3, 3.2, 0.9, 0x24231f);
+    box(x, -1.54, quay - 1.4, 1.3, 3.2, 0.9, 0x24231f);
   for (const [i, s] of ships.entries()) ship(w, s, i);
   // Containers in blocks behind the crane rails.
-  for (let b = 0; b < 7; b++)
+  for (const [b, { u, v, du, dv }] of containers.entries())
     for (let x = 0; x < 3; x++)
       for (let z = 0; z < 4; z++) {
         const n = noise(b * 31 + x * 7 + z),
           tall = 1 + Math.floor(n * 3.5);
         for (let h = 0; h < tall; h++)
           box(
-            -150 + b * 22 + x * 6.6,
+            u + x * du,
             1.75 + h * 2.7,
-            -46 + z * 3,
+            v + z * dv,
             6.2,
             2.6,
             2.5,
@@ -381,7 +387,7 @@ export function harbour(w: Workshop) {
     const blue = 0x2d6da0;
     for (const s of [-1, 1])
       for (const z of [quay + 5, quay + 19]) {
-        box(x + s * 7, 16, z, 1.3, 30, 1.3, blue);
+        box(x + s * 7, 15.6, z, 1.3, 30.8, 1.3, blue);
         box(x + s * 7, 12, quay + 12, 1, 1, 14, blue);
       }
     box(x, 31, quay + 12, 16, 1.8, 17, blue);

@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
+import {
+  bridgeCircuit,
+  crossings,
+  deckClear,
+  followBridge,
+  onBridge,
+} from "../../src/world/open/footbridges.ts";
 
 const lcg = (seed) => () =>
   (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -390,5 +397,74 @@ test("remember() brings everyone back to where they were, alive", () => {
     run(sim, 5);
     assert.ok(pair.every((a) => a.mode !== "fallen" && Math.abs(a.z) < 4));
     sim.shotDown(pair[1], 0, 1);
+  }
+});
+
+test("people on a footbridge keep to the deck, and mind only whoever is up there", () => {
+  for (const span of crossings) {
+    const deckY = 6;
+    const deck = {
+      live: true,
+      deck: () => true,
+      height: () => deckY,
+      clear: (x, z, r) => deckClear(span, x, z, r),
+    };
+    const sim = createSim({ rnd: lcg(5) }),
+      lap = bridgeCircuit(span);
+    const people = Array.from({ length: span.count }, (_, i) => {
+      const route = { s: (lap * i) / span.count },
+        at = onBridge(span, route.s);
+      const a = sim.add({
+        ...at,
+        site: deck,
+        mode: "wander",
+        pose: POSE.walk,
+        speed: 1.2,
+        home: {},
+      });
+      a.guide = () => followBridge(span, route, a);
+      return a;
+    });
+    // A shopkeeper right under the deck.
+    const below = sim.add({ ...onBridge(span, 4), role: "vendor" });
+    const travelled = people.map(() => 0),
+      last = people.map(({ x, z }) => ({ x, z }));
+    const step = (t) => {
+      for (const [i, a] of people.entries()) {
+        assert.ok(deckClear(span, a.x, a.z, 0.15), `off the deck at ${t}`);
+        assert.equal(a.y, deckY);
+        travelled[i] += Math.hypot(a.x - last[i].x, a.z - last[i].z);
+        last[i] = { x: a.x, z: a.z };
+      }
+    };
+    const mid = onBridge(span, lap / 4);
+    // Somebody standing on the ground below is nothing to them.
+    run(sim, 60, { x: mid.x, y: 0, z: mid.z }, (t) => {
+      step(t);
+      assert.ok(people.every((a) => a.look === null));
+    });
+    const brisk = travelled.filter((d) => d > 40);
+    assert.ok(brisk.length > 0.8 * people.length, travelled.join(" "));
+    assert.equal(below.mode, "idle");
+    // Up there with them, they walk round. The solver sees to the last bit.
+    let closest = Infinity;
+    travelled.fill(0);
+    run(sim, 60, { x: mid.x, y: deckY, z: mid.z }, (t) => {
+      step(t);
+      if (t > 5)
+        for (const a of people)
+          closest = Math.min(closest, Math.hypot(a.x - mid.x, a.z - mid.z));
+    });
+    assert.ok(closest > 0.3, String(closest));
+    assert.ok(
+      travelled.filter((d) => d > 25).length > 0.8 * people.length,
+      travelled.join(" "),
+    );
+    // Knocked flat, they get up and walk on.
+    const [victim] = people;
+    sim.impact(victim, 1, 0, 6);
+    assert.equal(victim.mode, "fallen");
+    run(sim, 15, { x: mid.x, y: 0, z: mid.z }, step);
+    assert.ok(["wander", "pause"].includes(victim.mode), victim.mode);
   }
 });

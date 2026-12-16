@@ -10,6 +10,18 @@ export const HARBOUR = { width: 165, quay: -60, far: -340, reach: 400 };
 export const stacks = [13, 39, 65];
 // The banyan stands inside the wall and shades the gate, as in the concept.
 export const banyan = { u: 15.3, v: 6.8, trunk: 1.1 };
+const strand = (k: number) => {
+  const n = Math.sin(k * 37.7) * 43758.5453;
+  return n - Math.floor(n);
+};
+/** Its aerial roots, from the trunk. Some have reached the ground. */
+export const aerialRoots = Array.from({ length: 64 }, (_, i) => {
+  const a = i * 2.4,
+    r = 1.1 + 2.7 * strand(i + 60),
+    x = Math.sin(a) * r,
+    z = Math.cos(a) * r;
+  return { x, z, down: i % 7 === 0 && x > -1.6 };
+});
 export const flare = { u: 104, v: 30, h: 42 };
 
 type Rect = [x: number, z: number, halfWidth: number, halfDepth: number];
@@ -214,6 +226,16 @@ function dredge(tile: ReturnType<typeof decodeTile>) {
   });
 }
 
+const RAMP = 4; // m in from the edge, up to the level of the quay
+/** The made ground of the docks over a point, or null. */
+export function quayside(x: number, z: number) {
+  if (Math.hypot(x - docks.x, z - docks.z) > 190) return null;
+  const { u, v } = local(docks, x, z),
+    inland = Math.min(HARBOUR.width - Math.abs(u), 70 - v);
+  if (inland < 0 || v < HARBOUR.quay) return null;
+  return docks.y + 0.35 - 0.55 * Math.max(0, 1 - inland / RAMP);
+}
+
 export function prepareDistricts(tile: ReturnType<typeof decodeTile>) {
   const sites = districts.filter(
     (s) =>
@@ -317,7 +339,7 @@ export function cartVisitors({
       }
     : {
         vendor: at(
-          x - 0.24 * side,
+          x - 0.6 * side,
           z + 2.37 * end,
           (end > 0 ? Math.PI : 0) - side * end * 0.12,
         ),
@@ -331,12 +353,26 @@ export function cartVisitors({
 export const windows = [-20, -12, -4, 4, 12, 20];
 export const lamps = [-36, -18, 0, 18, 36];
 export const tanks = [-70, -44, -18];
+/** Containers in blocks behind the crane rails: the low corner of each block. */
+export const containers = Array.from({ length: 7 }, (_, i) => ({
+  u: -150 + i * 22,
+  v: -46,
+  du: 6.6,
+  dv: 3,
+}));
+/** Boulders on the slope under the Trombay lookout. */
+export const ledge = Array.from({ length: 44 }, (_, i) => ({
+  x: (i % 2 ? 1 : -1) * (6 + 9 * Math.abs(Math.sin(i * 7.32))),
+  z: -7.2 - (i % 4) * 0.62,
+  tall: 0.49 + 0.37 * Math.sin(i),
+}));
 type Box = (
   x: number,
   z: number,
   width: number,
   depth: number,
   top: number,
+  seat?: boolean,
 ) => void;
 export function districtWalls(id: string, box: Box) {
   const shore = shores.find((s) => s.id === id);
@@ -355,7 +391,7 @@ export function districtWalls(id: string, box: Box) {
     case "dharavi":
       for (const side of [-1, 1]) {
         // Out to the edge of the shop shelves.
-        box(8.13 * side, 0, 8.54, 48, 10);
+        box(7.84 * side, 0, 9.12, 48, 10);
         for (const z of stalls) box(side * 3.64, z, 1.59, 3.95, 1.38);
       }
       break;
@@ -374,6 +410,8 @@ export function districtWalls(id: string, box: Box) {
       box(12, 0, 0.72, 42, 3.5);
       box(28, 0, 16, 28.9, 12);
       box(banyan.u, banyan.v, 2.6, 3, 6);
+      for (const { x, z, down } of aerialRoots)
+        if (down) box(banyan.u + x + 0.06, banyan.v + z, 0.28, 0.28, 6);
       for (let j = -3; j <= 3; j++) box(19.28, j * 3.87 + 1.6, 0.5, 0.5, 10);
       break;
     case "borivali":
@@ -383,6 +421,9 @@ export function districtWalls(id: string, box: Box) {
       box(-12, -1, 5, 6, 28);
       box(-12, 5, 6, 5, 4);
       box(0, -6, 31, 0.65, 0.75);
+      box(-6.9, -4.9, 5.4, 0.1, 2.3);
+      for (const { x, z, tall } of ledge)
+        box(x, z, 1.8, 1.9, 0.85 * tall - 0.28);
       break;
     case "works":
       for (const x of [-48, -14, 20, 54])
@@ -394,6 +435,30 @@ export function districtWalls(id: string, box: Box) {
         for (const z of [-20, 12, 43]) box(x, z, 22, 22, 15);
       for (const x of [13, 39, 65]) box(x, 18, 21, 52, 48);
       for (const x of [14, 55]) box(x, -32, 21, 17, 42);
+      for (const { u, v, du, dv } of containers)
+        for (let i = 0; i < 3; i++)
+          box(u + i * du, v + 1.5 * dv, 6.2, 3 * dv + 2.5, 3);
+      // The transit sheds, the columns and spheres of the refinery, the
+      // trestles of the pipe racks, the flare and the legs of the gantries.
+      for (const z of [-18, 12, 42]) box(-124, z, 58, 22, 10);
+      for (let i = 0; i < 9; i++)
+        box(84 + (i % 3) * 11, -22 + Math.floor(i / 3) * 15, 3.6, 3.6, 17);
+      for (let i = 0; i < 4; i++)
+        for (let k = 0; k < 6; k++)
+          box(
+            128 + (i % 2) * 17 + 5.6 * Math.sin((k * Math.PI) / 3),
+            8 + Math.floor(i / 2) * 18 + 5.6 * Math.cos((k * Math.PI) / 3),
+            0.65,
+            0.65,
+            8,
+          );
+      for (const z of [-30, 33])
+        for (let x = 16; x <= 140; x += 12) box(x, z, 0.6, 3.4, 6.9);
+      box(flare.u, flare.v, 2, 2, flare.h);
+      for (const x of [-96, -40])
+        for (const side of [-1, 1])
+          for (const z of [5, 19])
+            box(x + side * 7, HARBOUR.quay + z, 1.3, 1.3, 31);
       break;
   }
 }

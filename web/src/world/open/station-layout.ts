@@ -60,6 +60,8 @@ export const ranks = [
   { u: -27.65, stops: [11, 7.5, 4, 0.5], turn: 0.46 },
   { u: -17.2, stops: [-9.5, -13, -16.5, -20, -23.5, -27, -30.5], turn: 0.2 },
 ];
+/** The yellow railing between the second rank and the market. */
+export const barrier = { u: -20.3, from: -33, to: -7, bays: 10 };
 export const autoRank = ranks.flatMap(({ u, stops, turn }) =>
   stops.map((v) => ({
     x: station.x + u,
@@ -112,5 +114,7 @@ export function yardWalls(box: Walls) {
         box(s.u + s.side * off, s.v + end * 1.95, 0.12, 0.12, 2.6);
   }
   for (const v of poles) box(-31.6, v, 0.3, 0.3, 9);
+  const { u, from, to } = barrier;
+  box(u, (from + to) / 2, 0.07, to - from + 0.07, 0.9);
   box(mast.u, mast.v, 0.26, 0.26, 8.9);
 }

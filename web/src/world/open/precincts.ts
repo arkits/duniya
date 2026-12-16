@@ -18,7 +18,7 @@ type Box = (
 export function stationWalls(box: Box, ceiling: Box) {
   ceiling(0, 5.53, 43.2, 3.22, 3.99);
   ceiling(0, 8.4, 10.25, 3.05, 4.18);
-  box(0, -1.5, 44, 11, 12.6);
+  box(0, -1.5, 44.2, 11.7, 12.6);
   box(0, 0, 5.4, 6, 21);
   for (const x of stationPosts) box(x, 6.9, 0.38, 0.38, 6.5);
   for (const side of [-1, 1]) {
