@@ -12,6 +12,8 @@ import {
 } from "../../src/player/expression.ts";
 import { createJump } from "../../src/player/jump.ts";
 import { createBlink } from "../../src/player/kabir.ts";
+import { createKnockdown } from "../../src/physics/knockdown.ts";
+import { riderJoints } from "../../src/player/rider-fall.ts";
 import { fallRig } from "../../src/physics/ragdoll.ts";
 import { bicycleModel } from "../../src/world/bicycle.ts";
 import { scooterModel } from "../../src/world/scooter.ts";
@@ -80,6 +82,34 @@ function player(model, dt = 1 / 60) {
   }
   return { root, jump, advance, pos, sole };
 }
+
+test("a low-speed scooter spill loses momentum even when the rider lands on her knees", async () => {
+  const model = await read("mira");
+  const dt = 1 / 30;
+  const { root, advance, pos } = player(model, dt);
+  const bike = new T.Group(),
+    rider = mountRider(model, "scooter");
+  bike.add(rider);
+  bike.rotation.set(0.05, 0.72, 0.0523, "YXZ");
+  root.rotation.y = bike.rotation.y + Math.PI;
+  root.position.set(0.9, 0, 0.4);
+  const yaw = root.rotation.y - 0.55;
+  const knocks = createKnockdown();
+  const state = knocks.hit(root, Math.sin(yaw), Math.cos(yaw), 5, {
+    start: riderJoints(rider),
+    bind: model.scene,
+  });
+  for (let i = 0; i < 30; i++) {
+    state.rig.restore();
+    advance(0);
+    knocks.update(dt);
+  }
+  assert.ok(Math.min(pos("LeftLeg").y, pos("RightLeg").y) < 0.12);
+  assert.ok(Math.hypot(state.vx, state.vz) < 2);
+  knocks.reset(root);
+  assert.equal(knocks.busy(root), false);
+  assert.ok(pos("Head").y > 1.4);
+});
 
 test("Kabir walks on separate foot tracks and leads with the opposite shoulder", async () => {
   const { advance, pos } = player(await read("kabir"));
@@ -541,6 +571,127 @@ for (const name of ["kabir", "mira"]) {
       assert.ok(at("Neck").z > -0.27);
     }
   });
+  test(
+    name + " leaves the saddle, lands on articulated limbs and pushes up",
+    () => {
+      for (const [angle, dt, blocked] of [
+        [0, 1 / 60, false],
+        [Math.PI / 2, 1 / 30, false],
+        [-Math.PI / 2, 1 / 60, true],
+      ]) {
+        const { root, advance, pos } = player(model, dt);
+        const bike = new T.Group(),
+          rider = mountRider(model);
+        bike.add(rider);
+        bike.position.set(6, 0, -7);
+        bike.rotation.y = 0.63;
+        root.rotation.y = bike.rotation.y + Math.PI;
+        root.position.copy(bike.localToWorld(new T.Vector3(0.9, 0, -0.6)));
+        advance(0);
+        const launch = riderJoints(rider);
+        const origin = root.position.clone();
+        const knocks = createKnockdown();
+        const yaw = root.rotation.y + angle;
+        const state = knocks.hit(root, Math.sin(yaw), Math.cos(yaw), 10, {
+          start: launch,
+          bind: model.scene,
+        });
+        assert.ok(state.rig);
+        assert.ok(
+          pos("Hips").add(root.position).distanceTo(launch.hips) < 0.001,
+        );
+        let airborne = false,
+          landed = false,
+          brace = false,
+          crouch = false;
+        let lastHead = pos("Head");
+        const arm = root.getObjectByName("LeftArm");
+        const launchArm = arm.quaternion.clone();
+        const waist = root.getObjectByName("Spine1");
+        const upright = waist.quaternion.clone();
+        let swing = 0,
+          flex = 0,
+          lowShoulder = 0,
+          highShoulder = 0;
+        for (let i = 0; i < 5 / dt && knocks.busy(root); i++) {
+          state.rig.restore();
+          advance(0);
+          knocks.update(dt, () => !blocked);
+          if (state.peak === 0)
+            assert.ok(state.rig.settled, "rose before landing");
+          const hips = pos("Hips"),
+            head = pos("Head");
+          assert.ok(
+            head.distanceTo(lastHead) < dt * 13,
+            "head jumped between poses",
+          );
+          lastHead = head;
+          swing = Math.max(swing, arm.quaternion.angleTo(launchArm));
+          airborne ||= hips.y > 1.1 && pos("RightFoot").y > 0.3;
+          // A knee can hold the pelvis up after a sideways impact.
+          const knee = Math.min(pos("LeftLeg").y, pos("RightLeg").y);
+          landed ||=
+            head.y < 0.34 && (hips.y < 0.25 || (hips.y < 0.36 && knee < 0.09));
+          if (state.peak > 0) {
+            flex = Math.max(flex, waist.quaternion.angleTo(upright));
+            const bank = pos("LeftArm").y - pos("RightArm").y;
+            lowShoulder = Math.min(lowShoulder, bank);
+            highShoulder = Math.max(highShoulder, bank);
+            assert.ok(
+              pos("LeftLeg").distanceTo(pos("RightLeg")) < 0.78,
+              "knees split during roll",
+            );
+          }
+          if (landed && state.peak === 0) {
+            for (const bone of [
+              "LeftHand",
+              "RightHand",
+              "LeftFoot",
+              "RightFoot",
+              "LeftLeg",
+              "RightLeg",
+            ])
+              assert.ok(pos(bone).y > 0, bone + " through the ground");
+            brace ||=
+              head.y > 0.36 &&
+              Math.min(pos("LeftHand").y, pos("RightHand").y) < 0.105;
+            crouch ||=
+              hips.y > 0.42 &&
+              hips.y < 0.65 &&
+              pos("LeftLeg").distanceTo(pos("RightLeg")) > 0.24 &&
+              pos("LeftFoot").y < 0.15;
+          }
+          assert.ok(
+            Math.abs(root.rotation.x) + Math.abs(root.rotation.z) < 1e-6,
+          );
+        }
+        assert.ok(
+          airborne && swing > 0.6,
+          "carried the seated pose through the fall",
+        );
+        assert.ok(landed, "never reached the road");
+        assert.ok(
+          flex > 0.15 && flex < 0.75,
+          "waist failed to flex within its limits",
+        );
+        if (angle === 0) {
+          const width = launch.LShoulder.distanceTo(launch.RShoulder);
+          assert.ok(
+            highShoulder - lowShoulder > 0.88 * width,
+            "fell flat without rolling",
+          );
+        }
+        if (blocked) assert.ok(root.position.distanceTo(origin) < 0.001);
+        else assert.ok(root.position.distanceTo(origin) > 6);
+        assert.ok(brace, "didn't brace on the road");
+        assert.ok(crouch, "didn't gather the feet under the body");
+        assert.equal(knocks.state(root), undefined);
+        advance(1.85, 5);
+        assert.ok(pos("Head").y > 1.4);
+      }
+    },
+  );
+
   test(
     name + " can use both riding positions without sharing a skeleton",
     () => {

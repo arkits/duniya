@@ -1,4 +1,5 @@
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
+import { riderJoints } from "./player/rider-fall.ts";
 import { mountRider } from "./player/rider.ts";
 import { seatDriver } from "./player/driver.ts";
 import { createHornPress } from "./player/horn-press.ts";
@@ -931,6 +932,8 @@ function crashBike(impact: number, shove: XZ | null = null) {
     tx /= l;
     tz /= l;
   }
+  const rider = bike!.getObjectByName("Rider");
+  const launch = rider && riderJoints(rider);
   // Land the rider beside the bike, toward the throw, wherever there is room.
   const spot =
     [
@@ -982,6 +985,7 @@ function crashBike(impact: number, shove: XZ | null = null) {
     tx,
     tz,
     Math.min(12, 4.8 + 0.6 * impact + 0.3 * ahead),
+    launch && { start: launch, bind: player.model.scene },
   );
 }
 // Out of a car as its tank goes up, whichever side has room.
@@ -3593,6 +3597,7 @@ function stepRide(dt: number) {
 // "wasted", "escaped" or null.
 function simulate(dt: number, now: number, input: { x: number; y: number }) {
   // Each step poses the limbs afresh on top of the animation.
+  physics.knocks.state(player.root)?.rig?.restore();
   for (const rig of rigs.values()) rig.restore();
   health.step(dt);
   if (dying) {

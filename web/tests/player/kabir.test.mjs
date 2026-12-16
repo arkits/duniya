@@ -154,6 +154,13 @@ test("Kabir exports opaque locks separately from the beard and eyelashes", () =>
     json.accessors[locks.indices].count / 3 > 12000,
     "missing swept locks",
   );
+  // Locks need to clear the skin at the back of the neck and reach down
+  // towards the collar, including when the head turns.
+  const vertex = floats(locks.attributes.POSITION, 3);
+  let nape = 0;
+  for (let i = 0; i < json.accessors[locks.attributes.POSITION].count; i++)
+    if (vertex(i, 1) < 1.575 && vertex(i, 2) < -0.064) nape++;
+  assert.ok(nape > 20, "missing hair over the nape");
   const faceHair = json.meshes.find((m) => m.name === "Kabir_Hair")
     .primitives[0];
   const position = json.accessors[faceHair.attributes.POSITION];

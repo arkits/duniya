@@ -1,7 +1,7 @@
 // Hit reactions for people drawn as their own Object3D (the player on foot and
 // the market walkers in main.ts). Crowd residents react inside crowd.ts
 // through people.impact(). Walkers with a supported skeleton use articulated
-// falls. The player and other rigs use the whole-body fallback.
+// falls. A rider launches from the bike pose and recovers on hands and feet.
 //
 //   const knocks = createKnockdown();
 //   knocks.hit(root, nx, nz, speed, articulated?, shot?)
@@ -21,10 +21,12 @@
 //
 // Light shoves (< STAGGER m/s) give a short lean and a step; harder hits
 // stagger; FALL m/s and above knocks the person flat, sliding on the ground
-// before they lie still and get back up. Heading is preserved: the tilt is
-// applied about the horizontal axis across the push so the body falls away
-// from whatever hit it.
+// before they lie still and get back up. Pass true for a commuter skeleton
+// or the mounted joints and bind model for a rider. The rider can turn as
+// they fall and regain their footing facing a different direction.
 
+import { riderFall } from "../player/rider-fall.ts";
+import type { Joints } from "./ragdoll.ts";
 import { fallRig } from "./ragdoll.ts";
 import { Quaternion, Vector3 } from "three";
 import type { Object3D } from "three";
@@ -33,6 +35,7 @@ import type { XZ } from "../types/vehicles.ts";
 export const STAGGER = 1.4; // m/s
 export const FALL = 4.6; // m/s
 const FRICTION = { stand: 9, down: 6.5 }; // m/s² ground friction
+const FLAT = Math.PI / 2 - 0.06;
 const MAX_SPEED = 14; // m/s cap for a thrown body
 
 const _axis = new Vector3(),
@@ -56,7 +59,7 @@ export interface Knock {
   lift: number;
   lastY: number;
   dead?: boolean;
-  rig?: ReturnType<typeof fallRig>;
+  rig?: ReturnType<typeof fallRig> | ReturnType<typeof riderFall>;
 }
 
 /** World position of a skinned person's hips, wherever a fall has put them. */
@@ -74,7 +77,7 @@ export function createKnockdown() {
     nx: number,
     nz: number,
     speed: number,
-    articulated = false,
+    articulated: boolean | { start: Joints; bind: Object3D } = false,
     shot: { point: Vector3; power: number } | null = null,
   ) {
     if (!(speed > 0.05) || !root) return null;
@@ -126,6 +129,7 @@ export function createKnockdown() {
       // Somebody lying down already stays as they lie.
       if (articulated && !(st.rig && st.tilt > 1)) {
         st.rig?.restore();
+        st.rig?.dispose();
         st.rig = fallRig(root, nx, nz, 2.6, {
           point: shot.point,
           dx: nx,
@@ -134,11 +138,30 @@ export function createKnockdown() {
         });
       }
     }
+    if (st.rig && "riseTime" in st.rig) {
+      // A follow-up contact adds momentum without restarting the get-up.
+      if (st.peak !== 0) st.lie = Math.max(st.lie, 0.35);
+      return st;
+    }
     if (total >= FALL || st.down || st.dead) {
-      if (articulated && !st.rig) st.rig = fallRig(root, nx, nz, capped);
+      if (articulated && !st.rig)
+        st.rig =
+          typeof articulated === "object"
+            ? riderFall(
+                root,
+                articulated.bind,
+                articulated.start,
+                nx,
+                nz,
+                capped,
+              )
+            : fallRig(root, nx, nz, capped);
       st.down = true;
-      st.peak = Math.PI / 2 - 0.06;
-      st.lie = Math.max(st.lie, 1.4 + Math.min(2.2, total * 0.16));
+      st.peak = FLAT;
+      st.lie =
+        st.rig && "riseTime" in st.rig
+          ? 0.42
+          : Math.max(st.lie, 1.4 + Math.min(2.2, total * 0.16));
     } else {
       st.peak = Math.min(0.55, 0.12 + total * 0.1);
     }
@@ -165,10 +188,15 @@ export function createKnockdown() {
     if (!(dt > 0)) return;
     for (const [root, st] of states) {
       st.t += dt;
+      const rider = st.rig && "riseTime" in st.rig ? st.rig : null;
+      rider?.travel(dt, st);
       // Slide with ground friction, vetted against the world.
       const speed = Math.hypot(st.vx, st.vz);
       if (speed > 0) {
-        const loss = (st.down ? FRICTION.down : FRICTION.stand) * dt;
+        const loss =
+          rider && !rider.settled
+            ? 0
+            : (st.down ? FRICTION.down : FRICTION.stand) * dt;
         const k = speed > loss ? (speed - loss) / speed : 0;
         st.vx *= k;
         st.vz *= k;
@@ -207,12 +235,15 @@ export function createKnockdown() {
       const moving = Math.hypot(st.vx, st.vz);
       if (st.down) {
         if (st.tilt < st.peak) st.tilt = Math.min(st.peak, st.tilt + dt * 5.5);
-        else if (moving < 0.3 && !st.dead) {
+        else if (moving < 0.3 && !st.dead && (!rider || rider.settled)) {
           st.lie -= dt;
           if (st.lie <= 0) st.peak = 0;
         }
         if (st.peak === 0) {
-          st.tilt = Math.max(0, st.tilt - dt * 2.1);
+          st.tilt = Math.max(
+            0,
+            st.tilt - dt * (rider ? FLAT / rider.riseTime : 2.1),
+          );
           if (st.tilt === 0) st.down = false;
         }
       } else if (st.t < 0.12) {
@@ -220,12 +251,13 @@ export function createKnockdown() {
       } else {
         st.tilt = Math.max(0, st.tilt - dt * 1.4);
       }
-      if (st.rig)
-        st.rig.update(dt, st.peak === 0 ? st.tilt / (Math.PI / 2 - 0.06) : 1);
+      if (st.rig) st.rig.update(dt, st.peak === 0 ? st.tilt / FLAT : 1);
       else pose(root, st);
+      if (rider) st.yaw = root.rotation.y;
       if (!st.down && st.tilt === 0 && moving < 0.05) {
         root.position.y -= st.lift; // 0 once upright
         st.rig?.restore();
+        st.rig?.dispose();
         root.rotation.set(0, st.yaw, 0);
         states.delete(root);
       }
@@ -257,6 +289,7 @@ export function createKnockdown() {
         if (root && r !== root) continue;
         if (r.position.y === st.lastY) r.position.y -= st.lift;
         st.rig?.restore();
+        st.rig?.dispose();
         r.rotation.set(0, st.yaw, 0);
         states.delete(r);
       }

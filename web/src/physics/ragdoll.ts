@@ -15,19 +15,22 @@ export type Joints = Record<string, Vector3>;
 interface Part {
   body: RigidBody;
   origin: Vector3;
-  q: Quaternion;
-  at: Vector3;
 }
 export interface Doll {
   rest: Joints;
   points: Joints;
+  rotations: Record<string, Quaternion>;
+  /** Apply a change in the rider's world sweep to all the linked bodies. */
+  carry(delta: Vector3): void;
+  center: Vector3;
+  dispose(): void;
   step(dt: number): void;
   /** Null once it has come to rest. */
   world: World | null;
 }
 
-// Metres relative to the sliding contact body. Its XZ sweep and wall tests
-// stay in the contact solver. Gravity, rotation and limb contacts are local.
+// Metres in the character's frame. A rider's centre of mass drives the
+// horizontal sweep. The city contact solver checks that sweep against walls.
 const V = Vector3;
 export function standingJoints(height: number) {
   const joints: Joints = {
@@ -74,7 +77,7 @@ export function shotPlan(
   return { ...hit, leg, side, sigma: rest.hips.y * 0.21 };
 }
 
-// A doll is a rigid trunk with a head, two arms and two legs: capsules on
+// A doll has a trunk, a head, two arms and two legs: capsules on
 // Rapier joints, in a little world of its own with a flat floor. Elbows and
 // knees are hinges that stop before they bend backwards. Necks, shoulders and
 // hips turn inside a cone, kept by a rope from the limb's end to a point out
@@ -118,7 +121,11 @@ export function ragdoll(
   dz: number,
   speed: number,
   hit: ShotHit | null = null,
-  { start = null, lift = 0 }: { start?: Joints | null; lift?: number } = {},
+  {
+    start = null,
+    lift = 0,
+    rider = false,
+  }: { start?: Joints | null; lift?: number; rider?: boolean } = {},
 ) {
   const points: Joints = {},
     speeds: Joints = {};
@@ -130,6 +137,14 @@ export function ragdoll(
   }
   const power = Math.min(9, speed);
   const from = start ?? rest;
+  // Over the handlebars, one shoulder leads. Carry the bike's horizontal
+  // momentum into the contacts so a planted limb can turn the trunk.
+  const lean = rider ? from.LShoulder.y - from.RShoulder.y : 0;
+  const sideHit = Math.sign(lean + 0.25 * dx) || 1;
+  const turn = MathUtils.smoothstep(speed, 5, 12);
+  const roll = new V(dz, 0, -dx).multiplyScalar(1.5 + turn * 2.4);
+  roll.z = roll.z * 0.72 + sideHit * turn * Math.abs(dz) * 1.18;
+  roll.y = sideHit * (0.4 + turn * 1.4);
   for (const name of Object.keys(rest)) {
     const p = from[name];
     const tip = /Wrist|Ankle/.test(name);
@@ -142,6 +157,20 @@ export function ragdoll(
       lift + (arm ? 0.14 * power : 0),
       dz * push + dx * spread,
     );
+    if (rider) {
+      const radius = p.clone().sub(from.hips);
+      v.set(dx * speed, lift, dz * speed).add(roll.clone().cross(radius));
+      // A hand releases before the other one. Keep the elbows yielding,
+      // and let the trailing boot catch up as the knees fold.
+      if (arm) {
+        v.x += side * (tip ? 0.86 : 0.6);
+        v.y += side * sideHit * 0.9;
+        v.z += (tip ? 1.8 : 0.6) - side * sideHit * 0.65;
+      } else if (tip) {
+        v.y -= side * sideHit * turn;
+        v.z -= side * sideHit * 1.1;
+      }
+    }
     if (plan) {
       // The bullet's momentum lands on the joints around the wound.
       const w = Math.exp(
@@ -174,10 +203,42 @@ export function ragdoll(
 
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const parts: Record<string, Part> = {};
-  const doll: Doll = { rest, points, step, world };
-  falling.add(doll);
+  const rotations: Record<string, Quaternion> = {};
+  const center = new V();
+  const doll: Doll = {
+    center,
+    carry,
+    rest,
+    points,
+    rotations,
+    step,
+    world,
+    dispose: () => finish(doll),
+  };
+  // A crowd pile-up must never evict the player in midair. The rider is
+  // released by knockdown on recovery or reset, even before FALL_TIME.
+  if (!rider) falling.add(doll);
   if (falling.size > MAX_DOLLS) finish(falling.values().next().value!);
   build();
+  if (rider) readCenter();
+
+  function carry(delta: Vector3) {
+    if (!doll.world || !delta.lengthSq()) return;
+    for (const { body } of Object.values(parts)) {
+      const v = body.linvel();
+      body.setLinvel({ x: v.x + delta.x, y: v.y, z: v.z + delta.z }, true);
+    }
+  }
+  function readCenter() {
+    center.set(0, 0, 0);
+    let mass = 0;
+    for (const { body } of Object.values(parts)) {
+      const m = body.mass();
+      center.addScaledVector(body.worldCom(), m);
+      mass += m;
+    }
+    center.divideScalar(mass);
+  }
 
   // Every body keeps the doll's own axes: a point of it lies at its rest
   // position relative to the part's origin there.
@@ -204,8 +265,8 @@ export function ragdoll(
           .setRotation(q)
           .setLinvel(vel.x, vel.y, vel.z)
           .setAngvel(spin)
-          .setLinearDamping(0.4)
-          .setAngularDamping(1.6)
+          .setLinearDamping(rider ? 0.18 : 0.4)
+          .setAngularDamping(rider ? 1.12 : 1.6)
           .setAdditionalSolverIterations(4),
       );
       world.createCollider(
@@ -216,7 +277,8 @@ export function ragdoll(
           .setCollisionGroups(BODY),
         body,
       );
-      parts[name] = { body, origin, q, at };
+      parts[name] = { body, origin };
+      if (rider) rotations[name] = q.clone();
     };
     // The trunk, turned the way its spine and shoulders point.
     const up = rest.neck.clone().sub(rest.hips),
@@ -226,22 +288,68 @@ export function ragdoll(
       at = from.hips.clone().lerp(from.neck, 0.5);
     const across = rest.LShoulder.distanceTo(rest.RShoulder);
     const [vel, spin] = motion("hips", "neck");
-    add(
-      "torso",
-      middle,
-      at,
-      turn,
-      vel,
-      spin,
-      RAPIER.ColliderDesc.roundCuboid(
-        Math.max(0.02, across / 2 - 0.05),
-        spine / 2 - 0.02,
-        0.04,
-        0.06,
-      ),
-      0.47 * MASS,
-    );
-    for (const [name, parent, a, b, radius, share] of LIMBS) {
+    if (rider) {
+      // Split at Spine1. Both centres rotate around the same waist pin,
+      // with a damped hinge for the fold over the bars and the recoil.
+      const waist = rest.waist;
+      const axis = new V(1, 0, 0);
+      const pin = (p: Vector3) =>
+        p.clone().sub(middle).applyQuaternion(turn).add(at);
+      for (const [name, low, high, width, mass] of [
+        ["pelvis", rest.hips, waist, 0.104, 0.2],
+        ["torso", waist, rest.neck, across / 2 - 0.05, 0.27],
+      ] as const) {
+        const origin = low.clone().lerp(high, 0.5);
+        const offset = pin(origin).sub(at);
+        add(
+          name,
+          origin,
+          pin(origin),
+          turn,
+          vel.clone().add(roll.clone().cross(offset)),
+          roll,
+          RAPIER.ColliderDesc.roundCuboid(
+            width,
+            (high.y - low.y) / 2 - 0.046,
+            0.082,
+            0.06,
+          ),
+          mass * MASS,
+        );
+      }
+      const joint = RAPIER.JointData.revolute(
+        waist.clone().sub(parts.pelvis.origin),
+        waist.clone().sub(parts.torso.origin),
+        axis,
+      );
+      const hinge = world.createImpulseJoint(
+        joint,
+        parts.pelvis.body,
+        parts.torso.body,
+        true,
+      ) as RevoluteImpulseJoint;
+      hinge.setContactsEnabled(false);
+      hinge.setLimits(-0.25, 0.52);
+      hinge.configureMotorPosition(0.08, 65, 9);
+    } else {
+      add(
+        "torso",
+        middle,
+        at,
+        turn,
+        vel,
+        spin,
+        RAPIER.ColliderDesc.roundCuboid(
+          Math.max(0.02, across / 2 - 0.05),
+          spine / 2 - 0.02,
+          0.04,
+          0.06,
+        ),
+        0.47 * MASS,
+      );
+    }
+    for (const [name, trunk, a, b, radius, share] of LIMBS) {
+      const parent = rider && name.endsWith("Thigh") ? "pelvis" : trunk;
       const bone = rest[b].clone().sub(rest[a]),
         length = bone.length();
       const q = facing(a, b, name);
@@ -265,7 +373,36 @@ export function ragdoll(
           .setRotation(along),
         share * MASS,
       );
+      // Boot and palm contacts keep the skinned extremities out of the road.
+      if (rider && /Fore|Shin/.test(name)) {
+        const boot = name.endsWith("Shin");
+        world.createCollider(
+          RAPIER.ColliderDesc.ball(boot ? 0.064 : 0.045)
+            .setTranslation(
+              bone.x,
+              bone.y - (boot ? 0.02 : 0.105),
+              bone.z + (boot ? 0.12 : 0),
+            )
+            .setMass(boot ? 0.8 : 0.35)
+            .setCollisionGroups(BODY),
+          parts[name].body,
+        );
+      }
       joint(name, parent, a, b, bone, length);
+    }
+    if (rider) {
+      // Adductors limit the distance between the knees on a lateral hit.
+      const knees = RAPIER.JointData.rope(
+        0.69,
+        rest.LKnee.clone().sub(rest.LHip),
+        rest.RKnee.clone().sub(rest.RHip),
+      );
+      world.createImpulseJoint(
+        knees,
+        parts.LThigh.body,
+        parts.RThigh.body,
+        true,
+      );
     }
   }
   // Axes of a trunk: up the spine, across the shoulders, ahead.
@@ -357,7 +494,12 @@ export function ragdoll(
         true,
       )
       .setContactsEnabled(false);
-    const cone = CONES[name] ?? CONES[name.slice(1)],
+    // The rider has a separate waist. Limit hip flexion relative to the
+    // pelvis so folding at both joints cannot drive boots through the face.
+    const cone =
+        parent === "pelvis"
+          ? { axis: [0.12, -1, 0.54] as Vec3, half: 0.96 }
+          : (CONES[name] ?? CONES[name.slice(1)]),
       side = name[0] === "R" ? -1 : 1,
       reach = 0.6 * length;
     const axis = new V(...cone.axis).normalize();
@@ -380,27 +522,39 @@ export function ragdoll(
       .setContactsEnabled(false);
   }
   function read() {
-    for (const name of TORSO) place("torso", rest[name], points[name]);
+    if (rider) {
+      readCenter();
+      for (const name in rotations)
+        rotations[name].copy(parts[name].body.rotation());
+    }
+    for (const name of TORSO)
+      place(
+        rider && (name === "hips" || name.endsWith("Hip")) ? "pelvis" : "torso",
+        rest[name],
+        points[name],
+      );
+    if (rider) place("pelvis", rest.waist, points.waist);
     for (const [name, , , b] of LIMBS) place(name, rest[b], points[b]);
   }
 
   let elapsed = 0;
   function step(dt: number) {
-    if (!(dt > 0) || !falling.has(doll)) return;
+    if (!(dt > 0) || !doll.world) return;
     const span = Math.min(0.1, dt),
       n = Math.ceil(span * 120 - 1e-6);
     elapsed += dt;
     world.timestep = span / n;
     for (let i = 0; i < n; i++) world.step();
     read();
-    if (elapsed > FALL_TIME) finish(doll);
+    if (elapsed > (rider ? 3.2 : FALL_TIME)) finish(doll);
   }
   return doll;
 }
 // The points stay as they are; the simulation is given back.
 function finish(doll: Doll) {
+  if (!doll.world) return;
   falling.delete(doll);
-  doll.world!.free();
+  doll.world.free();
   doll.world = null;
 }
 
@@ -502,6 +656,7 @@ export function fallRig(
   }
   return {
     restore,
+    dispose: doll.dispose,
     update(dt: number, weight: number) {
       restore();
       doll.step(dt);
