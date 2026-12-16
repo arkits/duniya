@@ -86,6 +86,8 @@ import type {
   Home,
   Agent,
 } from "../types/crowd.ts";
+import { drivingFrames, takeSeat } from "./motorist.ts";
+import { cabinFor } from "../vehicles/cabin-layout.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 import type { Commuter } from "../types/people.ts";
 import type { Outfit } from "./crowd-outfits.ts";
@@ -2185,7 +2187,9 @@ export async function populate(
   if (agents.some((a) => a.model === officer))
     models.push(policeModel(models[0]));
   const updateDetail = await createCrowdDetail(commuters);
-  const passengerFrames = [];
+  const passengerFrames: T.BufferGeometry[][] = [];
+  const drivers = movers;
+  const driving = drivers.length ? drivingFrames(models[0]) : [];
   const batchOf = models.map((): Level[] => []);
   // Anyone beyond this many of a scan fights with their arms down.
   const BRAWL = 12;
@@ -2201,7 +2205,15 @@ export async function populate(
       0,
     );
     if (!count && !onDeck) continue;
-    const farFrames = updateDetail && distantFrames(frames);
+    if (!model && drivers.length) {
+      weldNormals(driving);
+      for (const attr of ["position", "normal"] as const)
+        driving[0].morphAttributes[attr] = driving
+          .slice(1)
+          .map((g) => g.attributes[attr]);
+    }
+    const farFrames =
+      updateDetail && distantFrames(model ? frames : [...frames, ...driving]);
     passengerFrames[model] = farFrames ?? frames;
     const batch = (
       pose: number,
@@ -2326,41 +2338,71 @@ export async function populate(
       write,
       outfit,
     });
-  // Share one rider mesh across all moving rickshaws, sedans and motorcycles.
-  // Read each entry's root every frame: a carjacking gives the entry a new
-  // body, which may be a different kind of vehicle.
-  const seated = (o: Vehicle) =>
-    (o.userData.half! < 1 || o.userData.sedan) && !o.userData.tip;
-  const drivers = movers;
-  const rideFrames = models[0].frames[POSE.ride],
-    farRide = passengerFrames[0]?.[POSE.ride];
-  const riderBatch = (geometry: T.BufferGeometry) => {
+  // One mesh is shared by everyone on a motorcycle, another by those at the
+  // controls of an auto or of something with a cabin (motorist.ts). Read each entry's root every
+  // frame: a carjacking gives the entry a new body, which may be a different
+  // kind of vehicle. Nobody stays in one once it is in flames, and the crew of a
+  // parked patrol SUV is out on foot (main.ts).
+  const seated = ({ root, police, parked }: TrafficEntry) => {
+    const { bike, auto, tip, fire } = root.userData;
+    if (tip || fire?.heat || (police && parked)) return false;
+    return !!(bike || auto || cabinFor(root));
+  };
+  type Riders = {
+    mesh: T.InstancedMesh<T.BufferGeometry, T.MeshStandardMaterial>;
+    attrs: ReturnType<typeof instanced>;
+    n: number;
+  };
+  const riderBatch = (geometry: T.BufferGeometry, name: string): Riders => {
     const size = Math.max(1, drivers.length);
     const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
+    mesh.name = name;
+    if (geometry.morphAttributes.position)
+      mesh.setMorphAt(0, { morphTargetInfluences: [0, 0] } as T.Mesh);
     mesh.setColorAt(0, new T.Color());
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     scene.add(mesh);
     return { mesh, attrs: instanced(geometry, size), n: 0 };
   };
-  const nearRiders = riderBatch(rideFrames);
-  const farRiders =
-    farRide && farRide !== rideFrames
-      ? riderBatch(sharedPanels(farRide))
-      : nearRiders;
-  const riderBatches = [...new Set([nearRiders, farRiders])];
-  const riderLooks: RiderLook[] = drivers
-    .filter((t) => seated(t.root))
-    .map((_, i): RiderLook => ({
-      pose: POSE.ride,
-      portraitId: chooseFace(false, false, (i * 0.618034) % 1),
-      look3: outfit(dress(rnd, { female: false })),
-      extra: [0, 0, rnd(), 0],
-    }));
+  // Near and far versions of a pose, which are one and the same without
+  // the simplifier.
+  const riderLevels = (name: string, near: T.BufferGeometry, pose: number) => {
+    const far = passengerFrames[0]?.[pose];
+    const level = riderBatch(near, name);
+    return far && far !== near
+      ? [level, riderBatch(sharedPanels(far), name)]
+      : [level, level];
+  };
+  const riders = riderLevels(
+    "Traffic riders",
+    models[0].frames[POSE.ride],
+    POSE.ride,
+  );
+  const motorists = driving.length
+    ? riderLevels("Traffic drivers", driving[0], models[0].frames.length)
+    : riders;
+  const riderBatches = [...new Set([...riders, ...motorists])];
+  // The hood or the body of the car casts the shadow.
+  if (driving.length) for (const { mesh } of motorists) mesh.castShadow = false;
+  // Autos and the black and yellow taxis are driven in khaki. A sedan with a
+  // colour of its own is a private car.
+  const uniformFor = ({ root, police }: TrafficEntry) => {
+    const { auto, cabin, bodyColor } = root.userData;
+    if (police) return "police";
+    const taxi = cabin === "Taxi" || cabin === "Omni";
+    return auto || (taxi && bodyColor == null) ? "driver" : null;
+  };
+  const riderLooks: RiderLook[] = drivers.map((entry, i): RiderLook => ({
+    pose: POSE.ride,
+    portraitId: chooseFace(false, false, (i * 0.618034) % 1),
+    look3: outfit(dress(rnd, { role: uniformFor(entry) })),
+    extra: [0, 0, rnd(), 0],
+  }));
   for (const [i, r] of riderLooks.entries()) {
     const type = pickBodyType((i * 0.754877 + 0.31) % 1);
     r.build = bodyBuild(type, r.extra[2]).map((value: number) => value * 0.62);
-    r.look3.c[0] = 0;
+    r.look3.c[0] &= PIECES.uniform; // no loose garments are drawn
     r.extra[1] = hairGrey(r.portraitId, 0);
     r.bodyType = type;
     r.bodySeed = r.extra[2];
@@ -2442,7 +2484,7 @@ export async function populate(
     }
     const { a } = who;
     Object.assign(who, { entry, root });
-    saddle(root);
+    saddle();
     root.updateMatrix();
     ridePose.multiplyMatrices(root.matrix, seat);
     const at = new T.Vector3().setFromMatrixPosition(ridePose);
@@ -2571,18 +2613,13 @@ export async function populate(
       local.multiplyMatrices(matrix, skull).multiply(worn as T.Matrix4),
     );
   }
-  // Seat the shared rider scan on this kind of vehicle (leaves dummy posed).
-  function saddle(root: Vehicle) {
-    const { bike, sedan } = root.userData;
-    if (sedan) {
-      dummy.position.set(0.36, 0.211, 0.018);
-      dummy.scale.setScalar(0.806 * riderScale);
-    } else {
-      dummy.position.set(0, bike ? 0.296 : 0.556, bike ? 0.114 : -0.18);
-      dummy.scale.setScalar((bike ? 0.985 : 0.813) * riderScale);
-    }
+  // Seat the shared rider scan on a motorcycle (leaves dummy posed).
+  function saddle() {
+    dummy.position.set(0, 0.296, 0.114);
+    dummy.scale.setScalar(0.985 * riderScale);
     seat.compose(dummy.position, facing, dummy.scale);
   }
+  const controls = { morphTargetInfluences: [0, 0] };
   function seatDrivers(pos: T.Vector3, camera: T.Vector3) {
     let h = 0;
     for (const b of riderBatches) b.n = 0;
@@ -2592,22 +2629,37 @@ export async function populate(
       mounted.delete(entry);
       if (fell) throwRider(entry, riderLooks[i % riderLooks.length], pos);
       if (
-        !seated(root) ||
+        !seated(entry) ||
         !root.visible ||
         root.position.distanceToSquared(pos) > 65 ** 2
       )
         continue;
-      saddle(root);
+      const { bike } = root.userData;
+      if (bike) saddle();
+      else
+        takeSeat(
+          cabinFor(root),
+          models[0].height,
+          seat,
+          controls.morphTargetInfluences,
+        );
+      // A car that has been thrown over turns inside its root.
+      const { rollBody } = root.userData;
+      if (rollBody) {
+        rollBody.updateMatrix();
+        seat.premultiply(rollBody.matrix);
+      }
       root.updateMatrix();
       ridePose.multiplyMatrices(root.matrix, seat);
       entry.farRider = distant(
         root.position.distanceToSquared(camera),
         entry.farRider,
       );
-      const b = entry.farRider ? farRiders : nearRiders;
+      const b = (bike ? riders : motorists)[+entry.farRider];
       b.mesh.setMatrixAt(b.n, ridePose);
+      if (!bike) b.mesh.setMorphAt(b.n, controls as T.Mesh);
       write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
-      if (root.userData.bike) {
+      if (bike) {
         mounted.set(entry, root);
         helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
       }
@@ -2619,6 +2671,7 @@ export async function populate(
       if (!n) continue;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
+      if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
       flush(attrs, n);
     }
   }

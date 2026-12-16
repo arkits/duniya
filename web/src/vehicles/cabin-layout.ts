@@ -189,6 +189,12 @@ layouts.MarutiOmni = {
 };
 for (const [model, layout] of Object.entries(layouts))
   Object.assign(layout, { model });
+// The jeep modelled in districts/gateway-police.ts, with the Bolero's cabin.
+layouts.PatrolSUV = {
+  ...layouts.Bolero,
+  eye: [0.41, 1.5, -0.091],
+  column: [0.41, 1.316, -0.533, 0.166, -0.43],
+};
 
 export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   const data = car?.userData;
@@ -196,7 +202,6 @@ export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   return cabinOf(data.cabin ?? data.model);
 }
 export function cabinOf(key = ""): CabinLayout | null {
-  if (key === "PatrolSUV") return layouts.Bolero as CabinLayout;
   return Object.hasOwn(layouts, key) ? (layouts[key] as CabinLayout) : null;
 }
 

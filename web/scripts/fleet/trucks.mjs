@@ -234,7 +234,9 @@ function cab(kit, flat) {
     back - nose + 0.173,
     0.021,
   );
-  cabin(0.473, base, nose + 0.148, back - 0.459, top, false);
+  // The bonneted cab is the shorter one: its seats go right to the back wall.
+  const seat = back - (flat ? 0.459 : 0.27);
+  cabin(0.473, base, nose + 0.148, seat, top, false);
   // Split windscreen, eyebrows and separate wipers.
   for (const s of sides) {
     const x = s * w * 0.49;

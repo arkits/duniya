@@ -783,18 +783,18 @@ export function policeJeep(
   // Dark cabin with the wheel on the right, two high-backed front seats,
   // rear bench, rear-view mirror and dashboard visible through the glass.
   block(rubber, 0x25272a, 1.632, 0.174, 0.332, 0, 1.18, -0.764, 0.043);
-  block(rubber, black, 0.479, 0.088, 0.224, -0.414, 1.292, -0.702, 0.041);
+  block(rubber, black, 0.479, 0.088, 0.224, 0.414, 1.292, -0.702, 0.041);
   add(
-    new T.TorusGeometry(0.179, 0.019, 7, 28)
+    new T.TorusGeometry(0.166, 0.019, 7, 28)
       .rotateX(-0.43)
-      .translate(-0.41, 1.316, -0.533),
+      .translate(0.41, 1.316, -0.533),
     rubber,
     black,
   );
-  block(rubber, black, 0.32, 0.035, 0.035, -0.41, 1.316, -0.533);
+  block(rubber, black, 0.32, 0.035, 0.035, 0.41, 1.316, -0.533);
   block(rubber, black, 0.21, 0.074, 0.048, 0, 1.594, -0.562, 0.022);
   bar([0, 1.63, -0.56], [0, 1.715, -0.516], 0.009);
-  for (const z of [-0.045, 0.777])
+  for (const z of [0.175, 0.777])
     for (const s of [-1, 1]) {
       const x = s * 0.414;
       block(rubber, 0x403c37, 0.548, 0.547, 0.17, x, 1.158, z, 0.071, 0.121);
