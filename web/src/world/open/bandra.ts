@@ -1,7 +1,15 @@
 import * as T from "three";
 import { props, tin, cream, iron } from "./district-props.ts";
-import { BRIDGE, backFoot, piers, trestles } from "./bandra-bridges.ts";
-import { GLASS, STONE, type Workshop } from "./heritage.ts";
+import {
+  BRIDGE,
+  SHELTER,
+  STATION,
+  TRAIN,
+  backFoot,
+  piers,
+  trestles,
+} from "./bandra-bridges.ts";
+import { GLASS, PAVING, STONE, type Workshop } from "./heritage.ts";
 
 const steel = 0x646664,
   granite = 0x9c9588;
@@ -112,9 +120,9 @@ function bridge(w: Workshop, side: number) {
       box(u, h - 0.47, v, 0.51, 0.24, 0.51, steel);
     }
     if (fine) {
-      for (let i = 0; i <= 6; i++)
+      for (let i = 0; i <= 3; i++)
         box(
-          inner + (side * length * i) / 6,
+          inner + (side * length * i) / 3,
           h + 1.32,
           v,
           0.092,
@@ -133,15 +141,14 @@ function bridge(w: Workshop, side: number) {
       for (const y of [0.27, 0.68, 1.11])
         for (const [a, b] of spans)
           box((side * (a + b)) / 2, h + y, v, b - a, 0.068, 0.074, steel);
-      for (const u of [inner + side * 0.4, inner + side * 7.9]) {
-        for (const sign of [1, -1])
-          bar(
-            [u, sign > 0 ? 0.1 : h - 0.48, v],
-            [u + side * 7.5, sign > 0 ? h - 0.48 : 0.1, v],
-            0.102,
-            steel,
-          );
-      }
+      const [a, b] = trestles;
+      for (const sign of [1, -1])
+        bar(
+          [side * a, sign > 0 ? 0.1 : h - 0.48, v],
+          [side * b, sign > 0 ? h - 0.48 : 0.1, v],
+          0.102,
+          steel,
+        );
     }
   }
   if (fine)
@@ -164,8 +171,16 @@ function bridge(w: Workshop, side: number) {
   box(u, h - 0.24, middle, BRIDGE.width, 0.48, across, granite);
   for (const edge of [-1, 1]) {
     const a = u + edge * 1.45;
-    for (let k = 0; k <= 6; k++)
-      box(a, h + 1.29, 8.9 - k * 4.3, 0.12, 2.64, 0.12, steel);
+    for (let k = 0; k <= 7; k++)
+      box(
+        a,
+        h + 1.29,
+        front - 0.3 - (k * (across - 0.6)) / 7,
+        0.12,
+        2.64,
+        0.12,
+        steel,
+      );
     for (const v of piers) box(a, h / 2 - 1, v, 0.28, h + 2, 0.28, steel);
     for (const y of [0.61, 1.09])
       box(a, h + y, middle, 0.075, 0.083, across, steel);
@@ -190,40 +205,114 @@ function bridge(w: Workshop, side: number) {
   });
 }
 
-function localTrain({ box, put, fine }: Workshop) {
+// The platform beside the first track, with a shelter past each end of the hall.
+function platform({ box, put, fine }: Workshop) {
+  const { edge, rear, end, ramp } = STATION,
+    { beyond } = BRIDGE;
+  const depth = 2.6,
+    wide = rear - edge,
+    mid = (rear + edge) / 2,
+    stone = 0xa59b8b;
+  // Split under the hall, whose own paving reaches this far out.
+  const lip = edge + 1.4;
+  box(0, 0.015 - depth / 2, (edge + lip) / 2, 58, depth, 1.4, stone, PAVING);
+  for (const side of [-1, 1]) {
+    box(
+      side * 26,
+      0.015 - depth / 2,
+      (lip + 9) / 2,
+      6,
+      depth,
+      9 - lip,
+      stone,
+      PAVING,
+    );
+    box(
+      (side * (29 + end)) / 2,
+      0.015 - depth / 2,
+      mid,
+      end - 29,
+      depth,
+      wide,
+      stone,
+      PAVING,
+    );
+    const slope = new T.Shape()
+      .moveTo(0, 0.012)
+      .lineTo(ramp, beyond)
+      .lineTo(ramp, beyond - 1)
+      .lineTo(0, -depth)
+      .closePath();
+    const g = new T.ExtrudeGeometry(slope, {
+      bevelEnabled: false,
+      depth: wide,
+    });
+    if (side < 0) g.rotateY(Math.PI);
+    put(g, side * end, 0, side < 0 ? rear : edge, stone, PAVING);
+    // Corrugated shelter on a single row of posts.
+    const { from, to, spine, post, bench } = SHELTER;
+    for (const at of post) {
+      const u = side * at;
+      box(u, 1.7, spine, 0.19, 3.4, 0.19, steel);
+      box(u, 3.24, spine, 0.1, 0.16, 3.5, steel);
+      box(u, 0.18, spine, 0.42, 0.36, 0.42, granite);
+    }
+    for (const face of [-1, 1])
+      put(
+        new T.BoxGeometry(to - from, 0.07, 2.02).rotateX(-face * 0.13),
+        (side * (from + to)) / 2,
+        3.46,
+        spine + face * 0.97,
+        roofing,
+        tin,
+      );
+    if (!fine) continue;
+    for (const at of bench) {
+      const u = side * at;
+      box(u, 0.46, spine, 2.1, 0.07, 0.46, 0x6f4a34);
+      for (const leg of [-0.85, 0.85])
+        box(u + leg, 0.22, spine, 0.08, 0.44, 0.4, iron);
+    }
+  }
+  // Worn yellow line, and a white coping to see in the dark.
+  box(0, 0.016, edge + 0.16, end * 2, 0.03, 0.34, 0xd8d2c0);
+  box(0, 0.016, edge + 0.82, end * 2, 0.014, 0.13, 0xc79a3a);
+}
+
+function localTrain(w: Workshop) {
+  // Its wheels are drawn 0.17 m above the rails' foot.
+  const down = STATION.rail - 0.17,
+    v0 = TRAIN.v,
+    { fine } = w;
+  const box: Workshop["box"] = (x, y, ...rest) => w.box(x, y + down, ...rest);
+  const put: Workshop["put"] = (g, x, y, ...rest) =>
+    w.put(g, x, y + down, ...rest);
   const lilac = 0x894c88,
     ivory = 0xdad5c6;
-  // The tracks run behind the ticket hall. Leave the doors and steps
-  // visible at the two ends of the building.
-  box(0, -1.21, -12, 101, 2.42, 4.45, 0x695f55, STONE);
-  if (fine)
-    for (let i = -61; i <= 61; i++)
-      box(i * 0.81, 0.029, -12, 0.24, 0.104, 2.65, 0x483c34);
-  for (const v of [-12.67, -11.33]) box(0, 0.085, v, 100, 0.17, 0.121, iron);
   for (let i = -2; i <= 2; i++) {
     const x = i * 19.45;
-    box(x, 0.64, -12, 18.86, 0.6, 2.72, iron);
-    box(x, 2.17, -12, 19.04, 2.73, 3.09, ivory);
-    box(x, 1.26, -12, 19.08, 0.89, 3.114, lilac);
+    box(x, 0.64, v0, 18.86, 0.6, 2.72, iron);
+    box(x, 2.17, v0, 19.04, 2.73, 3.09, ivory);
+    box(x, 1.26, v0, 19.08, 0.89, 3.114, lilac);
     put(
       new T.CylinderGeometry(1, 1, 19.07, 16)
         .rotateZ(Math.PI / 2)
         .scale(1, 0.56, 1.546),
       x,
       3.54,
-      -12,
+      v0,
       0xa19e94,
     );
-    if (i < 2) box(x + 9.71, 2.09, -12, 0.49, 2.83, 2.6, iron);
+    if (i < 2) box(x + 9.71, 2.09, v0, 0.49, 2.83, 2.6, iron);
     if (!fine) continue;
     for (const k of [-1, 1]) {
-      box(x + k * 6.65, 0.43, -12, 3, 0.39, 2.92, iron);
+      box(x + k * 6.65, 0.43, v0, 3, 0.39, 2.92, iron);
       for (const j of [-1, 1])
         put(
           new T.CylinderGeometry(0.409, 0.409, 2.29, 10).rotateX(Math.PI / 2),
           x + k * 6.65 + j * 0.92,
           0.46,
-          -12,
+          v0,
           iron,
         );
     }
@@ -231,7 +320,7 @@ function localTrain({ box, put, fine }: Workshop) {
       const door = Math.abs(j) === 3;
       for (const face of [-1, 1]) {
         const u = x + j * 1.686,
-          v = -12 + face * 1.57;
+          v = v0 + face * 1.57;
         if (door) {
           box(u, 2.04, v, 1.56, 2.41, 0.057, 0x3c3436);
           for (const dx of [-0.58, 0.58])
@@ -245,10 +334,35 @@ function localTrain({ box, put, fine }: Workshop) {
       }
     }
   }
+  // A driver's cab at each end.
+  for (const way of [-1, 1]) {
+    const end = way * 48.42,
+      face = (
+        out: number,
+        y: number,
+        off: number,
+        high: number,
+        wide: number,
+        colour: number,
+        finish = 0,
+      ) => box(end, y, v0 + off, out * 2, high, wide, colour, finish);
+    face(0.05, 2.75, 0, 1.3, 2.84, iron);
+    face(0.03, 3.72, 0, 0.34, 1.5, iron);
+    for (const side of [-1, 1]) {
+      face(0.08, 2.78, side * 0.7, 1.04, 1.24, 0x35424a, GLASS);
+      face(0.1, 1.4, side * 1.08, 0.24, 0.4, cream);
+      face(0.36, 0.78, side * 0.86, 0.3, 0.3, iron);
+    }
+    if (!fine) continue;
+    face(0.05, 3.72, 0, 0.2, 1.2, 0xd9a648);
+    face(0.4, 0.74, 0, 0.26, 0.24, steel);
+    for (const side of [-1, 1]) face(0.11, 2.6, side * 0.62, 0.72, 0.035, iron);
+  }
 }
 
 export function bandraPlatforms(w: Workshop) {
   for (const side of [-1, 1]) bridge(w, side);
+  platform(w);
   localTrain(w);
   if (!w.fine) return;
   const { bar, cable } = props(w);

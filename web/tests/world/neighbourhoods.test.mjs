@@ -473,8 +473,11 @@ test("commuters stay on both station decks and face along the turns", () => {
         q = onBridge(span, d + 0.001);
       const dx = p.x - site.x,
         dz = p.z - site.z;
-      assert.ok(Math.abs(dx * c - dz * s - span.x) < span.length / 2 - 0.85);
-      assert.ok(Math.abs(dx * s + dz * c - span.z) < 1);
+      const u = dx * c - dz * s - span.x,
+        v = dx * s + dz * c - span.z;
+      const [along, across] = span.turn ? [v, u] : [u, v];
+      assert.ok(Math.abs(along) < span.length / 2 - 0.85);
+      assert.ok(Math.abs(across) < 1);
       const forward =
         (q.x - p.x) * Math.sin(p.yaw) + (q.z - p.z) * Math.cos(p.yaw);
       assert.ok(Math.abs(forward - 0.001) < 1e-7);

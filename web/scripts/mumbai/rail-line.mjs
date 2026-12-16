@@ -1,0 +1,156 @@
+// Lays the Western line past Bandra station: src/world/open/rail-line.ts.
+// node scripts/mumbai/rail-line.mjs
+// Follows the middle of the tracks in scripts/source/mumbai/rail.json, drawn
+// aside at the station so that they run straight along its platform.
+import { readFileSync, writeFileSync } from "node:fs";
+import { LANDMARKS } from "../../src/world/open/landmarks.ts";
+import { STATION } from "../../src/world/open/bandra-bridges.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { TILE, tileKey, toWorld } from "../../src/world/open/geo.ts";
+import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
+
+const STEP = 10, // m between points, along z
+  FROM = -1310, // from the station pin: short of the Santa Cruz flyover
+  TO = 620, // and where the corridor splits at Mahim
+  HEAD = 0.42; // m from the natural ground to the top of the rails
+
+const root = new URL("../../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, root));
+const streets = createStreets(JSON.parse(read("public/mumbai/map.json")));
+const tiles = new Map();
+function ground(x, z) {
+  const tx = Math.floor(x / TILE),
+    tz = Math.floor(z / TILE),
+    key = tileKey(tx, tz);
+  if (!tiles.has(key)) {
+    const b = read("public/mumbai/tiles/" + key + ".bin");
+    tiles.set(
+      key,
+      decodeTile(
+        b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength),
+        tx,
+        tz,
+      ),
+    );
+  }
+  return groundAt(tiles.get(key), x, z);
+}
+
+const pin = LANDMARKS.find((s) => s.id === "bandraStation");
+const cos = Math.cos(pin.yaw),
+  sin = Math.sin(pin.yaw);
+const tracks = JSON.parse(read("scripts/source/mumbai/rail.json"))
+  .elements.filter((e) => e.tags.railway === "rail" && !e.tags.tunnel)
+  .flatMap((e) => {
+    const p = e.geometry.map((g) => toWorld(g.lat, g.lon));
+    return p.slice(1).map((b, i) => [p[i], b]);
+  });
+/** Middle of the bundle of tracks at z, followed from the last one found. */
+function follow(dir, end) {
+  const out = [];
+  let x = pin.x + 10,
+    last = null;
+  for (let dz = 0; dir * dz <= dir * end; dz += dir * STEP) {
+    const z = pin.z + dz,
+      hits = [];
+    for (const [a, b] of tracks)
+      if ((a.z - z) * (b.z - z) <= 0 && a.z !== b.z) {
+        const at = a.x + ((b.x - a.x) * (z - a.z)) / (b.z - a.z);
+        if (Math.abs(at - x) < 16) hits.push(at);
+      }
+    const mid = (Math.min(...hits) + Math.max(...hits)) / 2;
+    out.push({ x: mid, z });
+    x = last === null ? mid : 2 * mid - last;
+    last = mid;
+  }
+  return out;
+}
+const line = [...follow(-1, FROM).slice(1).reverse(), ...follow(1, TO)];
+const smooth = (list, width) =>
+  list.map((_, i) => {
+    let sum = 0,
+      n = 0;
+    for (let k = -width; k <= width; k++) {
+      const v = list[i + k];
+      if (v === undefined) continue;
+      const w = 1 - Math.abs(k) / (width + 1);
+      sum += v * w;
+      n += w;
+    }
+    return sum / n;
+  });
+const ease = (t) => {
+  const k = Math.min(1, Math.max(0, t));
+  return k * k * (3 - 2 * k);
+};
+smooth(
+  line.map((p) => p.x),
+  4,
+).forEach((x, i) => (line[i].x = x));
+// Straight past the platform, then back to the surveyed line.
+for (const p of line) {
+  // Along the platform's axis at this z.
+  const u = (p.z - pin.z - STATION.line * cos) / -sin,
+    x = pin.x + u * cos + STATION.line * sin;
+  const t = ease((Math.abs(u) - STATION.straight) / 110);
+  p.u = u;
+  p.x = x + (p.x - x) * t;
+}
+const base = ground(pin.x, pin.z) + pin.lift;
+const level = smooth(
+  line.map((p) => ground(p.x, p.z) + HEAD),
+  5,
+);
+line.forEach((p, i) => {
+  const t = ease((Math.abs(p.u) - STATION.straight) / 90);
+  p.y = base + STATION.rail + (level[i] - base - STATION.rail) * t;
+});
+// Flush with the road at a level crossing.
+const roads = line.map((p) => {
+  const on = streets.surfaceAt(p.x, p.z);
+  return on && !on.kerb ? on.y + 0.02 : null;
+});
+line.forEach((p, i) => {
+  let best = null;
+  for (let k = -5; k <= 5; k++)
+    if (roads[i + k] != null && (!best || Math.abs(k) < Math.abs(best.k)))
+      best = { k, y: roads[i + k] };
+  if (best) p.y = best.y + (p.y - best.y) * ease((Math.abs(best.k) - 1) / 4);
+});
+// Where a mast beside the line would stand in a street.
+const MAST = 5.35; // m from the middle of the line
+const crossings = [];
+for (let z = line[0].z; z <= line.at(-1).z; z++) {
+  const k = (z - line[0].z) / STEP,
+    i = Math.min(line.length - 2, Math.floor(k)),
+    [a, b] = [line[i], line[i + 1]];
+  const slope = (b.x - a.x) / STEP,
+    n = Math.hypot(1, slope);
+  if (
+    !streets.surfaceAt(
+      a.x + (b.x - a.x) * (k - i) + MAST / n,
+      z - (MAST * slope) / n,
+    )
+  )
+    continue;
+  const last = crossings.at(-1);
+  if (last && z - last[1] < 4) last[1] = z;
+  else crossings.push([z, z]);
+}
+writeFileSync(
+  new URL("src/world/open/rail-line.ts", root),
+  `/* oxlint-disable approx-constant */
+// Generated by scripts/mumbai/rail-line.mjs: the middle of the double track
+// past Bandra station and the height of its rails, every ${STEP} m of z.
+export const STEP = ${STEP};
+export const FIRST = ${line[0].z.toFixed(3)}; // z of the first point
+export const points: readonly (readonly [x: number, y: number])[] = [
+${line.map((p) => `  [${p.x.toFixed(2)}, ${p.y.toFixed(3)}],`).join("\n")}
+];
+/** The stretches of z with a street where the masts stand. */
+export const crossings: readonly (readonly [from: number, to: number])[] = [
+${crossings.map(([a, b]) => `  [${(a - 1).toFixed(0)}, ${(b + 1).toFixed(0)}],`).join("\n")}
+];
+`,
+);
+console.log(line.length, "points");

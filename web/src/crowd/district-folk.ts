@@ -262,6 +262,13 @@ export function districtFolk(): Folk[] {
   ])
     add("dharavi", side * 2.72, v, side * 1.75, "shopper");
   circle("dharavi", -2.35, 18.25, 2, "pottery");
+  for (const [u, n] of [
+    [-42, 3],
+    [-9, 2],
+    [12, 3],
+    [40, 2],
+  ])
+    circle("bandraStation", u, -10.3, n, "waiting for the train");
   return folk;
 }
 

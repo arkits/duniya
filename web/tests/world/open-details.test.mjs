@@ -6,9 +6,10 @@ import {
   CELL,
   COVER,
   SIGHTS,
-  TILE,
   FOOTPATH,
+  TILE,
   isOpen,
+  tileKey,
 } from "../../src/world/open/geo.ts";
 import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
@@ -20,7 +21,9 @@ import {
   handcarts,
   cartVisitors,
 } from "../../src/world/open/district-layout.ts";
-import { BRIDGE, onRailway } from "../../src/world/open/bandra-bridges.ts";
+import { BRIDGE, STATION, TRAIN } from "../../src/world/open/bandra-bridges.ts";
+import { LAST, lineAt, railAt } from "../../src/world/open/rail-track.ts";
+import { FIRST, crossings } from "../../src/world/open/rail-line.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
 import { windTime } from "../../src/render/breeze.ts";
@@ -728,12 +731,16 @@ test("walk from the Kanheri trail through the doorway and around the stupa", asy
     assert.ok(!open.clear(point(x, z), 0.32));
 });
 
+const inStation = (s) => (u, v) => ({
+  x: s.x + u * Math.cos(s.yaw) + v * Math.sin(s.yaw),
+  z: s.z - u * Math.sin(s.yaw) + v * Math.cos(s.yaw),
+});
 test("the Bandra porch and galleries remain walkable between the baggage and station wall", async (t) => {
   const open = await loadMap(t);
   const site = open.landmarks.find((s) => s.id === "bandraStation");
   await open.prime(site.x, site.z);
   for (let i = 0; i < 6; i++) open.update(site.x, site.z);
-  const point = (x, z) => ({ x: site.x - z, z: site.z + x });
+  const point = inStation(site);
   const gallery = point(9, 5.42);
   const headroom = open.ray(
     { ...gallery, y: open.height(gallery.x, gallery.z) + 1.7 },
@@ -759,7 +766,7 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
   await open.prime(site.x, site.z);
   for (let i = 0; i < 6; i++) open.update(site.x, site.z);
   const base = open.height(site.x, site.z);
-  const point = (u, v) => ({ x: site.x - v, z: site.z + u });
+  const point = inStation(site);
   // Take a line of points as a walker would, carrying the height of the feet.
   function walk(from, to, y, r = 0.36) {
     const steps = Math.ceil(
@@ -782,8 +789,8 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
   for (const side of [-1, 1]) {
     const route = [
       [13, 10.8],
-      [38, 10.8],
-      [38, -30],
+      [BRIDGE.deck, 10.8],
+      [BRIDGE.deck, -36],
     ].map(([u, v]) => [side * u, v]);
     let y = walk(
       route[0],
@@ -799,22 +806,22 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
     // Nobody leaves by the railings.
     const up = base + BRIDGE.rise;
     for (const [u, v] of [
-      [30, 12.3],
-      [30, 9.2],
-      [42.6, 10.8],
-      [36.4, 0],
-      [39.6, -12],
-      [36.4, -20],
+      [25, 12.3],
+      [25, 9.2],
+      [31.1, 10.8],
+      [25.9, 0],
+      [29.1, -12],
+      [25.9, -25],
     ]) {
       const p = point(side * u, v);
       for (const y of [up, up + 0.9])
         assert.ok(
-          !open.clear({ ...p, y: v < -17 ? y - 2 : y }, 0.32),
+          !open.clear({ ...p, y: v < BRIDGE.back ? y - 2 : y }, 0.32),
           `${u}, ${v}`,
         );
     }
     // Under the landing there is headroom, under the first steps there is not.
-    const below = point(side * 28, 10.8);
+    const below = point(side * 25, 10.8);
     assert.equal(
       open.height(below.x, below.z, base),
       open.height(below.x, below.z),
@@ -824,7 +831,7 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
     // The crowd and the traffic keep off the steps.
     for (const [u, v] of [
       [15, 10.8],
-      [38, -27],
+      [BRIDGE.deck, -31],
     ]) {
       const p = point(side * u, v);
       assert.ok(!open.clear(p, 0.3));
@@ -832,19 +839,89 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
     }
     // The only way across: the train fills the tracks between the bridges.
     for (let u = 0; u < 48; u++) {
-      const p = point(side * u, -12);
+      const p = point(side * u, TRAIN.v);
       assert.ok(!open.clear({ ...p, y: base }, 0.32));
     }
   }
-  // No building stands on the rails or the steps.
-  const tile = open.streamer.tileAt(site.x, site.z);
-  for (const b of tile.buildings) {
-    const u = b.z - site.z,
-      v = site.x - b.x;
-    assert.ok(
-      !onRailway(u, v, Math.min(b.w, b.d) / 2),
-      `building at ${u}, ${v}`,
-    );
+});
+
+test("the railway runs clear of every building, flush with the roads it crosses", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "bandraStation");
+  const point = inStation(site);
+  // Straight past the platform, with the train over the first track.
+  for (let u = -50; u <= 50; u += 5) {
+    const p = point(u, STATION.line);
+    assert.ok(Math.abs(railAt(p.x, p.z).off) < 0.06, `bend at ${u}`);
+  }
+  const seen = new Set();
+  let crossings = 0;
+  for (let z = FIRST; z <= LAST; z += 2) {
+    const at = lineAt(z);
+    const tile = prepared(at.x, z);
+    if (!seen.has(tile)) {
+      seen.add(tile);
+      for (const b of tile.buildings)
+        for (
+          let k = Math.max(FIRST, b.z - 25);
+          k < Math.min(LAST, b.z + 25);
+          k++
+        ) {
+          const p = lineAt(k),
+            dx = p.x - b.x,
+            dz = k - b.z;
+          const gap = Math.hypot(
+            Math.max(0, Math.abs(dx * b.cos - dz * b.sin) - b.w / 2),
+            Math.max(0, Math.abs(dx * b.sin + dz * b.cos) - b.d / 2),
+          );
+          assert.ok(gap > 5, `building ${b.x}, ${b.z} on the line`);
+        }
+    }
+    const on = streets.surfaceAt(at.x, z);
+    if (on && !on.kerb) {
+      crossings++;
+      assert.ok(Math.abs(at.y - on.y) < 0.12, `rails ${at.y - on.y} at ${z}`);
+    } else
+      for (const off of [-4, 0, 4])
+        assert.ok(
+          groundAt(tile, at.x + off, z) < at.y - 0.17 || on,
+          `ballast buried at ${z - site.z}`,
+        );
+  }
+  assert.ok(crossings > 5);
+});
+function prepared(x, z) {
+  const key = tileKey(Math.floor(x / TILE), Math.floor(z / TILE));
+  if (!prepared[key]) prepared[key] = prepareLandmarks(readTile(key));
+  return prepared[key];
+}
+
+test("the Bandra platform is level, and reached by its ramps but not from the track", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "bandraStation");
+  await open.prime(site.x, site.z);
+  for (let i = 0; i < 6; i++) open.update(site.x, site.z);
+  const base = open.height(site.x, site.z),
+    point = inStation(site);
+  for (let u = -51; u <= 51; u++) {
+    const p = point(u, -10.9);
+    assert.ok(Math.abs(open.height(p.x, p.z) - base) < 0.001);
+    assert.ok(open.clear({ ...p, y: base }, 0.32), `blocked at ${u}`);
+  }
+  for (const side of [-1, 1]) {
+    let y = base;
+    for (let u = 51; u < 62; u += 0.1) {
+      const p = point(side * u, -9.5);
+      assert.ok(open.clear({ ...p, y }, 0.32), `ramp at ${side * u}`);
+      const next = open.height(p.x, p.z);
+      assert.ok(Math.abs(next - y) < 0.25, `${next - y} at ${side * u}`);
+      y = next;
+    }
+    const track = point(side * 50.5, STATION.edge - 0.6),
+      onto = point(side * 50.5, STATION.edge + 0.2);
+    const low = open.height(track.x, track.z);
+    assert.ok(low < base - 0.9);
+    assert.ok(!open.clear({ ...onto, y: low }, 0.32));
   }
 });
 
@@ -1272,4 +1349,18 @@ test("furniture on the streamed map breaks, and its tile remembers", async (t) =
   lamp.broken = false;
   assert.equal(open.yard.take(lamp).length, parts.length);
   open.yard.mend(lamp);
+});
+
+test("footpaths drop their kerbs to let the railway across", () => {
+  let crossed = 0;
+  for (const [from, to] of crossings)
+    for (let z = from; z < to; z += 0.5) {
+      const at = lineAt(z),
+        on = streets.surfaceAt(at.x, z);
+      if (!on) continue;
+      crossed++;
+      // The rails show above the paving without standing proud of it.
+      assert.ok(at.y - on.y > 0 && at.y - on.y < 0.2, `${z}: ${at.y - on.y}`);
+    }
+  assert.ok(crossed > 40, `${crossed} points`);
 });

@@ -23,6 +23,7 @@ import { seaWalls } from "./causeway.ts";
 import { TILE } from "./geo.ts";
 import { courts, forecourt, GARLAND } from "./forecourts.ts";
 import { powai } from "./pier.ts";
+import { BALLAST, railway } from "./railway.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -170,6 +171,13 @@ export const monumentShader = {
       float speckle=oNoise(vLocal.xz*13.+vLocal.y*7.);
       float strata=sin(19.*vLocal.y+3.*vLocal.z+patina*6.);
       paint*=(.6+.64*speckle+.11*strata)*(.48+.73*patina);
+    }else if(finish==${BALLAST}.){
+      // Broken stone in two sizes, dark with oil and brake dust between rails.
+      vec2 q=vLocal.xz*7.3,r=vec2(q.x*.8-q.y*.6,q.x*.6+q.y*.8)*1.7;
+      float close=1.-smoothstep(.15,.8,fwidth(q.x)+fwidth(q.y));
+      float chips=.55*oHash(floor(q))+.45*oHash(floor(r)+31.);
+      paint*=.62+.4*patina+close*(.75*chips-.36);
+      paint=mix(paint,paint*vec3(1.15,.9,.72),smoothstep(.45,.7,oNoise(vLocal.xz*.31)));
     }else if(finish==9.){
       float rust=oNoise(p*vec2(2.,.45));
       paint*=.73+.29*rust+.18*detail*cos(p.x*47.);
@@ -1293,6 +1301,20 @@ fabricDepth.onBeforeCompile = (shader) => {
 
 export function createMonuments(material: T.MeshStandardMaterial) {
   const geometries = new Map<string, T.BufferGeometry>();
+  /** The railway through a tile, or null: kept with the sites once built. */
+  function rails(tile: Tile, fine: boolean) {
+    const key = "railway " + tile.tx + " " + tile.tz + " " + fine;
+    if (!geometries.has(key)) {
+      const tools = workshop(fine);
+      if (!railway(tools, tile)) return null;
+      geometries.set(key, tools.geometry());
+    }
+    const mesh = new T.Mesh(geometries.get(key), material);
+    mesh.name = "Western line";
+    mesh.receiveShadow = true;
+    mesh.castShadow = fine;
+    return mesh;
+  }
   return (tile: Tile, fine: boolean) => {
     const meshes = (tile.landmarks ?? [])
       .filter((s) => !s.wetland)
@@ -1336,6 +1358,8 @@ export function createMonuments(material: T.MeshStandardMaterial) {
           mesh.customDepthMaterial = fabricDepth;
         meshes.push(mesh);
       }
+    const line = rails(tile, fine);
+    if (line) meshes.push(line);
     return meshes;
   };
 }

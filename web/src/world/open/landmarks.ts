@@ -21,8 +21,10 @@ import {
   bridgeFloor,
   bridgeWalls,
   onRailway,
+  stationFloor,
   within,
 } from "./bandra-bridges.ts";
+import { railAt, onRails, layRails, type Footprint } from "./rail-track.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import type { Box, Site, Tile, Tree } from "../../types/open-world.ts";
@@ -183,7 +185,8 @@ export const LANDMARKS = [
     pitch: -0.057,
     yard: 26,
     view: [-41, 15],
-    yaw: -Math.PI / 2,
+    // Square to the railway, and to the way in from the street.
+    yaw: Math.atan2(-41, 15),
   }),
   site("kanheri", "Kanheri Caves", 19.20833, 72.90639, {
     pitch: -0.087,
@@ -198,17 +201,28 @@ const bandra = LANDMARKS.find((s) => s.id === "bandraStation")!;
 function atBandra(x: number, z: number) {
   const dx = x - bandra.x,
     dz = z - bandra.z;
-  if (Math.abs(dx) > 60 || Math.abs(dz) > 60) return null;
+  if (Math.abs(dx) > 72 || Math.abs(dz) > 72) return null;
   const c = Math.cos(bandra.yaw),
     s = Math.sin(bandra.yaw);
   return { u: dx * c - dz * s, v: dx * s + dz * c };
 }
-type Ground = Pick<Tile, "ox" | "oz" | "heights"> | null;
+type Ground = Tile | null;
+/** Level of the station's paving. The earth under it slopes to the tracks. */
+const stationLevel = (tile: Tile) =>
+  tile.landmarks.find((s) => s.id === bandra.id)?.y ?? 0;
+/** Paving, platform or railway ballast over a point, or null. */
+export function madeGround(tile: Ground, x: number, z: number) {
+  const at = tile && atBandra(x, z),
+    paving = at && stationFloor(at.u, at.v);
+  return paving != null
+    ? stationLevel(tile!) + paving
+    : (railAt(x, z)?.bed ?? null);
+}
 /** The steps or deck of a Bandra footbridge over a point, or null. */
 export function footbridge(tile: Ground, x: number, z: number, boot = false) {
   const at = tile && atBandra(x, z),
     floor = at && bridgeFloor(at.u, at.v, boot);
-  return floor == null ? null : groundAt(tile!, bandra.x, bandra.z) + floor;
+  return floor == null ? null : stationLevel(tile!) + floor;
 }
 /** The same, for someone whose feet are high enough to be standing on it. */
 export function footbridgeUnder(
@@ -231,7 +245,7 @@ export function footbridgeClear(
 ) {
   const at = tile && atBandra(x, z);
   if (!at) return true;
-  const base = groundAt(tile, bandra.x, bandra.z);
+  const base = stationLevel(tile);
   return bridgeClear(
     at.u,
     at.v,
@@ -243,9 +257,15 @@ export function footbridgeClear(
 
 // Reserve the forecourt and the strip between the entrance and the camera.
 // Test in world space even for a neighbour's plot that crosses a tile edge.
-export function inGrounds(x: number, z: number, r = 0) {
+export function inGrounds(
+  x: number,
+  z: number,
+  r = 0,
+  building: Footprint | null = null,
+) {
   const at = atBandra(x, z);
-  if (at && onRailway(at.u, at.v, r)) return true;
+  if ((at && onRailway(at.u, at.v, r)) || onRails(x, z, r, building))
+    return true;
   return LANDMARKS.some((s) => {
     const dx = x - s.x,
       dz = z - s.z;
@@ -356,7 +376,9 @@ export function foundations(s: Site): Box[] {
 export function prepareLandmarks(tile: Tile): Tile {
   tile.buildings = tile.buildings.filter((b) => {
     const radius = Math.hypot(b.w, b.d) / 2;
-    return !inGrounds(b.x, b.z, radius) && !inDistrict(b.x, b.z, radius);
+    // The map's blocks already line the railway: only what stands on it goes.
+    if (inGrounds(b.x, b.z, radius, b)) return false;
+    return !inDistrict(b.x, b.z, radius);
   });
   // The coarse urban mask reaches right to the water at Bhandup. Restore
   // the tidal bank, keeping the inlet and its original heights intact.
@@ -393,6 +415,7 @@ export function prepareLandmarks(tile: Tile): Tile {
     y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
   }));
   for (const s of tile.landmarks) gradeCourt(tile, s);
+  layRails(tile);
   if (
     tile.tx === Math.floor(pier.x / TILE) &&
     tile.tz === Math.floor(pier.z / TILE)

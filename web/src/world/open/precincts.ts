@@ -1,5 +1,6 @@
 // Layout shared by the visible colonnades and the walking/camera collision
 // boxes. Local +Z points out of each entrance.
+import { BRIDGE } from "./bandra-bridges.ts";
 import { CELL, CELLS } from "./geo.ts";
 import { heightAt, type decodeTile } from "./tile.ts";
 
@@ -45,20 +46,33 @@ export function caveWalls(box: Box, ceiling: Box) {
 // on its height grid so the terrain, footsteps and shadow all meet the floor.
 export function gradeCourt(
   tile: ReturnType<typeof decodeTile>,
-  site: { id: string; x: number; z: number; y: number },
+  site: { id: string; x: number; z: number; y: number; yaw: number },
 ) {
   const station = site.id === "bandraStation";
   if (!station && site.id !== "kanheri") return;
-  const width = station ? 17 : 18,
-    depth = station ? 28 : 20;
-  const fade = station ? 6 : 15;
+  const cos = Math.cos(site.yaw),
+    sin = Math.sin(site.yaw);
   for (let j = 1; j < CELLS; j++)
     for (let i = 1; i < CELLS; i++) {
-      const dx = Math.max(0, Math.abs(tile.ox + i * CELL - site.x) - width);
-      const dz = Math.max(0, Math.abs(tile.oz + j * CELL - site.z) - depth);
+      const x = tile.ox + i * CELL - site.x,
+        z = tile.oz + j * CELL - site.z;
+      let dx = Math.max(0, Math.abs(x) - 18),
+        dz = Math.max(0, Math.abs(z) - 20),
+        fade = 15,
+        level = site.y;
+      if (station) {
+        // Level with the hall in front, and with the tracks behind it.
+        const u = Math.abs(x * cos - z * sin),
+          v = x * sin + z * cos,
+          front = v >= -1;
+        dx = Math.max(0, u - (front ? 28 : 60));
+        dz = Math.max(0, v - 14, -44 - v);
+        fade = front ? 6 : 10;
+        if (!front) level += BRIDGE.beyond;
+      }
       const t = Math.min(1, Math.hypot(dx, dz) / fade);
       if (t === 1) continue;
       const k = heightAt(i, j);
-      tile.heights[k] = site.y + (tile.heights[k] - site.y) * t;
+      tile.heights[k] = level + (tile.heights[k] - level) * t;
     }
 }

@@ -10,6 +10,7 @@ import { CELL, COVER, FOOTPATH, isOpen } from "./geo.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import { onPier } from "./pier-layout.ts";
 import { inGrounds } from "./landmarks.ts";
+import { onRails } from "./rail-track.ts";
 import { hash } from "./scatter.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import type { Streets, Tile } from "../../types/open-world.ts";
@@ -90,6 +91,7 @@ export function groundPatches(
         const y = groundAt(tile, u, v),
           height = y - level;
         if (height < -0.38 || (!marsh && inGrounds(u, v, 1))) continue;
+        if (onRails(u, v, 0.6)) continue;
         const scale = 0.63 + 0.72 * rand(5873);
         const point = {
           x: u,

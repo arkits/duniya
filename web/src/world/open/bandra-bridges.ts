@@ -1,24 +1,64 @@
-// The covered footbridges at Bandra Railway Station, one at each end of the
-// ticket hall. A flight climbs from the forecourt to a landing, a deck crosses
-// the tracks, and a second flight comes down behind them. Shared by the mesh,
-// the walking surface and the walls. Distances are from the station pin: `u`
-// runs along the ticket hall, `v` out of its entrance, and the two bridges
-// mirror each other in `u`.
+// The platform and the covered footbridges at Bandra Railway Station. The
+// platform runs behind the ticket hall beside the first of two tracks. At each
+// end of the hall a flight climbs from the forecourt to a landing, a deck
+// crosses the platform and the tracks, and a second flight comes down behind
+// them. Shared by the mesh, the walking surface and the walls. Distances are
+// from the station pin: `u` runs along the ticket hall, `v` out of its
+// entrance, and everything mirrors in `u`.
+export const STATION = {
+  line: -16.05, // v: midway between the two tracks (rail-line.ts)
+  rail: -0.79, // the top of the rails, below the platform
+  straight: 58, // u: how far either way the line keeps to the platform
+  edge: -11.9, // v: platform edge
+  rear: -6.5, // v: back of the platform, past the ends of the hall
+  end: 52, // u: top of the ramps at the ends of the platform
+  ramp: 8,
+};
 export const BRIDGE = {
   rise: 6.28, // the decks, above the forecourt
   width: 3.2,
   landing: 10.8, // v: centre line of the first flight and the landing
   foot: 14.35, // u: bottom of the first flight
   head: 23.5, // u: top of the first flight
-  end: 42.5, // u: far end of the landing
-  deck: 38, // u: centre line of the deck over the tracks
+  end: 31, // u: far end of the landing
+  deck: 27.5, // u: centre line of the deck over the tracks
   front: 9.2, // v: where that deck leaves the landing
-  back: -17.2, // v: top of the second flight
+  back: -22.5, // v: top of the second flight
   beyond: -1.21, // the ground behind the tracks
   steps: [34, 42],
 };
-/** The local train and its bed, which nobody can walk through. */
-export const TRACK = { v: -12, bed: 101, train: 97, width: 3.1, height: 4.4 };
+/** The local train standing at the platform, which nobody can walk through. */
+export const TRAIN = {
+  v: STATION.line + 2.35,
+  length: 97,
+  width: 3.1,
+  top: 3.45,
+};
+
+/** A shelter on the platform past each end of the hall: posts and benches. */
+export const SHELTER = {
+  from: 33,
+  to: 49.5,
+  spine: (STATION.edge + STATION.rear) / 2 + 0.5,
+  post: [33.8, 38.8, 43.7, 48.7],
+  bench: [36.3, 41.25, 46.2],
+};
+
+// Level ground in front of the hall, under it and out to the platform edge.
+const slabs = [
+  [23, STATION.edge, 10.5],
+  [29, STATION.edge, 9],
+  [STATION.end, STATION.edge, STATION.rear],
+];
+/** Height of the paving or the platform over a point, or null. */
+export function stationFloor(u: number, v: number) {
+  const a = Math.abs(u);
+  if (slabs.some(([w, v0, v1]) => a <= w && v >= v0 && v <= v1)) return 0;
+  const down = (a - STATION.end) / STATION.ramp;
+  return down > 0 && down <= 1 && v >= STATION.edge && v <= STATION.rear
+    ? down * BRIDGE.beyond
+    : null;
+}
 
 const { rise, width, landing, foot, head, end, deck, front, back, beyond } =
   BRIDGE;
@@ -74,8 +114,11 @@ export function bridgeClear(
   feet: number | null,
   ground: number,
 ) {
+  // Off the track and onto the platform only by its ramps.
+  const paving = stationFloor(u, v);
+  if (paving !== null && feet !== null && paving > feet + CLIMB) return false;
   const a = Math.abs(u),
-    y = feet ?? ground,
+    y = feet ?? Math.max(ground, paving ?? ground),
     over = (floor: number) => floor - SLAB >= y + HEADROOM;
   for (const [u0, v0, u1, v1] of rails) {
     const x = Math.min(u1, Math.max(u0, a)),
@@ -92,7 +135,12 @@ export const within = (floor: number | null, feet: number) =>
 
 /** What the new works stand on, kept free of the city's own buildings. */
 const plots = [
-  [-TRACK.bed / 2, TRACK.bed / 2, TRACK.v - 2.5, TRACK.v + 2.5],
+  [
+    -STATION.end - STATION.ramp,
+    STATION.end + STATION.ramp,
+    STATION.line - 5,
+    0,
+  ],
   ...[-1, 1].flatMap((side) => [
     [side * foot, side * end, landing - HALF, landing + HALF],
     [side * (deck - HALF), side * (deck + HALF), backFoot - 3, front],
@@ -117,8 +165,13 @@ type Wall = (
  * floors and roofs go to `above`, as bridgeClear() answers for walking there.
  */
 export function bridgeWalls(solid: Wall, above: Wall) {
-  solid(0, TRACK.v, TRACK.bed, 4.45, -0.05);
-  solid(0, TRACK.v, TRACK.train, TRACK.width, TRACK.height);
+  solid(0, TRAIN.v, TRAIN.length, TRAIN.width, TRAIN.top);
+  const { post, from, to, spine, bench } = SHELTER;
+  for (const side of [-1, 1]) {
+    above(side * ((from + to) / 2), spine, to - from, 3.9, 3.6, 3.3);
+    for (const u of post) solid(side * u, spine, 0.3, 0.3, 3.3);
+    for (const u of bench) solid(side * u, spine, 2.1, 0.46, 0.5);
+  }
   const roof = (u: number, v: number, w: number, d: number, floor: number) =>
     above(u, v, w, d, floor + 2.95, floor + 2.6);
   for (const side of [-1, 1]) {
@@ -152,5 +205,5 @@ export function bridgeWalls(solid: Wall, above: Wall) {
   }
 }
 /** u of the columns under the landing, v of those under the deck. */
-export const trestles = [head + 0.4, head + 7.9, end - 0.4];
-export const piers = [7, -6, -16];
+export const trestles = [head + 0.4, end - 0.4];
+export const piers = [7, -8.6, -22];

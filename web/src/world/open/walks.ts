@@ -33,9 +33,10 @@ export const walks = [
   // Cross the entrance between the two footbridge stairs.
   {
     ...path("bandraStation", 0, -13, 13, 1.1),
-    x: bandra.x - 12.8,
-    sin: 0,
-    cos: 1,
+    x: bandra.x + 12.8 * Math.sin(bandra.yaw),
+    z: bandra.z + 12.8 * Math.cos(bandra.yaw),
+    sin: Math.cos(bandra.yaw),
+    cos: -Math.sin(bandra.yaw),
   },
   path("pagoda", -1.48, 26, 95, 1.64),
   path("pagoda", 1.48, 27, 95, 1.64),

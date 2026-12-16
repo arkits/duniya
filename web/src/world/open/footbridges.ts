@@ -1,4 +1,4 @@
-// Local X runs along each covered span. Leave a turning circle inside
+// Local X runs along each covered span, or local -Z where `turn` is set. Leave a turning circle inside
 // the end rail, one lane in each direction.
 import { LANDMARKS } from "./landmarks.ts";
 import { BRIDGE } from "./bandra-bridges.ts";
@@ -6,14 +6,16 @@ import { station, stationSpan } from "./station-layout.ts";
 
 export const bandra = LANDMARKS.find((s) => s.id === "bandraStation")!;
 export const crossings = [
-  { site: station, ...stationSpan, z: 0, count: 29 },
+  { site: station, ...stationSpan, z: 0, turn: 0, count: 29 },
   ...[-1, 1].map((side) => ({
     site: bandra,
-    x: (side * (BRIDGE.head + BRIDGE.end)) / 2,
-    z: BRIDGE.landing,
+    // Over the platform and the tracks, from the landing to the far stairs.
+    x: side * BRIDGE.deck,
+    z: (BRIDGE.front + BRIDGE.back) / 2,
     height: BRIDGE.rise,
-    length: BRIDGE.end - BRIDGE.head,
-    count: 9,
+    length: BRIDGE.front - BRIDGE.back,
+    turn: Math.PI / 2,
+    count: 12,
   })),
 ];
 
@@ -27,16 +29,19 @@ export function onBridge(span: (typeof crossings)[number], metres: number) {
   const d = metres % half,
     side = Math.floor(metres / half) % 2 ? -1 : 1;
   const turn = Math.max(0, (d - straight) / radius);
-  const u =
-    span.x +
+  const along =
     side * (Math.min(d, straight) - straight / 2 + radius * Math.sin(turn));
-  const v = span.z + side * radius * Math.cos(turn);
+  const across = side * radius * Math.cos(turn);
+  const ct = Math.cos(span.turn),
+    st = Math.sin(span.turn);
+  const u = span.x + along * ct + across * st,
+    v = span.z - along * st + across * ct;
   const { x, z, yaw } = span.site,
     c = Math.cos(yaw),
     s = Math.sin(yaw);
   return {
     x: x + u * c + v * s,
     z: z - u * s + v * c,
-    yaw: yaw + (side * Math.PI) / 2 + turn,
+    yaw: yaw + span.turn + (side * Math.PI) / 2 + turn,
   };
 }

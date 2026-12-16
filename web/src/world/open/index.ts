@@ -40,10 +40,13 @@ import {
   footbridgeUnder,
   hillHeight,
   islandHeight,
+  madeGround,
   foundations,
   prepareLandmarks,
 } from "./landmarks.ts";
 import { skyline } from "./skyline.ts";
+import { FIRST, STEP, points } from "./rail-line.ts";
+import { LAST } from "./rail-track.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
@@ -394,7 +397,7 @@ export async function createOpenWorld(
       promenade(x, z) ??
       islandHeight(x, z) ??
       hillHeight(tile, x, z) ??
-      ground(x, z, tile)
+      Math.max(ground(x, z, tile), madeGround(tile, x, z) ?? SEABED)
     );
   }
   /** The lake over a point, if one is drawn there: its still level. */
@@ -572,6 +575,7 @@ export async function createOpenWorld(
   });
   const INK = ["#707c84", "#9aa3a6", "#d9b25c"];
   const strokes: Map<string, Path2D[]> = new Map();
+  let railway: Path2D | null = null;
   const trail = (key: string) => {
     let set = strokes.get(key);
     if (set) return set;
@@ -614,6 +618,21 @@ export async function createOpenWorld(
     );
     // Under the streets, which are drawn wider than life when zoomed out.
     plans.paint(c, a, b, e, f, unit);
+    if (f > FIRST && e < LAST) {
+      if (!railway) {
+        railway = new Path2D();
+        points.forEach(([x], i) => railway!.lineTo(x, FIRST + i * STEP));
+      }
+      c.lineCap = "butt";
+      c.lineWidth = Math.max(7, 2.4 * unit);
+      c.strokeStyle = "#2f373c";
+      c.stroke(railway);
+      c.lineWidth = Math.max(3.4, 1.2 * unit);
+      c.strokeStyle = "#a9b0b3";
+      c.setLineDash([Math.max(6, 4 * unit), Math.max(6, 4 * unit)]);
+      c.stroke(railway);
+      c.setLineDash([]);
+    }
     c.lineCap = "round";
     for (let level = 0; level < INK.length; level++) {
       c.strokeStyle = INK[level];

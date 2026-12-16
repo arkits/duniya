@@ -4,6 +4,7 @@
 // so every bit of ground is drawn by one street, the same one that streets.ts
 // says is there.
 import { FOOTPATH, TILE } from "./geo.ts";
+import { kerbLeft } from "./rail-track.ts";
 import { KERB, SIGHT } from "./streets.ts";
 import type { Streets } from "../../types/open-world.ts";
 import type { Street } from "../../types/streets.ts";
@@ -148,7 +149,8 @@ export function paveStreets(
           at = survey(p.x + p.nx * off, p.z + p.nz * off, street, own, p.y);
         if (
           Math.min(at.meet, at.cut) < SIGHT ||
-          ground(p.x + p.nx * off, p.z + p.nz * off) > at.y - COVERED
+          ground(p.x + p.nx * off, p.z + p.nz * off) > at.y - COVERED ||
+          kerbLeft(p.x + p.nx * off, p.z + p.nz * off) < 1
         )
           near = true;
       }
@@ -206,7 +208,7 @@ export function paveStreets(
         return {
           v: [
             x - ox,
-            y + c.lift,
+            y + (c.lift > 0 ? c.lift * kerbLeft(x, z) : c.lift),
             z - oz,
             p.nx * c.skirt,
             c.skirt ? 0.35 : 1,

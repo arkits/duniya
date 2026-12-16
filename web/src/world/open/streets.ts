@@ -2,6 +2,7 @@
 // where each street leads. No three.js, so physics, traffic, the maps and the
 // tests share it.
 import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.ts";
+import { kerbLeft } from "./rail-track.ts";
 import type {
   MapData,
   Segment,
@@ -209,7 +210,7 @@ export function createStreets(map: MapData) {
       }
     }
     if (!surface.street) return null;
-    surface.y = level(surface.y) + (surface.kerb ? KERB : 0);
+    surface.y = level(surface.y) + (surface.kerb ? KERB * kerbLeft(x, z) : 0);
     return surface;
   }
 

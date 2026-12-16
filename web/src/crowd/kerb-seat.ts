@@ -141,7 +141,7 @@ export function seatDrop(a: Resident) {
 }
 
 const lowSeat = 0.4,
-  highSeat = 0.63;
+  highSeat = 0.68;
 export function benchDrop(lift: number, scale: number) {
   return T.MathUtils.clamp(
     ((lift + 0.006) / scale - lowSeat) / (highSeat - lowSeat),
