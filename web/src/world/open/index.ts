@@ -28,6 +28,7 @@ import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets } from "./streets.ts";
 import { createStreamer } from "./streamer.ts";
+import { createPlans } from "./plans.ts";
 import { createKit } from "./mesh.ts";
 import {
   LANDMARKS,
@@ -282,17 +283,18 @@ export async function createOpenWorld(
   const building = (x: number, z: number, r: number) =>
     solid(x, z, r, (s) => s.style != null);
 
+  async function fetchTile(key: string, signal?: AbortSignal) {
+    const data = await (
+      await get("tiles/" + key + ".bin", signal)
+    ).arrayBuffer();
+    return prepareLandmarks(
+      decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+    );
+  }
   const streamer = createStreamer({
     keys: map.tiles,
     ...(RANGES[quality as keyof typeof RANGES] ?? RANGES.high),
-    fetchTile: async (key: string, signal: AbortSignal) => {
-      const data = await (
-        await get("tiles/" + key + ".bin", signal)
-      ).arrayBuffer();
-      return prepareLandmarks(
-        decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
-      );
-    },
+    fetchTile,
     build(tile: Tile, level: number) {
       if (!tile.ready) register(tile);
       const key = tileKey(tile.tx, tile.tz),
@@ -491,6 +493,13 @@ export async function createOpenWorld(
   }
 
   // --- Drawing on the minimap and the city map -----------------------------
+  const plans = createPlans({
+    keys: map.tiles,
+    held: (key) => streamer.held.get(key)?.tile,
+    fetchTile,
+    foundations,
+    scale: quality === "low" ? 0.125 : 0.25,
+  });
   const INK = ["#707c84", "#9aa3a6", "#d9b25c"];
   const strokes: Map<string, Path2D[]> = new Map();
   const trail = (key: string) => {
@@ -533,6 +542,8 @@ export async function createOpenWorld(
       b - a,
       f - e,
     );
+    // Under the streets, which are drawn wider than life when zoomed out.
+    plans.paint(c, a, b, e, f, unit);
     c.lineCap = "round";
     for (let level = 0; level < INK.length; level++) {
       c.strokeStyle = INK[level];
@@ -560,18 +571,6 @@ export async function createOpenWorld(
     c.fillRect(-20, -18, 40, 36);
     c.fillRect(-CAUSEWAY.width / 2, 18, CAUSEWAY.width, CAUSEWAY.end - 18);
     c.restore();
-    if (unit) return;
-    c.fillStyle = "#59666d";
-    spread(x0, x1, z0, z1, (k) => {
-      for (const s of solids.get(k) ?? []) {
-        if (s.style == null && !s.landmark) continue;
-        c.save();
-        c.translate(s.x, s.z);
-        c.rotate(-s.yaw);
-        c.fillRect(-s.w / 2, -s.d / 2, s.w, s.d);
-        c.restore();
-      }
-    });
   }
 
   return {
