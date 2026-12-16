@@ -50,7 +50,9 @@ SINGLE = {
     "explosion": ([1, 2, 3], 3.9),
     "glass": ([1, 2, 3], 1.5),
     "fare-paid": ([3], 1),
+    "whoosh": ([1], 1.2),
 }
+STEREO = {"whoosh"}  # single sounds that move across; the rest are mono
 # Seconds before and after the loudest moment of a step.
 STEPS = {"steps-pavement": (0.05, 0.22), "steps-sand": (0.14, 0.24)}
 STEPS_KEPT = 8
@@ -156,7 +158,8 @@ def main(takes):
     print(f"skid loop: {len(y) / RATE:.3f} s")
     for name, (kept, longest) in SINGLE.items():
         for i, take in enumerate(kept, 1):
-            x = single(load(takes / f"{name}-{take}.mp3", 1), longest)
+            channels = 2 if name in STEREO else 1
+            x = single(load(takes / f"{name}-{take}.mp3", channels), longest)
             save(f"{name}-{i}", x, "96k")
     for name, (before, after) in STEPS.items():
         cut = []

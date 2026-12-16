@@ -203,6 +203,12 @@ test("running into someone is a thud, and nudging them is not", () =>
     assert.deepEqual(heard(), ["punch-heavy", "bump"]);
   }));
 
+test("the whoosh plays once", () =>
+  withAudio(({ audio, heard }) => {
+    audio.whoosh();
+    assert.deepEqual(heard(), ["whoosh"]);
+  }));
+
 test("the synthesised sounds stay when the recordings do not load", () =>
   withAudio(({ audio, synth, heard }) => {
     audio.punch(0.3);

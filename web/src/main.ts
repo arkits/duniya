@@ -2081,6 +2081,7 @@ function holdBusted(now: number) {
       "fine",
     );
   document.body.classList.remove("busted");
+  audio.whoosh();
   return false;
 }
 let alertTimer = 0;

@@ -6,6 +6,7 @@
 //   audio.city(moment)                       every frame
 //   audio.fell(who, down, at, ear)           every frame, for each person
 //   audio.horn(vehicle, inside)              when the player presses it
+//   audio.whoosh()                           as the busted screen clears
 //
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
 // frames stop (pause menu, hidden tab) the loops fade by themselves.
@@ -457,6 +458,9 @@ export function cityAudio<S extends Synth>(synth: S) {
         })
       )
         synth.boom(place);
+    },
+    whoosh() {
+      play("whoosh", { gain: 0.7 });
     },
     /** The player's own horn. `inside` is as in Moment. */
     horn(root: Vehicle, inside: boolean) {

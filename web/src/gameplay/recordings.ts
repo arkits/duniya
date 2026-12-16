@@ -19,6 +19,7 @@ export const TAKES = {
   explosion: 3,
   glass: 3,
   "fare-paid": 1,
+  whoosh: 1,
   "steps-pavement": 8,
   "steps-sand": 8,
 };

@@ -42,6 +42,7 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 | `explosion`      | Car exploding nearby, sharp blast, deep low boom, rolling echo off buildings, debris falling                                 |
 | `glass`          | Large shop window shattering, sharp bright break, shards raining onto pavement, dry                                          |
 | `fare-paid`      | Payment received, handful of coins dropping with a small bright bell ding, short, clean                                      |
+| `whoosh`         | Smooth cinematic whoosh sweeping past from left to right, airy, rising then falling, clean tail, no impact, no music         |
 | `amb-street`     | Busy Indian city street ambience, distant traffic, occasional horns, murmuring crowd                                         |
 | `amb-market`     | Crowded Indian bazaar ambience, dense chatter, distant vendor calls, clinking utensils, no music, no horns                   |
 | `amb-beach`      | Gentle sea waves rolling onto a flat sandy beach, soft wash and fizz, light breeze, no birds                                 |
