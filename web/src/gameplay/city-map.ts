@@ -124,7 +124,6 @@ export function createCityMap({
     </svg>
     <aside class="legend">
       <div><i class="you"></i>You</div>
-      <div><i class="car"></i>Traffic</div>
       <div><i class="cop"></i>Police</div>
       <div><i class="fare"></i>Fare route</div>
       <div><i class="pin"></i>Travel point</div>

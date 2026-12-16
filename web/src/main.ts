@@ -2981,18 +2981,9 @@ function hud(pos: XZ) {
   c.textAlign = "center";
   c.fillText("N", x, y + 10);
 }
-// Traffic, police and the fare route. The full map passes `unit` (world units
+// Police and the fare route. The full map passes `unit` (world units
 // per screen pixel) so blips stay a fixed screen size at any zoom.
 function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
-  // The minimap also shows what is parked nearby, to find something to drive.
-  const shown = unit ? movers.filter((m) => m.live).map((m) => m.root) : cars;
-  for (const car of shown)
-    if (car !== active && !car.userData.parkedBus) {
-      c.fillStyle = "#ffcb50";
-      c.beginPath();
-      c.arc(car.position.x, car.position.z, unit ? 2.6 * unit : 3.1, 0, pi * 2);
-      c.fill();
-    }
   for (const cop of cops)
     if (cop.live && !cop.lost) {
       const flash = performance.now() % 500 < 250;

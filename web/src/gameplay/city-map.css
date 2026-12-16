@@ -133,9 +133,6 @@
   background: #fff;
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
-#citymap .legend .car {
-  background: #ffcb50;
-}
 #citymap .legend .cop {
   background: linear-gradient(90deg, #ff3b30 50%, #2f6bff 50%);
 }
