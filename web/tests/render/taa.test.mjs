@@ -11,7 +11,7 @@ import {
   CUT_DISTANCE,
   STALL_SECONDS,
 } from "../../src/render/post/taa-state.ts";
-import { resolveAAMode } from "../../src/render/post/aa.ts";
+import { resolveAAMode, sceneSamples } from "../../src/render/post/aa.ts";
 import { TAA_GLSL } from "../../src/render/post/taa.ts";
 
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
@@ -162,6 +162,14 @@ test("aa mode: option, then ?aa=, then the quality default", () => {
   assert.equal(resolveAAMode(undefined, "high", "?aa=off"), "off");
   assert.equal(resolveAAMode(undefined, "high", "?aa=bogus"), "taa");
   assert.equal(resolveAAMode("fxaa", "high", "?aa=taa"), "fxaa");
+});
+
+test("the scene takes fewer samples when TAA adds its own", () => {
+  assert.equal(sceneSamples("taa", "high"), 2);
+  assert.equal(sceneSamples("fxaa", "high"), 4);
+  assert.equal(sceneSamples("off", "high"), 4);
+  assert.equal(sceneSamples("taa", "low"), 0);
+  assert.equal(sceneSamples("fxaa", "low"), 0);
 });
 
 test("resolve shader writes depth to history alpha and guards history", () => {

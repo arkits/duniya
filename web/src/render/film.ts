@@ -3,7 +3,7 @@ import { createAO } from "./post/ao.ts";
 import { createBloom } from "./post/bloom.ts";
 import { createBustedPass } from "./post/busted.ts";
 import { createComposite } from "./post/composite.ts";
-import { createAA, resolveAAMode } from "./post/aa.ts";
+import { createAA, resolveAAMode, sceneSamples } from "./post/aa.ts";
 import { createTAA } from "./post/taa.ts";
 import { createLens } from "./post/lens.ts";
 import { createSunShadows } from "./post/shadows.ts";
@@ -42,10 +42,8 @@ export function createFilm(
   options: FilmOptions = {},
 ) {
   const quality = resolveQuality(options.quality);
-  const high = quality === "high";
   const frame = new T.WebGLRenderTarget(1, 1, {
     type: T.HalfFloatType,
-    samples: high ? 4 : 0,
     // 32-bit float depth. With the renderer's reversed depth buffer this
     // keeps sub-millimetre precision out to the horizon despite the 8 cm
     // near plane; a 24-bit buffer z-fights decals and sign faces from ~40 m.
@@ -131,6 +129,11 @@ export function createFilm(
           minFilter: T.LinearFilter,
           magFilter: T.LinearFilter,
         });
+      }
+      const samples = sceneSamples(aaMode, quality);
+      if (samples !== frame.samples) {
+        frame.samples = samples;
+        frame.dispose(); // allocated again with the new count
       }
       lens.sharpen = aaMode === "taa" ? 0.38 : LENS.sharpen;
       (render as any).aa = aaMode;

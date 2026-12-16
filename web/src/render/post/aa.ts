@@ -26,6 +26,15 @@ export function resolveAAMode(
   return quality === "high" ? "taa" : "fxaa";
 }
 
+/**
+ * Samples per pixel for the scene pass. TAA adds its own over time, so two do
+ * there; with one, overhead wires and the Sea Link's cables twinkle.
+ */
+export function sceneSamples(mode: string, quality = "high") {
+  if (quality !== "high") return 0;
+  return mode === "taa" ? 2 : 4;
+}
+
 export function createAA(renderer: T.WebGLRenderer, { quality = "high" } = {}) {
   const material = new T.ShaderMaterial({
     uniforms: T.UniformsUtils.clone(FXAAShader.uniforms),
