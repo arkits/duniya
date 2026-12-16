@@ -68,6 +68,28 @@ test("fitted coachwork and spun wheels keep valid geometry and share materials",
     assert.equal(spokes.attributes.finish, spokes.attributes.uv);
     assert.ok(spokes.attributes.finish.array.every((v) => v >= 0 && v <= 1));
     assert.equal(front.material, bike.getObjectByName("Fork").material);
+    for (const [{ scene }, name, data, top] of [
+      [models[0], "AutoNeedle", { auto: true }, 80],
+      [models.at(-1), "BikeNeedle", { bike: true }, 160],
+    ]) {
+      const root = scene.clone();
+      Object.assign(root.userData, data);
+      const needle = root.getObjectByName(name);
+      const animate = animateVehicle(root);
+      const reading = (kmh) => {
+        root.userData.physics = { steer: 0, speed: kmh / 3.6 };
+        animate(1 / 60, false);
+        return needle.rotation.z;
+      };
+      const zero = reading(0);
+      assert.ok(zero > 2, name + " rests at the bottom left");
+      assert.ok(
+        Math.abs(reading(top / 2)) < 1e-6,
+        name + " is upright halfway",
+      );
+      assert.ok(Math.abs(reading(-top / 4) - zero / 2) < 1e-6, "reverse");
+      assert.equal(reading(top * 2), -zero, name + " stops at the end");
+    }
     models.pop();
     const wheelMaterial = models[0].scene.getObjectByName("Wheel").material;
     for (const { scene } of models) {

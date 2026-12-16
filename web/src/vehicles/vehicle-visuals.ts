@@ -169,6 +169,27 @@ const forward = new T.Vector3(),
   delta = new T.Vector3(),
   // From front axle to top yoke in motorbike.py, after glTF axis conversion.
   steeringAxis = new T.Vector3(0, 0.678, 0.232).normalize();
+// Needles of the dials modelled on open vehicles: km/h at the end of the scale
+// and how far either side of upright it runs. Cabins have their own gauges.
+const needles: Record<string, [top: number, sweep: number]> = {
+  CruiserNeedle: [160, 2.3],
+  BikeNeedle: [160, 2.3],
+  AutoNeedle: [80, 2.2],
+  TractorNeedle: [40, 2.275],
+};
+function speedometerOf(root: Vehicle) {
+  for (const [name, [top, sweep]] of Object.entries(needles)) {
+    const needle = root.getObjectByName(name);
+    if (!needle) continue;
+    needle.userData.fine = 0.02; // drawn only close up, and casts no shadow
+    const turn = (speed: number) => {
+      const kmh = Math.abs(speed) * 3.6;
+      needle.rotation.z = sweep * (1 - 2 * Math.min(1, kmh / top));
+    };
+    turn(0);
+    return turn;
+  }
+}
 export function animateVehicle(root: Vehicle) {
   const wheels: T.Object3D[] = [],
     lights: T.MeshStandardMaterial[] = [];
@@ -180,7 +201,7 @@ export function animateVehicle(root: Vehicle) {
   const fork = root.getObjectByName("Fork");
   const handlebar = root.userData.auto && root.getObjectByName("AutoSteering");
   const cruiser = root.userData.riderPose === "cruiser";
-  const needle = cruiser && root.getObjectByName("CruiserNeedle");
+  const speedometer = speedometerOf(root);
   const beacons: T.MeshStandardMaterial[] = [];
   let flashTime = 0;
   const crank = root.userData.bicycle && root.getObjectByName("Crank");
@@ -239,14 +260,9 @@ export function animateVehicle(root: Vehicle) {
           )
         : 0;
     const steer = root.userData.physics?.steer ?? angle;
-    if (needle) {
-      const kmh =
-        3.6 *
-        Math.abs(
-          root.userData.physics?.speed ?? distance / Math.max(dt, 0.001),
-        );
-      needle.rotation.z = 2.3 - 4.6 * Math.min(1, kmh / 160);
-    }
+    speedometer?.(
+      root.userData.physics?.speed ?? distance / Math.max(dt, 0.001),
+    );
     if (beacons.length) {
       flashTime = (flashTime + dt) % 0.92;
       // Two short pulses on each side, alternating while the van moves.

@@ -298,14 +298,22 @@ export function tractor() {
       const mark = (r) => [x + r * Math.sin(a), 1.225 + r * Math.cos(a), 0.178];
       rod(j >= 4 ? enamel : cream, mark(0.035), mark(0.047), 0.002);
     }
-    rod(
-      gold,
-      [x, 1.225, 0.179],
-      [x + (x > 0 ? 0.024 : -0.026), 1.252, 0.179],
-      0.003,
-    );
+    if (x >= 0)
+      rod(
+        gold,
+        [x, 1.225, 0.179],
+        [x + (x > 0 ? 0.024 : -0.026), 1.252, 0.179],
+        0.003,
+      );
     disc(steel, x, 1.225, 0.181, 0.009, 0.006);
   }
+  // The left one is the speedometer, clear of the steering wheel's hub.
+  const needle = kit.part("TractorNeedle", () =>
+    rod(gold, [0, 0, 0], [0, 0.037, 0], 0.003),
+  );
+  needle.position.set(-0.147, 1.225, 0.179);
+  needle.rotation.z = 2.275;
+  kit.root.add(needle);
   rod(cast, [0, 1.117, 0.084], [0, 1.464, 0.283], 0.033);
   const steering = kit.part("TractorSteering", () => {
     ring(rubber, 0, 0, 0, 0.201, 0.017);

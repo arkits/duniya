@@ -5,7 +5,7 @@ physics.ts and the IK targets in rider.ts. Each rigid part is a single mesh.
 """
 
 import os
-from math import cos, sin, tau, copysign
+from math import atan2, cos, sin, tau, copysign
 import bpy
 from mathutils import Vector
 
@@ -33,8 +33,8 @@ red = ("da1413", 0.1, 0.21)
 
 
 class Part:
-    def __init__(self, name, origin=(0, 0, 0)):
-        self.name, self.origin = name, Vector(origin)
+    def __init__(self, name, origin=(0, 0, 0), tilt=0):
+        self.name, self.origin, self.tilt = name, Vector(origin), tilt
         self.vertices, self.faces, self.surfaces = [], [], []
 
     def face(self, indices, surface, smooth=True):
@@ -73,6 +73,7 @@ class Part:
         mesh.materials.append(material)
         obj = bpy.data.objects.new(self.name, mesh)
         obj.location = self.origin
+        obj.rotation_euler.x = self.tilt
         bpy.context.collection.objects.link(obj)
 
 
@@ -613,7 +614,19 @@ for x, r in ((-0.053, 0.052), (0.058, 0.04)):
     rod(body, p - d * 0.052, p + d * 0.038, r, cast, 20)
     rod(body, p + d * 0.03, p + d * 0.046, r * 1.05, steel, 20)
     rod(body, p + d * 0.044, p + d * 0.048, r * 0.90, seal, 20)
-    rod(body, p + d * 0.049, p + d * 0.049 + X * r * 0.63, 0.003, amber, 6)
+    face = p + d * 0.049
+    if x > 0:
+        rod(body, face, face + X * r * 0.63, 0.003, amber, 6)
+        continue
+    # The speedometer. Its needle turns about its own upright, facing the
+    # rider (animateVehicle), and the scale sweeps the same 4.6 rad.
+    for i in range(9):
+        a = 4.6 * (i / 8 - 0.5)
+        mark = sin(a) * X + cos(a) * Vector((0, 0.8, 0.6))
+        rod(body, face + mark * r * 0.68, face + mark * r * 0.84, 0.0013, lamp, 4)
+    needle = Part("BikeNeedle", face + d * 0.002, -atan2(0.8, 0.6))
+    rod(needle, needle.origin - Z * 0.009, needle.origin + Z * r * 0.7, 0.0018, amber, 6)
+    rod(needle, needle.origin, needle.origin - Y * 0.003, 0.006, steel, 12)
 for a, b, r, c in (
     (0.449, 0.615, 0.119, frame),
     (0.592, 0.627, 0.126, steel),
@@ -641,7 +654,7 @@ for s in (-1, 1):
     rod(body, (s * 0.095, -0.806, 0.681), (s * 0.097, -0.916, 0.611), 0.01, cast)
 loft(body, [(-0.938, 0.127, 0.524, 0.535), (-0.908, 0.127, 0.635, 0.646)], alloy, 0.21, 12)
 
-for part in [body, paint, tail, fork]:
+for part in [body, paint, tail, fork, needle]:
     part.build()
 bpy.ops.export_scene.gltf(
     filepath=os.path.abspath("public/motorbike.glb"),

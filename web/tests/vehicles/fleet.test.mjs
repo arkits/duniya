@@ -324,3 +324,19 @@ test("the low cruiser rolls on different tyre sizes and steers its screen and sp
   for (const wheel of wheels)
     assert.ok(Math.abs(wheel.rotation.x * wheel.position.y + 0.7) < 0.00001);
 });
+
+test("the tractor's speedometer follows its speed, with or without a driver", () => {
+  const tractor = clone("Tractor");
+  const needle = tractor.getObjectByName("TractorNeedle");
+  const animate = animateVehicle(tractor);
+  animate(0.05);
+  const zero = needle.rotation.z;
+  assert.ok(zero > 2);
+  // In traffic the speed comes from how far it moved: 20 km/h, half the scale.
+  tractor.position.z -= (20 / 3.6) * 0.05;
+  animate(0.05);
+  assert.ok(Math.abs(needle.rotation.z) < 1e-6);
+  tractor.userData.physics = { steer: 0, speed: 10 / 3.6 };
+  animate(0.05);
+  assert.ok(Math.abs(needle.rotation.z - zero / 2) < 1e-6);
+});

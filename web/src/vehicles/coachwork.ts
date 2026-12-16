@@ -641,14 +641,6 @@ function autoHandlebar(
       0xdedacf,
     );
   }
-  add(
-    new T.BoxGeometry(0.003, 0.002, 0.034)
-      .translate(0, 0.019, -0.014)
-      .rotateY(2.2)
-      .rotateX(0.5)
-      .translate(0, 0.045, 0.02),
-    0xd53926,
-  );
   for (const s of [-1, 1]) {
     pipe(
       [
@@ -676,6 +668,16 @@ function autoHandlebar(
   out.name = "AutoSteering";
   out.material = material as typeof out.material;
   out.position.set(0, 1.16, -0.72);
+  // Turned by animateVehicle about the normal of the dial.
+  const pointer = bodyKit(reflection, atlas);
+  pointer.box(0, 0.013, 0, 0.003, 0.036, 0.002, 0xd53926);
+  const needle = pointer.mesh();
+  needle.name = "AutoNeedle";
+  needle.material = out.material;
+  needle.position.set(0, 0.0185, 0).applyAxisAngle(new V(1, 0, 0), 0.5);
+  needle.position.add(new V(0, 0.045, 0.02));
+  needle.rotation.x = 0.5 - Math.PI / 2;
+  out.add(needle);
   return out;
 }
 
