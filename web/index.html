@@ -30,6 +30,7 @@
     />
     <link rel="stylesheet" href="/src/loading.css" />
     <link rel="stylesheet" href="/src/gameplay/busted.css" />
+    <link rel="stylesheet" href="/src/gameplay/health.css" />
     <link rel="stylesheet" href="/src/gameplay/sidearms.css" />
     <link rel="stylesheet" href="/src/gameplay/weapon-wheel.css" />
     <link rel="stylesheet" href="/src/gameplay/city-map.css" />
@@ -559,6 +560,15 @@
   </head>
   <body>
     <div id="hud">
+      <div id="hurt" aria-hidden="true"></div>
+      <div
+        id="health"
+        role="meter"
+        aria-label="Health"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="100"
+      ></div>
       <canvas id="map" width="400" height="400"></canvas>
       <div id="place">
         <small>MUMBAI</small><strong id="street">Worli Sea Face</strong>
@@ -601,6 +611,7 @@
           d="M373 0H400V104H351Q339 104 339 92V33Q339 21 351 21H373ZM366 42V83H373V42Z"
         />
       </svg>
+      <span id="wasted">Wasted</span>
     </div>
     <div id="load">
       <div class="load-art" aria-hidden="true"></div>

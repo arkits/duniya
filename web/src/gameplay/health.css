@@ -1,0 +1,84 @@
+/* A ring round the minimap that empties clockwise, and red edges to the
+   picture when something hurts. */
+#health {
+  position: absolute;
+  bottom: 24px;
+  left: 26px;
+  width: calc(clamp(135px, 13vw, 191px) + 16px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    #9fd68c calc(360deg * var(--health, 1)),
+    #0b0c0cb0 0
+  );
+  mask: radial-gradient(closest-side, transparent calc(100% - 6px), #000 0);
+}
+#health.low {
+  background: conic-gradient(
+    #ff5a42 calc(360deg * var(--health, 1)),
+    #3a0f0ab0 0
+  );
+  animation: health-low 0.9s ease-in-out infinite alternate;
+}
+#hurt {
+  position: absolute;
+  inset: 0;
+  opacity: var(--sting, 0);
+  background: radial-gradient(
+    ellipse at center,
+    transparent 52%,
+    #a3120a73 88%,
+    #6d0803a6
+  );
+}
+/* Follows the minimap to the top corner (touch.css). */
+body.touch #health {
+  top: 2px;
+  bottom: auto;
+  left: calc(var(--left) - 8px);
+  width: 112px;
+}
+#health[hidden],
+#hurt[hidden] {
+  display: none;
+}
+@keyframes health-low {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #health.low {
+    animation: none;
+  }
+}
+/* The end of a life is told the way an arrest is (busted.css). */
+#wasted {
+  display: none;
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  translate: -50% -50%;
+  font: 700 min(13vw, 27vh) / 1 var(--ui-font);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: #c9382b;
+  filter: drop-shadow(0 2px 4px #08122188);
+}
+body.busted.wasted #busted svg {
+  display: none;
+}
+body.busted.wasted #wasted {
+  display: block;
+  animation: busted-title 0.24s 0.1s cubic-bezier(0.15, 0.75, 0.25, 1) both;
+}
+@media (orientation: portrait) {
+  #wasted {
+    font-size: 24vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.busted.wasted #wasted {
+    animation: none;
+  }
+}

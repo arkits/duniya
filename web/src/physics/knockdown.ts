@@ -61,6 +61,7 @@ export interface Knock {
 
 export function createKnockdown() {
   const states = new Map<Object3D, Knock>();
+  let felt: ((root: Object3D, speed: number) => void) | null = null;
 
   function hit(
     root: Object3D,
@@ -74,6 +75,7 @@ export function createKnockdown() {
     const l = Math.hypot(nx, nz) || 1;
     nx /= l;
     nz /= l;
+    felt?.(root, speed);
     speed = Math.min(MAX_SPEED, speed);
     let st = states.get(root);
     if (!st) {
@@ -225,6 +227,10 @@ export function createKnockdown() {
 
   return {
     hit,
+    /** Told of every hit and its full speed, before anyone moves. */
+    onHit(listener: typeof felt) {
+      felt = listener;
+    },
     update,
     state: (root: Object3D) => states.get(root),
     ground(root: Object3D) {

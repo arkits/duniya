@@ -76,6 +76,10 @@ Pedestrians take short steps around an approaching runner. Fast vehicles trigger
 
 Everyone has a temper. Hit somebody and they turn angry: they chase you and throw punches, which you can block with the right mouse button. Their friends join in, and so may a hot-headed onlooker or two, but only a couple swing at a time. Children and timid onlookers run away, as does anyone who has taken enough of a beating. Get about 20 m away, or into a vehicle, and they soon give up and go back to what they were doing. The rules are in `src/crowd/mood.ts`, and `src/crowd/fist-fight.ts` builds the fighting poses.
 
+## Health
+
+The ring around the minimap is your health. Punches, cars, explosions, hard crashes, coming off a motorcycle and falls of more than 3 m take some of it, and the edges of the screen flash red. A guard stops a punch completely until it breaks. Six seconds after the last injury it starts to fill again. The ring turns red and pulses below 30%. When it is empty you are wasted: you wake up at the first taxi with full health and a hospital bill of up to ₹300 from your earnings. The arenas keep their own score, so the ring is hidden there. The rules are in `src/gameplay/health.ts`.
+
 ## Parkour
 
 Run at a low obstacle and press Space to vault it instead of jumping into it. This works on the seawall between Chowpatty and the coast road, the promenade benches and the shop crates. The take-off, a ballistic arc and the landing are planned before you leave the ground, and the vault is refused if anything is in the way or there is nowhere safe to land. For waist-high obstacles, the body rolls down onto one planted hand while both knees tuck over the other side. Lower ones are hurdled without a hand. Inverse kinematics keep the hand on the top and the feet above it. You land running at the speed you carried. The planner is in `src/player/vault.ts` and the pose is in `src/player/jump.ts`.

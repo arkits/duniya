@@ -112,6 +112,17 @@ import {
   CONE,
   SWING,
 } from "./gameplay/melee.ts";
+import {
+  BILL,
+  GUARD_BREAK,
+  LOW,
+  PUNCH,
+  blastHarm,
+  crashHarm,
+  createHealth,
+  fallHarm,
+  knockHarm,
+} from "./gameplay/health.ts";
 import { streetAudio } from "./gameplay/street-audio.ts";
 import { cityAudio } from "./gameplay/city-audio.ts";
 import { createSurroundings } from "./world/surroundings.ts";
@@ -1267,7 +1278,7 @@ function struck(from: XZ) {
   const dx = p.x - from.x,
     dz = p.z - from.z,
     l = Math.hypot(dx, dz) || 1;
-  if (active || arrest || l > SWING.reach) {
+  if (active || arrest || dying || l > SWING.reach) {
     audio.whiff();
     return false;
   }
@@ -1289,7 +1300,25 @@ function struck(from: XZ) {
     dz / l,
     SWING.force * (result === "broken" ? 1.35 : 1),
   );
+  hurt(result === "broken" ? GUARD_BREAK : PUNCH);
   return true;
+}
+// What the player can take before they wake up with a hospital bill.
+const health = createHealth();
+let dying = 0, // s until the screen says so
+  crashRest = 0; // s in which the same crash does no more harm
+function hurt(amount: number) {
+  // The arenas count their own blows.
+  if (currentArena || arrest || bust || dying || !health.hurt(amount)) return;
+  dying = active ? 0.8 : 1.5;
+  wheel.hide(false);
+  sidearms.cancel();
+  combo.cancel();
+  blockHeld = false;
+  settleTempers();
+  const facing = player.root.rotation.y;
+  if (!active && !physics.knocks.state(player.root)?.down)
+    physics.knocks.hit(player.root, -Math.sin(facing), -Math.cos(facing), 5);
 }
 // Road points the vans can appear at, every 8 m along the city's lanes.
 const copSpawns: Stance[] = [];
@@ -1765,6 +1794,7 @@ function crewStep(c: Cop, dt: number, pos: XZ) {
     if (resisting || m.brawl.current) o.hold = 0;
     else if (
       !arrest &&
+      !dying &&
       grabbed(o, dt, {
         distance,
         onFoot: !active,
@@ -1840,7 +1870,12 @@ let arrest: {
     pitch: number;
     turn: number;
   } | null = null,
-  bust: { start: number; fine: number; still: boolean } | null = null;
+  bust: {
+    start: number;
+    fine: number;
+    still: boolean;
+    wasted: boolean;
+  } | null = null;
 function startArrest(m: Constable) {
   if (active) {
     // Pulled out of the driver's seat onto the road by the door, with the
@@ -1901,17 +1936,20 @@ function arrestStep(dt: number) {
   arrest = null;
   return "busted";
 }
-// Hold the last cuffed pose before restart clears the crew and moves the player.
-function showBusted(now: number) {
+// Hold the last pose, cuffed or flat out, before restart clears the crew and
+// moves the player.
+function showBusted(now: number, wasted = false) {
   bust = {
     start: now,
-    fine: fares.charge(FINE),
+    fine: fares.charge(wasted ? BILL : FINE),
+    wasted,
     still: matchMedia("(prefers-reduced-motion: reduce)").matches,
   };
   keys.clear();
   drag = blockHeld = false;
   alertTimer = 0;
   $("alert").className = "";
+  document.body.classList.toggle("wasted", wasted);
   document.body.classList.add("busted");
   $("busted").style.setProperty("--blackout", "0");
   render.busted(0);
@@ -1927,10 +1965,16 @@ function holdBusted(now: number) {
     );
     return true;
   }
-  const { fine } = bust!;
+  const { fine, wasted } = bust!;
   bust = null;
   restart(false);
-  if (fine) alertBanner("₹" + fine.toLocaleString("en-IN") + " fine", "fine");
+  if (fine)
+    alertBanner(
+      "₹" +
+        fine.toLocaleString("en-IN") +
+        (wasted ? " hospital bill" : " fine"),
+      "fine",
+    );
   document.body.classList.remove("busted");
   return false;
 }
@@ -2056,6 +2100,8 @@ function explode(
   const { x, y, z } = at;
   crashFx.explode(x, y, z, size);
   audio.boom(earshot(at, 45 * size));
+  if (!active)
+    hurt(blastHarm(p.distanceTo(at as T.Vector3), charge.reach, size));
   physics.blast({ x, y: y + 0.4, z, ...charge, source });
   breakables.blast(x, y, z, charge.reach, 0.5 * charge.power);
   masonry.blast(x, y, z, charge.reach);
@@ -2070,6 +2116,9 @@ onExplosion((root) => {
   if (root === active) blownClear();
   wreck(root);
   explode(root.position, BLAST, 1, root);
+});
+physics.knocks.onHit((root, speed) => {
+  if (root === player.root) hurt(knockHarm(speed));
 });
 const drawDamage = createDamageHud($("damage") as HTMLCanvasElement);
 const drawInstruments = createInstruments($("speed"));
@@ -2269,6 +2318,8 @@ function teleport(code: string) {
   if (!s) return;
   clearWanted();
   arrest = null;
+  dying = 0;
+  health.reset();
   settleTempers();
   dismount();
   fares.reset();
@@ -2335,7 +2386,7 @@ onkeydown = (e) => {
   }
   audio.unlock();
   // In cuffs: nothing but the menus until the arrest plays out.
-  if (arrest) return;
+  if (arrest || dying) return;
   if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
   if (e.repeat) return;
@@ -2383,6 +2434,8 @@ function restart(full: boolean) {
   render.resetHistory("restart");
   sidearms.reset();
   arrest = null;
+  dying = 0;
+  health.reset();
   settleTempers();
   combo.cancel();
   shield.reset();
@@ -2468,7 +2521,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button === 0) attack();
 });
 function attack() {
-  if (wheel.open) return;
+  if (wheel.open || dying) return;
   if (canMelee()) combo.press(sidearms.knife ? "kukri" : "punch");
   else sidearms.press();
 }
@@ -2550,8 +2603,21 @@ const touchState = () => ({
 const axis = (a: string, b: string) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
 const map = ($("map") as HTMLCanvasElement).getContext("2d")!;
-let lastHint = "";
+let lastHint = "",
+  lastHealth = "";
+function drawHealth() {
+  const ring = $("health"),
+    left = (health.left * 100).toFixed(1);
+  ring.hidden = $("hurt").hidden = !!currentArena;
+  $("hurt").style.setProperty("--sting", health.sting.toFixed(2));
+  if (left === lastHealth) return;
+  lastHealth = left;
+  ring.style.setProperty("--health", String(health.left));
+  ring.ariaValueNow = String(Math.ceil(health.left * 100));
+  ring.classList.toggle("low", health.left < LOW);
+}
 function hud(pos: XZ) {
+  drawHealth();
   const nextView = firstPerson.nextView(active);
   const hint =
     (active ? "Exit" : nearest ? "Drive" : "") +
@@ -2913,7 +2979,9 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
   // to fall from, and their boots are not standing on anything.
   physics.knocks.ground(player.root);
   const sole = physics.knocks.state(player.root)?.down ? null : player.sole;
+  const drop = jump.airborne ? -jump.velocity : 0;
   jump.update(dt, footSupport(p.x, p.z), sole, distance, footSupport);
+  if (!jump.airborne) hurt(fallHarm(drop));
   // Run on out of a vault with the speed it carried.
   if (vault && !jump.vaulting)
     locomotion.carry(vault.dx * vault.vx * 0.85, vault.dz * vault.vx * 0.85);
@@ -2990,10 +3058,16 @@ function stepRide(dt: number) {
 // One step of everything that can touch: the player, traffic, the police and
 // the contacts between them. A long frame runs several (physics/timestep.ts),
 // so nothing here may draw or assume it runs once per frame. Returns "busted",
-// "escaped" or null.
+// "wasted", "escaped" or null.
 function simulate(dt: number, now: number, input: { x: number; y: number }) {
   // Each step poses the limbs afresh on top of the animation.
   for (const rig of rigs.values()) rig.restore();
+  health.step(dt);
+  if (dying) {
+    keys.clear();
+    dying = Math.max(0, dying - dt);
+    if (!dying) return "wasted";
+  }
   if (active || currentArena || jump.vaulting || physics.busy(player.root))
     combo.cancel();
   const heading = active?.rotation.y!;
@@ -3310,7 +3384,7 @@ function frame(now: number) {
   last = now;
   if (wheel.open && !wheelReady()) wheel.hide(false);
   sidearms.restore();
-  const input = readInput(),
+  const input = dying ? { x: 0, y: 0 } : readInput(),
     from = active?.position ?? p;
   stepWalkers(dt, from);
   followPlayer(from);
@@ -3318,12 +3392,20 @@ function frame(now: number) {
   let impact = 0;
   for (let i = 0; i < steps; i++) {
     const event = simulate(dt / steps, now, input);
-    if (event === "busted") return showBusted(now);
+    if (event === "busted" || event === "wasted")
+      return showBusted(now, event === "wasted");
     if (event === "escaped") alertBanner("Lost the police", "escaped");
     impact = Math.max(impact, active?.userData.physics?.impact ?? 0);
   }
   // Whoever asks next (fares.ts) wants the hardest hit of the whole frame.
   if (active?.userData.physics) active.userData.physics.impact = impact;
+  // A rider is thrown instead (crashBike).
+  crashRest = Math.max(0, crashRest - dt);
+  const shaken = active && !active.userData.bike ? crashHarm(impact) : 0;
+  if (shaken && !crashRest) {
+    crashRest = 0.5;
+    hurt(shaken);
+  }
   poseBrawlers();
   present(dt, now, input);
   countFrame(now);
