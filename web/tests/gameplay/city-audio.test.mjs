@@ -1,0 +1,280 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { Object3D } from "three";
+import {
+  engineOf,
+  revs,
+  runs,
+  shift,
+} from "../../src/gameplay/engine-sound.ts";
+import { LOOPS, TAKES } from "../../src/gameplay/recordings.ts";
+import { cityAudio, honking, inTheWay } from "../../src/gameplay/city-audio.ts";
+
+const car = (userData = {}) => Object.assign(new Object3D(), { userData });
+
+test("every recording is there", () => {
+  const files = new Set(
+    readdirSync(new URL("../../public/audio/", import.meta.url)),
+  );
+  for (const name of Object.keys(LOOPS)) assert.ok(files.has(`${name}.mp3`));
+  for (const [name, count] of Object.entries(TAKES))
+    for (let i = 1; i <= count; i++)
+      assert.ok(files.has(`${name}-${i}.mp3`), `${name}-${i}`);
+});
+
+test("vehicles have the engine they should", () => {
+  assert.equal(engineOf(car()), "car");
+  assert.equal(engineOf(car({ auto: true })), "auto");
+  assert.equal(engineOf(car({ bike: true, scooter: true })), "bike");
+  assert.equal(engineOf(car({ bike: true, bicycle: true })), null);
+  assert.equal(engineOf(car({ riderPose: "cart" })), null);
+  assert.equal(engineOf(car({ riderPose: "tractor" })), "truck");
+  assert.equal(engineOf(car({ model: "Punjab" })), "truck");
+});
+
+test("burnt, wrecked and drowned engines are silent", () => {
+  assert.ok(runs(car()));
+  assert.ok(!runs(car({ fire: { t: 1 } })));
+  assert.ok(!runs(car({ parts: { engine: 1 } })));
+  assert.ok(!runs(car({ soaked: 3 })));
+});
+
+test("the revs drop at each gear change and gears do not hunt", () => {
+  let gear = 0,
+    changes = 0;
+  for (let v = 0; v < 36; v += 0.1) {
+    const next = shift("car", gear, v);
+    if (next !== gear) {
+      changes++;
+      assert.ok(revs("car", next, v) < revs("car", gear, v));
+    }
+    gear = next;
+  }
+  assert.equal(changes, 4);
+  // Wavering about a change-up point keeps the gear.
+  gear = shift("car", 0, 5.1);
+  assert.equal(gear, 1);
+  assert.equal(shift("car", gear, 4.6), 1);
+  assert.equal(shift("car", gear, 0), 0);
+});
+
+test("drivers honk at whoever stands in front of them", () => {
+  const van = car();
+  assert.ok(inTheWay(van, { x: 0, z: -5 }));
+  assert.ok(!inTheWay(van, { x: 0, z: 5 }));
+  assert.ok(!inTheWay(van, { x: 3, z: -5 }));
+  van.rotation.y = Math.PI / 2;
+  assert.ok(inTheWay(van, { x: -5, z: 0 }));
+  assert.ok(honking(3, true) > honking(3, false));
+  assert.ok(honking(3, false) > honking(0, false));
+});
+
+// --- A Web Audio graph that only remembers what was started ----------------
+class FakeAudio {
+  static last;
+  currentTime = 0;
+  state = "running";
+  started = [];
+  constructor() {
+    FakeAudio.last = this;
+  }
+  node() {
+    const param = () => ({
+      value: 0,
+      setTargetAtTime(v) {
+        this.value = v;
+      },
+      cancelScheduledValues() {},
+    });
+    const started = this.started;
+    const made = {
+      gain: param(),
+      frequency: param(),
+      pan: param(),
+      playbackRate: param(),
+      threshold: param(),
+      ratio: param(),
+      attack: param(),
+      release: param(),
+      connect: (to) => to,
+      disconnect() {},
+      start: () => void started.push(made),
+      stop: () => void (made.stopped = true),
+    };
+    return made;
+  }
+  createDynamicsCompressor = this.node;
+  createGain = this.node;
+  createStereoPanner = this.node;
+  createBiquadFilter = this.node;
+  createBufferSource = this.node;
+  async decodeAudioData(file) {
+    return { file, sampleRate: 48000, getChannelData: () => [1] };
+  }
+  /** Names of the files started since the last call. */
+  heard() {
+    return this.started
+      .splice(0)
+      .map((s) => s.buffer.file.replace(/^\/audio\/|(-\d)?\.mp3$/g, ""));
+  }
+}
+const settled = () => new Promise((done) => setTimeout(done, 5));
+
+async function withAudio(run, ok = true) {
+  const { AudioContext, fetch } = globalThis,
+    { random } = Math,
+    { warn } = console;
+  globalThis.AudioContext = FakeAudio;
+  globalThis.fetch = async (url) => ({ ok, arrayBuffer: async () => url });
+  Math.random = () => 0.99; // nobody honks
+  console.warn = () => {};
+  const synth = [];
+  const audio = cityAudio({
+    unlock() {},
+    punch: () => synth.push("punch"),
+    smash: (stuff) => synth.push(stuff),
+    boom: () => synth.push("boom"),
+    splash: () => synth.push("splash"),
+  });
+  const moment = {
+    dt: 1 / 60,
+    ear: () => [0, 1],
+    pos: { x: 0, y: 0, z: 0 },
+    active: null,
+    speed: 0,
+    gas: 0,
+    brake: false,
+    inside: false,
+    movers: [],
+    walker: null,
+    sand: false,
+    around: { street: 0, market: 0, beach: 0, rain: 0 },
+    earned: 0,
+  };
+  try {
+    audio.city(moment); // before the first gesture: nothing to play it on
+    audio.unlock();
+    await settled();
+    await run({
+      audio,
+      synth,
+      heard: () => FakeAudio.last.heard(),
+      // Two frames, as loops are fetched on the first that wants them.
+      async frame(change) {
+        Object.assign(moment, change);
+        audio.city(moment);
+        await settled();
+        audio.city(moment);
+      },
+    });
+  } finally {
+    Object.assign(globalThis, { AudioContext, fetch });
+    Math.random = random;
+    console.warn = warn;
+  }
+}
+
+test("recordings take over from the synthesised sounds", () =>
+  withAudio(({ audio, synth, heard }) => {
+    audio.punch(0.3);
+    audio.punch(0.9);
+    audio.smash("metal", 0.9);
+    audio.smash("metal", 0.2);
+    audio.smash("glass", 0.5);
+    audio.smash("wood", 0.5);
+    audio.boom([0, 1]);
+    assert.deepEqual(heard(), [
+      "punch",
+      "punch-heavy",
+      "crash",
+      "bump",
+      "glass",
+      "explosion",
+    ]);
+    assert.deepEqual(synth, ["wood"]);
+  }));
+
+test("the synthesised sounds stay when the recordings do not load", () =>
+  withAudio(({ audio, synth, heard }) => {
+    audio.punch(0.3);
+    audio.smash("metal", 0.9);
+    audio.boom([0, 1]);
+    assert.deepEqual(heard(), []);
+    assert.deepEqual(synth, ["punch", "metal", "boom"]);
+  }, false));
+
+test("getting in starts the engine and getting out stops it", () =>
+  withAudio(async ({ frame, heard }) => {
+    await frame();
+    const taxi = car();
+    await frame({ active: taxi });
+    assert.deepEqual(heard(), [
+      "door",
+      "engine-start",
+      "car-idle",
+      "car-drive",
+    ]);
+    await frame({ active: null });
+    assert.deepEqual(heard(), ["door"]);
+    await frame({ active: car({ bike: true, bicycle: true }) });
+    assert.deepEqual(heard(), []);
+  }));
+
+test("only the nearest traffic is heard", () =>
+  withAudio(async ({ frame, heard }) => {
+    const movers = Array.from({ length: 9 }, (_, i) => {
+      const root = car();
+      root.position.x = 4 * i;
+      return { root, v: 5 };
+    });
+    movers.push({ root: car(), v: 5, live: false });
+    movers[8].root.position.x = 900;
+    await frame({ movers });
+    assert.equal(heard().length, 10); // five, idling and pulling
+  }));
+
+test("a foot coming down is one step", () =>
+  withAudio(async ({ frame, heard }) => {
+    const walker = new Object3D(),
+      [left, right, head] = ["LeftToeBase", "RightToeBase", "Head"].map(
+        (name) => {
+          const bone = new Object3D();
+          bone.name = name;
+          walker.add(bone);
+          return bone;
+        },
+      );
+    head.position.y = 1.6;
+    const tread = async (y, sand = false) => {
+      left.position.y = y;
+      walker.position.x += 0.025;
+      await frame({ walker, sand });
+      walker.position.x += 0.025;
+    };
+    right.position.y = 0.05;
+    for (const y of [0.05, 0.2, 0.05, 0.05]) await tread(y);
+    // frame() draws twice at one spot: only a moving figure is heard.
+    assert.ok(heard().length <= 1);
+    await tread(0.2, true);
+    await tread(0.05, true);
+    assert.deepEqual(heard(), ["steps-sand"]);
+    head.position.y = 0.3; // swimming
+    await tread(0.2);
+    await tread(0.05);
+    assert.deepEqual(heard(), []);
+  }));
+
+test("a fare is heard once and a body once per fall", () =>
+  withAudio(async ({ audio, frame, heard }) => {
+    await frame({ earned: 40 });
+    assert.deepEqual(heard(), []);
+    await frame({ earned: 120 });
+    assert.deepEqual(heard(), ["fare-paid"]);
+    const who = {},
+      at = { x: 0, z: 0 },
+      ear = () => [0, 1];
+    for (const down of [false, true, true, false, true])
+      audio.fell(who, down, at, ear);
+    assert.deepEqual(heard(), ["body-fall", "body-fall"]);
+  }));

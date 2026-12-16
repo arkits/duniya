@@ -1,0 +1,107 @@
+// The recorded sounds in public/audio (scripts/sounds.py bakes them). Loops
+// are fetched when first asked for, single sounds by fetchAll().
+import { DefaultLoadingManager } from "three";
+
+/** How many takes there are of each single sound. */
+export const TAKES = {
+  "engine-start": 2,
+  door: 4,
+  "horn-auto": 3,
+  "horn-bike": 2,
+  "horn-car": 3,
+  "horn-truck": 3,
+  crash: 3,
+  bump: 2,
+  punch: 3,
+  "punch-heavy": 3,
+  "body-fall": 2,
+  splash: 2,
+  explosion: 3,
+  glass: 3,
+  "fare-paid": 1,
+  "steps-pavement": 8,
+  "steps-sand": 8,
+};
+/** The period of each loop, s. */
+export const LOOPS = {
+  "auto-idle": 4,
+  "auto-drive": 5,
+  "bike-idle": 4,
+  "bike-drive": 5,
+  "car-idle": 4,
+  "car-drive": 5,
+  "truck-idle": 4,
+  "truck-drive": 5,
+  skid: 1.25,
+  "amb-street": 20,
+  "amb-market": 20,
+  "amb-beach": 20,
+  "amb-rain": 15,
+};
+export type Sound = keyof typeof TAKES;
+export type Loop = keyof typeof LOOPS;
+
+// Both ends of a loop's file repeat this much of it, s. Browsers disagree
+// about the silence an MP3 starts with, so play a window inside the file.
+const MARGIN = 0.1;
+
+// Some browsers keep the silence MP3 encoders add in front. Skip it.
+function onset(buffer: AudioBuffer) {
+  const first = buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.005);
+  return Math.max(0, first / buffer.sampleRate - 0.002);
+}
+
+export function createRecordings(ctx: AudioContext) {
+  const takes = new Map<Sound, { buffer: AudioBuffer; start: number }[]>(),
+    last = new Map<Sound, number>(),
+    loops = new Map<Loop, AudioBuffer | null>(); // null while it loads
+  async function fetched(file: string) {
+    const url = DefaultLoadingManager.resolveURL(`/audio/${file}.mp3`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }
+  const missing = (file: string) => (error: unknown) =>
+    console.warn(`No sound for ${file}`, error);
+  return {
+    fetchAll() {
+      for (const [name, count] of Object.entries(TAKES) as [Sound, number][]) {
+        const ready: { buffer: AudioBuffer; start: number }[] = [];
+        takes.set(name, ready);
+        for (let i = 1; i <= count; i++)
+          fetched(`${name}-${i}`).then(
+            (buffer) => void ready.push({ buffer, start: onset(buffer) }),
+            missing(`${name}-${i}`),
+          );
+      }
+    },
+    /** A take to start(when, offset), not the one before; null until loaded. */
+    take(name: Sound) {
+      const ready = takes.get(name);
+      if (!ready?.length) return null;
+      let i = Math.floor(Math.random() * ready.length);
+      if (i === last.get(name)) i = (i + 1) % ready.length;
+      last.set(name, i);
+      const source = ctx.createBufferSource();
+      source.buffer = ready[i].buffer;
+      return { source, offset: ready[i].start };
+    },
+    /** The loop, already running from a random point; null until loaded. */
+    loop(name: Loop) {
+      const buffer = loops.get(name);
+      if (buffer === undefined) {
+        loops.set(name, null);
+        fetched(name).then((b) => void loops.set(name, b), missing(name));
+      }
+      if (!buffer) return null;
+      const source = ctx.createBufferSource(),
+        period = LOOPS[name];
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = MARGIN;
+      source.loopEnd = MARGIN + period;
+      source.start(0, MARGIN + Math.random() * period);
+      return source;
+    },
+  };
+}

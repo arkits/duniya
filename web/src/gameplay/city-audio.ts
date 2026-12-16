@@ -1,0 +1,481 @@
+// Everything recorded: engines, horns, skids, footsteps and the sound of a
+// place, plus recordings that take over from the synthesised blows, crashes
+// and blasts (street-audio.ts) once they have loaded.
+//
+//   const audio = cityAudio(streetAudio())   all of streetAudio(), and:
+//   audio.city(moment)                       every frame
+//   audio.fell(who, down, at, ear)           every frame, for each person
+//
+// Nothing loads or plays until unlock() runs from a user gesture. Should the
+// frames stop (pause menu, hidden tab) the loops fade by themselves.
+import { createRecordings } from "./recordings.ts";
+import { engineOf, revs, runs, shift } from "./engine-sound.ts";
+import type { Engine } from "./engine-sound.ts";
+import type { Loop, Sound } from "./recordings.ts";
+import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
+import type { Object3D } from "three";
+
+/** Where a sound is: [pan -1..1, gain 0..1]. */
+type Place = number[];
+type Ear = (at: Point, reach: number) => Place;
+
+/** The sounds that recordings replace. */
+interface Synth {
+  unlock(): void;
+  punch(strength?: number): void;
+  smash(stuff: string, strength: number, place?: Place): void;
+  boom(place?: Place): void;
+  splash?(strength: number, place?: Place): void;
+}
+
+export type Surroundings = Record<
+  "street" | "market" | "beach" | "rain",
+  number
+>;
+
+export interface Moment {
+  dt: number;
+  /** Where a sound is for the camera; its gain halves `reach` metres away. */
+  ear: Ear;
+  /** The player, on foot or at the wheel. */
+  pos: Point;
+  active: Vehicle | null;
+  speed: number; // m/s, of the active vehicle
+  gas: number; // -1..1
+  brake: boolean;
+  /** Seen from the driver's seat, with the windows up. */
+  inside: boolean;
+  movers: TrafficEntry[];
+  /** The player's figure, or null when nobody is walking. */
+  walker: Object3D | null;
+  sand: boolean; // under the walker's feet
+  around: Surroundings; // 0..1 each
+  earned: number; // ₹ from fares
+}
+
+const VOICES = 5; // traffic engines heard at once, besides the player's
+const EARSHOT = 55; // m to the furthest of them
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+
+// How loud each place is, and each engine.
+const PLACES: Surroundings = {
+  street: 0.5,
+  market: 0.5,
+  beach: 0.6,
+  rain: 0.6,
+};
+const LOUDNESS: Record<Engine, number> = {
+  car: 0.8,
+  auto: 0.85,
+  bike: 0.85,
+  truck: 1,
+};
+
+/**
+ * How likely a driver is to honk in the next second. `waited` is how long
+ * they have stood still, `blocked` whether the player is what is in the way.
+ */
+export const honking = (waited: number, blocked: boolean) =>
+  blocked && waited > 1 ? 0.5 : waited > 2 ? 0.05 : 0.012;
+
+/** Is `at` on the road just ahead of `car`? */
+export function inTheWay(car: Vehicle, at: XZ) {
+  const dx = at.x - car.position.x,
+    dz = at.z - car.position.z,
+    sin = -Math.sin(car.rotation.y),
+    cos = -Math.cos(car.rotation.y),
+    ahead = dx * sin + dz * cos;
+  return ahead > 0 && ahead < 10 && Math.abs(dx * cos - dz * sin) < 1.8;
+}
+
+export function cityAudio<S extends Synth>(synth: S) {
+  let ctx: AudioContext | undefined,
+    out: AudioNode,
+    running: GainNode, // all loops; closes when the frames stop
+    recordings: ReturnType<typeof createRecordings>;
+
+  function unlock() {
+    synth.unlock();
+    if (!globalThis.AudioContext) return;
+    if (!ctx) {
+      ctx = new AudioContext();
+      // Keeps a pile-up below full scale.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -8;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.12;
+      limiter.connect(ctx.destination);
+      out = limiter;
+      running = ctx.createGain();
+      running.gain.value = 0;
+      running.connect(out);
+      recordings = createRecordings(ctx);
+      recordings.fetchAll();
+    }
+    if (ctx.state === "suspended") void ctx.resume();
+  }
+
+  /** Play a take. False while it has not loaded: use the synthesised one. */
+  function play(
+    name: Sound,
+    {
+      gain = 1,
+      rate = 1,
+      delay = 0,
+      place = [0, 1],
+      top = 20000,
+    }: {
+      gain?: number;
+      rate?: number;
+      delay?: number; // s
+      place?: Place;
+      top?: number; // Hz that get through
+    } = {},
+  ) {
+    const take = ctx && recordings.take(name);
+    if (!ctx || !take) return false;
+    const { source, offset } = take;
+    if (gain * place[1] < 0.004) return true;
+    const level = ctx.createGain(),
+      pan = ctx.createStereoPanner(),
+      filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = top;
+    level.gain.value = gain * place[1];
+    pan.pan.value = place[0];
+    source.playbackRate.value = rate * (0.96 + 0.08 * Math.random());
+    source.connect(filter).connect(level).connect(pan).connect(out);
+    source.onended = () => pan.disconnect();
+    source.start(ctx.currentTime + delay, offset);
+    return true;
+  }
+
+  // --- Loops ---------------------------------------------------------------
+  /** A loop at its own level, silent until set. Null while it loads. */
+  function strand(name: Loop, to: AudioNode) {
+    const source = recordings.loop(name);
+    if (!source) return null;
+    const level = ctx!.createGain();
+    level.gain.value = 0;
+    source.connect(level).connect(to);
+    return {
+      set(gain: number, rate = 1, pace = 0.08) {
+        level.gain.setTargetAtTime(gain, ctx!.currentTime, pace);
+        source.playbackRate.setTargetAtTime(rate, ctx!.currentTime, 0.04);
+      },
+      stop() {
+        level.gain.setTargetAtTime(0, ctx!.currentTime, 0.08);
+        source.stop(ctx!.currentTime + 0.5);
+        source.onended = () => level.disconnect();
+      },
+    };
+  }
+
+  // Ticking over and pulling, mixed and pitched by the revs.
+  function engineVoice(engine: Engine, small: boolean) {
+    const filter = ctx!.createBiquadFilter(),
+      pan = ctx!.createStereoPanner();
+    filter.type = "lowpass";
+    const idle = strand(`${engine}-idle`, filter),
+      pull = strand(`${engine}-drive`, filter);
+    if (!idle || !pull) {
+      idle?.stop();
+      pull?.stop();
+      return null;
+    }
+    filter.connect(pan).connect(running);
+    let gear = 0,
+      rev = 0,
+      load = 0;
+    return {
+      engine,
+      update(
+        dt: number,
+        speed: number,
+        throttle: number,
+        place: Place,
+        top: number,
+      ) {
+        const v = Math.abs(speed);
+        gear = shift(engine, gear, v);
+        // Blipped at a standstill, it revs against the clutch.
+        const want = Math.max(revs(engine, gear, v), 0.35 * throttle);
+        rev += (want - rev) * (1 - Math.exp(-9 * dt));
+        load += (throttle - load) * (1 - Math.exp(-7 * dt));
+        const pulling = ease((rev - 0.08) / 0.3),
+          pitch = small ? 1.22 : 1,
+          gain = LOUDNESS[engine] * place[1];
+        idle.set(gain * 0.75 * (1 - pulling), pitch * (1 + 0.7 * rev));
+        pull.set(
+          gain * pulling * (0.5 + 0.2 * rev + 0.3 * load),
+          pitch * (0.62 + 0.8 * rev),
+        );
+        filter.frequency.setTargetAtTime(top, ctx!.currentTime, 0.1);
+        pan.pan.setTargetAtTime(0.8 * place[0], ctx!.currentTime, 0.06);
+      },
+      stop() {
+        idle.stop();
+        pull.stop();
+        setTimeout(() => pan.disconnect(), 700);
+      },
+    };
+  }
+  const engines = new Map<
+    Vehicle,
+    NonNullable<ReturnType<typeof engineVoice>>
+  >();
+  function hum(m: Moment) {
+    const wanted = new Map<Vehicle, { speed: number; place: Place }>();
+    const near = m.movers
+      .filter(
+        ({ root, live }) =>
+          live !== false &&
+          root !== m.active &&
+          Math.abs(root.position.x - m.pos.x) < EARSHOT &&
+          Math.abs(root.position.z - m.pos.z) < EARSHOT,
+      )
+      .map(({ root, v = 0 }) => ({
+        root,
+        speed: v,
+        place: m.ear(root.position, 9),
+      }))
+      .sort((a, b) => b.place[1] - a.place[1]);
+    for (const { root, ...rest } of near) {
+      if (wanted.size === VOICES) break;
+      if (engineOf(root) && runs(root)) wanted.set(root, rest);
+    }
+    if (m.active && engineOf(m.active) && runs(m.active))
+      wanted.set(m.active, { speed: m.speed, place: [0, 1] });
+    for (const [root, voice] of engines)
+      if (!wanted.has(root)) {
+        voice.stop();
+        engines.delete(root);
+      }
+    for (const [root, { speed, place }] of wanted) {
+      let voice = engines.get(root);
+      if (!voice) {
+        const made = engineVoice(engineOf(root)!, !!root.userData.scooter);
+        if (!made) continue;
+        engines.set(root, (voice = made));
+      }
+      const mine = root === m.active,
+        // Reversing takes the throttle too.
+        throttle = mine ? (m.brake ? 0 : Math.abs(m.gas)) : 0.45;
+      voice.update(
+        m.dt,
+        speed,
+        throttle,
+        mine ? place : [place[0], 0.6 * place[1]],
+        // Walls and distance take the top off, as the cabin does.
+        (m.inside ? 1500 : 9000) * (mine ? 1 : 0.15 + 0.85 * place[1]),
+      );
+    }
+  }
+
+  // --- Horns ---------------------------------------------------------------
+  const waits = new WeakMap<Vehicle, number>();
+  let quiet = 2; // s before anyone may honk again
+  function honk(root: Vehicle, place: Place, top: number) {
+    const engine = engineOf(root);
+    if (!engine) return;
+    const name = `horn-${engine}` as const,
+      gain = 0.5,
+      rate = root.userData.scooter ? 1.12 : 1;
+    play(name, { gain, rate, place, top });
+    // Most people lean on it more than once.
+    if (engine !== "truck" && Math.random() < 0.55)
+      play(name, { gain, rate, place, top, delay: 0.3 });
+  }
+  function horns(m: Moment) {
+    quiet -= m.dt;
+    for (const { root, v = 0, live, knocked } of m.movers) {
+      if (live === false || knocked) continue;
+      const { x, z } = root.position;
+      if (Math.abs(x - m.pos.x) > 60 || Math.abs(z - m.pos.z) > 60) continue;
+      const waited = v < 0.6 ? (waits.get(root) ?? 0) + m.dt : 0;
+      waits.set(root, waited);
+      if (quiet > 0 || !runs(root)) continue;
+      const blocked = waited > 0 && inTheWay(root, m.pos);
+      if (Math.random() > honking(waited, blocked) * m.dt) continue;
+      quiet = blocked ? 1 : 1.5 + 2.5 * Math.random();
+      const place = m.ear(root.position, 16);
+      honk(root, place, m.inside ? 2200 : 2500 + 12000 * place[1]);
+    }
+  }
+
+  // --- The player's vehicle ------------------------------------------------
+  let boarded: Vehicle | null = null;
+  function doors({ active, pos }: Moment) {
+    if (active === boarded) return;
+    const left = boarded;
+    boarded = active;
+    const door = (car: Vehicle) =>
+      !car.userData.bike && !car.userData.auto && !car.userData.riderPose;
+    // Travelling away from a vehicle shuts no door.
+    if (left && door(left) && !active) {
+      if (left.position.distanceToSquared(pos as Vehicle["position"]) < 36)
+        play("door", { gain: 0.45 });
+    }
+    if (!active) return;
+    if (door(active)) play("door", { gain: 0.45 });
+    // One taken from traffic is running already.
+    if (engineOf(active) && runs(active) && !active.userData.stolen)
+      play("engine-start", {
+        gain: 0.4,
+        delay: door(active) ? 0.25 : 0,
+        rate: engineOf(active) === "truck" ? 0.8 : 1,
+      });
+  }
+  let squeal: ReturnType<typeof strand> = null;
+  function skid({ active, speed, brake, inside }: Moment) {
+    const u = active?.userData,
+      v = Math.abs(speed);
+    const slide =
+      !u || u.afloat || u.roll || u.bicycle || u.riderPose || v < 3
+        ? 0
+        : Math.max(
+            clamp((Math.abs(u.physics?.lat ?? 0) - 1.2) / 3),
+            brake ? 0.6 * clamp((v - 6) / 8) : 0,
+          );
+    if (slide) squeal ??= strand("skid", running);
+    squeal?.set((inside ? 0.3 : 0.5) * slide, 0.9 + 0.2 * slide, 0.05);
+  }
+
+  // --- On foot -------------------------------------------------------------
+  let figure: Object3D | null = null,
+    bones: (Object3D | undefined)[] = [];
+  const planted = [true, true],
+    before = { x: 0, z: 0 };
+  function footsteps({ walker, sand, dt }: Moment) {
+    if (!walker) {
+      planted.fill(true);
+      return;
+    }
+    const { x, y, z } = walker.position;
+    const pace = Math.hypot(x - before.x, z - before.z) / Math.max(dt, 1e-3);
+    before.x = x;
+    before.z = z;
+    if (figure !== walker) {
+      figure = walker;
+      bones = ["LeftToeBase", "RightToeBase", "Head"].map((name) =>
+        walker.getObjectByName(name),
+      );
+    }
+    for (const bone of bones) bone?.updateWorldMatrix(true, false);
+    const height = (bone?: Object3D) => bone!.matrixWorld.elements[13] - y;
+    // Swimming, or flat on the ground.
+    if (bones.some((b) => !b) || height(bones[2]) < 1) return;
+    for (const side of [0, 1]) {
+      const h = height(bones[side]);
+      if (h > 0.1) planted[side] = false;
+      else if (h < 0.075 && !planted[side]) {
+        planted[side] = true;
+        // Not for shuffling on the spot, nor when set down elsewhere.
+        if (pace < 0.4 || pace > 14) continue;
+        const run = clamp((pace - 1.8) / 3.5);
+        play(sand ? "steps-sand" : "steps-pavement", {
+          gain: 0.16 + 0.2 * run,
+          rate: 1 + 0.08 * run,
+          place: [side ? 0.08 : -0.08, 1],
+        });
+      }
+    }
+  }
+  const down = new WeakSet<object>();
+
+  // --- Places --------------------------------------------------------------
+  const places: Partial<
+    Record<keyof Surroundings, NonNullable<ReturnType<typeof strand>>>
+  > = {};
+  function ambience({ around, inside }: Moment) {
+    for (const name of Object.keys(PLACES) as (keyof Surroundings)[]) {
+      const level = around[name] * PLACES[name] * (inside ? 0.45 : 1);
+      if (level > 0.01 && !places[name])
+        places[name] = strand(`amb-${name}`, running) ?? undefined;
+      places[name]?.set(level, 1, 0.8);
+    }
+  }
+
+  let paid: number | null = null;
+  return {
+    ...synth,
+    unlock,
+    punch(strength = 0.5) {
+      const heavy = strength > 0.6;
+      if (
+        !play(heavy ? "punch-heavy" : "punch", { gain: 0.5 + 0.4 * strength })
+      )
+        synth.punch(strength);
+    },
+    smash(stuff: string, strength: number, place: Place = [0, 1]) {
+      const s = Math.min(1, strength);
+      const name =
+        stuff === "glass"
+          ? "glass"
+          : stuff !== "metal"
+            ? null
+            : s > 0.45
+              ? "crash"
+              : "bump";
+      if (
+        !name ||
+        !play(name, {
+          gain: 0.35 + 0.65 * s,
+          place,
+          top: 3000 + 17000 * place[1],
+        })
+      )
+        synth.smash(stuff, strength, place);
+    },
+    splash(strength: number, place: Place = [0, 1]) {
+      const s = Math.min(1, strength);
+      if (s < 0.35 || !play("splash", { gain: 0.3 + 0.6 * s, place }))
+        synth.splash?.(strength, place);
+    },
+    boom(place: Place = [0, 1]) {
+      const near = place[1];
+      if (
+        !play("explosion", {
+          gain: 1.1,
+          place: [place[0], Math.min(1, 1.6 * near)],
+          top: 500 + 14000 * near,
+        })
+      )
+        synth.boom(place);
+    },
+    /** Someone is down or not. Heard when they hit the ground. */
+    fell(
+      who: object,
+      fallen: boolean,
+      { x, y, z }: XZ & { y?: number | null },
+      ear: Ear,
+    ) {
+      if (!fallen) down.delete(who);
+      else if (!down.has(who)) {
+        down.add(who);
+        play("body-fall", {
+          gain: 0.6,
+          delay: 0.35,
+          place: ear({ x, y: y ?? 0, z }, 8),
+        });
+      }
+    },
+    city(m: Moment) {
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      running.gain.cancelScheduledValues(now);
+      running.gain.setTargetAtTime(1, now, 0.1);
+      running.gain.setTargetAtTime(0, now + 0.4, 0.15);
+      doors(m);
+      hum(m);
+      horns(m);
+      skid(m);
+      footsteps(m);
+      ambience(m);
+      if (paid !== null && m.earned > paid) play("fare-paid", { gain: 0.5 });
+      paid = m.earned;
+    },
+  };
+}

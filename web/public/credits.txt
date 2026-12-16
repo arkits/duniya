@@ -16,6 +16,10 @@ Gun Reload Sounds by SpringySpringo (CC0)
 https://opengameart.org/content/gun-reload-sounds
 audio/smg-reload.mp3 is retimed.
 
+Engines, horns, crashes, blows, footsteps and place sounds generated with ElevenLabs Sound Effects v3
+https://elevenlabs.io
+The other files in audio/ are cut and levelled by scripts/sounds.py.
+
 The Omni taxi body, cabin, trim and livery were built for Duniya with scripts/omni.mjs.
 
 The following models were downloaded from Sketchfab under Creative Commons Attribution 4.0.

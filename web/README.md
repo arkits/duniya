@@ -167,6 +167,8 @@ Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/
 
 Run `python3 scripts/gunfire.py <library> <reloads>` from `web/` to rebuild the gunshots and reloads in `public/audio`. It needs numpy, ffmpeg and the recordings linked in the credits.
 
+The engines, horns, footsteps and other recorded sounds were generated with ElevenLabs. [Recorded sounds](docs/sounds.md) lists the prompts and explains how to add or replace one.
+
 Run `node scripts/omni.mjs` from `web/` to rebuild the [Omni taxi](docs/omni.jpg), including its cabin and paint atlas. The game fits the shared wheels to the four axle pivots. The Sea Link patrol variant replaces the luggage carrier with a light bar.
 
 To rebuild the Sketchfab Premier taxi and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.

@@ -113,6 +113,8 @@ import {
   SWING,
 } from "./gameplay/melee.ts";
 import { streetAudio } from "./gameplay/street-audio.ts";
+import { cityAudio } from "./gameplay/city-audio.ts";
+import { createSurroundings } from "./world/surroundings.ts";
 import { kukriPose } from "./player/kukri-pose.ts";
 import { createArmRig } from "./player/arm-rig.ts";
 import { dressOfficer } from "./crowd/officer.ts";
@@ -1131,7 +1133,8 @@ const SETTLE = 2; // s off that for each clean hit on the player
 let blockHeld = false, // RMB is down
   cover = 0, // 0..1 from the fighting guard to forearms up
   jolt = 0; // a blow pushing the forearms back
-const audio = streetAudio();
+const audio = cityAudio(streetAudio());
+const surroundings = createSurroundings(open);
 let guard = 0,
   sinceFight = Infinity,
   heatCool = 0,
@@ -3119,6 +3122,40 @@ function followPlayer(pos: XZ) {
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
   }
 }
+// Engines, horns, footsteps and the sound of the place (gameplay/city-audio.ts).
+function listen(dt: number, input: { y: number }, pos: T.Vector3) {
+  const { agents } = updateCrowd;
+  audio.city({
+    dt,
+    ear: earshot,
+    pos,
+    active,
+    speed,
+    gas: active ? input.y : 0,
+    brake: keys.has("Space") || input.y * speed < 0,
+    inside: firstPerson.inCabin(active),
+    movers,
+    walker: active ? null : player.root,
+    sand: surroundings.sand(pos.x, pos.z),
+    around: currentArena
+      ? {
+          street: 0,
+          market: 0,
+          beach: 0,
+          rain: currentArena.key === "tempest" ? 1 : 0,
+        }
+      : surroundings.around(dt, pos, agents),
+    earned: fares.state.earned,
+  });
+  for (const h of [player, ...people])
+    audio.fell(
+      h,
+      !!physics.knocks.state(h.root)?.down,
+      h.root.position,
+      earshot,
+    );
+  for (const a of agents) audio.fell(a, a.mode === "fallen", a, earshot);
+}
 function present(dt: number, now: number, input: { x: number; y: number }) {
   const pos = active?.position ?? p;
   findVehicle();
@@ -3140,6 +3177,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     site.update?.(dt, now / 1000, pos);
 
   audio.sirens(cops.map(heard));
+  listen(dt, input, pos);
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
   if (
     active?.userData.bike ||
