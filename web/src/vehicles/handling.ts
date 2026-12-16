@@ -405,6 +405,38 @@ export const MODELS: Record<string, Spec> = {
     spool: 6,
     ride: { roll: 0.06, pitch: 0.036, spring: 110, damping: 10, rough: 0.004 },
   },
+  // An unmarked Scorpio with the engine it should have had.
+  CIDSUV: {
+    ...BOLERO,
+    accel: 8.1,
+    top: 43,
+    brake: 9,
+    steerRate: 2.9,
+    steerReturn: 4.4,
+    grip: 1.15,
+    slipRecovery: 6.2,
+    turnIn: 9,
+    tail: 0.45,
+    spool: 4.5,
+    torque: -0.2,
+    voice: 0.9,
+    ride: { roll: 0.07, pitch: 0.042, spring: 90, damping: 8.5, rough: 0.0035 },
+  },
+  // Four tonnes of armour on big tyres: slow to wind up, hard to stop or push.
+  ArmyALSV: {
+    ...BOLERO,
+    accel: 5.4,
+    top: 31,
+    brake: 7.6,
+    steerRate: 2.4,
+    steerReturn: 3.8,
+    grip: 1.06,
+    turnIn: 6.5,
+    spool: 2.8,
+    torque: -0.8,
+    voice: 0.78,
+    ride: { roll: 0.06, pitch: 0.036, spring: 70, damping: 8, rough: 0.005 },
+  },
   // Thin tyres, rear drive and a column shift: gentle drifts at low speed.
   Padmini: {
     ...CAR,

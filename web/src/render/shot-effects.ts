@@ -265,7 +265,13 @@ export function shotAudio() {
     return out;
   }
   // Start one take of a recording, never the same one twice running.
-  function recorded(name: string, gain: number, detune: number) {
+  function recorded(
+    name: string,
+    gain: number,
+    detune: number,
+    to: AudioNode = bus,
+    rate = 1,
+  ) {
     const all = takes[name];
     if (!all?.length) return null;
     let pick = Math.floor(Math.random() * all.length);
@@ -274,9 +280,9 @@ export function shotAudio() {
     const source = ctx.createBufferSource(),
       out = ctx.createGain();
     source.buffer = all[pick].buffer;
-    source.playbackRate.value = jitter(detune);
+    source.playbackRate.value = rate * jitter(detune);
     out.gain.value = gain;
-    source.connect(out).connect(bus);
+    source.connect(out).connect(to);
     source.start(0, all[pick].start);
     return out;
   }
@@ -335,6 +341,11 @@ export function shotAudio() {
       const wet = ctx.createGain();
       wet.gain.value = slot === "smg" ? 0.1 : 0.16;
       voice.connect(wet).connect(verb);
+    },
+    /** Somebody else's rifle: the same takes, deeper and more of the street. */
+    rifle(pan = 0, gain = 1) {
+      if (!ctx || gain < 0.02) return;
+      recorded("smg", jitter(0.12), 0.05, placed(pan, gain, 0.3), 0.76);
     },
     /** Work the magazine and slide, or stop short with null. */
     reload(slot: string | null) {

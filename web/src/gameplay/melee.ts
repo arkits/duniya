@@ -282,16 +282,29 @@ export const SWING = {
   force: 1.9,
   reach: 1.5,
 };
+/** The same with a lathi: wound up over the shoulder, and it reaches further. */
+export const LATHI = {
+  name: "lathi",
+  hand: "Right",
+  time: 0.95,
+  strike: 0.45,
+  force: 2.5,
+  reach: 1.85,
+};
 export const SWING_GAP = 0.55; // s between blows
 
 /**
  * A constable hitting back: one blow after another while willing. lag (s)
  * lengthens the gaps, so that several round the player fall out of step. It
- * may be a function, for someone whose pace changes.
+ * may be a function, for someone whose pace changes. `move` is the blow.
  */
-export function createBrawler(lag: number | (() => number) = 0) {
+export function createBrawler(
+  lag: number | (() => number) = 0,
+  move: typeof SWING = SWING,
+) {
   const wait = () => SWING_GAP + (typeof lag === "number" ? lag : lag());
   let t = -1, // s into the blow, -1 between blows
+    take = 0, // blows so far
     gap = typeof lag === "number" ? lag : 0;
   return {
     step(dt: number, willing: boolean) {
@@ -302,9 +315,10 @@ export function createBrawler(lag: number | (() => number) = 0) {
       }
       const before = t;
       t += dt;
-      const hit = before < SWING.strike && t >= SWING.strike;
-      if (t >= SWING.time) {
+      const hit = before < move.strike && t >= move.strike;
+      if (t >= move.time) {
         t = -1;
+        take++;
         gap = wait();
       }
       return hit;
@@ -314,10 +328,14 @@ export function createBrawler(lag: number | (() => number) = 0) {
       gap = wait();
     },
     get current() {
-      return t < 0 ? null : SWING;
+      return t < 0 ? null : move;
+    },
+    /** Counts up, for the figure to vary them. */
+    get take() {
+      return take;
     },
     get progress() {
-      return t < 0 ? 0 : t / SWING.time;
+      return t < 0 ? 0 : t / move.time;
     },
   };
 }

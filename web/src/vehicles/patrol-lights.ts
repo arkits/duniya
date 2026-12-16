@@ -16,7 +16,7 @@ const RED = new T.Color(1, 0.04, 0.02),
   WHITE = new T.Color(0.8, 0.9, 1);
 // [x, y, z, glow radius in m, lamp, brightness, headlamp]; the front is -z. The
 // headlamps wig-wag opposite the side lenses and only show from ahead.
-const LAMPS: [
+type Lamp = [
   x: number,
   y: number,
   z: number,
@@ -24,14 +24,34 @@ const LAMPS: [
   lamp: number,
   power: number,
   head: boolean,
-][] = [
+];
+const LAMPS: Lamp[] = [
   [-0.36, 1.97, -0.21, 1.9, 0, 2.6, false],
   [0.36, 1.97, -0.21, 1.9, 1, 3.4, false],
   [0, 1.98, -0.21, 1.5, 2, 2.2, false],
   [-0.62, 0.88, -1.9, 0.8, 1, 1.5, true],
   [0.62, 0.88, -1.9, 0.8, 0, 1.5, true],
 ];
+// The CID's are listed on the model: red on the roof and in the grille, then
+// blue. There is no strobe between them, so white is left to the bar.
+const lampsOf = (root: T.Object3D): Lamp[] =>
+  (root.userData.glows ??= !root.userData.lamps
+    ? LAMPS
+    : root.userData.lamps.map(([x, y, z]: number[], i: number) => {
+        const blue = i >= root.userData.lamps.length / 2,
+          roof = y > 1.5;
+        return [
+          x,
+          y,
+          z,
+          roof ? 1.9 : 0.75,
+          +blue,
+          (blue ? 3.4 : 2.6) * (roof ? 1 : 0.6),
+          false,
+        ];
+      }));
 const COLORS = [RED, BLUE, WHITE];
+const DARK = [0, 0, 0];
 const THROW = [170, 250, 90]; // candela: blue looks dimmer than red
 
 function glowMesh(count: number) {
@@ -96,7 +116,8 @@ export function createPatrolLights(
   cops: Cop[],
   { lights = 2 } = {},
 ) {
-  const { mesh, geometry, centre, glow } = glowMesh(cops.length * LAMPS.length);
+  const most = cops.length * LAMPS.length,
+    { mesh, geometry, centre, glow } = glowMesh(most);
   scene.add(mesh);
   const pool = Array.from({ length: lights }, () => {
     const l = new T.PointLight(0xffffff, 0, 34, 1.8);
@@ -107,7 +128,7 @@ export function createPatrolLights(
   const at = new T.Vector3();
 
   function shine(light: T.PointLight, cop: Cop) {
-    const levels = cop.livery!.levels;
+    const levels = cop.livery?.levels ?? DARK;
     light.color.setRGB(0, 0, 0);
     for (const [i, c] of COLORS.entries()) {
       const k = levels[i] * THROW[i];
@@ -126,9 +147,9 @@ export function createPatrolLights(
       let n = 0;
       const live = cops.filter((c) => c.live);
       for (const c of live) {
-        const levels = c.livery!.levels,
+        const levels = c.livery?.levels ?? DARK,
           ahead = -c.root.worldToLocal(at.copy(eye)).z - 1.9;
-        for (const [x, y, z, radius, lamp, power, head] of LAMPS) {
+        for (const [x, y, z, radius, lamp, power, head] of lampsOf(c.root)) {
           const k =
             levels[lamp] * power * (head ? T.MathUtils.clamp(ahead, 0, 1) : 1);
           if (!k) continue;

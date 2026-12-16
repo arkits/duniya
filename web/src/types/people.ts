@@ -58,10 +58,20 @@ export type Officer = ReturnType<typeof createOfficer> & {
   fixed?: boolean;
   clearFor?: number; // s since the last obstacle
 };
+/** Who comes after the player, mildest first. */
+export type Force = "police" | "cid" | "army";
+/** Anyone on foot for the police: constables, commandos and soldiers. */
 export interface Constable {
   h: Human;
-  cop: Cop;
-  side: number; // of the SUV
+  kind: Force;
+  /** What they came in, null for a foot patrol. */
+  cop: Cop | null;
+  /** Their place in it: 0 and 1 in front, right first. */
+  seat: number;
+  /** The resident they were before they joined in (crowd.ts). */
+  agent: Agent | null;
+  post: XZ; // where a foot patrol goes back to
+  duty: "off" | "on" | "dead";
   /** Null while aboard. */
   o: Officer | null;
   anger: number; // s left of hitting back
@@ -69,10 +79,59 @@ export interface Constable {
   zeal: Zeal;
   started: boolean; // has been close enough to start on the player
   brawl: ReturnType<typeof createBrawler>;
+  gait: number; // 0 standing .. 2 running, eased
+  guard: number; // 0..1, lathi or rifle up
+  sees: boolean; // has the player in view
+  look: number; // s until they check again
+  search: number; // s looking where the player was last seen
+  rifle: RifleInHand | null;
+  trigger: number; // s until the next round
+  burst: number; // rounds left in it
+}
+/** The player, as far as the police are concerned. */
+export interface Suspect {
+  /** Where they are: on foot or at the wheel. */
+  pos: T.Vector3;
+  car: Vehicle | null;
+  speed: number; // m/s
+  /** Where somebody stands to pull them out of the car. */
+  door: XZ;
+  facing: number; // yaw on foot
+  /** Unit vector on the ground: which way the camera looks. */
+  view: XZ;
+  guarding: boolean; // fists up
+  cuffed: boolean; // being arrested
+  down: boolean; // done for
+  hidden: boolean; // under water
+  indoors: boolean; // in an arena, off the map
+}
+/** A rifle and where it is held (player/rifle-pose.ts). */
+export interface RifleInHand {
+  root: T.Object3D;
+  support: T.Vector3;
+  muzzle: T.Object3D;
+  kick: number; // 0..1
 }
 
-/** A patrol SUV (gameplay/police.ts). */
+/** A patrol SUV, or what the CID or the army come in (gameplay/police.ts). */
 export interface Cop extends TrafficEntry {
+  kind: Force;
+  /** Out of use until its model has arrived. */
+  ready: boolean;
+  /** On the player's case, or on the way home. */
+  leaving?: boolean;
+  /** Where it is headed while nobody sees the player. */
+  beat?: XZ | null;
+  /** The line it keeps to on its way round a queue, for `t` s more. */
+  pass?: (XZ & { fx: number; fz: number; t: number }) | null;
+  away?: number; // s since it set out for the beat, or for home
+  seats?: number; // how many get out
+  lost?: boolean; // wrecked, or nobody left to drive it
+  cap?: number; // m/s
+  standoff?: number; // m short of the player it pulls up
+  held?: number; // s behind something in its way
+  sees?: boolean;
+  look?: number;
   livery?: ReturnType<typeof dressBeacons>;
   police: boolean;
   live: boolean;

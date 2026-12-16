@@ -1,22 +1,26 @@
-// Police pursuit after a carjacking: a wanted level, patrol vans that hunt
-// the player through the Fort street grid, and the busted / escaped rules.
+// The wanted level and how the police drive. Nobody appears out of nowhere to
+// chase the player: patrols who see them give chase, units sent to the scene
+// take a while to get there, and whoever loses sight of the player keeps a
+// look-out round the place they were last seen (police-force.ts runs all that).
 //
-// No three.js import. Vehicles face -z at yaw 0; the vans are driven by
+// No three.js import. Vehicles face -z at yaw 0; the SUVs are driven by
 // vehicles/physics.ts drive() with synthetic key sets, exactly like the
 // player's car, so they skid, scrape walls and take damage the same way.
 //
 //   const wanted = createWanted()
-//   wanted.raise()                         a crime was seen: one more star
-//   wanted.update(dt, { near, close, still, onFoot }) -> "busted" | "escaped" | null
+//   wanted.raise(weight)                   a crime; stars follow STARS_AT
+//   wanted.update(dt, seen)                -> "escaped" | null
+//   wanted.spotted                         they know where the player is
+//   respond(level)                         the units sent at a level
 //
-//   const pursuit = createPursuit(cops, { drive, roadClear, settle, spawnAt })
-//   pursuit.update(dt, target)             steer every live van at target
+//   const pursuit = createPursuit(cops, { drive, roadClear, settle, aim })
+//   pursuit.update(dt, target)             steer every live SUV at target
 //
 //   waypoint(from, to)                     next point to aim for on the grid
 //   steerKeys(state, car, aim, final, dt)  Set of key codes for drive()
 
 import { AVENUES, STREETS } from "../world/fort-plan.ts";
-import type { Aim, Cop, Stance } from "../types/people.ts";
+import type { Aim, Cop, Force, Stance } from "../types/people.ts";
 import type { drive as driveVehicle } from "../vehicles/physics.ts";
 import type { RoadClear, Vehicle, XZ } from "../types/vehicles.ts";
 
@@ -28,54 +32,73 @@ interface PursuitOptions {
   aim?: (cop: Cop, target: XZ, dt: number) => Aim;
 }
 
-export const MAX_STARS = 3;
-export const COPS_FOR = [0, 1, 2, 3]; // SUVs hunting at each wanted level: one a star
-export const SEEN = 85; // m: a van this close keeps the heat on
-export const LOSE_TIME = [0, 9, 13, 17]; // s out of sight to lose each level
-export const BUST_TIME = 2.6; // s pinned (slow, a van alongside) to be busted
-export const BUST_FOOT = 1.4; // s on foot with a van stopped beside you
-export const BUST_RANGE = 6.5; // m centre to centre
+export const MAX_STARS = 5;
+/** Crimes, by weight, for each star. */
+export const STARS_AT = [0, 1, 2, 4, 7, 11];
+/** s out of sight before they call it off. */
+export const LOSE_TIME = [0, 70, 85, 100, 115, 140];
+export const GRACE = 3; // s they can still guess where the player went
 export const FINE = 500; // ₹ taken when busted
-export const HEAT = 8; // s after a crime before hiding starts to count
+
+/** Vehicles sent at each level: [fewest, most] of each force. */
+export const RESPONSE: Partial<Record<Force, [number, number]>>[] = [
+  {},
+  { police: [1, 1] },
+  { police: [2, 3] },
+  { police: [3, 5], cid: [1, 1] },
+  { police: [5, 5], cid: [3, 3] },
+  { police: [2, 2], cid: [3, 3], army: [4, 4] },
+];
+/** Who gets out of one of them: [fewest, most]. */
+export const CREW: Record<Force, [number, number]> = {
+  police: [2, 2],
+  cid: [2, 2],
+  army: [2, 2],
+};
+/** The one SUV of the first star brings more of them. */
+export const FIRST_CREW: [number, number] = [2, 4];
+
+const between = ([least, most]: [number, number], roll: number) =>
+  Math.min(most, least + Math.floor(roll * (most - least + 1)));
+
+export function respond(level: number, rnd = Math.random) {
+  const out: Record<Force, number> = { police: 0, cid: 0, army: 0 };
+  for (const [force, range] of Object.entries(RESPONSE[level]))
+    out[force as Force] = between(range, rnd());
+  return out;
+}
+export const crewSize = (force: Force, level: number, rnd = Math.random) =>
+  between(level === 1 && force === "police" ? FIRST_CREW : CREW[force], rnd());
+
+/** s before the first unit is on its way, then between one and the next. */
+export const CALL = [14, 20];
+export const GAP = [0, 14, 10, 7, 5, 4];
 
 export function createWanted() {
   const state = {
     level: 0,
-    lost: 0, // s with no van in sight
-    pinned: 0, // s held by a van
-    raise() {
-      state.level = Math.min(MAX_STARS, state.level + 1);
-      // The police know where the crime was: no hiding while they close in.
-      state.lost = -HEAT;
+    heat: 0, // crimes so far, by weight
+    lost: 0, // s since anyone saw the player
+    get spotted() {
+      return state.level > 0 && state.lost < GRACE;
+    },
+    raise(weight = 1) {
+      // Reported, not seen: the clock starts again but nothing is given away.
+      state.lost = state.level ? Math.min(state.lost, GRACE) : GRACE;
+      state.heat += weight;
+      while (state.level < MAX_STARS && state.heat >= STARS_AT[state.level + 1])
+        state.level++;
     },
     clear() {
-      state.level = 0;
-      state.lost = state.pinned = 0;
+      state.level = state.heat = state.lost = 0;
     },
-    /**
-     * near: distance (m) to the closest live van, Infinity for none.
-     * close: a van within BUST_RANGE that is itself nearly stopped.
-     * still: the player (or the player's vehicle) is barely moving.
-     */
-    update(
-      dt: number,
-      { near = Infinity, close = false, still = false, onFoot = false },
-    ) {
+    /** seen: one of them has the player in view. */
+    update(dt: number, seen: boolean) {
       if (!state.level) return null;
-      if (close && still) {
-        state.pinned += dt;
-        if (state.pinned >= (onFoot ? BUST_FOOT : BUST_TIME)) {
-          state.clear();
-          return "busted";
-        }
-      } else state.pinned = Math.max(0, state.pinned - dt * 2);
-      if (near < SEEN) state.lost = Math.min(state.lost, 0);
-      else {
-        state.lost += dt;
-        if (state.lost >= LOSE_TIME[state.level]) {
-          state.clear();
-          return "escaped";
-        }
+      if (seen) state.lost = 0;
+      else if ((state.lost += dt) >= LOSE_TIME[state.level]) {
+        state.clear();
+        return "escaped" as const;
       }
       return null;
     },
@@ -189,10 +212,12 @@ const BACK = 1.3; // s of reversing
  * Keys for drive(): W/S throttle and brake, A/D steer. `state` holds
  * { speed, stuck, back } between frames. `final` means the aim is the
  * player, so the van closes in and stops alongside instead of slowing for
- * a corner.
+ * a corner. `cap` is as fast as they care to go, `standoff` how far short of
+ * the player they pull up.
  */
 export function steerKeys(
-  state: Pick<Cop, "speed" | "stuck" | "back">,
+  state: Pick<Cop, "speed" | "stuck" | "back"> &
+    Partial<Pick<Cop, "cap" | "standoff">>,
   car: Pick<Vehicle, "position" | "rotation">,
   aim: XZ & { speed?: number },
   final: boolean,
@@ -218,9 +243,13 @@ export function steerKeys(
   if (err > 0.05) keys.add("KeyA");
   else if (err < -0.05) keys.add("KeyD");
   // A planned route (pursuit-route.ts) says how fast this stretch may be taken.
+  const top = state.cap ?? TOP;
   let target = final
-    ? Math.min(TOP, Math.sqrt(2 * EASY * Math.max(0, d - 4.5)))
-    : (aim.speed ?? Math.min(TOP, TURN_SPEED + Math.max(0, d - 14) * 0.6));
+    ? Math.min(
+        top,
+        Math.sqrt(2 * EASY * Math.max(0, d - (state.standoff ?? 4.5))),
+      )
+    : Math.min(top, aim.speed ?? TURN_SPEED + Math.max(0, d - 14) * 0.6);
   if (Math.abs(err) > 0.5) target = Math.min(target, 7);
   if (v > target + (final ? 0.5 : 1.5)) keys.add("KeyS");
   else if (v < target) keys.add("KeyW");
@@ -256,7 +285,7 @@ export function createPursuit(
 ) {
   for (const c of cops)
     Object.assign(c, { speed: 0, stuck: 0, back: 0, lastSpeed: 0 });
-  function update(dt: number, target: XZ) {
+  function update(dt: number, goal: XZ | ((cop: Cop) => XZ)) {
     for (const c of cops) {
       if (!c.live) continue;
       c.lastSpeed = c.v;
@@ -280,7 +309,7 @@ export function createPursuit(
       }
       // Pick up any change the contact solver made to the van's speed.
       c.speed = Math.sign(c.speed) * Math.min(Math.abs(c.speed), c.v ?? 0);
-      const aim = aimFor(c, target, dt);
+      const aim = aimFor(c, typeof goal === "function" ? goal(c) : goal, dt);
       const keys = steerKeys(c, c.root, aim, aim.final, dt);
       c.speed = drive(c.root, c.speed, dt, keys, roadClear);
       settle(c.root);

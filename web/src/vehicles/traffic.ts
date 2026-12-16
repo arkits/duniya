@@ -30,6 +30,9 @@ type TrafficOptions = Partial<typeof DEFAULTS> & {
   spawnAttempts?: number;
   spacing?: number; // m between spawned vehicles
   parkClearance?: number;
+  /** Which of them are the police, on their rounds. */
+  patrols?: number[];
+  patrol?: () => Vehicle;
 };
 /** Someone in the road; `r` is their radius. */
 type Walker = XZ & { r?: number };
@@ -259,15 +262,19 @@ export function createTraffic(
   const laneList = allLanes();
 
   const traffic = Array.from({ length: cfg.count }, (_, id) => {
-    const small = id % 4 < 2;
-    const root = vehicle(0, 0, 0, small);
+    const police = !!cfg.patrol && !!cfg.patrols?.includes(id),
+      small = !police && id % 4 < 2;
+    const root = police ? cfg.patrol!() : vehicle(0, 0, 0, small);
     const half = root.userData?.half ?? (small ? 0.65 : 1.19);
     const car: GridCar = {
       root,
       id,
       small,
+      police,
       half,
-      cruise: cfg.cruise[0] + rand() * (cfg.cruise[1] - cfg.cruise[0]),
+      cruise:
+        cfg.cruise[0] +
+        (police ? 0.15 : rand()) * (cfg.cruise[1] - cfg.cruise[0]),
       live: false,
       seg: null!,
       s: 0,
@@ -764,9 +771,9 @@ export function createTraffic(
 
   // Carjacking: hand this car's body to the caller where it stands and give
   // the pool entry a fresh body, which respawns out of sight like any other.
-  function takeover(car: GridCar) {
+  function takeover(car: GridCar, body?: Vehicle) {
     const stolen = car.root;
-    car.root = vehicle(0, 0, 0, car.small);
+    car.root = body ?? vehicle(0, 0, 0, car.small);
     car.half = car.root.userData?.half ?? (car.small ? 0.65 : 1.19);
     hide(car);
     return stolen;

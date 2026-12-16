@@ -8,61 +8,74 @@ import {
   headingError,
   steerKeys,
   pickSpawn,
-  BUST_TIME,
-  COPS_FOR,
+  respond,
+  crewSize,
+  RESPONSE,
+  STARS_AT,
+  GRACE,
   LOSE_TIME,
-  HEAT,
   MAX_STARS,
 } from "../../src/gameplay/police.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 
-test("stars build up and are capped", () => {
+test("there are five stars, each further off than the last", () => {
   const w = createWanted();
-  for (let i = 0; i < 5; i++) w.raise();
+  assert.equal(MAX_STARS, 5);
+  for (let level = 1; level <= MAX_STARS; level++) {
+    w.raise(STARS_AT[level] - STARS_AT[level - 1]);
+    assert.equal(w.level, level);
+  }
+  w.raise(50);
   assert.equal(w.level, MAX_STARS);
 });
 
-test("each star puts one SUV on the player's tail", () => {
-  for (let level = 0; level <= MAX_STARS; level++)
-    assert.equal(COPS_FOR[level], level);
-});
-
-test("a van alongside a stopped player busts them; driving on does not", () => {
-  const w = createWanted();
-  w.raise();
-  let event = null;
-  for (let t = 0; t < BUST_TIME - 0.2; t += 0.1)
-    event = w.update(0.1, { near: 4, close: true, still: true });
-  assert.equal(event, null);
-  // Pulling away lets the hold decay.
-  for (let t = 0; t < 1; t += 0.1)
-    w.update(0.1, { near: 4, close: true, still: false });
-  assert.ok(w.pinned < BUST_TIME - 1);
-  for (let t = 0; t < BUST_TIME + 0.2 && !event; t += 0.1)
-    event = w.update(0.1, { near: 4, close: true, still: true });
-  assert.equal(event, "busted");
-  assert.equal(w.level, 0);
-});
-
-test("staying out of sight long enough loses the police", () => {
-  const w = createWanted();
-  w.raise();
-  w.raise();
-  let event = null;
-  // No hiding during the first few seconds after the crime.
-  for (let t = 0; t < HEAT + LOSE_TIME[2] - 1; t += 0.5)
-    event = w.update(0.5, { near: 200 });
-  assert.equal(event, null);
-  w.update(0.5, { near: 30 }); // spotted again: the clock restarts
-  assert.equal(w.lost, 0);
-  for (let t = 0; t < LOSE_TIME[2] + 1 && !event; t += 0.5)
-    event = w.update(0.5, { near: Infinity });
-  assert.equal(event, "escaped");
+test("each star sends more, then the CID, then the army", () => {
+  const least = [0, 1, 2, 3, 4, 5].map((level) => respond(level, () => 0)),
+    most = [0, 1, 2, 3, 4, 5].map((level) => respond(level, () => 0.999));
+  assert.deepEqual(least[0], { police: 0, cid: 0, army: 0 });
+  assert.deepEqual([least[1], most[1]], Array(2).fill(least[1]));
+  assert.deepEqual([least[1].police, crewSize("police", 1, () => 0)], [1, 2]);
   assert.equal(
-    w.update(1, { near: 1, close: true, still: true }),
-    null,
-    "no level, no bust",
+    crewSize("police", 1, () => 0.999),
+    4,
   );
+  assert.deepEqual([least[2].police, most[2].police], [2, 3]);
+  assert.deepEqual([least[3].police, most[3].police], [3, 5]);
+  assert.deepEqual([least[3].cid, most[3].cid], [1, 1]);
+  assert.ok(least[4].cid > most[3].cid && least[4].police >= most[3].police);
+  assert.ok(RESPONSE.slice(0, 5).every((r) => !r.army));
+  assert.ok(least[5].army >= 3);
+});
+
+test("a crime nobody saw leaves the police looking", () => {
+  const w = createWanted();
+  w.raise();
+  assert.equal(w.level, 1);
+  assert.equal(w.spotted, false);
+  w.update(0.1, true);
+  assert.equal(w.spotted, true);
+  // One more crime in plain sight gives nothing away that they don't know.
+  w.raise();
+  assert.equal(w.spotted, true);
+  for (let t = 0; t <= GRACE; t += 0.5) w.update(0.5, false);
+  assert.equal(w.spotted, false);
+});
+
+test("the stars stay until nobody has seen the player for long enough", () => {
+  const w = createWanted();
+  w.raise(2);
+  let event = null;
+  for (let t = GRACE; t < LOSE_TIME[2] - 1; t += 0.5)
+    event ??= w.update(0.5, false);
+  assert.equal(event, null);
+  w.update(0.5, true); // seen again: the clock restarts
+  assert.equal(w.lost, 0);
+  let t = 0;
+  for (; !event; t += 0.5) event = w.update(0.5, false);
+  assert.equal(event, "escaped");
+  assert.ok(Math.abs(t - LOSE_TIME[2]) <= 0.5);
+  assert.equal(w.level, 0);
+  assert.equal(w.update(1, true), null);
 });
 
 test("waypoints follow the grid and turn at the right junction", () => {
@@ -120,6 +133,18 @@ test("steering turns towards the aim, backs out when stuck", () => {
   const calm = { speed: 0, stuck: 0, back: 0 };
   keys = steerKeys(calm, car, { x: 0, z: -3 }, true, 0.1);
   assert.ok(!keys.has("KeyW"));
+});
+
+test("a van keeps to the pace and the distance it is given", () => {
+  const car = new T.Group(),
+    van = (more) => ({ speed: 12, stuck: 0, back: 0, ...more });
+  const ahead = { x: 0, z: -80, speed: 20 };
+  assert.ok(steerKeys(van(), car, ahead, false, 0.1).has("KeyW"));
+  assert.ok(steerKeys(van({ cap: 9 }), car, ahead, false, 0.1).has("KeyS"));
+  const near = { x: 0, z: -16 };
+  assert.ok(!steerKeys(van({ speed: 8 }), car, near, true, 0.1).has("KeyS"));
+  const gun = van({ speed: 8, standoff: 13 });
+  assert.ok(steerKeys(gun, car, near, true, 0.1).has("KeyS"));
 });
 
 test("a van drives down an open avenue and pulls up beside the player", () => {

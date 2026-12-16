@@ -45,6 +45,18 @@ interface SidearmOptions {
   pop?: (balloon: Balloon["ref"]) => boolean;
 }
 
+const HEAD = 1.52; // m: above it no vest helps
+/** A round on its way to the player. */
+interface FoeShot {
+  shot: ReturnType<typeof launch>;
+  from: T.Vector3;
+  reach: number; // m to where the player was
+  /** The round arrives at `point` along `dir`. */
+  met:
+    | ((point: T.Vector3, dir: T.Vector3) => "flesh" | "metal" | "miss")
+    | null;
+}
+
 export function createSidearms({
   scene,
   camera,
@@ -94,6 +106,19 @@ export function createSidearms({
     props,
     water: water?.height,
   });
+  // Rounds fired at the player go past everybody else.
+  const foeCast = createCityCast({
+    objects,
+    ground,
+    walls,
+    cars,
+    movers: [],
+    walkers: [],
+    agents: [],
+    props,
+    water: water?.height,
+  });
+  const foes: FoeShot[] = [];
   const fx = shotEffects(scene),
     audio = shotAudio();
   // Things that happen a moment after a hit (blood pooling under a body).
@@ -174,7 +199,7 @@ export function createSidearms({
   }
   function clear() {
     holster();
-    shots.length = later.length = 0;
+    shots.length = foes.length = later.length = 0;
     alarm = 0;
     fx.clear();
     matter.clear();
@@ -216,7 +241,7 @@ export function createSidearms({
       run: () => matter.pool(body(), 0.42 + Math.random() * 0.25, 0),
     });
   }
-  function impact(hit: Hit, shot: ReturnType<typeof launch>) {
+  function impact(hit: Hit, shot: ReturnType<typeof launch>, mine = true) {
     const spec = loadout[shot.slot];
     const { kind, ref, point } = hit;
     const [pan, gain] = heard(point);
@@ -279,7 +304,9 @@ export function createSidearms({
       audio.impact("fruit", pan, gain);
     } else if (kind === "vehicle") {
       fx.burst(point, spec.color);
-      damageVehicle(ref, power + 2.1, dir.x, dir.z, point.x, point.z);
+      // A magazine into the player's car leaves it running.
+      const dent = mine ? power + 2.1 : 2.4;
+      damageVehicle(ref, dent, dir.x, dir.z, point.x, point.z);
       audio.impact("metal", pan, gain);
       // A parked two-wheeler goes over when shot (traffic ones have riders).
       if (ref.userData.bike && !movers.some((m) => m.root === ref)) {
@@ -293,13 +320,23 @@ export function createSidearms({
       if (fresh)
         pool(() => crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z));
     } else if (kind === "walker") {
-      const fresh = !physics.knocks.dead(ref);
-      physics.knocks.hit(ref, dir.x, dir.z, 1.2, true, { point, power });
+      const { armour } = ref.userData,
+        vest = armour > 0 && point.y - ref.position.y < HEAD;
+      if (vest) ref.userData.armour = armour - 1;
+      const fresh = !vest && !physics.knocks.dead(ref);
+      physics.knocks.hit(
+        ref,
+        dir.x,
+        dir.z,
+        1.2,
+        true,
+        vest ? undefined : { point, power },
+      );
       bleed(point, travel, fresh);
       audio.impact("flesh", pan, gain);
       if (fresh) pool(() => hipsOf(ref));
     } else fx.burst(point, spec.color);
-    if (!ref) return;
+    if (!ref || !mine) return;
     marker = 0.16;
     if (alarm <= 0) {
       wanted.raise();
@@ -369,7 +406,7 @@ export function createSidearms({
       if (slot !== reloading) audio.reload(null);
       reloading = null;
     }
-    if (!slot && !shots.length && !fx.active) return;
+    if (!slot && !shots.length && !foes.length && !fx.active) return;
     if (panel.hidden !== (!slot || blocked)) panel.hidden = !slot || blocked;
     if (slot && panel.dataset.slot !== slot) panel.dataset.slot = slot;
     for (const [key, model] of Object.entries(models))
@@ -428,7 +465,7 @@ export function createSidearms({
       setText(count, String(gear.rounds).padStart(2, "0"));
     }
     panel.classList.toggle("hit", marker > 0);
-    if (!shots.length && !fx.active) return;
+    if (!shots.length && !foes.length && !fx.active) return;
     fx.begin();
     for (let i = shots.length - 1; i >= 0; i--) {
       const shot = shots[i],
@@ -438,9 +475,45 @@ export function createSidearms({
       if (hit) impact(hit, shot);
       if (!shot.life) shots.splice(i, 1);
     }
+    for (let i = foes.length - 1; i >= 0; i--) {
+      const { shot, reach, from, met } = foes[i],
+        start = shot.position.clone();
+      const hit = advance(shot, dt, foeCast);
+      fx.trace(start, shot.position, loadout[shot.slot].color);
+      // It comes to the player before whatever is behind them.
+      const gone = from.distanceTo(hit?.point ?? shot.position),
+        // At the wheel, the bodywork is in the way.
+        car = !!hit && /vehicle|glass/.test(hit.kind);
+      if (car) impact(hit, shot, false);
+      if (met && gone > reach - (car ? 3 : 0.6)) {
+        const dir = shot.velocity.clone().normalize(),
+          at = from.clone().addScaledVector(dir, reach);
+        if (met(at, dir) === "flesh") bleed(at, dir, false);
+        shot.life = 0;
+      } else if (hit && !car) impact(hit, shot, false);
+      if (!shot.life) foes.splice(i, 1);
+    }
     fx.finish(dt);
   }
+  /**
+   * One round at the player from somebody else's rifle: it leaves `from` for
+   * `to`. `met` is told once it gets that far and nothing solid was in the
+   * way; null for a miss.
+   */
+  function incoming(from: T.Vector3, to: T.Vector3, met: FoeShot["met"]) {
+    foes.push({
+      shot: launch("smg", from, to, 0),
+      from: from.clone(),
+      reach: from.distanceTo(to),
+      met,
+    });
+    fx.burst(from, loadout.smg.color, true);
+    const [pan, gain] = heard(from);
+    audio.unlock();
+    audio.rifle(pan, gain);
+  }
   return {
+    incoming,
     spill: props.spill,
     restock: props.restock,
     get equipped() {

@@ -9,6 +9,7 @@
 //
 //   walkers  agents who follow the footpaths, some in pairs
 //   circles  arrays of two or three agents who stand and talk
+//   patrols  constables on their beat, in pairs
 import { COVER, FOOTPATH, TILE, tileKey } from "../world/open/geo.ts";
 import { crossing } from "../world/open/station-layout.ts";
 import { createFootpaths } from "../world/open/footpaths.ts";
@@ -43,6 +44,7 @@ interface StreetCrowdOptions {
   };
   walkers: Agent[];
   circles: Agent[][];
+  patrols?: Agent[][];
   rnd?: () => number;
 }
 
@@ -64,6 +66,7 @@ export function createStreetCrowd({
   open, // { streets, covers, coverAt, ready, clear }
   walkers,
   circles,
+  patrols = [],
   rnd = Math.random,
 }: StreetCrowdOptions) {
   const paths = createFootpaths(open.streets);
@@ -81,6 +84,10 @@ export function createStreetCrowd({
     const index = Math.floor(((i + 0.5) * total) / circles.length);
     parties.splice(index, 0, { members, walk: false });
   });
+  // Early on the list, so that a quiet street has one too.
+  patrols.forEach((members, i) =>
+    parties.splice(3 + i * 14, 0, { members, walk: true }),
+  );
   for (const party of parties) {
     party.out = true;
     for (const a of party.members) {
@@ -362,6 +369,8 @@ export function createStreetCrowd({
       if (party.stall?.broken) closeStall(party);
       if (
         !party.out &&
+        // Off giving chase (police-force.ts): their place is kept.
+        !party.members.some((a) => a.onCall) &&
         party.members.every((a) => Math.hypot(a.x - pos.x, a.z - pos.z) > GONE)
       )
         park(party);

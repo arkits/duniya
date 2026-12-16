@@ -72,7 +72,14 @@ import {
   bridgeCircuit,
   onBridge,
 } from "../world/open/footbridges.ts";
-import { createSim, POSE, ACTIVE, STRIDE, isSeated } from "./crowd-ai.ts";
+import {
+  createSim,
+  freshen,
+  POSE,
+  ACTIVE,
+  STRIDE,
+  isSeated,
+} from "./crowd-ai.ts";
 import { fightFrames } from "./fist-fight.ts";
 import { calm, swingOf } from "./mood.ts";
 import { extension } from "../player/fight-pose.ts";
@@ -141,6 +148,11 @@ interface SpawnOptions {
 // photographing, reading a phone, leaning back on the hands, three cart
 // counter keys, two keys holding a seller's pole, three photo poses, a flinch.
 export { POSE };
+/** At the wheel for the CID and the army (police-force.ts). */
+const PLAIN_UNIFORM: Record<string, Partial<Outfit>> = {
+  cid: { top: 0x17181b, bottom: 0x17181b, drape: 0x17181b },
+  army: { top: 0x5b5f40, bottom: 0x565a3d, drape: 0x4a4d35 },
+};
 
 // Packed in oPose.w so the two meshes and their shadows can share a pose
 // without another vertex attribute. Riders and ragdolls use their own poses.
@@ -1585,6 +1597,44 @@ export async function populate(
       );
     }
 
+  // Constables on their beat, two by two. One chooses the way and the other
+  // keeps alongside.
+  function patrol(
+    site: CrowdSite | null | undefined,
+    x: number,
+    z: number,
+    home: Home,
+  ) {
+    const pair: Agent[] = [];
+    for (let tries = 0; pair.length < 2 && tries < 24; tries++) {
+      const a = spawn(
+        site,
+        x + (pair.length ? 0.8 : 0) + rnd() * 0.1 * tries,
+        z + rnd() * 0.5 * tries,
+        0,
+        POSE.walk,
+        null,
+        { role: "police", mode: "wander", home, gap: 0.6 },
+      );
+      if (a) pair.push(a);
+    }
+    const [lead, mate] = pair;
+    if (lead) lead.speed = 0.98;
+    if (!mate) return;
+    mate.speed = 1.04;
+    mate.guide = () =>
+      lead.target && !lead.onCall
+        ? { x: lead.target.x + 0.75, z: lead.target.z + 0.3 }
+        : null;
+  }
+  if (beach) patrol(beach, -26, 110, { x0: -30, x1: -21, z0: 22, z1: 225 });
+  if (jetty) patrol(jetty, -58, -112, { r: 26, x: -66, z: -118 });
+  if (sites.fort) {
+    // Not outside the start, where every theft would be seen.
+    patrol(sites.fort, 81.6, 120, { x0: 81.2, x1: 82.3, z0: 98, z1: 155 });
+    patrol(sites.fort, 61.8, -40, { x0: 61.6, x1: 62.6, z0: -74, z1: -14 });
+  }
+
   // Stand on the shop side of the Fort carts, reaching over a row of
   // fruit. Keep the original pedestrian layouts if a pitch is occupied.
   if (sites.fort) {
@@ -1952,8 +2002,12 @@ export async function populate(
       circles.push(Array.from({ length: n }, () => extra({ role: "group" })));
       left -= n;
     }
+    const patrols = Array.from({ length: count ? 2 : 0 }, () =>
+      [0, 1].map(() => extra({ role: "police", mode: "wander" })!),
+    );
     streetCrowd = createStreetCrowd({
       sim,
+      patrols,
       open,
       walkers: walkers as Agent[],
       circles: circles as Agent[][],
@@ -2430,16 +2484,20 @@ export async function populate(
   if (driving.length) for (const { mesh } of motorists) mesh.castShadow = false;
   // Autos and the black and yellow taxis are driven in khaki. A sedan with a
   // colour of its own is a private car.
-  const uniformFor = ({ root, police }: TrafficEntry) => {
+  const uniformFor = ({ root, police, kind }: TrafficEntry) => {
     const { auto, cabin, bodyColor } = root.userData;
-    if (police) return "police";
+    if (police && !PLAIN_UNIFORM[kind]) return "police";
     const taxi = cabin === "Taxi" || cabin === "Omni";
+    if (PLAIN_UNIFORM[kind]) return "driver";
     return auto || (taxi && bodyColor == null) ? "driver" : null;
   };
   const riderLooks: RiderLook[] = drivers.map((entry, i): RiderLook => ({
     pose: POSE.ride,
     portraitId: chooseFace(false, false, (i * 0.618034) % 1),
-    look3: outfit(dress(rnd, { role: uniformFor(entry) })),
+    look3: outfit({
+      ...dress(rnd, { role: uniformFor(entry) }),
+      ...PLAIN_UNIFORM[entry.kind],
+    }),
     extra: [0, 0, rnd(), 0],
   }));
   for (const [i, r] of riderLooks.entries()) {
@@ -3444,6 +3502,30 @@ export async function populate(
       a.y + p.y * a.scale,
       a.z + (-s * p.x + c * p.z) * w,
     );
+  };
+  /** The constables' scan, to make figures of (constable.ts). */
+  updateCrowd.officer = models[officer] as CrowdModel | undefined;
+  /**
+   * A constable gives chase as a figure of their own (police-force.ts), and
+   * takes up their beat again where that leaves them.
+   */
+  updateCrowd.leave = (a: Agent) => {
+    a.onCall = {
+      anchor: a.anchor,
+      mode: a.home || a.route ? "wander" : "idle",
+    };
+    freshen(a, AWAY, AWAY, 0);
+    a.anchor = null;
+    a.mode = "idle";
+  };
+  updateCrowd.rejoin = (a: Agent, at: XZ, yaw: number) => {
+    const { anchor, mode } = a.onCall!;
+    a.onCall = null;
+    freshen(a, at.x, at.z, yaw);
+    a.y = a.ground(a.x, a.z) + a.lift;
+    a.anchor = anchor;
+    a.mode = anchor ? "idle" : mode;
+    if (a.mode === "wander") a.pose = POSE.walk;
   };
   updateCrowd.sim = sim;
   return updateCrowd;

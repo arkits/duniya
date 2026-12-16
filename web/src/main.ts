@@ -37,6 +37,7 @@ import { createSeaLink } from "./districts/sealink.ts";
 import { createGateway } from "./districts/gateway.ts";
 import { loadArenas, arenaAt } from "./arenas/registry.ts";
 import { retargetClip } from "./player/retarget.ts";
+import { commuterClips } from "./player/commuter-clips.ts";
 import {
   placeCommuters,
   provokeCommuter,
@@ -107,37 +108,17 @@ import {
   stepFugitive,
 } from "./gameplay/carjack.ts";
 import { createPursuitRoute } from "./gameplay/pursuit-route.ts";
+import { MAX_STARS, LOSE_TIME, FINE } from "./gameplay/police.ts";
+import { createPoliceForce, policeFleet } from "./gameplay/police-force.ts";
+import { createFootPolice } from "./gameplay/foot-police.ts";
+import { ARREST } from "./gameplay/arrest.ts";
 import {
-  createWanted,
-  createPursuit,
-  pickSpawn,
-  COPS_FOR,
-  MAX_STARS,
-  SEEN,
-  LOSE_TIME,
-  FINE,
-} from "./gameplay/police.ts";
-import {
-  ARREST,
-  COOLDOWN,
-  CORDON,
-  createOfficer,
-  createZeal,
-  crewTempers,
-  grabbed,
-  separate,
-  shouldDeploy,
-  shouldRecall,
-  stepOfficer,
-  surround,
-} from "./gameplay/arrest.ts";
-import {
-  createBrawler,
   createCombo,
   createGuard,
   pickTarget,
   LOCK,
   CONE,
+  LATHI,
   SWING,
   wound,
 } from "./gameplay/melee.ts";
@@ -163,7 +144,12 @@ import { cityAudio } from "./gameplay/city-audio.ts";
 import { createSurroundings } from "./world/surroundings.ts";
 import { kukriPose } from "./player/kukri-pose.ts";
 import { createArmRig } from "./player/arm-rig.ts";
-import { dressOfficer } from "./crowd/officer.ts";
+import {
+  constableModel,
+  dressConstable,
+  matchResident,
+} from "./crowd/constable.ts";
+import { holdRifle } from "./player/rifle-pose.ts";
 import { createPatrolLights } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
@@ -220,9 +206,11 @@ import type {
   Constable,
   Cop,
   Evicted,
+  Force,
   Human,
   Model,
   Stance,
+  Suspect,
   Target,
 } from "./types/people.ts";
 import type {
@@ -249,13 +237,6 @@ interface Site {
   root?: T.Object3D;
   update?(dt: number, time: number, pos: XZ): void;
 }
-/** Where a constable on foot should stand, and what to face there. */
-interface Station {
-  goal: XZ;
-  stop: number;
-  look: XZ;
-}
-
 /** What the street needs before anything can be placed, in loading order. */
 type StreetAssets = [
   taxi: GLTF,
@@ -473,69 +454,7 @@ const groundAt = (x: number, z: number, r?: number) => {
   const a = arenaAt(arenas, x, z);
   return a ? a.instance!.height(x, z) : coast.height(x, z, r);
 };
-// Convert the source skeleton's local rotations through both world-space rest poses.
-function retarget(clip: T.AnimationClip) {
-  const tracks: T.KeyframeTrack[] = [];
-  for (const track of clip.tracks) {
-    const [name, type] = track.name.split("."),
-      a = motions.scene.getObjectByName(name),
-      b = person.scene.getObjectByName(name.replace("mixamorig", ""));
-    if (!a || !b) continue;
-    const t = track.clone();
-    t.name = b.name + "." + type;
-    if (type === "quaternion") {
-      const rot = (o: T.Object3D) => o.getWorldQuaternion(new T.Quaternion());
-      // The new skin binds in an A pose. Align upper arms with the motion rig's T pose.
-      const bind = (bone: T.Object3D) => {
-        const q = rot(bone);
-        if (/(Left|Right)(Arm|ForeArm|Hand)/.test(bone.name))
-          q.premultiply(
-            new T.Quaternion().setFromAxisAngle(
-              new V(0, 0, 1),
-              bone.name.startsWith("Left") ? 1.04 : -1.04,
-            ),
-          );
-        if (
-          clip.name === "idle" &&
-          /(Left|Right)(UpLeg|Leg|Foot|Toe)/.test(bone.name)
-        )
-          q.premultiply(
-            new T.Quaternion().setFromAxisAngle(
-              new V(0, 0, 1),
-              bone.name.startsWith("Left") ? -0.13 : 0.13,
-            ),
-          );
-        return q;
-      };
-      const left = bind(b.parent!).invert().multiply(rot(a.parent!)),
-        right = rot(a).invert().multiply(bind(b));
-      for (let i = 0; i < t.values.length; i += 4)
-        new T.Quaternion()
-          .fromArray(t.values, i)
-          .premultiply(left)
-          .multiply(right)
-          .normalize()
-          .toArray(t.values, i);
-    } else if (type === "position" && name.endsWith("Hips")) {
-      for (let i = 0; i < t.values.length; i += 3) {
-        const v = new V(t.values[i], t.values[i + 1], a.position.z)
-          .sub(a.position)
-          .applyQuaternion(a.parent!.getWorldQuaternion(new T.Quaternion()))
-          .applyQuaternion(
-            b.parent!.getWorldQuaternion(new T.Quaternion()).invert(),
-          );
-        v.multiplyScalar(b.position.length() / a.position.length())
-          .add(b.position)
-          .toArray(t.values, i);
-      }
-    } else continue;
-    tracks.push(t);
-  }
-  return new T.AnimationClip(clip.name, clip.duration, tracks);
-}
-const clips = ["idle", "walk", "run"].map((n) =>
-  retarget(T.AnimationClip.findByName(motions.animations, n)!),
-);
+const clips = commuterClips(person.scene, motions);
 // Trimmings of the commuter too small to throw a shadow or to see from
 // across the street, with the size in metres that counts as visible.
 const TRIMMINGS: Record<string, number> = {
@@ -556,7 +475,13 @@ const footingAt = (x: number, z: number, r?: number, feet?: number) => {
   const a = arenaAt(arenas, x, z);
   return a ? a.instance!.height(x, z) : coast.footing(x, z, r, feet);
 };
-function human(x: number, z: number, model: Model = person): Human {
+// Anyone but the player, `model` being on the commuter's skeleton.
+function human(
+  x: number,
+  z: number,
+  model: Model = person,
+  extra = model === person,
+): Human {
   const root = new T.Group(),
     body = cloneFigure(model.scene);
   body.traverse((o) => {
@@ -567,15 +492,15 @@ function human(x: number, z: number, model: Model = person): Human {
       if (model === person) fineDetail(o);
     }
   });
-  if (model !== person) root.name = dressPlayer(body);
+  if (!extra) root.name = dressPlayer(body);
   root.add(body, shadow(0.8, 0.65));
   scene.add(root);
   // Wide enough for someone knocked flat, with whatever they carry.
-  if (model === person) cullGroup(root, 4);
+  if (extra) cullGroup(root, 4);
   root.position.set(x, 0, z);
   const mixer = new T.AnimationMixer(body),
     actions = (
-      model === person
+      extra
         ? clips
         : ["idle", "walk", "run"].map((name) =>
             retargetClip(
@@ -585,7 +510,7 @@ function human(x: number, z: number, model: Model = person): Human {
             ),
           )
     ).map((c) => mixer.clipAction(c));
-  if (model !== person) {
+  if (!extra) {
     return {
       root,
       model,
@@ -1131,6 +1056,16 @@ function throughVehicle(x: number, z: number, angle: number, small?: boolean) {
     small ? undefined : regional.trafficModel(tempo),
   );
 }
+// The police Bolero from Apollo Bunder with spinning wheels and a flashing
+// light bar. Some are out on patrol in the traffic with the bar off.
+const patrol = await track(patrolTemplate());
+function patrolCar() {
+  const root = vehicle(0, 0, 0, false, patrol),
+    livery = dressBeacons(root);
+  livery.update(0, false);
+  root.userData.livery = livery;
+  return root;
+}
 const {
   traffic,
   update: updateTraffic,
@@ -1151,75 +1086,53 @@ const {
   spawnAttempts: 160,
   firstSpawn: [7, 95],
   cruise: [5, 9],
+  patrols: [14, 26],
+  patrol: patrolCar,
 });
 const streetTraffic = createStreetTraffic(open, throughVehicle, {
   count: resolveQuality() === "low" ? 12 : 26,
+  patrols: resolveQuality() === "low" ? 1 : 2,
+  patrol: patrolCar,
 });
 // Everything that drives itself: the Fort grid and the streets of the streamed
 // map.
 const movers: TrafficEntry[] = (traffic as TrafficEntry[]).concat(
   streetTraffic.traffic,
 );
-// Patrol SUVs that hunt the player after a crime (gameplay/police.ts): the
-// Bolero from Apollo Bunder with spinning wheels and a flashing light bar.
-// They join the movers so the contact solver, collisions, the camera and
-// the crowd treat them like any other moving vehicle. Each carries a crew
-// of two constables who get out to make the arrest (gameplay/arrest.ts).
-const patrol = await track(patrolTemplate());
-const cops = Array.from({ length: COPS_FOR[MAX_STARS] }, () => {
-  const root = vehicle(0, 0, 0, false, patrol);
-  return {
-    root,
-    livery: dressBeacons(root),
-    police: true,
-    live: false,
-    v: 0,
-    half: root.userData.half!,
-    crew: [],
-  } as unknown as Cop;
-});
+// What the police come in after a crime (gameplay/police-force.ts). They join
+// the movers so the contact solver, collisions, the camera and the crowd treat
+// them like any other moving vehicle.
+const cops = policeFleet(patrolCar);
+// The CID's and the army's have no model yet.
+for (const { root } of cops)
+  if (!visuals.has(root)) visuals.set(root, () => {});
 movers.push(...cops);
 const patrolLights = createPatrolLights(scene, cops, {
   lights: resolveQuality() === "low" ? 1 : 2,
 });
-// How an SUV's siren reaches the player. Crews switch it off when they park.
+// How a siren reaches the player. Crews switch it off when they park, or when
+// they no longer know where to hurry to. The army has none.
 function heard(c: Cop) {
   const dx = c.root.position.x - camera.position.x,
     dz = c.root.position.z - camera.position.z,
     distance = Math.hypot(dx, dz),
     right = camera.matrixWorld.elements;
   return {
-    on: c.live && !c.parked && !c.root.userData.fire,
+    on:
+      c.live &&
+      force.spotted &&
+      c.kind !== "army" &&
+      !c.parked &&
+      !c.leaving &&
+      !c.lost &&
+      !c.root.userData.fire,
     distance,
     pan: (dx * right[0] + dz * right[2]) / Math.max(6, distance),
   };
 }
-// Two constables per SUV, driver on the right. Hidden until they get out.
-const officers = cops.flatMap((cop, i) =>
-  [1, -1].map((side, k) => {
-    const h: Human = human(0, -1000);
-    dressOfficer(h.root, 2 * i + k + 1, faceAtlas);
-    h.root.visible = false;
-    h.officer = true;
-    // anger: seconds left of hitting back after being struck.
-    const m: Constable = {
-      h,
-      cop,
-      side,
-      o: null,
-      anger: 0,
-      life: 1,
-      zeal: createZeal(), // drawn afresh each time they get out
-      started: false,
-      brawl: createBrawler(() => m.zeal.lag + 0.07 * ((2 * i + k) % 4)),
-    };
-    h.constable = m;
-    cop.crew.push(m);
-    return m;
-  }),
-);
-// Everyone drawn as their own skinned figure that can be knocked about.
-const people: Human[] = (walkers as Human[]).concat(officers.map((m) => m.h));
+// Everyone drawn as their own skinned figure that can be knocked about. The
+// police join as they are needed (policeFigure).
+const people: Human[] = (walkers as Human[]).slice();
 // Procedural arms (player/arm-rig.ts) for the player and the constables.
 const rigs: Map<T.Object3D, ReturnType<typeof createArmRig>> = new Map();
 function rigFor(root: T.Object3D): ReturnType<typeof createArmRig> {
@@ -1294,19 +1207,8 @@ function aimBlow(move: Move, from: Stance, reach: number, cone: number) {
 // Hitting someone in front of the police, or hitting the police, is a crime.
 function assault(target: Target) {
   if (heatCool > 0) return;
-  const pos = p;
-  const watched =
-    target.officer ||
-    cops.some(
-      (c) => c.live && c.root.position.distanceToSquared(pos) < 60 ** 2,
-    ) ||
-    (updateCrowd.agents ?? []).some(
-      (a) =>
-        a.role === "police" &&
-        (a.x - pos.x) ** 2 + (a.z - pos.z) ** 2 < 35 ** 2,
-    );
-  if (!watched) return;
-  wanted.raise();
+  if (!target.officer && !force.watching(p)) return;
+  force.crime();
   heatCool = 4;
 }
 // Commuters near a blow at (x, z) take sides, as the crowd does for itself.
@@ -1326,8 +1228,8 @@ function alarmWalkers(x: number, z: number, victim?: Commuter) {
 }
 // The last blow, at `at` along `dir`: they stay down, and whoever was up for
 // a fight thinks better of it.
-function kill(target: Target, at: T.Vector3, dir: T.Vector3, force: number) {
-  const power = Math.min(5, force);
+function kill(target: Target, at: T.Vector3, dir: T.Vector3, blow: number) {
+  const power = Math.min(5, blow);
   if (target.agent) updateCrowd.shoot(target.agent, at, dir, power);
   else {
     const shot = { point: at, power };
@@ -1341,8 +1243,16 @@ function kill(target: Target, at: T.Vector3, dir: T.Vector3, force: number) {
     if (Math.hypot(q.x - target.x, q.z - target.z) < 9) scare(h.mood);
   }
   // Murder is a crime whoever saw it.
-  wanted.raise();
+  force.crime();
   heatCool = 4;
+}
+// A constable on their beat who is hit steps out of the crowd to hit back.
+function enlisted(target: Target | null): Target | null {
+  if (target?.agent?.role !== "police" || target.down) return target;
+  const m = force.strike(target.agent);
+  if (!m) return target;
+  const { x, z } = target;
+  return { x, z, root: m.h.root, officer: true, constable: m, hostile: true };
 }
 function settleTempers() {
   updateCrowd.settle();
@@ -1353,11 +1263,13 @@ function melee(dt: number) {
   heatCool = Math.max(0, heatCool - dt);
   const hit = combo.step(dt);
   if (hit) {
-    const target = aimBlow(
-      hit,
-      { x: p.x, z: p.z, yaw: player.root.rotation.y },
-      hit.reach + 0.3,
-      CONE,
+    const target = enlisted(
+      aimBlow(
+        hit,
+        { x: p.x, z: p.z, yaw: player.root.rotation.y },
+        hit.reach + 0.3,
+        CONE,
+      ),
     );
     if (sidearms.knife && !hit.foot) audio.slash();
     else if (!target) audio.whiff();
@@ -1402,10 +1314,7 @@ function melee(dt: number) {
       audio.punch(Math.min(1, hit.force / 5.6));
       if (target.constable) {
         target.constable.brawl.cancel();
-        // Colleagues close by join the fight rather than going for the cuffs.
-        for (const m of officers)
-          if (m.o && Math.hypot(m.o.x - p.x, m.o.z - p.z) < 8)
-            m.anger = m.zeal.anger;
+        force.foot.provoke(p);
       }
       if (!fatal) assault(target);
     }
@@ -1429,11 +1338,15 @@ function melee(dt: number) {
 }
 // A blow reaches the player: soaked up by the guard, or felt. Returns true
 // for a clean hit. `power` is how hard they hit, 1 being an ordinary punch.
-function struck(from: XZ, power = 1) {
+function struck(
+  from: XZ,
+  power = 1,
+  move: Pick<Move, "force" | "reach"> = SWING,
+) {
   const dx = p.x - from.x,
     dz = p.z - from.z,
     l = Math.hypot(dx, dz) || 1;
-  if (active || arrest || dying || l > SWING.reach) {
+  if (active || arrest || dying || l > move.reach) {
     audio.whiff();
     return false;
   }
@@ -1454,7 +1367,7 @@ function struck(from: XZ, power = 1) {
     dx / l,
     dz / l,
     // Short of what hurts by itself (knockHarm): the punch is counted below.
-    Math.min(3, SWING.force * power * (result === "broken" ? 1.35 : 1)),
+    Math.min(3, move.force * power * (result === "broken" ? 1.35 : 1)),
   );
   hurt(power * (result === "broken" ? GUARD_BREAK : PUNCH));
   return true;
@@ -1476,7 +1389,7 @@ function hurt(amount: number) {
   if (!active && !physics.knocks.state(player.root)?.down)
     physics.knocks.hit(player.root, -Math.sin(facing), -Math.cos(facing), 5);
 }
-// Road points the vans can appear at, every 8 m along the city's lanes.
+// Road points the police can appear at, every 8 m along the city's lanes.
 const copSpawns: Stance[] = [];
 for (const seg of trafficLanes)
   for (let s = 6; s < seg.len - 6; s += 8) {
@@ -1484,8 +1397,14 @@ for (const seg of trafficLanes)
     copSpawns.push({ x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz) });
   }
 const pursuitRoute = createPursuitRoute(open);
-const wanted = createWanted();
-let copNear = Infinity;
+// All of those around `pos`. Off the Fort grid they come along the streets;
+// near its edge, either.
+const policeRoads = (pos: XZ) =>
+  distanceOut(pos.x, pos.z) > 0
+    ? copSpawns.concat(
+        pursuitRoute.spawns(pos, (x, z) => !!open.streamer.tileAt(x, z)?.ready),
+      )
+    : copSpawns;
 const fareMap = createFareMap({
   streets: open.streets,
   covers: open.covers,
@@ -1601,13 +1520,6 @@ const carClear = makeRoadClear({
   canStand: (q, r) => coast.clear(q, r) || coast.swim(q, r),
   smash: roadClear.smash,
 });
-const pursuit = createPursuit(cops, {
-  drive,
-  roadClear,
-  settle,
-  aim: pursuitRoute.aim,
-});
-for (const c of cops) hideCop(c);
 let yaw = 0.518,
   pitch = 0.099,
   active: Vehicle | null = null,
@@ -1747,7 +1659,7 @@ function carjack(entry: TrafficEntry): Vehicle {
       : streetTraffic.takeover) as (car: TrafficEntry) => Vehicle
   )(entry);
   stolen.userData.stolen = true;
-  wanted.raise();
+  force.crime();
   stolen.visible = true;
   delete stolen.userData.physics;
   cars.push(stolen);
@@ -1815,68 +1727,10 @@ function stepFugitives(dt: number, pos: XZ) {
     ? physics.people.concat(fugitivePeople)
     : physics.people;
 }
-function hideCop(c: Cop) {
-  c.live = false;
-  c.knocked = c.rejoin = c.parked = false;
-  c.v = c.speed = c.cool = 0;
-  delete c.root.userData.physics;
-  c.root.visible = false;
-  c.root.position.set(0, -1000, 0);
-  for (const m of c.crew) stowOfficer(m);
-}
-// Back in the SUV, out of sight.
-function stowOfficer(m: Constable) {
-  m.o = null;
-  m.anger = 0;
-  m.brawl.cancel();
-  m.h.root.visible = false;
-  m.h.root.position.set(0, -1000, 0);
-}
-const copView = { x: 0, z: 0 };
-function spawnCop(c: Cop, pos: XZ) {
-  copView.x = -Math.sin(yaw);
-  copView.z = -Math.cos(yaw);
-  const ready = (x: number, z: number) => !!open.streamer.tileAt(x, z)?.ready;
-  const at = pickSpawn(
-    // Off the Fort grid they come along the streets; near its edge, either.
-    distanceOut(pos.x, pos.z) > 0
-      ? copSpawns.concat(pursuitRoute.spawns(pos, ready))
-      : copSpawns,
-    pos,
-    copView,
-    (x, z) =>
-      !cars.some(
-        (o) => (o.position.x - x) ** 2 + (o.position.z - z) ** 2 < 49,
-      ) &&
-      !movers.some(
-        (t) =>
-          t.live !== false &&
-          (t.root.position.x - x) ** 2 + (t.root.position.z - z) ** 2 < 49,
-      ),
-    SEEN - 25,
-    SEEN + 45,
-  );
-  if (!at) return;
-  repair(c.root);
-  delete c.root.userData.physics;
-  c.root.position.set(at.x, 0.015, at.z);
-  c.root.rotation.set(0, at.yaw, 0);
-  settle(c.root);
-  Object.assign(c, {
-    live: true,
-    parked: false,
-    v: 0,
-    speed: 0,
-    stuck: 0,
-    back: 0,
-    cool: 0,
-    route: null,
-  });
-  c.root.visible = true;
-}
+// Nobody is after the player any more, and everyone is back on their beat.
 function clearWanted() {
-  wanted.clear();
-  for (const c of cops) hideCop(c);
+  force.reset();
+  for (const m of force.foot.members) showLathi(m, true);
 }
 const onFootAt = (x: number, z: number) =>
   clearOnFoot({ x, y: groundAt(x, z), z });
@@ -1886,243 +1740,28 @@ const doorSide = (u: VehicleData) =>
   u.bike ? 0.6 : u.model ? u.halfWidth : (u.half ?? 1.19) < 1 ? 0.69 : 0.935;
 const pullSpot = (car: Vehicle, out = 0.42) =>
   local(car, doorSide(car.userData)! + out, car.userData.doorZ ?? 0);
-// The SUV has stopped by a slow or walking player: both constables get out.
-function deploy(c: Cop, pos: XZ) {
-  c.parked = true;
-  const { doorZ, half, halfWidth } = c.root.userData;
-  const tempers = crewTempers();
-  for (const [i, m] of c.crew.entries()) {
-    m.zeal = createZeal(tempers[i], Math.random());
-    m.started = false;
-    m.life = 1;
-    // Their own door; if that side is blocked, the rear door on the other
-    // side, clear of their partner; else the tailgate.
-    let at = local(c.root, m.side * (halfWidth! + 0.42), doorZ);
-    if (!onFootAt(at.x, at.z))
-      at = local(c.root, -m.side * (halfWidth! + 0.42), doorZ + 0.9);
-    if (!onFootAt(at.x, at.z))
-      at = local(c.root, m.side * 0.5, half! + halfWidth! + 0.5);
-    const face = Math.atan2(pos.x - at.x, pos.z - at.z);
-    m.o = createOfficer(at.x, at.z, face);
-    physics.knocks.reset(m.h.root);
-    m.h.root.position.set(at.x, groundAt(at.x, at.z), at.z);
-    m.h.root.rotation.set(0, face, 0);
-    m.h.root.visible = true;
-  }
-}
-// Where each constable on foot should stand, across all the crews: round the
-// player, or behind whoever is nearest the door of the player's vehicle.
-const stations: Map<Constable, Station> = new Map();
-function takeStations(pos: XZ) {
-  stations.clear();
-  let crew = officers.filter(
-    (m) => m.cop.live && m.o && /exit|chase/.test(m.o.state),
-  );
-  let centre: XZ = pos;
-  const options: Parameters<typeof surround>[2] = { clear: onFootAt };
-  if (arrest) {
-    // The one with the cuffs stands behind the player.
-    options.radius = CORDON;
-    options.taken = [player.root.rotation.y + pi];
-  } else if (active) {
-    centre = pullSpot(active);
-    const away = (m: Constable) =>
-      Math.hypot(m.o!.x - centre.x, m.o!.z - centre.z);
-    const first = crew.reduce<Constable | null>(
-      (a, m) => (a && away(a) <= away(m) ? a : m),
-      null,
-    );
-    crew = crew.filter((m) => m !== first);
-    options.radius = CORDON;
-  }
-  const places = surround(
-    crew.map((m) => m.o!),
-    centre,
-    options,
-  );
-  for (const [i, m] of crew.entries())
-    stations.set(
-      m,
-      places[i]
-        ? { goal: places[i], stop: 0.1, look: pos }
-        : { goal: centre, stop: CORDON, look: pos },
-    );
-}
-// Two constables never stand in the same spot, whatever brought them there.
-function spreadOut(dt: number) {
-  const out = officers.filter((m) => m.o && m.o.state !== "aboard");
-  for (const { o, h } of out) {
-    o!.x = h.root.position.x;
-    o!.z = h.root.position.z;
-    o!.fixed = o!.state === "hold" || physics.busy(h.root);
-  }
-  separate(
-    out.map((m) => m.o!),
-    dt,
-    onFootAt,
-  );
-  for (const { o, h } of out)
-    if (!o!.fixed) h.root.position.set(o!.x, groundAt(o!.x, o!.z), o!.z);
-}
 const footSpeed = () =>
   Math.hypot(locomotion.velocity.x, locomotion.velocity.z);
-// A rough constable is laying into the player, or a few steps from it: their
-// partner lets them. One who cannot get through is not waited for.
-const roughing = () =>
-  officers.some(
-    ({ zeal, started, anger, o, h }) =>
-      zeal.rough &&
-      o?.state === "chase" &&
-      !physics.busy(h.root) &&
-      (started
-        ? anger > 0
-        : o.t < 6 && h.root.position.distanceToSquared(p) < 8 ** 2),
-  );
-// The crew on foot: chase, grab, or run back to the SUV and drive on.
-function crewStep(c: Cop, dt: number, pos: XZ) {
-  const fromSuv = Math.hypot(
-    c.root.position.x - pos.x,
-    c.root.position.z - pos.z,
-  );
-  const running = active ? Math.abs(speed) : footSpeed();
-  const recall =
-    !arrest && shouldRecall({ inCar: !!active, targetSpeed: running, fromSuv });
-  const goal = active ? pullSpot(active) : pos;
-  let aboard = 0;
-  for (const m of c.crew) {
-    const o = m.o,
-      root = m.h.root;
-    if (!o || o.state === "aboard") {
-      aboard++;
-      continue;
-    }
-    if (o.state === "hold") continue;
-    o.x = root.position.x;
-    o.z = root.position.z;
-    // Floored by a punch or a bumper: lie there until the knockdown is done.
-    if (physics.busy(root)) {
-      o.speed = 0;
-      m.brawl.cancel();
-      if (!physics.knocks.state(root)?.rig) m.h.update(dt, 0);
-      continue;
-    }
-    stepOfficer(o, dt, {
-      ...(stations.get(m) ?? { goal }),
-      door: local(
-        c.root,
-        m.side * (c.root.userData.halfWidth! + 0.42),
-        c.root.userData.doorZ,
-      ),
-      recall,
-      clear: onFootAt,
-      run: m.zeal.run,
-    });
-    if (o.state === "aboard") {
-      stowOfficer(m);
-      m.o = o;
-      aboard++;
-      continue;
-    }
-    root.position.set(o.x, groundAt(o.x, o.z), o.z);
-    root.rotation.y = o.yaw;
-    m.h.update(dt, o.gait, Math.max(1, o.speed) / root.scale.y);
-    const reach = active ? goal : pos,
-      distance = Math.hypot(o.x - reach.x, o.z - reach.z);
-    // Struck, or faced with a raised guard: trade blows before the cuffs.
-    m.anger = Math.max(0, m.anger - dt);
-    // The rough ones get a few blows in before anyone mentions handcuffs.
-    if (
-      m.zeal.rough &&
-      !m.started &&
-      !active &&
-      o.state === "chase" &&
-      distance < SWING.reach
-    ) {
-      m.started = true;
-      m.anger = Math.max(m.anger, m.zeal.anger / 2);
-    }
-    const resisting = !active && !arrest && (shield.up || m.anger > 0);
-    const willing =
-      resisting && o.state === "chase" && distance < SWING.reach - 0.2;
-    // Each clean hit brings them closer to going back to the cuffs.
-    if (m.brawl.step(dt, willing) && struck(o, m.zeal.power))
-      for (const c of officers) c.anger = Math.max(0, c.anger - c.zeal.settle);
-    if (m.brawl.current) {
-      const arms = rigFor(root);
-      arms.begin();
-      fightPose(arms, m.brawl.current, m.brawl.progress);
-      arms.end(T.MathUtils.smoothstep(m.brawl.progress, 0, 0.2));
-    }
-    if (resisting || m.brawl.current || roughing()) o.hold = 0;
-    else if (
-      !arrest &&
-      !dying &&
-      grabbed(o, dt, {
-        distance,
-        onFoot: !active,
-        speed: running,
-        patience: m.zeal.hold,
-      })
-    )
-      startArrest(m);
-  }
-  if (aboard === c.crew.length) {
-    c.parked = false;
-    c.cool = COOLDOWN;
-    for (const m of c.crew) stowOfficer(m);
-  }
+/** The player as the police see them this step. */
+function suspect(): Suspect {
+  return {
+    pos: active?.position ?? p,
+    car: active,
+    speed: active ? Math.abs(speed) : footSpeed(),
+    door: active ? pullSpot(active) : p,
+    facing: player.root.rotation.y,
+    view: { x: -Math.sin(yaw), z: -Math.cos(yaw) },
+    guarding: shield.up,
+    cuffed: !!arrest,
+    down: !!dying,
+    hidden: !!swimmer().submerged || !!carUnder(),
+    indoors: !!currentArena,
+  };
 }
-// Spawn, drive and judge the chase; returns what happened this frame.
-function policeStep(dt: number, pos: T.Vector3, now: number) {
-  if (currentArena && wanted.level) clearWanted();
-  if (!wanted.level) {
-    copNear = Infinity;
-    return null;
-  }
-  let live = 0;
-  for (const c of cops) {
-    if (!c.live) continue;
-    // Left far behind: bring it round again closer in.
-    if (!c.parked && c.root.position.distanceToSquared(pos) > 260 ** 2)
-      hideCop(c);
-    else live++;
-  }
-  const spare = cops.find((c) => !c.live);
-  if (live < COPS_FOR[wanted.level] && spare) spawnCop(spare, pos);
-  pursuit.update(dt, pos);
-  takeStations(pos);
-  copNear = Infinity;
-  for (const c of cops) {
-    if (!c.live) continue;
-    c.livery?.update(now);
-    const d = Math.hypot(c.root.position.x - pos.x, c.root.position.z - pos.z);
-    copNear = Math.min(copNear, d);
-    c.cool = Math.max(0, (c.cool ?? 0) - dt);
-    if (
-      !c.parked &&
-      !c.cool &&
-      !arrest &&
-      !c.knocked &&
-      !c.root.userData.roll &&
-      !c.root.userData.fire &&
-      shouldDeploy({
-        distance: d,
-        copSpeed: c.v,
-        onFoot: !active,
-        targetSpeed: Math.abs(speed),
-      })
-    )
-      deploy(c, pos);
-    if (!c.parked) continue;
-    crewStep(c, dt, pos);
-    for (const m of c.crew)
-      if (m.o && m.o.state !== "aboard")
-        copNear = Math.min(copNear, Math.hypot(m.o.x - pos.x, m.o.z - pos.z));
-  }
-  spreadOut(dt);
-  const event = wanted.update(dt, { near: copNear });
-  if (event) for (const c of cops) hideCop(c);
-  return event;
+// It takes both hands to put the cuffs on.
+function showLathi(m: Constable, on: boolean) {
+  const lathi = m.h.root.getObjectByName("Constable lathi");
+  if (lathi) lathi.visible = on;
 }
 // GTA-style arrest: the constable who reaches the player turns them round,
 // hands go up, then behind the back for the cuffs; then "Busted".
@@ -2140,6 +1779,8 @@ let arrest: {
     wasted: boolean;
   } | null = null;
 function startArrest(m: Constable) {
+  // Two of them may get there in the same step.
+  if (arrest || bust) return;
   if (active) {
     // Pulled out of the driver's seat onto the road by the door, with the
     // constable stepping back to make room.
@@ -2159,7 +1800,8 @@ function startArrest(m: Constable) {
   settleTempers();
   sidearms.holster();
   combo.cancel();
-  for (const c of officers) c.brawl.cancel();
+  for (const c of force.foot.members) c.brawl.cancel();
+  showLathi(m, false);
   m.o!.state = "hold";
   m.o!.speed = 0;
   player.root.rotation.y = Math.atan2(p.x - m.o!.x, p.z - m.o!.z);
@@ -2468,6 +2110,124 @@ const updateCrowd = await track(
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
 const resetCommuters = rememberCommutes(walkers);
+// ---- The police (gameplay/police-force.ts) ----
+// The constables of the crowd as figures who can run, fight and arrest.
+const constable = constableModel(updateCrowd.officer!, person.scene);
+/** What the CID and the army wear and carry, once it has been fetched. */
+const kits: Partial<Record<Force, { wear: Model; rifle: T.Object3D }>> = {};
+function policeFigure(kind: Force) {
+  const wear = kind === "police" ? constable : kits[kind]?.wear;
+  if (!wear) return null;
+  const h = human(0, -1000, wear, true),
+    { root } = h;
+  root.visible = false;
+  if (kind === "police") {
+    dressConstable(root, updateCrowd.officer!);
+    root.userData.lathi = root.children[0].userData.lathi;
+  }
+  people.push(h);
+  return {
+    h,
+    rifle: kind === "police" ? null : holdRifle(root, kits[kind]!.rifle),
+  };
+}
+const sent = new Set<Force>();
+async function callUp(kind: Force) {
+  if (kind === "police" || sent.has(kind)) return;
+  sent.add(kind);
+  const cid = kind === "cid",
+    load = (name: string) => loader.loadAsync(`/models/${name}.glb`);
+  try {
+    const [wear, rifles, ride] = await Promise.all([
+      load(cid ? "cid-commando" : "army-soldier"),
+      load("rifles"),
+      load(cid ? "cid-suv" : "army-truck"),
+    ]);
+    const body = {
+      scene: ride.scene.getObjectByName(cid ? "CIDSUV" : "ArmyALSV"),
+    } as Model;
+    for (const c of cops) {
+      if (c.kind !== kind) continue;
+      const root = vehicle(0, 0, 0, false, body);
+      root.visible = false;
+      root.position.y = -1000;
+      if (cid) c.livery = root.userData.livery = dressBeacons(root);
+      visuals.delete(c.root);
+      c.root = root;
+      c.half = root.userData.half!;
+      c.ready = true;
+    }
+    kits[kind] = {
+      wear,
+      rifle: rifles.scene.getObjectByName(cid ? "RifleCID" : "RifleArmy")!,
+    };
+    await fitImages(scene);
+  } catch (error) {
+    console.warn(`The ${kind} could not be fetched`, error);
+    setTimeout(() => sent.delete(kind), 20000);
+  }
+}
+const solid = createCityCast({
+  objects: cityScenery,
+  ground: coast.height,
+  walls: open.ray,
+  cars: [],
+  movers: [],
+  walkers: [],
+  agents: [],
+  fixed: true,
+});
+const sight = (from: T.Vector3, to: T.Vector3) => !solid(from, to);
+const force: ReturnType<typeof createPoliceForce> = createPoliceForce({
+  cops,
+  foot: createFootPolice({
+    figure: policeFigure,
+    rigFor,
+    ground: groundAt,
+    clear: onFootAt,
+    sight,
+    knocks: { ...physics.knocks, busy: physics.busy },
+    struck: (from, power) => struck(from, power, LATHI),
+    hurt,
+    fire: (from, to, met) => sidearms.incoming(from, to, met),
+    arrest: startArrest,
+  }),
+  drive,
+  roadClear,
+  settle,
+  aim: pursuitRoute.aim,
+  roads: policeRoads,
+  cars,
+  movers,
+  repair,
+  sight,
+  clear: onFootAt,
+  patrols: movers.filter((t) => t.police && !cops.includes(t as Cop)),
+  callIn(car, body) {
+    repair(body);
+    const root = (
+      (traffic.includes(car as GridCar)
+        ? takeoverTraffic
+        : streetTraffic.takeover) as (
+        car: TrafficEntry,
+        body: Vehicle,
+      ) => Vehicle
+    )(car, body);
+    for (const { userData } of [root, body]) delete userData.physics;
+    body.userData.livery.update(0, false);
+    return root;
+  },
+  beats: () =>
+    updateCrowd.agents.filter((a) => a.role === "police" && !a.onCall),
+  leaveCrowd: updateCrowd.leave,
+  joinCrowd: updateCrowd.rejoin,
+  match: matchResident,
+  prepare: callUp,
+});
+const { wanted } = force;
+// The first crew, so that nothing has to be compiled in the middle of a chase.
+for (const m of [0, 1, 2, 3].map(() => force.foot.enlist("police")))
+  if (m) force.foot.stow(m);
 const sidearms = createSidearms({
   scene,
   camera,
@@ -2505,7 +2265,7 @@ const sidearms = createSidearms({
   crowd: updateCrowd,
   physics,
   breakables,
-  wanted,
+  wanted: { raise: () => force.crime() },
   hud: $("hud"),
   targets: () => chowpatty.targets(),
   pop: (b) => chowpatty.pop(b),
@@ -2816,7 +2576,8 @@ function resetWorld() {
     car.position.copy(position);
     car.rotation.copy(rotation);
   }
-  for (const { root } of movers) {
+  for (const { root, ready } of movers) {
+    if (ready === false) continue;
     repair(root);
     delete root.userData.physics;
   }
@@ -3120,9 +2881,9 @@ function hud(pos: XZ) {
     currentArena?.instance!.objective ??
     (arrest ? "Under arrest" : null) ??
     (wanted.level
-      ? copNear < SEEN || wanted.lost < 0
+      ? force.spotted
         ? "Lose the police"
-        : "Stay out of sight · " +
+        : "Police on the look-out · " +
           Math.max(1, Math.ceil(LOSE_TIME[wanted.level] - wanted.lost)) +
           "s"
       : null) ??
@@ -3138,7 +2899,7 @@ function hud(pos: XZ) {
     ? "★".repeat(wanted.level) + "☆".repeat(MAX_STARS - wanted.level)
     : "";
   if ($("wanted").textContent !== stars) $("wanted").textContent = stars;
-  $("wanted").classList.toggle("seen", copNear < SEEN);
+  $("wanted").classList.toggle("seen", force.spotted);
   const prompt =
     !active && nearest && !jump.airborne && !sidearms.equipped
       ? "<kbd>E</kbd> " +
@@ -3233,8 +2994,10 @@ function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
       c.fill();
     }
   for (const cop of cops)
-    if (cop.live) {
-      c.fillStyle = performance.now() % 500 < 250 ? "#ff3b30" : "#2f6bff";
+    if (cop.live && !cop.lost) {
+      const flash = performance.now() % 500 < 250;
+      c.fillStyle =
+        cop.kind === "army" ? "#7d8f3c" : flash ? "#ff3b30" : "#2f6bff";
       c.beginPath();
       c.arc(
         cop.root.position.x,
@@ -3604,16 +3367,15 @@ function findVehicle() {
 }
 function stepTraffic(dt: number, pos: T.Vector3) {
   // The Fort grid rests while nobody is near enough to see.
-  const onFoot = stepFugitives(dt, pos);
+  const onFoot = stepFugitives(dt, pos),
+    units = force.live.map((c) => c.root);
   const out = currentArena ? 0 : distanceOut(pos.x, pos.z);
   if (out < 500)
     updateTraffic(
       dt,
       pos,
       // Traffic pulls over for the police vans rather than driving through them.
-      wanted.level
-        ? cars.concat(cops.filter((c) => c.live).map((c) => c.root))
-        : cars,
+      units.length ? cars.concat(units) : cars,
       active,
       onFoot,
     );
@@ -3622,11 +3384,11 @@ function stepTraffic(dt: number, pos: T.Vector3) {
     dt,
     pos,
     cars.concat(
-      cops.filter((c) => c.live).map((c) => c.root),
-      officers.filter((m) => m.o).map((m) => m.h.root),
+      units,
+      force.foot.members.filter(force.foot.out).map((m) => m.h.root),
     ),
     { x: -Math.sin(yaw), z: -Math.cos(yaw) },
-    cops.filter((c) => c.live && !c.parked).map((c) => c.root),
+    force.sirens.map((c) => c.root),
   );
 }
 // A hard enough hit, shove or long scrape throws the rider off.
@@ -3685,7 +3447,7 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
     if (active.userData.physics) active.userData.physics.speed = speed;
   }
   stepTraffic(dt, pos);
-  const event = busted ? "busted" : policeStep(dt, pos, now / 1000);
+  const event = busted ? "busted" : force.step(dt, suspect(), now / 1000);
   // Hold the cuffed pose as it is.
   if (event === "busted") return event;
   speed = physics.step(dt, {

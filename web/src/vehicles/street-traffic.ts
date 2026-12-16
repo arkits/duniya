@@ -81,7 +81,18 @@ export function createStreetTraffic(
   open: Pick<OpenWorld, "streets" | "covers" | "height" | "streamer"> &
     Partial<Pick<OpenWorld, "signals">>,
   make: MakeVehicle,
-  { count = 26, seed = 11 } = {},
+  {
+    count = 26,
+    seed = 11,
+    patrols = 0,
+    patrol,
+  }: {
+    count?: number;
+    seed?: number;
+    /** How many of them are the police, on their rounds. */
+    patrols?: number;
+    patrol?: () => Vehicle;
+  } = {},
 ) {
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -91,14 +102,16 @@ export function createStreetTraffic(
     q = {} as StreetPoint;
 
   for (let i = 0; i < count; i++) {
-    const small = i % 3 === 1;
-    const root = make(0, 0, 0, small);
+    const police = !!patrol && i % 3 === 2 && Math.floor(i / 3) < patrols,
+      small = i % 3 === 1;
+    const root = police ? patrol() : make(0, 0, 0, small);
     root.visible = false;
     root.position.y = -1000;
     traffic.push({
       root,
       small,
-      fast: i % 2 === 0,
+      police,
+      fast: !police && i % 2 === 0,
       street: null!,
       dir: 1,
       s: 0,
@@ -110,7 +123,8 @@ export function createStreetTraffic(
       rejoin: false,
       wreck: false,
       blocked: 0,
-      pace: 0.85 + rand() * 0.3,
+      // A patrol takes its time.
+      pace: police ? 0.72 : 0.85 + rand() * 0.3,
     });
   }
 
@@ -405,11 +419,12 @@ export function createStreetTraffic(
     }
   }
 
-  function takeover(car: StreetCar) {
+  /** Hands over the body where it stands. The entry goes on with `body`. */
+  function takeover(car: StreetCar, body?: Vehicle) {
     const stolen = car.root;
     delete stolen.userData.streetMover;
     delete stolen.userData.waiting;
-    car.root = make(0, 0, 0, car.small);
+    car.root = body ?? make(0, 0, 0, car.small);
     car.root.userData.streetMover = true;
     car.half = car.root.userData.half!;
     retire(car);

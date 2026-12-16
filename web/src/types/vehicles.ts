@@ -126,6 +126,7 @@ export interface TrafficEntry {
   v?: number; // m/s along its lane
   live?: boolean; // false while pooled out of sight
   half?: number;
+  police?: boolean;
   knocked?: boolean; // thrown out of lane: the contact solver moves it
   rejoin?: boolean; // at rest again: steer back into lane
   [detail: string]: any;

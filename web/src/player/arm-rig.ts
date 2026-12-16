@@ -10,10 +10,13 @@
 //   rig.kick("Right", target, bend, toes, weight)
 //                                       one foot to target, the other planted
 //   rig.reach("Right", target, bend, { fist, palm, grip })
+//   rig.wield("Right", target, bend, way, axis)
+//                                       point what is fixed in that hand
 //   rig.end(weight)                     blend from the mixer pose by weight
 //   rig.restore()                       before the next mixer update
 //   rig.local(x, y, z)                  right, up, forward in world space
 //   rig.shoulder("Left")                world position of the shoulder joint
+//   rig.hand("Right")                   and of the wrist
 //   rig.length("Right")                 upper arm plus forearm, metres
 //   rig.hip("Right"), rig.foot("Right"), rig.legLength("Right")
 //
@@ -155,6 +158,7 @@ export function createArmRig(root: Object3D) {
   return {
     local,
     shoulder: (side: string) => at(arms[side].arm),
+    hand: (side: string) => at(arms[side].hand),
     length(side: string) {
       measure(arms[side]);
       return arms[side].length;
@@ -269,6 +273,25 @@ export function createArmRig(root: Object3D) {
           grip,
         );
       else if (clench) fist(a, forward, palm ?? local(0, -1, 0));
+    },
+    /**
+     * Bring the wrist to target and turn the hand so that `axis`, a direction
+     * in its own space, runs along `way`.
+     */
+    wield(
+      side: string,
+      target: T.Vector3,
+      bend: T.Vector3,
+      way: T.Vector3,
+      axis: number[],
+    ) {
+      const a = arms[side];
+      if (!open) return;
+      limb(a.arm, a.fore, a.hand, target, bend.clone());
+      const now = new V()
+        .fromArray(axis)
+        .applyQuaternion(a.hand.getWorldQuaternion(new Q()));
+      rotate(a.hand, new Q().setFromUnitVectors(now.normalize(), way));
     },
     end(weight = 1) {
       if (!open) return;

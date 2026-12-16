@@ -170,6 +170,8 @@ const FLEET = {
   Padmini: 2.34,
   Ambulance: 3.35,
   PatrolSUV: 2.73,
+  CIDSUV: 2.68,
+  ArmyALSV: 3.18,
 };
 const model = (name) => {
   const c = car();

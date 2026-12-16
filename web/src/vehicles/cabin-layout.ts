@@ -196,6 +196,32 @@ layouts.PatrolSUV = {
   column: [0.41, 1.316, -0.533, 0.166, -0.43],
 };
 
+// The CID's unmarked Scorpio, and the army's armoured truck
+// (scripts/forces/vehicles.mjs).
+layouts.CIDSUV = {
+  ...layouts.Scorpio,
+  seat: 0x1f2022,
+  trim: 0x2b2d31,
+  accent: 0x5b6068,
+};
+layouts.ArmyALSV = {
+  eye: [0.466, 1.79, -0.24],
+  column: [0.466, 1.477, -0.656, 0.158, -0.53],
+  front: -1.198,
+  header: -0.864,
+  roof: 2.02,
+  width: 0.91,
+  rear: 2.2,
+  nose: -2.65,
+  seat: 0x3d3a2e,
+  dash: 0x2c2f26,
+  trim: 0x5c6146,
+  accent: 0x8b8c74,
+  wheel: "truck",
+  badge: "ALSV",
+  model: "ArmyALSV",
+};
+
 export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   const data = car?.userData;
   if (!data || data.bike || data.auto || data.parkedBus) return null;

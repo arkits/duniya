@@ -261,6 +261,8 @@ export interface Agent extends Point {
   away?: number;
   regard?: Regard | null;
   guide?: ((a: Agent) => XZ | null | undefined) | null;
+  /** A constable who is after the player, and what they go back to. */
+  onCall?: { anchor: Agent["anchor"]; mode: string } | null;
   /** What the renderer (crowd/crowd.ts) and the activities keep on them. */
   [detail: string]: any;
 }
