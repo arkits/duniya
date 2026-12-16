@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   BOUNDS,
+  CELL,
   CELLS,
   COVER,
   EXITS,
+  FOOTPATH,
   FORT,
   RANGE,
   SIGHTS,
@@ -22,6 +24,7 @@ import {
   groundAt,
   heightAt,
 } from "../../src/world/open/tile.ts";
+import { prepareLandmarks } from "../../src/world/open/landmarks.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { createStreamer, tileDistance } from "../../src/world/open/streamer.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
@@ -159,22 +162,87 @@ test("streets are gentle, joined up, and never buried by the terrain", () => {
   assert.equal(seen.size, used.size);
 });
 
-test("no building stands on a street or on a hand-built place", () => {
-  for (const key of map.tiles)
-    for (const b of tileOf(...key.split("_").map(Number)).buildings) {
-      assert.ok(isOpen(b.x, b.z), `${key} building at ${b.x}, ${b.z}`);
-      assert.ok(!streets.paved(b.x, b.z), `${key} building on a street`);
-      for (const [u, v] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ]) {
-        const x = b.x + (u * b.w * b.cos + v * b.d * b.sin) / 2,
-          z = b.z + (-u * b.w * b.sin + v * b.d * b.cos) / 2;
-        assert.ok(!streets.paved(x, z), `${key} corner on a street`);
+test("urban blocks approach Fort density and leave the pavements clear", () => {
+  let urban = 0,
+    built = 0;
+  for (const key of map.tiles) {
+    const tile = tileOf(...key.split("_").map(Number));
+    for (let j = 0; j < CELLS; j++)
+      for (let i = 0; i < CELLS; i++)
+        if (
+          tile.cover[coverAt(i, j)] === COVER.urban &&
+          isOpen(tile.ox + i * CELL, tile.oz + j * CELL)
+        )
+          urban += CELL * CELL;
+    for (const b of tile.buildings) {
+      built += b.w * b.d;
+      for (const u of [-1, 0, 1])
+        for (const v of [-1, 0, 1]) {
+          const x = b.x + (u * b.w * b.cos + v * b.d * b.sin) / 2,
+            z = b.z + (-u * b.w * b.sin + v * b.d * b.cos) / 2;
+          assert.ok(isOpen(x, z), `${key} building at ${x}, ${z}`);
+          assert.ok(
+            !streets.surfaceAt(x, z),
+            `${key} building on a street or pavement`,
+          );
+        }
+    }
+  }
+  // Fort has a 48 by 60 m building block every 72 by 84 m.
+  assert.ok(
+    built / urban > 0.42,
+    `built on ${(100 * built) / urban}% of urban land`,
+  );
+});
+
+test("the streets outside Fort have shop rows, shade and street furniture", () => {
+  // The east exit sits on the seam between the two tiles.
+  const buildings = [],
+    furniture = [],
+    trees = [];
+  for (const tz of [-1, 0]) {
+    const tile = prepareLandmarks(structuredClone(tileOf(0, tz)));
+    const props = scatter(tile, streets, tileKey(0, tz), () => false);
+    buildings.push(...tile.buildings);
+    furniture.push(...props.furniture);
+    trees.push(...props.trees);
+  }
+  const onRing = (p) =>
+    streets.surfaceAt(p.x, p.z)?.street.name === "Fort Ring Road";
+  assert.ok(furniture.filter(onRing).length > 40);
+  assert.ok(trees.filter(onRing).length > 15);
+  let samples = 0,
+    fronts = 0;
+  for (const street of streets.streets) {
+    if (street.name !== "Fort Ring Road") continue;
+    for (let s = 12; s < street.length - 12; s += 4) {
+      const p = streets.along(street, s);
+      for (const side of [-1, 1]) {
+        const off = (street.half + FOOTPATH) * side;
+        const x = p.x - p.dz * off,
+          z = p.z + p.dx * off;
+        if (!isOpen(x, z)) continue;
+        samples++;
+        if (
+          buildings.some((b) => {
+            const dx = x - b.x,
+              dz = z - b.z;
+            return (
+              Math.hypot(
+                Math.max(0, Math.abs(dx * b.cos - dz * b.sin) - b.w / 2),
+                Math.max(0, Math.abs(dx * b.sin + dz * b.cos) - b.d / 2),
+              ) < 5
+            );
+          })
+        )
+          fronts++;
       }
     }
+  }
+  assert.ok(
+    fronts > samples * 0.7,
+    `${fronts} of ${samples} kerb samples near buildings`,
+  );
 });
 
 test("each gap in the Fort's perimeter opens onto a street at its level", () => {

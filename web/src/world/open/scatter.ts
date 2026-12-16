@@ -17,6 +17,7 @@ import type {
 import type { Street, StreetPoint } from "../../types/streets.ts";
 
 export const LAMPS = 36; // metres between street lamps, on alternate sides
+const SLOT = LAMPS / 6; // two extra pitches between each lamp and tree
 
 export function hash(a: number, b: number, salt = 0) {
   let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ salt;
@@ -28,7 +29,7 @@ const DENSITY: Record<number, number> = {
   [COVER.forest]: 0.6,
   [COVER.park]: 0.2,
   [COVER.beach]: 0.17,
-  [COVER.urban]: 0.06,
+  [COVER.urban]: 0.11,
   [COVER.mangrove]: 0.22,
 };
 
@@ -49,7 +50,7 @@ const FURNITURE = {
   cabinet: [1.34, 0.56, 1.48],
 };
 
-// Opposite a tree or lamp, on the outer edge of the pavement. Check the
+// On the outer edge of the pavement, facing the street. Check the
 // whole footprint so a long bench won't hang over a bend or face a junction.
 function furnitureAt(
   tile: Tile,
@@ -60,7 +61,7 @@ function furnitureAt(
   side: number,
   blocked: (x: number, z: number, margin: number) => boolean,
 ): Furniture | null {
-  const s = (n * LAMPS) / 2;
+  const s = n * SLOT;
   if (s < 12 || street.length - s < 12) return null;
   const sin = p.dz * side,
     cos = -p.dx * side;
@@ -71,13 +72,20 @@ function furnitureAt(
   const cover = tile.cover[coverAt(i, j)];
   const urban = cover === COVER.urban;
   const promenade = cover === COVER.beach || cover === COVER.park;
-  const chance = hash(street.id, n, 20);
-  const market = localStreet(street) && (urban || promenade) && chance > 0.81;
+  // Keep the original lamp and tree pitches everywhere. Between them,
+  // give busy local streets short runs of traders on the same pavement.
+  const extra = n % 3 !== 0;
+  if (extra && !urban) return null;
+  const pitch = extra ? -n : n / 3;
+  const bazaar = extra && hash(street.id, Math.floor(n / 6), 27) < 0.36;
+  const chance = hash(street.id, pitch, 20);
+  const market =
+    localStreet(street) && (urban || promenade) && (bazaar || chance > 0.81);
   const regular = chance <= (urban ? 0.87 : 0.49);
   if (!regular && !market) return null;
-  const roll = hash(street.id, n, 21);
+  const roll = hash(street.id, pitch, 21);
   let kind: keyof typeof FURNITURE;
-  if (regular && street.class !== 2 && roll < 0.115) kind = "shelter";
+  if (!extra && regular && street.class !== 2 && roll < 0.115) kind = "shelter";
   else if (market) {
     // More fish stalls on the coast, book tables in town, pottery at either.
     const coastal =
@@ -121,8 +129,8 @@ function furnitureAt(
     blocked(x, z, d / 2)
   )
     return null;
-  for (const u of [-w / 2, w / 2]) {
-    for (const v of [-d / 2, d / 2]) {
+  for (const u of [-w / 2, 0, w / 2]) {
+    for (const v of [-d / 2, 0, d / 2]) {
       const a = x + cos * u + sin * v,
         b = z - sin * u + cos * v;
       const on = streets.surfaceAt(a, b);
@@ -148,7 +156,7 @@ function furnitureAt(
     w,
     d,
     h,
-    variant: hash(street.id, n, 0x275ad3),
+    variant: hash(street.id, pitch, 0x275ad3),
   };
 }
 
@@ -211,22 +219,35 @@ export function scatter(
   for (const { street, k } of streets.inTile(key)) {
     const from = street.s[k],
       to = street.s[k + 1];
-    for (let n = Math.ceil(from / (LAMPS / 2)); n * (LAMPS / 2) < to; n++) {
-      const s = (n * LAMPS) / 2;
+    const local = localStreet(street);
+    for (let n = Math.ceil(from / SLOT); n * SLOT < to; n++) {
+      const extra = n % 3 !== 0;
+      if (extra && !local) continue;
+      const s = n * SLOT;
       // Leave both landings open, including the tactile strip.
       if (atCrossing(street, s, 3.5)) continue;
       streets.along(street, s, p);
-      const side = (n >> 1) % 2 ? 1 : -1,
-        lamp = n % 2 === 0,
-        off = (street.half + (lamp ? 0.6 : 1.9)) * side,
+      const side = Math.floor(n / 6) % 2 ? 1 : -1,
+        lamp = n % 6 === 0,
+        off = (street.half + (lamp ? 0.6 : 2.42)) * side,
         x = p.x - p.dz * off,
         z = p.z + p.dx * off;
       const prop = furnitureAt(tile, streets, street, n, p, -side, blocked);
-      if (prop && !inGrounds(prop.x, prop.z, prop.w / 2)) {
+      if (
+        prop &&
+        !inGrounds(prop.x, prop.z, prop.w / 2) &&
+        !inDistrict(prop.x, prop.z, prop.w / 2) &&
+        !furniture.some(
+          (q) =>
+            (q.x - prop.x) ** 2 + (q.z - prop.z) ** 2 <
+            ((q.w + prop.w) / 2 + 0.7) ** 2,
+        )
+      ) {
         if (prop.kind === "shelter")
           prop.district = streets.district(prop.x, prop.z);
         furniture.push(prop);
       }
+      if (extra && (n % 3 !== 2 || s < 12 || street.length - s < 12)) continue;
       if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
       const bridge = p.y - groundAt(tile, x, z) > 1.5;
       if (lamp) {
@@ -234,7 +255,7 @@ export function scatter(
         const sign =
           !bridge &&
           localStreet(street) &&
-          (n % 8 === 2 || atCrossing(street, s, 29));
+          (n % 24 === 6 || atCrossing(street, s, 29));
         posts.push({
           district: sign ? streets.district(x, z) : -1,
           x,
@@ -242,7 +263,27 @@ export function scatter(
           z,
           yaw: Math.atan2(p.dz * side, -p.dx * side),
         });
-      } else if (!bridge && hash(street.id, n) < 0.55 && street.half < 11)
+      } else if (!bridge && street.half < 11) {
+        const on = streets.surfaceAt(x, z);
+        if (
+          !on?.kerb ||
+          on.street !== street ||
+          on.edge > 0.94 ||
+          inDistrict(x, z, 1.2) ||
+          inGrounds(x, z, 1.2) ||
+          blocked(x, z, 0.5)
+        )
+          continue;
+        const i = Math.round((x - tile.ox) / CELL),
+          j = Math.round((z - tile.oz) / CELL);
+        const urban =
+          i >= 0 &&
+          j >= 0 &&
+          i <= CELLS &&
+          j <= CELLS &&
+          tile.cover[coverAt(i, j)] === COVER.urban;
+        if (extra && !urban) continue;
+        if (hash(street.id, n) > (local && urban ? 0.82 : 0.55)) continue;
         trees.push({
           x,
           y: p.y + 0.14,
@@ -251,6 +292,7 @@ export function scatter(
           tone: hash(street.id, n, 6),
           wild: false,
         });
+      }
     }
   }
   return { trees, posts, furniture };

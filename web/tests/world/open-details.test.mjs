@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
 import { SIGHTS, FOOTPATH, isOpen } from "../../src/world/open/geo.ts";
+import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
+import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
 import { createMonuments } from "../../src/world/open/monuments.ts";
@@ -237,6 +239,60 @@ function loadMap(t) {
     seaMaterial: new T.MeshBasicMaterial(),
   });
 }
+
+test("street vendors serve customers on the pavement and stop when their stall breaks", async (t) => {
+  const open = await loadMap(t);
+  const pos = { x: 288, z: -96 };
+  await open.prime(pos.x, pos.z);
+  open.update(pos.x, pos.z, 0, 0);
+  let seed = 41;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const sim = createSim({ rnd });
+  const resident = (role) => sim.add({ x: 0, z: 0, role });
+  const crowd = createStreetCrowd({
+    sim,
+    rnd,
+    walkers: Array.from({ length: 78 }, () => resident("walker")),
+    circles: Array.from({ length: 10 }, () => [
+      resident("group"),
+      resident("group"),
+    ]),
+    open: {
+      ...open,
+      ready: (x, z) => open.streamer.tileAt(x, z)?.ready,
+      clear: (x, z, r) => open.clear({ x, z }, r),
+    },
+  });
+  const update = () => crowd.update(pos, { x: 0, z: -1 });
+  update();
+  const serving = crowd.parties.filter((p) => p.stall);
+  assert.ok(serving.length);
+  assert.equal(new Set(serving.map((p) => p.stall)).size, serving.length);
+  for (const {
+    members: [vendor, customer],
+    stall,
+  } of serving) {
+    assert.equal(vendor.pose, POSE.vend);
+    assert.equal(vendor.guest, customer);
+    assert.equal(customer.server, vendor);
+    for (const p of [vendor, customer]) {
+      assert.ok(open.streets.surfaceAt(p.x, p.z)?.kerb);
+      assert.ok(open.clear(p, 0.3));
+      assert.ok(Math.hypot(p.x - stall.x, p.z - stall.z) < 2);
+    }
+  }
+  const {
+    members: [seller, buyer],
+    stall,
+  } = serving[0];
+  stall.broken = true;
+  update();
+  assert.equal(seller.guest, null);
+  assert.equal(buyer.server, null);
+  assert.notEqual(seller.pose, POSE.vend);
+  crowd.reset();
+  assert.ok(crowd.parties.every((p) => !p.stall && p.out));
+});
 
 test("furniture blocks movement while all ten map arrivals stay clear", async (t) => {
   const open = await loadMap(t);

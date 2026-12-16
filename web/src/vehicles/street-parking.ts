@@ -36,12 +36,12 @@ export function parkingBays(streets: Streets, stops: FareStop[]): Bay[] {
     for (let k = 0, s = 18; s < street.length - 16; k++, s += 9) {
       if (atCrossing(street, s, 6)) continue;
       for (const side of [-1, 1]) {
-        if (hash(street.id, k, side * 9137) > 0.45) continue;
+        if (hash(street.id, k, side * 9137) > 0.62) continue;
         const p = streets.along(street, s);
         const offset = side * (street.half - 1.12);
         const x = p.x - offset * p.dz,
           z = p.z + offset * p.dx;
-        if (!isOpen(x, z) || distanceOut(x, z) < 45 || inGrounds(x, z, 4))
+        if (!isOpen(x, z) || distanceOut(x, z) < 18 || inGrounds(x, z, 4))
           continue;
         if (keep.some((q) => distance(q, { x, z }) < 10 ** 2)) continue;
         if (

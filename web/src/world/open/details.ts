@@ -749,7 +749,7 @@ export function createDetails(
       });
   }
 
-  // A tile contains up to 600 buildings. Only assemble the fittings on
+  // A tile can contain over a thousand buildings. Only assemble the fittings on
   // nearby blocks and keep their buffers until the tile itself retires.
   const span = 128,
     blocks = new Map<T.Group, Map<string, Cell>>();

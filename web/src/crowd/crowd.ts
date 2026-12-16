@@ -9,6 +9,7 @@ import {
 import { beachFootball, footballFrames } from "./beach-football.ts";
 import { feedingFrames, feedingProps } from "./feeding.ts";
 import type { Feeder } from "./feeding.ts";
+import { localStreet } from "../world/open/streets.ts";
 import { handcarts, cartVisitors } from "../world/open/district-layout.ts";
 import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
@@ -1901,7 +1902,7 @@ export async function populate(
     const walkers = Array.from({ length: Math.round(count * 0.75) }, () =>
       extra({ mode: "wander" }),
     );
-    // Travelling shoppers carry their bags only along market routes.
+    // Travelling shoppers carry their bags in markets and on local streets.
     for (const [i, a] of walkers.entries())
       if (a && i % 5 === 1 && !a.mood.young) a.shopping = true;
     const circles = [];
@@ -3117,7 +3118,9 @@ export async function populate(
       // Whatever they were carrying is put down for the fight.
       if (
         a.shopping &&
-        (!a.street || markets.has(a.route?.walk?.id)) &&
+        (!a.street ||
+          markets.has(a.route?.walk?.id) ||
+          (a.route?.street && localStreet(a.route.street))) &&
         !fall &&
         a.mood.state === "calm" &&
         (a.pose === POSE.walk || a.pose < 3)

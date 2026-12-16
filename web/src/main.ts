@@ -2371,12 +2371,13 @@ const street = {
   live: true,
   open: {
     streets: open.streets,
+    yard: open.yard,
     covers: open.covers,
     coverAt: open.coverAt,
     ready: (x: number, z: number) => !!open.streamer.tileAt(x, z)?.ready,
     clear: (x: number, z: number, r: number) => street.clear(x, z, r),
   },
-  count: resolveQuality() === "low" ? 40 : 84,
+  count: resolveQuality() === "low" ? 48 : 104,
   height: (x: number, z: number) => (open.covers(x, z) ? open.height(x, z) : 0),
   // Off the asphalt: they walk round corners rather than across the traffic.
   clear(x: number, z: number, r: number) {

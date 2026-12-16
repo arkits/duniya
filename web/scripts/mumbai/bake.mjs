@@ -24,6 +24,7 @@ import {
   toGeo,
   toWorld,
 } from "../../src/world/open/geo.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
 import { encodeTile, heightAt } from "../../src/world/open/tile.ts";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
 
@@ -706,6 +707,23 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
 timer("streets");
 
 // --- Buildings ------------------------------------------------------------
+// Measure setbacks against the same rounded streets as the game.
+const deci = (v) => Math.round(v * 10) / 10,
+  centi = (v) => Math.round(v * 100) / 100;
+const usedNames = [...new Set(roads.map((r) => r.n).filter((n) => n >= 0))];
+const network = {
+  names: usedNames.map((n) => names[n]),
+  nodes: nodes.map(([x, y, z]) => [deci(x), centi(y), deci(z)]),
+  roads: roads.map((r) => ({
+    a: r.a,
+    b: r.b,
+    c: r.c,
+    n: usedNames.indexOf(r.n),
+    p: r.p.flatMap(([x, y, z]) => [deci(x), centi(y), deci(z)]),
+  })),
+};
+const streets = createStreets(network);
+
 // [lat, lon, radius in km, { style: share }, low, high] in game metres.
 const { heritage, flats, tower, shanty, shed, bungalow } = STYLE;
 const DISTRICTS = [
@@ -742,7 +760,10 @@ const COMMON = {
   low: 9,
   high: 34,
 };
+// Carry the shop rows through the five exits to the far side of Ring Road.
+const fortShops = { mix: { [heritage]: 4, [flats]: 1 }, low: 13, high: 31 };
 function districtAt(x, z) {
+  if (fortGap(x, z) < 125) return fortShops;
   let best = COMMON,
     nearest = 1;
   for (const d of DISTRICTS) {
@@ -763,41 +784,19 @@ const PLOT = {
 const buildings = [];
 {
   const plots = new Map(),
-    P = 48;
-  const corners = (b, grow = 0) => {
-    const c = Math.cos(b.yaw),
-      s = Math.sin(b.yaw),
-      w = b.w / 2 + grow,
-      d = b.d / 2 + grow;
-    return [
-      [-w, -d],
-      [w, -d],
-      [w, d],
-      [-w, d],
-    ].map(([u, v]) => [b.x + u * c + v * s, b.z - u * s + v * c]);
-  };
-  const apart = (a, b) => {
-    for (const q of [a, b])
-      for (const [ux, uz] of [
-        [Math.cos(q.yaw), -Math.sin(q.yaw)],
-        [Math.sin(q.yaw), Math.cos(q.yaw)],
-      ]) {
-        const range = (pts) => {
-          let lo = Infinity,
-            hi = -Infinity;
-          for (const [x, z] of pts) {
-            const v = x * ux + z * uz;
-            lo = Math.min(lo, v);
-            hi = Math.max(hi, v);
-          }
-          return [lo, hi];
-        };
-        const [a0, a1] = range(a.c),
-          [b0, b1] = range(b.c);
-        if (a1 < b0 || b1 < a0) return true;
-      }
-    return false;
-  };
+    P = 64; // wider than the largest plot diagonal, including the alley
+  // Project both footprints onto each wall normal. Keep an alley between
+  // distinct buildings even when they face different streets.
+  function apart(a, b) {
+    const dx = a.x - b.x,
+      dz = a.z - b.z;
+    const c = Math.abs(a.cos * b.cos + a.sin * b.sin),
+      s = Math.abs(a.cos * b.sin - a.sin * b.cos);
+    const clear = (p, q) =>
+      Math.abs(dx * p.cos - dz * p.sin) > (p.w + q.w * c + q.d * s) / 2 + 1.2 ||
+      Math.abs(dx * p.sin + dz * p.cos) > (p.d + q.w * s + q.d * c) / 2 + 1.2;
+    return clear(a, b) || clear(b, a);
+  }
   const pick = (mix) => {
     let t = rand() * Object.values(mix).reduce((a, b) => a + b, 0);
     for (const [k, w] of Object.entries(mix))
@@ -822,31 +821,41 @@ const buildings = [];
     return { style, w: w0 + rand() * (w1 - w0), d: d0 + rand() * (d1 - d0), h };
   }
   function place(b) {
-    b.c = corners(b, 0.6);
-    let low = Infinity,
-      high = -Infinity;
-    for (const [x, z] of [...b.c, [b.x, b.z]]) {
-      if (!isOpen(x, z)) return false;
-      const at = Math.round(jOf(z)) * NX + Math.round(iOf(x));
-      if (cover[at] !== COVER.urban || !land[at] || toSea[at] < 12)
-        return false;
-      // Exact distances matter next to a street; the grid is good to 1 m.
-      if (bilinear(curb, x, z) < FOOTPATH + 0.8) return false;
-      const y = bilinear(height, x, z);
-      low = Math.min(low, y);
-      high = Math.max(high, y);
-    }
-    if (high - low > 5) return false;
+    // Test the footprint that survives the tile encoding, especially on bends.
+    b.x = deci(b.x);
+    b.z = deci(b.z);
+    b.w = Math.round(b.w * 2) / 2;
+    b.d = Math.round(b.d * 2) / 2;
+    b.yaw = (Math.round((b.yaw * 128) / Math.PI) * Math.PI) / 128;
+    b.cos = Math.cos(b.yaw);
+    b.sin = Math.sin(b.yaw);
     const i = Math.floor(b.x / P),
       j = Math.floor(b.z / P);
     for (let dj = -1; dj <= 1; dj++)
       for (let di = -1; di <= 1; di++)
         for (const o of plots.get(i + di + "_" + (j + dj)) ?? [])
-          if (
-            Math.hypot(o.x - b.x, o.z - b.z) < (o.w + o.d + b.w + b.d) / 2 &&
-            !apart(b, o)
-          )
-            return false;
+          if (!apart(b, o)) return false;
+    // Sample across the lot as well as at its corners. A curved footpath
+    // or a narrow rail corridor can otherwise disappear under a long wall.
+    let low = Infinity,
+      high = -Infinity;
+    const cols = Math.ceil(b.w / 6),
+      rows = Math.ceil(b.d / 6);
+    for (let row = 0; row <= rows; row++)
+      for (let col = 0; col <= cols; col++) {
+        const u = (col / cols - 0.5) * b.w,
+          v = (row / rows - 0.5) * b.d;
+        const x = b.x + u * b.cos + v * b.sin,
+          z = b.z - u * b.sin + v * b.cos;
+        const at = Math.round(jOf(z)) * NX + Math.round(iOf(x));
+        if (!isOpen(x, z) || cover[at] !== COVER.urban || toSea[at] < 12)
+          return false;
+        if (streets.paved(x, z, null, FOOTPATH + 0.9)) return false;
+        const y = bilinear(height, x, z);
+        low = Math.min(low, y);
+        high = Math.max(high, y);
+      }
+    if (high - low > 5) return false;
     b.y = low;
     b.h += high - low;
     const k = i + "_" + j;
@@ -855,59 +864,69 @@ const buildings = [];
     buildings.push(b);
     return true;
   }
-  // Frontages first, biggest streets first, then the plots behind them.
-  for (const r of roads.slice().sort((a, b) => b.c - a.c)) {
-    const half = ROAD_HALF[r.c] + FOOTPATH + 1.4,
-      flat = r.p.map((q) => [q[0], q[2]]),
-      total = length(flat);
-    for (const row of [0, 1, 2])
+  // Claim both sides of every street before working inland. Measure from the
+  // previous lot's edge so a wider neighbour doesn't lose its whole frontage.
+  const byWidth = streets.streets.slice().sort((a, b) => b.half - a.half);
+  for (const compact of [false, true])
+    for (const street of byWidth)
       for (const side of [-1, 1]) {
-        let s = 4 + rand() * 6,
-          k = 1,
-          walked = 0;
-        while (s < total - 4) {
-          while (k < flat.length - 1) {
-            const l = Math.hypot(
-              flat[k][0] - flat[k - 1][0],
-              flat[k][1] - flat[k - 1][1],
-            );
-            if (walked + l >= s) break;
-            walked += l;
-            k++;
+        let edge = 1;
+        while (edge + 6 < street.length) {
+          const start = streets.along(street, edge);
+          const b = plan(start.x, start.z);
+          // Narrow shops fit around junctions and the inside of bends.
+          if (compact) {
+            b.w = Math.min(b.w, 9 + rand() * 3);
+            b.d = Math.min(b.d, 9 + rand() * 3);
+            if (b.style === tower) {
+              b.style = flats;
+              b.h = 12 + rand() * 10;
+            }
           }
-          const [ax, az] = flat[k - 1],
-            [bx, bz] = flat[k],
-            l = Math.hypot(bx - ax, bz - az) || 1,
-            t = (s - walked) / l,
-            ux = (bx - ax) / l,
-            uz = (bz - az) / l,
-            x = ax + (bx - ax) * t,
-            z = az + (bz - az) * t;
-          const b = plan(x, z),
-            off = half + b.d / 2 + row * 27;
-          // Local +z faces the street.
-          b.x = x - uz * side * off;
-          b.z = z + ux * side * off;
-          b.yaw = Math.atan2(uz * side, -ux * side);
-          const gap =
-            b.style === tower ? 8 : b.style === shanty ? 0.8 : 1.4 + rand() * 2;
-          s += (place(b) ? b.w : 7) + gap + (rand() < 0.07 ? 12 : 0);
+          const p = streets.along(street, edge + b.w / 2);
+          const off = street.half + FOOTPATH + (compact ? 2.5 : 1.6) + b.d / 2;
+          b.x = p.x - p.dz * side * off;
+          b.z = p.z + p.dx * side * off;
+          b.yaw = Math.atan2(p.dz * side, -p.dx * side);
+          if (place(b)) edge += b.w + 1.6 + rand() * 1.5;
+          else edge += compact ? 2 : 3;
         }
       }
-  }
   const front = buildings.length;
-  for (let z = BOUNDS.z0 + 20; z < BOUNDS.z1; z += 17)
-    for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1; x += 17) {
-      const at = Math.round(jOf(z)) * NX + Math.round(iOf(x));
-      if (cover[at] !== COVER.urban || !land[at] || curb[at] < 20) continue;
-      const b = plan(x, z);
-      if (b.style !== shanty && rand() < 0.45) continue;
-      b.x = x + (rand() - 0.5) * 6;
-      b.z = z + (rand() - 0.5) * 6;
-      // One street direction per neighbourhood.
-      b.yaw =
-        Math.sin(Math.floor(x / 260) * 12.9 + Math.floor(z / 260) * 78.2) * 0.7;
-      place(b);
+  // Arrange the interiors in parallel rows. Face each pair across a lane
+  // and leave occasional breaks along it for paths between the rows.
+  const span = 240;
+  for (let x0 = BOUNDS.x0; x0 < BOUNDS.x1; x0 += span)
+    for (let z0 = BOUNDS.z0; z0 < BOUNDS.z1; z0 += span) {
+      const yaw = Math.sin(x0 * 12.9 + z0 * 78.2) * 0.7;
+      const c = Math.cos(yaw),
+        s = Math.sin(yaw);
+      const reach = (span * (Math.abs(c) + Math.abs(s))) / 2;
+      // Shorter back-to-back rows in the low-rise settlements.
+      const { mix } = districtAt(x0 + span / 2, z0 + span / 2);
+      const pitch = (mix[shanty] ?? 0) >= 8 ? 14 : 21;
+      for (let row = 0; row * pitch < 2 * reach; row++) {
+        const v = row * pitch - reach;
+        for (let u = -reach; u <= reach;) {
+          const x = x0 + span / 2 + u * c + v * s,
+            z = z0 + span / 2 - u * s + v * c;
+          if (
+            x < x0 ||
+            z < z0 ||
+            x >= x0 + span ||
+            z >= z0 + span ||
+            cover[Math.round(jOf(z)) * NX + Math.round(iOf(x))] !== COVER.urban
+          ) {
+            u += 6;
+            continue;
+          }
+          const b = plan(x, z);
+          b.x = x + (c * b.w) / 2;
+          b.z = z - (s * b.w) / 2;
+          b.yaw = yaw + (row % 2) * Math.PI;
+          u += place(b) ? b.w + (rand() < 0.2 ? 6 : 1.7) : 5;
+        }
+      }
     }
   console.log(`${buildings.length} buildings, ${front} on a street`);
 }
@@ -1026,24 +1045,13 @@ const places = read("places")
       /^[A-Za-z .'-]+$/.test(p.name) && isOpen(p.x, p.z) && isLand(p.x, p.z),
   )
   .map((p) => ({ ...p, x: Math.round(p.x), z: Math.round(p.z) }));
-const deci = (v) => Math.round(v * 10) / 10,
-  centi = (v) => Math.round(v * 100) / 100;
-const usedNames = [...new Set(roads.map((r) => r.n).filter((n) => n >= 0))];
 fs.writeFileSync(
   path.join(out, "map.json"),
   JSON.stringify({
     source:
       "Streets, coast and land cover © OpenStreetMap contributors (ODbL). Elevation: Terrain Tiles on AWS, SRTM courtesy of the U.S. Geological Survey.",
     tiles,
-    names: usedNames.map((n) => names[n]),
-    nodes: nodes.map(([x, y, z]) => [deci(x), centi(y), deci(z)]),
-    roads: roads.map((r) => ({
-      a: r.a,
-      b: r.b,
-      c: r.c,
-      n: usedNames.indexOf(r.n),
-      p: r.p.flatMap(([x, y, z]) => [deci(x), centi(y), deci(z)]),
-    })),
+    ...network,
     places,
   }),
 );

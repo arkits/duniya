@@ -19,6 +19,7 @@ import {
   followWalk,
 } from "../world/open/walks.ts";
 import { freshen, POSE } from "./crowd-ai.ts";
+import type { Prop, Yard } from "../physics/props.ts";
 import type { Agent } from "../types/crowd.ts";
 import type { OpenWorld, PathRoute } from "../types/open-world.ts";
 import type { Segment } from "../types/streets.ts";
@@ -29,12 +30,14 @@ import type { createSim } from "./crowd-ai.ts";
 interface Party {
   members: Agent[];
   walk: boolean;
+  stall?: Prop;
   /** Waiting for a place. */
   out?: boolean;
 }
 interface StreetCrowdOptions {
   sim: ReturnType<typeof createSim>;
   open: Pick<OpenWorld, "streets" | "covers" | "coverAt"> & {
+    yard?: Pick<Yard, "near">;
     ready(x: number, z: number): boolean;
     clear(x: number, z: number, r: number): boolean;
   };
@@ -71,7 +74,13 @@ export function createStreetCrowd({
     parties.push({ members: walkers.slice(i, i + n), walk: true });
     i += n;
   }
-  for (const members of circles) parties.push({ members, walk: false });
+  // At the edge of Fort only part of the pool is placed. Mix in the
+  // standing groups so walkers don't take every spot beside the shops.
+  const total = parties.length + circles.length;
+  circles.forEach((members, i) => {
+    const index = Math.floor(((i + 0.5) * total) / circles.length);
+    parties.splice(index, 0, { members, walk: false });
+  });
   for (const party of parties) {
     party.out = true;
     for (const a of party.members) {
@@ -91,8 +100,20 @@ export function createStreetCrowd({
     }
     freshen(a, x, z, yaw);
   }
+  // A pair can trade at the end of a counter instead of chatting. If the
+  // counter goes down, stop the exchange without moving either resident.
+  function closeStall(party: Party) {
+    const [vendor, customer] = party.members;
+    party.stall = undefined;
+    vendor.guest = customer.server = vendor.orderTime = null;
+    vendor.role = customer.role = "group";
+    if (vendor.anchor) vendor.anchor.pose = POSE.talk;
+    if (vendor.pose === POSE.vend) vendor.pose = POSE.talk;
+    vendor.rest = POSE.talk;
+  }
   // Out of the simulation until a place turns up.
   function park(party: Party) {
+    if (party.stall) closeStall(party);
     party.out = true;
     for (const a of party.members) {
       reset(a, -1e6, -1e6, 0);
@@ -151,7 +172,7 @@ export function createStreetCrowd({
   function streetRoute() {
     if (!pieces.length) return null;
     const { street, k } = pieces[Math.floor(rnd() * pieces.length)],
-      off = 0.8 + rnd() * (FOOTPATH - 1.5);
+      off = 0.55 + rnd() * 0.86; // inside the clear strip in front of the stalls
     return paths.on(
       street,
       street.s[k] + rnd() * (street.s[k + 1] - street.s[k]),
@@ -160,6 +181,52 @@ export function createStreetCrowd({
       rnd() < 0.5 ? 1 : -1,
     );
   }
+  function serve(party: Party, q: XZ, eligible: (point: XZ) => boolean) {
+    const [vendor, customer] = party.members;
+    open.yard?.near(q.x - 9, q.z - 9, q.x + 9, q.z + 9, (stall) => {
+      if (
+        party.stall ||
+        stall.broken ||
+        !["cart", "juice", "fish", "pottery", "books"].includes(stall.kind) ||
+        Math.hypot(stall.x - q.x, stall.z - q.z) > 9 ||
+        parties.some((p) => p.stall === stall)
+      )
+        return;
+      const c = Math.cos(stall.yaw),
+        s = Math.sin(stall.yaw);
+      const spot = (u: number, v: number) => ({
+        x: stall.x + c * u + s * v,
+        z: stall.z - s * u + c * v,
+      });
+      const side = stall.variant < 0.5 ? 1 : -1;
+      const end = spot(side * (stall.w / 2 + 0.48), 0.13),
+        front = spot(side * 0.64, stall.d / 2 + 0.52);
+      if (
+        ![end, front].every(
+          (p) =>
+            eligible(p) &&
+            open.streets.surfaceAt(p.x, p.z)?.kerb &&
+            free(p.x, p.z),
+        )
+      )
+        return;
+      function stand(a: Agent, p: XZ, other: XZ, pose: number) {
+        const yaw = Math.atan2(other.x - p.x, other.z - p.z);
+        reset(a, p.x, p.z, yaw);
+        a.mode = "idle";
+        a.pose = a.rest = pose;
+        a.anchor = { ...p, yaw, pose };
+      }
+      stand(vendor, end, front, POSE.vend);
+      stand(customer, front, end, POSE.talk);
+      vendor.role = "vendor";
+      customer.role = "ordering";
+      vendor.guest = customer;
+      customer.server = vendor;
+      party.stall = stall;
+    });
+  }
+
   function place(party: Party, pos: XZ, look: XZ, arriving: boolean) {
     // On arrival give the promenade its share of the existing pool.
     // Once in view, only replenish behind the player or in the distance.
@@ -193,17 +260,19 @@ export function createStreetCrowd({
       : streetRoute();
     if (!route) return false;
     const point = (walk ? walkPoint : paths.point) as (r: typeof route) => XZ;
-    const q = point(route),
-      dx = q.x - pos.x,
-      dz = q.z - pos.z,
-      far = Math.hypot(dx, dz),
-      seen = dx * look.x + dz * look.z > 0.35 * far;
-    if (
-      far > EDGE[1] ||
-      far < (arriving ? 7 : seen ? EDGE[0] : BEHIND) ||
-      !open.covers(q.x, q.z)
-    )
-      return false;
+    const eligible = (q: XZ) => {
+      const dx = q.x - pos.x,
+        dz = q.z - pos.z,
+        far = Math.hypot(dx, dz),
+        seen = dx * look.x + dz * look.z > 0.35 * far;
+      return (
+        far <= EDGE[1] &&
+        far >= (arriving ? 7 : seen ? EDGE[0] : BEHIND) &&
+        open.covers(q.x, q.z)
+      );
+    };
+    const q = point(route);
+    if (!eligible(q)) return false;
     if (
       !walk &&
       rnd() >
@@ -212,7 +281,9 @@ export function createStreetCrowd({
     )
       return false;
     const { members } = party;
-    if (!party.walk) {
+    if (!party.walk && !walk && members.length === 2 && !members[0].mood.young)
+      serve(party, q, eligible);
+    if (!party.walk && !party.stall) {
       if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
       const c = point(route);
       // The two market streams meet the east-west path here. Leave room
@@ -238,7 +309,7 @@ export function createStreetCrowd({
         a.anchor = { x, z, yaw, pose };
       });
       sim.talkGroup(members);
-    } else {
+    } else if (party.walk) {
       // On a broad path vary the centre of each pair without multiplying
       // the distance between friends by the width of the route.
       const half = walk && walk.spread > 1 ? 0.4 / walk.spread : 0;
@@ -251,7 +322,9 @@ export function createStreetCrowd({
             ? route.off
             : half
               ? centre + (2 * k - 1) * half
-              : 0.75 + k * 0.8,
+              : walk
+                ? 0.75 + k * 0.8
+                : 0.55 + k * 0.84,
       }));
       const spots = routes.map((r) => point(r));
       if (!spots.every(({ x, z }) => free(x, z))) return false;
@@ -285,12 +358,14 @@ export function createStreetCrowd({
     const loading = open.covers(pos.x, pos.z) && !open.ready(pos.x, pos.z);
     const arriving = jumped && !loading;
     if (jumped && loading) before = null; // arrive once the ground is there
-    for (const party of parties)
+    for (const party of parties) {
+      if (party.stall?.broken) closeStall(party);
       if (
         !party.out &&
         party.members.every((a) => Math.hypot(a.x - pos.x, a.z - pos.z) > GONE)
       )
         park(party);
+    }
     survey(pos);
     let out = 0;
     for (const party of parties) if (!party.out) out++;
