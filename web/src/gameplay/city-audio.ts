@@ -350,16 +350,18 @@ export function cityAudio<S extends Synth>(synth: S) {
   const waits = new WeakMap<Vehicle, number>();
   let quiet = 2; // s before anyone may honk again
   function beep(root: Vehicle, place: Place, top: number, delay = 0) {
-    // A bullock cart has nothing to sound.
     const engine = root.userData.bicycle ? "bicycle" : engineOf(root);
-    if (engine)
-      play(`horn-${engine}`, {
-        gain: 0.5,
-        rate: root.userData.scooter ? 1.12 : 1,
-        place,
-        top,
-        delay,
-      });
+    // A bullock cart has nothing to sound.
+    if (!engine) return 0;
+    play(`horn-${engine}`, {
+      gain: 0.5,
+      rate: root.userData.scooter ? 1.12 : 1,
+      place,
+      top,
+      delay,
+    });
+    // A bell rings on after the thumb has left it.
+    return engine === "truck" ? 1.8 : engine === "bicycle" ? 0.3 : 0.6;
   }
   function horns(m: Moment) {
     quiet -= m.dt;
@@ -682,9 +684,12 @@ export function cityAudio<S extends Synth>(synth: S) {
     whoosh() {
       play("whoosh", { gain: 0.7 });
     },
-    /** The player's own horn. `inside` is as in Moment. */
+    /**
+     * The player's own horn. `inside` is as in Moment.
+     * @returns how many seconds it is leant on, 0 if there is none to sound
+     */
     horn(root: Vehicle, inside: boolean) {
-      if (runs(root)) beep(root, [0, 1], inside ? 5000 : 20000);
+      return runs(root) ? beep(root, [0, 1], inside ? 5000 : 20000) : 0;
     },
     /** Someone is down or not. Heard when they hit the ground. */
     fell(

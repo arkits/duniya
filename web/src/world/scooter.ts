@@ -532,6 +532,17 @@ export function parkedScooter(moving = false) {
     oval(rubber, 315, 973, s * 239, 25, 25, 13);
     rod(tyre, [316, 973, s * 232], [283, 972, s * 353], 20, 10);
     oval(chrome, 283, 972, s * 355, 21, 21, 10);
+    // Switches by the grips. The left one is the horn.
+    rod(rubber, [311, 982, s * 224], [301, 1006, s * 225], 12, 12, 12, false);
+    rod(
+      s < 0 ? red : chrome,
+      [302, 1005, s * 225],
+      [299, 1011, s * 225],
+      7,
+      12,
+      7,
+      false,
+    );
     rod(chrome, [333, 967, s * 205], [335, 949, s * 340], 7, 6);
     oval(chrome, 335, 949, s * 340, 10, 10, 10);
     rod(chrome, [355, 992, s * 195], [392, 1138, s * 243], 8);

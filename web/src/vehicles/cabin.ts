@@ -20,25 +20,59 @@ import type { FareReading } from "./cabin-dials.ts";
 
 const V = T.Vector3;
 
+/** A hand modelled in scripts/taxi-grip.py. */
+interface Hand {
+  mesh: string;
+  nail: string;
+  wrist: Vec3;
+  /** The way the forearm leaves the wrist. */
+  forearm: Vec3;
+}
+const GRIP: Hand = {
+  mesh: "Grip",
+  nail: "Thumbnail",
+  wrist: [0.221, -0.032, 0.091],
+  forearm: [0, 0, 1],
+};
+const OPEN: Hand = {
+  mesh: "Press",
+  nail: "PressNails",
+  wrist: [0.002, -0.064, 0.027],
+  forearm: [0, -0.6, 0.8],
+};
+const HOLD = 0.32, // rad above the spokes
+  LEAN = 0.5; // rad the open hand leans towards the middle of the car
+
 // The fingers and thumb stay rigidly wrapped around the rim. Blend into a
 // second bone across the carpus, pointing the forearm back at a seated elbow.
 function arm(
   wheel: T.Group,
   side: number,
-  grip: T.Object3D,
+  model: T.Object3D,
+  shape: Hand,
   mat: T.MeshStandardMaterial,
   skin: T.MeshStandardMaterial,
 ) {
   const hand = group(wheel);
   hand.scale.x = side;
-  hand.rotation.z = side * 0.32;
-  const g = grip.getObjectByName("Grip")!.geometry;
+  hand.rotation.z = side * HOLD;
+  const joint = new V(...shape.wrist),
+    forearm = new V(...shape.forearm);
+  const g = model.getObjectByName(shape.mesh)!.geometry;
   if (!g.attributes.skinWeight) {
     const p = g.attributes.position;
     const weights = [],
       indices = [];
+    // From 4 cm short of the wrist to 5 cm up the arm.
+    const start = shape === GRIP ? 0.05 : joint.dot(forearm) - 0.02,
+      end = shape === GRIP ? 0.14 : joint.dot(forearm) + 0.05;
+    const v = new V();
     for (let i = 0; i < p.count; i++) {
-      const w = T.MathUtils.smoothstep(p.getZ(i), 0.05, 0.14);
+      const w = T.MathUtils.smoothstep(
+        v.fromBufferAttribute(p, i).dot(forearm),
+        start,
+        end,
+      );
       weights.push(1 - w, w, 0, 0);
       indices.push(0, 1, 0, 0);
     }
@@ -46,15 +80,17 @@ function arm(
     g.setAttribute("skinIndex", new T.Uint16BufferAttribute(indices, 4));
   }
   const mesh = new T.SkinnedMesh(g, skin);
+  mesh.name = shape.mesh;
   const palm = new T.Bone(),
     wrist = new T.Bone();
-  wrist.position.set(0.221, -0.032, 0.091);
+  wrist.position.copy(joint);
+  wrist.quaternion.setFromUnitVectors(new V(0, 0, 1), forearm);
   mesh.add(palm);
   palm.add(wrist);
   mesh.bind(new T.Skeleton([palm, wrist]));
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
-  const nail = new T.Mesh(grip.getObjectByName("Thumbnail")!.geometry, skin);
+  const nail = new T.Mesh(model.getObjectByName(shape.nail)!.geometry, skin);
   nail.receiveShadow = true;
   hand.add(mesh, nail);
   const b = batch(wrist, mat);
@@ -98,11 +134,21 @@ function arm(
     target
       .set(side * x, y, z)
       .applyAxisAngle(horizontal, -wheel.parent!.rotation.x)
-      .applyAxisAngle(axis, -wheel.rotation.z - hand.rotation.z);
+      .applyAxisAngle(axis, -wheel.rotation.z)
+      .sub(hand.position)
+      .applyAxisAngle(axis, -hand.rotation.z);
     target.x *= side;
     return target.sub(wrist.position);
   }
-  return () => {
+  const bent = new V();
+  /** Put the wrist at a point on the wheel, with the hand at an angle. */
+  function place(at: T.Vector3, angle: number) {
+    hand.rotation.z = angle;
+    bent.copy(joint);
+    bent.x *= side;
+    hand.position.copy(at).sub(bent.applyAxisAngle(axis, angle));
+  }
+  function pose() {
     // Work backwards from the fixed elbow through the column and wheel.
     wrist.quaternion.setFromUnitVectors(
       axis,
@@ -113,7 +159,8 @@ function arm(
       .sub(upper.position);
     upper.scale.z = shoulder.length();
     upper.quaternion.setFromUnitVectors(axis, shoulder.normalize());
-  };
+  }
+  return { hand, joint, place, pose };
 }
 
 // A single wide, horizontally reversed view supplies all three mirror crops.
@@ -222,7 +269,30 @@ export function createCabin(
     envMapIntensity: 0.48,
   });
   grain(skin);
-  const arms = sides.map((s) => arm(wheel, s, grip, mat, skin));
+  const arms = sides.map((s) => arm(wheel, s, grip, GRIP, mat, skin));
+  // For the horn the right hand lets go of the rim. Halfway to the pad the
+  // closed hand gives way to the open one, with the arm in the same place.
+  const [, right] = arms,
+    open = arm(wheel, 1, grip, OPEN, mat, skin);
+  const rim0 = right.joint.clone().applyAxisAngle(new V(0, 0, 1), HOLD),
+    pad0 = new V(),
+    way = new V();
+  function sound(press: number) {
+    const turn = wheel.rotation.z,
+      spread = press >= 0.5;
+    // The hand on the pad stays upright while the wheel turns under it.
+    const flat = LEAN - turn;
+    pad0
+      .copy(open.joint)
+      .applyAxisAngle(way.set(0, 0, 1), flat)
+      .setZ(open.joint.z + pad);
+    way.lerpVectors(rim0, pad0, press);
+    way.z += 0.045 * Math.sin(Math.PI * press);
+    const angle = T.MathUtils.lerp(HOLD, flat, press);
+    right.hand.visible = !spread;
+    open.hand.visible = spread;
+    (spread ? open : right).place(way, angle);
+  }
 
   function clear(parent: T.Object3D) {
     parent.traverse((o) => {
@@ -242,7 +312,8 @@ export function createCabin(
       active: Vehicle,
       dt: number,
     ) => void,
-    paint: number;
+    paint: number,
+    pad = 0; // height of the horn above the rim
   function fit(next: CabinLayout, color: number) {
     clear(interior);
     clear(rim);
@@ -262,6 +333,13 @@ export function createCabin(
         ? -0.52
         : -0.39;
     wheel.scale.setScalar(truck ? 1.12 : 1);
+    // As built by the two steeringWheel functions.
+    pad =
+      truck || ["classic", "round"].includes(layout.wheel)
+        ? 0.051
+        : layout.wheel
+          ? 0.061
+          : 0.056;
     const shell = batch(interior, mat);
     controls(shell, x, truck);
     const pane = view.pane.bind(null, interior);
@@ -279,6 +357,7 @@ export function createCabin(
     speed: number,
     fare: FareReading,
     driver: string,
+    horn = 0,
   ) {
     if (active !== previous) {
       const next = cabinFor(active);
@@ -305,7 +384,9 @@ export function createCabin(
     const steer = active.userData.physics?.steer ?? 0;
     wheel.rotation.z = steer * 1.82;
     skin.color.set(driver === "Mira" ? 0xfff4ee : 0xeecfbd);
-    for (const pose of arms) pose();
+    sound(horn);
+    for (const { pose } of arms) pose();
+    if (open.hand.visible) open.pose();
     read(speed, fare, active, dt);
   }
   function mirrors(

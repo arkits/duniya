@@ -86,7 +86,8 @@ test("both grips follow steering, the speedometer reads reverse speed and the ca
   const speed = cabin.root.getObjectByName("km/h");
   const grips = [];
   wheel.traverse((o) => {
-    if (o.isSkinnedMesh) grips.push(o);
+    // The open hand is for the horn.
+    if (o.isSkinnedMesh && o.name !== "Press") grips.push(o);
   });
   assert.equal(grips.length, 2);
   assert.equal(cabin.root.parent, scene);
@@ -183,7 +184,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     assert.equal(ahead.intersectObject(cabin.root).length, 0, name);
     assert.equal(
       cabin.root.getObjectsByProperty("isSkinnedMesh", true).length,
-      2,
+      3,
       name,
     );
     const speedometer = cabin.root.getObjectByName("km/h");

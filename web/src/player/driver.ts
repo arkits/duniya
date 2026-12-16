@@ -5,7 +5,7 @@
 //
 //   const driver = seatDriver(model)
 //   driver.userData.fit(cabinFor(car))   before adding it to the car
-//   driver.userData.updateFace(dt, speed, steer)
+//   driver.userData.updateFace(dt, speed, steer, horn)
 //
 // The group is named "Rider" like those of the two-wheelers, which is what
 // damage, fire and gunfire look for to leave a person alone.
@@ -15,6 +15,7 @@ import { dressPlayer } from "./wardrobe.ts";
 import { createExpression } from "./expression.ts";
 import { steeringWheel } from "../vehicles/cabin-layout.ts";
 import { at, aim, curl, limb, rotate } from "./limb.ts";
+import { palmOnPad } from "./horn-press.ts";
 import type { Model } from "../types/people.ts";
 import type { CabinLayout } from "../vehicles/cabin-layout.ts";
 
@@ -30,6 +31,8 @@ const HOLD = 0.3; // rad above the spokes, about ten to two
 const TURN = 1.1;
 const LOCK = 0.68; // rad of front wheel the arms can follow
 const X = new V(1, 0, 0);
+const PAD = 0.045, // m the horn pad stands proud of the rim
+  CLEAR = 0.08; // m the hand lifts off the rim on its way there
 
 interface Arm {
   side: number; // 1 is the car's right
@@ -148,7 +151,44 @@ export function seatDriver(model: Model) {
     a.grip.copy(inverse).multiply(hand.getWorldQuaternion(new Q()));
   }
 
-  let held = NaN;
+  // The right hand leaves the rim for the horn. Its hold on the rim is kept
+  // joint by joint, as fitted to the cabin, to come back to.
+  const [right] = arms;
+  const reach = [right.upper, right.fore, right.hand, ...right.fingers.flat()];
+  const holding = reach.map(() => new Q());
+  // Where the palm lies on the pad, in the car's space.
+  const padWrist = new V(),
+    padHand = new Q();
+  function reachForHorn() {
+    const { upper, fore, hand, fingers } = right;
+    reach.forEach((b, i) => holding[i].copy(b.quaternion));
+    for (const b of fingers.flat()) b.quaternion.copy(rest.get(b)!);
+    const pad = new V(0, 0, PAD)
+      .applyQuaternion(wheel.quaternion)
+      .add(wheel.position);
+    const wrist = pad.clone();
+    // The hand turns with the forearm, so settle it.
+    for (let i = 0; i < 3; i++) {
+      limb(upper, fore, hand, wrist, elbow(1));
+      wrist
+        .copy(pad)
+        .add(
+          palmOnPad(
+            hand,
+            fingers[1][0],
+            [fingers[0][0], fingers[3][0]],
+            wheel.quaternion,
+          ),
+        );
+    }
+    padWrist.copy(wrist);
+    hand.getWorldQuaternion(padHand);
+    letGo();
+  }
+  const letGo = () => reach.forEach((b, i) => b.quaternion.copy(holding[i]));
+
+  let held = NaN,
+    pressed = 0;
   function fit(layout: CabinLayout) {
     driver.removeFromParent();
     driver.position.set(0, 0, 0);
@@ -188,35 +228,51 @@ export function seatDriver(model: Model) {
     wheel.position.fromArray(centre);
     wheel.quaternion.setFromAxisAngle(X, tilt);
     for (const a of arms) hold(a, radius, tube);
-    held = 0;
+    reachForHorn();
+    held = pressed = 0;
   }
   // Both hands stay where they are on the rim and go round with it.
   const turned = new Q(),
     frame = new Q(),
     carried = new T.Matrix4(),
     axis = new V(0, 0, 1);
-  function steer(angle: number) {
-    if (Math.abs(angle - held) < 1e-3 || !driver.parent) return;
+  function steer(angle: number, press: number) {
+    const still = Math.abs(angle - held) < 1e-3 && press === pressed;
+    if (still || !driver.parent) return;
+    if (pressed) letGo();
     held = angle;
+    pressed = press;
     const car = driver.parent;
     car.updateWorldMatrix(true, false);
     carried.copy(car.matrixWorld);
     turned.setFromAxisAngle(axis, angle).premultiply(wheel.quaternion);
     car.getWorldQuaternion(frame);
     for (const { side, upper, fore, hand, wrist, grip } of arms) {
-      const target = wrist
-        .clone()
-        .applyQuaternion(turned)
-        .add(wheel.position)
-        .applyMatrix4(carried);
+      const target = wrist.clone().applyQuaternion(turned).add(wheel.position);
+      const palm = turned.clone().multiply(grip);
+      if (press && side === 1) {
+        // Back over the rim, then down onto the pad.
+        target.lerp(padWrist, press);
+        target.add(
+          axis
+            .clone()
+            .applyQuaternion(wheel.quaternion)
+            .multiplyScalar(CLEAR * Math.sin(Math.PI * press)),
+        );
+        palm.slerp(padHand, press);
+      }
+      target.applyMatrix4(carried);
       limb(upper, fore, hand, target, elbow(side).applyQuaternion(frame));
       hand.quaternion
         .copy(fore.getWorldQuaternion(new Q()).invert())
         .multiply(frame)
-        .multiply(turned)
-        .multiply(grip)
+        .multiply(palm)
         .normalize();
     }
+    if (!press) return;
+    // The fingers open before the palm arrives.
+    for (const b of right.fingers.flat())
+      b.quaternion.slerp(rest.get(b)!, Math.min(1, press * 1.6));
   }
 
   const expression = createExpression(body);
@@ -226,9 +282,10 @@ export function seatDriver(model: Model) {
     dt: number,
     _speed: number,
     steering: number,
+    horn = 0,
   ) => {
     elapsed += dt;
-    steer(T.MathUtils.clamp(steering, -LOCK, LOCK) * TURN);
+    steer(T.MathUtils.clamp(steering, -LOCK, LOCK) * TURN, horn);
     expression(elapsed, 0, 1, T.MathUtils.clamp(steering * 2, -1, 1));
   };
   return driver;

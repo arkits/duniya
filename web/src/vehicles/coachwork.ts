@@ -653,6 +653,19 @@ function autoHandlebar(
     );
     bar([s * 0.22, 0.015, 0.041], [s * 0.35, 0.006, 0.068], 0.02, seal);
     box(s * 0.352, 0.006, 0.068, 0.012, 0.046, 0.046, seal, 0.005);
+    // Switchgear, with the horn button on the left.
+    box(s * 0.228, 0.018, 0.046, 0.034, 0.05, 0.06, enamel, 0.01);
+    box(
+      s * 0.232,
+      0.034,
+      0.07,
+      0.02,
+      0.012,
+      0.018,
+      s < 0 ? 0xa7281c : steel,
+      0.003,
+      0.8,
+    );
     // Clutch and brake levers.
     pipe(
       [

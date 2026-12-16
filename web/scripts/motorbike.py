@@ -570,6 +570,10 @@ for s in (-1, 1):
         Z,
     )
     rod(body, (s * 0.20, 0.386, 1.048), (s * 0.24, 0.372, 1.048), 0.031, frame)
+    # The button on the left is the horn (hornButtons in rider.ts).
+    a = Vector((s * 0.226, 0.38, 1.048))
+    d = Vector((0, -0.7, 0.7))
+    rod(body, a + d * 0.036, a + d * 0.047, 0.009, red if s < 0 else steel, 12)
     rod(body, (s * 0.24, 0.372, 1.048), (s * 0.363, 0.35, 1.048), 0.021, rubber)
     rod(body, (s * 0.36, 0.35, 1.048), (s * 0.373, 0.347, 1.048), 0.02, steel)
     pipe(

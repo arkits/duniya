@@ -1,6 +1,7 @@
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
 import { mountRider } from "./player/rider.ts";
 import { seatDriver } from "./player/driver.ts";
+import { createHornPress } from "./player/horn-press.ts";
 import { cabinFor } from "./vehicles/cabin-layout.ts";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.ts";
 import { frameRate } from "./render/frame-rate.ts";
@@ -880,6 +881,7 @@ const motorcycle = vehicle(
 );
 cars.push(motorcycle);
 const riders = new Map<string, T.Group>();
+const hornPress = createHornPress();
 function attachRider(car: Vehicle) {
   const cabin = cabinFor(car);
   if (cabin) {
@@ -2686,8 +2688,10 @@ onkeydown = (e) => {
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
   )
     return;
-  if (e.code === "KeyH" && active)
-    audio.horn(active, firstPerson.inCabin(active));
+  if (e.code === "KeyH" && active) {
+    const seconds = audio.horn(active, firstPerson.inCabin(active));
+    if (seconds) hornPress.press(seconds);
+  }
   // In a taxi F is the fare meter; on foot it kicks.
   if (e.code === "KeyF" && canMelee()) combo.press("kick");
   if (e.code === "KeyC" && !switching) {
@@ -3809,9 +3813,16 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   audio.sirens(cops.map(heard));
   listen(dt, input, pos);
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
+  if (active) hornPress.update(dt);
+  else hornPress.reset();
   active
     ?.getObjectByName("Rider")
-    ?.userData.updateFace?.(dt, speed, active.userData.physics?.steer ?? 0);
+    ?.userData.updateFace?.(
+      dt,
+      speed,
+      active.userData.physics?.steer ?? 0,
+      hornPress.amount,
+    );
   for (const npc of movers) {
     const braking = npc.v! < 0.3 || npc.v! < npc.lastSpeed - 0.5 * dt;
     visuals.get(npc.root)!(dt, braking);
@@ -3928,7 +3939,14 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   } else if (!currentArena && firstPerson.inCabin(active)) {
     // One shared interior, outside the deformable body and traffic pools.
     cabin ??= createCabin(scene, reflection, grip.scene);
-    cabin.update(active, dt, speed, fares.state, player.root.name);
+    cabin.update(
+      active,
+      dt,
+      speed,
+      fares.state,
+      player.root.name,
+      hornPress.amount,
+    );
     active!.visible = false;
     try {
       cabin.mirrors(renderer, puddles, now);

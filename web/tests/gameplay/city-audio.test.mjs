@@ -233,11 +233,12 @@ test("getting in starts the engine and getting out stops it", () =>
 
 test("the player's horn is their vehicle's, and a wreck has none", () =>
   withAudio(({ audio, heard }) => {
-    audio.horn(car({ auto: true }), false);
-    audio.horn(car({ model: "Punjab" }), true);
-    audio.horn(car({ parts: { engine: 1 } }), false);
-    audio.horn(car({ bike: true, bicycle: true }), false);
-    audio.horn(car({ riderPose: "cart" }), false);
+    // How long each is leant on, so that the hand stays on it.
+    assert.equal(audio.horn(car({ auto: true }), false), 0.6);
+    assert.equal(audio.horn(car({ model: "Punjab" }), true), 1.8);
+    assert.equal(audio.horn(car({ parts: { engine: 1 } }), false), 0);
+    assert.equal(audio.horn(car({ bike: true, bicycle: true }), false), 0.3);
+    assert.equal(audio.horn(car({ riderPose: "cart" }), false), 0);
     assert.deepEqual(heard(), ["horn-auto", "horn-truck", "horn-bicycle"]);
   }));
 

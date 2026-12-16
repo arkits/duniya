@@ -7,6 +7,7 @@ import { ridingHelmet } from "./helmet.ts";
 import { BACKPACK } from "./rider-gear.ts";
 
 import { at, aim, limb, rotate } from "./limb.ts";
+import { palmOnPad } from "./horn-press.ts";
 import type { Model } from "../types/people.ts";
 const V = T.Vector3,
   Q = T.Quaternion;
@@ -139,6 +140,16 @@ const ridingPoses = {
     foot: [0.195, 0.69, 0.56],
     wrist: [0.285, 1.232, 0.57],
   },
+};
+
+// Where the thumb presses the horn, on the model in vehicle space. It is on
+// the left of the bars; a bicycle's bell hangs on the right.
+const hornButtons: Partial<Record<string, number[]>> = {
+  cruiser: [-0.243, 1.079, -0.172],
+  bike: [-0.226, 1.081, -0.347],
+  scooter: [-0.225, 1.011, -0.299],
+  auto: [-0.238, 1.199, -0.645],
+  bicycle: [0.226, 1.091, -0.29],
 };
 
 interface Arm {
@@ -338,8 +349,15 @@ export function mountRider(
   rider.add(body);
   const expression = createExpression(body);
   let elapsed = 0;
-  rider.userData.updateFace = (dt: number, speed: number, steer: number) => {
+  let sound: ((press: number) => void) | undefined;
+  rider.userData.updateFace = (
+    dt: number,
+    speed: number,
+    steer: number,
+    horn = 0,
+  ) => {
     elapsed += dt;
+    sound?.(horn);
     // Follow the steering with the eyes while keeping the helmet aligned.
     expression(
       elapsed,
@@ -369,5 +387,85 @@ export function mountRider(
     }
   });
   rider.rotation.y = Math.PI;
+  rider.updateMatrixWorld(true);
+  sound = hornReach(bone, pose);
   return rider;
+}
+
+/** Blends the joints that reach for the horn between their two poses. */
+function hornReach(bone: (n: string) => T.Object3D | undefined, pose: string) {
+  const button = hornButtons[pose];
+  const side = button && button[0] < 0 ? "Left" : "Right";
+  const get = (n: string) => bone(side + n)!;
+  const thumb = [1, 2, 3].map((i) => get("HandThumb" + i));
+  let joints: T.Object3D[];
+  let reach: () => void;
+  if (button) {
+    if (!thumb[2]) return;
+    joints = thumb;
+    reach = () => {
+      const goal = new V(...button);
+      const [, b, c] = thumb;
+      const length = 0.65 * at(c).distanceTo(at(b));
+      const local = at(c)
+        .sub(at(b))
+        .normalize()
+        .applyQuaternion(c.getWorldQuaternion(new Q()).invert());
+      const tip = () =>
+        local
+          .clone()
+          .applyQuaternion(c.getWorldQuaternion(new Q()))
+          .multiplyScalar(length)
+          .add(at(c));
+      // Swing the whole thumb over first, then bend it onto the button.
+      for (let i = 0; i < 30; i++)
+        for (const joint of thumb) {
+          const from = at(joint);
+          rotate(
+            joint,
+            new Q().setFromUnitVectors(
+              tip().sub(from).normalize(),
+              goal.clone().sub(from).normalize(),
+            ),
+          );
+        }
+    };
+  } else if (pose === "tractor") {
+    const [arm, elbow, hand] = ["Arm", "ForeArm", "Hand"].map(get);
+    joints = [arm, elbow, hand];
+    // The boss of the steering wheel in scripts/fleet/tractor.mjs.
+    reach = () => {
+      const wheel = new Q().setFromAxisAngle(new V(1, 0, 0), -1.04);
+      const pad = new V(0, 0, 0.036)
+        .applyQuaternion(wheel)
+        .add(new V(0, 1.464, 0.283));
+      const wrist = pad.clone();
+      for (let i = 0; i < 3; i++) {
+        limb(arm, elbow, hand, wrist, new V(0.55, -1, 0.33));
+        wrist
+          .copy(pad)
+          .add(
+            palmOnPad(
+              hand,
+              get("HandMiddle1"),
+              [get("HandIndex1"), get("HandPinky1")],
+              wheel,
+            ),
+          );
+      }
+    };
+  } else return;
+  const copy = () => joints.map((o) => o.quaternion.clone());
+  const rest = copy();
+  reach();
+  const pressed = copy();
+  joints.forEach((o, i) => o.quaternion.copy(rest[i]));
+  let last = 0;
+  return (press: number) => {
+    if (press === last) return;
+    last = press;
+    joints.forEach((o, i) =>
+      o.quaternion.slerpQuaternions(rest[i], pressed[i], press),
+    );
+  };
 }

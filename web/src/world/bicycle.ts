@@ -323,6 +323,9 @@ export function bicycleModel(envMap = null) {
     );
   }
   oval(steering, brass, 372, 1085, 205, 34, 31, 34);
+  // Its thumb lever.
+  tube(steering, steel, [352, 1070, 212], [290, 1086, 226], 4);
+  oval(steering, steel, 290, 1087, 226, 8, 5, 8);
   tube(steering, steel, [366, 864, 0], [441, 909, 0], 10);
   oval(steering, iron, 446, 920, 0, 56, 62, 62);
   add(
