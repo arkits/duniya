@@ -263,6 +263,7 @@ export function createStreets(map: MapData) {
   return {
     streets,
     district,
+    places: map.places,
     nodes: map.nodes,
     at: (node: number) => at[node],
     inTile: (k: string) => byTile.get(k) ?? [],

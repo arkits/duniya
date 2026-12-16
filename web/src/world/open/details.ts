@@ -6,6 +6,7 @@ import { ownInstances } from "../../physics/props.ts";
 import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
+import { FACADE, type createFacades } from "./facades.ts";
 import { marketStall } from "./market.ts";
 import { hash } from "./scatter.ts";
 import type { Box, Furniture, Tile } from "../../types/open-world.ts";
@@ -506,13 +507,33 @@ function streetProp(
   }
 }
 
-function building(b: Box, box: Piece, drum: Piece, roof: Piece) {
+// Canvas, balcony and cornice colours follow the architecture at street level.
+const trim: Record<number, number> = {
+  [FACADE.gothic]: 0x286052,
+  [FACADE.deco]: 0x34978f,
+  [FACADE.timber]: 0x77432b,
+  [FACADE.shutters]: 0x366968,
+  [FACADE.garden]: 0x477557,
+  [FACADE.ochre]: 0x993923,
+  [FACADE.peach]: 0xbb6042,
+  [FACADE.blue]: 0x3a5b82,
+  [FACADE.glass]: 0x354754,
+  [FACADE.sandstone]: 0xaf8759,
+  [FACADE.sea]: 0x426e82,
+  [FACADE.loft]: 0x915038,
+  [FACADE.mill]: 0x7b3928,
+  [FACADE.dock]: 0x2c568b,
+  [FACADE.patchwork]: 0x1767aa,
+  [FACADE.village]: 0xbb5d32,
+};
+function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
   const { w, d, h, style, tint } = b,
     front = d / 2,
     side = tint! % 2 ? 1 : -1;
   const roll = (k: number) =>
     hash(Math.round(b.x * 10), Math.round(b.z * 10), k);
-  const paint = pick(CANVAS, roll(1));
+  const accent = trim[wall];
+  const paint = accent && roll(9) < 0.65 ? accent : pick(CANVAS, roll(1));
   if (style === STYLE.bungalow) {
     roof(
       0,
@@ -581,11 +602,16 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece) {
     const count = Math.round(w / 4.8),
       bay = w / count;
     box(0, 3.64, front + 0.14, w, 0.21, 0.46, STONE);
+    // Follow the wall shader's whole floors so ledges meet the sills.
+    const storey =
+      wall < 0 || h < 6
+        ? 3
+        : (h - 3.65) / Math.max(1, Math.round((h - 3.65) / 3));
     if (style === STYLE.tower) {
-      box(0, 4.05, front + 0.5, w + 0.42, 0.35, 1.23, STEEL);
+      box(0, 4.05, front + 0.5, w + 0.42, 0.35, 1.23, accent ?? STEEL);
       for (const s of [-1, 1])
         box(s * (w / 2 - 0.24), h / 2, front, 0.52, h, 0.58, STONE);
-      for (let y = 13; y < h; y += 16)
+      for (let y = 3.65 + 3 * storey; y < h - 0.2; y += 5 * storey)
         box(0, y, 0, w + 0.54, 0.44, d + 0.54, CREAM);
       return;
     }
@@ -597,7 +623,7 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece) {
     }
     box(0, h, 0, w + 0.55, 0.32, d + 0.55, CREAM);
     box(-side * (w / 2 - 0.27), h * 0.5, front + 0.09, 0.13, h, 0.15, STEEL);
-    for (let y = 6.65, k = 0; y < h - 1.5 && k < 4; y += 3, k++) {
+    for (let y = 3.65 + storey, k = 0; y < h - 1.5 && k < 4; y += storey, k++) {
       const u = side * w * 0.19;
       if (roll(30 + k) < 0.37) {
         box(-u, y + 0.53, front + 0.23, 0.96, 0.69, 0.5, CREAM, VENTS);
@@ -613,7 +639,7 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece) {
         span,
         0.8,
         0.13,
-        style === STYLE.heritage ? 0xcba779 : 0x897f73,
+        accent ?? (style === STYLE.heritage ? 0xcba779 : 0x897f73),
       );
       box(u, y + 0.87, front + 0.72, span, 0.08, 0.19, STEEL);
       for (const s of [-1, 1])
@@ -653,6 +679,7 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece) {
 }
 
 export function createDetails(
+  facadeFor: ReturnType<typeof createFacades>,
   material: T.MeshStandardMaterial,
   range: number,
   groundCover: ReturnType<typeof createGroundCover>,
@@ -727,7 +754,7 @@ export function createDetails(
       else if (host.kind === "cart")
         handcart(host, box, drum, fruit, wheel, cloth);
       else if (host.kind) streetProp(host, box, drum, fruit, wheel);
-      else building(host, box, drum, roof);
+      else building(host, box, drum, roof, facadeFor(host));
     }
     return batches
       .filter((b) => b.colours.length)

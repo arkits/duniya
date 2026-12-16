@@ -13,6 +13,7 @@ import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { hideBehind } from "../../render/occlusion.ts";
+import { createFacades } from "./facades.ts";
 import { createDetails, detailShader } from "./details.ts";
 import { createMonuments, monumentShader } from "./monuments.ts";
 import { createFlock } from "./flamingos.ts";
@@ -33,6 +34,7 @@ import type { Prop } from "../../physics/props.ts";
 type TextureName =
   | "asphalt"
   | "facade"
+  | "neighbourhoods"
   | "tower"
   | "sprays"
   | "frond"
@@ -233,6 +235,7 @@ vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
 function materials({
   asphalt,
   facade,
+  neighbourhoods,
   tower,
   sprays,
   frond,
@@ -248,6 +251,7 @@ function materials({
     streetPrint: { value: print },
     districtMap: { value: districts },
     facadeMap: { value: facade },
+    neighbourhoodMap: { value: neighbourhoods },
     towerMap: { value: tower },
     fronts: { value: frontages },
   };
@@ -523,15 +527,17 @@ function materials({
     new T.MeshStandardMaterial({ roughness: 0.88 }),
     "city",
     {
-      // instanceColor carries the style, a random seed and a tint.
+      // Low three bits are the building style, the rest select a wall
+      // (zero keeps the old material). Seed and tint still drive the shops.
       pars: "varying vec3 vIn,vSize,vSide,vLook;",
       vertex: `
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
-      head: `uniform sampler2D facadeMap,towerMap;${FRONTAGES}
+      head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap;${FRONTAGES}
         varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}`,
       color: `
-        float style=floor(vLook.x+.5),seed=floor(vLook.y*255.+.5)/255.,tint=vLook.z;
+        float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
+        float seed=floor(vLook.y*255.+.5)/255.,tint=vLook.z;
         bool roof=abs(vSide.y)>.5;
         float across=dot(vIn.xz,vec2(vSide.z,-vSide.x));
         float u=across+seed*61.;
@@ -546,7 +552,27 @@ function materials({
         vec2 sx=dFdx(shop),sy=dFdy(shop);
         vec2 room=vec2((across/wide+.5)*floor(wide/2.9+.5),v/height*max(1.,floor(height/2.8+.5)));
         vec2 rx=dFdx(room)*.5,ry=dFdy(room)*.5;
-        if(style<1.5||style>4.5&&style<5.5){
+        if(wall>=0.){
+          // Whole panels across each wall. Each cell has three storeys.
+          // Align the first sill above the shop cornice. On short houses
+          // and workshops run the windows all the way to the ground.
+          float start=style<2.5&&height>=6.?3.65:0.;
+          float floors=max(1.,floor((height-start)/3.+.5));
+          float panels=max(1.,floor(wide/(style>2.5&&style<3.5?9.:12.)+.5));
+          float x=across/wide+.5;
+          if(fract(seed*5.+vSide.x*.25+vSide.z*.45)<.5)x=1.-x;
+          float row=v<start&&start>0.?v/start-1.:(v-start)*floors/(height-start);
+          vec2 q=vec2(x*panels,row/3.);
+          // Shift by whole floors so plants and laundry vary between panels.
+          // Gradients stay continuous across both the shift and the wrap.
+          float shift=floor(fract(seed*11.)*3.)+step(1.5,wall)*floor(q.x);
+          vec2 panel=fract(q+vec2(0.,shift/3.));
+          vec2 cell=vec2(mod(wall,4.),3.-floor(wall*.25));
+          const float pad=8./512.,scale=(1.-2.*pad)*.25;
+          vec2 uv=(cell+pad)*.25+scale*panel;
+          base=textureGrad(neighbourhoodMap,uv,dFdx(q)*scale,dFdy(q)*scale).rgb;
+          base*=mix(vec3(1.),paint*1.18,.68)*(.9+.2*fract(seed*17.));
+        }else if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.
           vec2 q=vec2(u/12.,(v-3.65)/9.);
           vec2 pick=vec2(style<.5?0.:step(.3,seed),step(.5,fract(seed*7.3)));
@@ -841,7 +867,9 @@ export function createKit({
   const moorings = createWaterLife(streets, low);
   const monuments = createMonuments(mats.monument);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
+  const facadeFor = createFacades(streets);
   const details = createDetails(
+    facadeFor,
     mats.detail,
     low ? 95 : 155,
     groundCover,
@@ -1342,7 +1370,11 @@ export function createKit({
           h,
           d,
         );
-        mesh.setColorAt(k, tone.setRGB(style, seed, washOf(b.tint)));
+        const sheet = style === PLAIN ? 0 : facadeFor(b) + 1;
+        mesh.setColorAt(
+          k,
+          tone.setRGB(style + 8 * sheet, seed, washOf(b.tint)),
+        );
       },
       fine,
     );

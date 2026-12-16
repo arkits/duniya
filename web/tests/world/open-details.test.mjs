@@ -28,6 +28,7 @@ import {
   createStreetParking,
 } from "../../src/vehicles/street-parking.ts";
 import { laneOffset } from "../../src/vehicles/street-traffic.ts";
+import { FACADE, createFacades } from "../../src/world/open/facades.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
@@ -169,6 +170,65 @@ test("lamppost signs and bus stops use the nearest neighbourhood in the map", ()
   }
   assert.ok(areas.size > 100 && plates > 1000);
   assert.equal(posters.size, 4);
+});
+
+test("neighbourhoods have distinct leading façades and a mix of local walls", () => {
+  const facadeFor = createFacades(streets);
+  const counts = new Map();
+  const used = new Set();
+  for (const key of map.tiles) {
+    for (const b of readTile(key).buildings) {
+      const name = map.places[streets.district(b.x, b.z)].name;
+      const id = facadeFor(b);
+      if (!counts.has(name)) counts.set(name, new Map());
+      const walls = counts.get(name);
+      walls.set(id, (walls.get(id) ?? 0) + 1);
+      used.add(id);
+    }
+  }
+  assert.deepEqual(used, new Set([-1, ...Object.values(FACADE)]));
+  for (const [area, expected] of [
+    ["Fort", FACADE.gothic],
+    ["Worli", FACADE.sea],
+    ["Bandra West", FACADE.shutters],
+    ["Juhu", FACADE.garden],
+    ["Powai", FACADE.sandstone],
+    ["Dharavi", FACADE.patchwork],
+    ["Lower Parel", FACADE.loft],
+    ["Bandra Kurla Complex", FACADE.glass],
+    ["Borivali East", FACADE.peach],
+  ]) {
+    const walls = counts.get(area);
+    assert.ok(walls.size >= 4, area);
+    assert.equal(walls.get(expected), Math.max(...walls.values()), area);
+  }
+});
+
+test("streaming keeps wall panels, building styles and shop seeds at both detail levels", () => {
+  const key = "0_-9",
+    tile = readTile(key);
+  Object.assign(tile, scatter(tile, streets, key, free));
+  const kit = createKit({
+    textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const facadeFor = createFacades(streets);
+  for (const level of [1, 2]) {
+    const group = kit.build(tile, level, key);
+    const mesh = group.children.find((m) => m.material === kit.materials.city);
+    let i = 0;
+    for (let k = 0; k < mesh.count; k++) {
+      const packed = mesh.instanceColor.getX(k);
+      if (packed === 6) continue; // rooftop structures
+      const b = tile.buildings[i++];
+      assert.equal(packed % 8, b.style);
+      assert.equal(Math.floor(packed / 8) - 1, facadeFor(b));
+      assert.equal(Math.round(mesh.instanceColor.getY(k) * 255), b.tint);
+    }
+    assert.equal(i, tile.buildings.length);
+    kit.retire(group);
+  }
 });
 
 test("fine blocks build once on approach, hide at distance and retire with the tile", () => {

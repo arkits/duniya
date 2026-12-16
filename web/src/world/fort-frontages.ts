@@ -33,7 +33,12 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
     const path = sources
       ? sources.get(image)
       : image?.src && new URL(image.src, document.baseURI).pathname;
-    if (!["/market.jpg", "/b7d3.jpg", "/fort.jpg"].includes(path)) return;
+    const facadeBays = o.material.userData?.facadeBays;
+    if (
+      !facadeBays &&
+      !["/market.jpg", "/b7d3.jpg", "/fort.jpg"].includes(path)
+    )
+      return;
     for (let i = 0; i < o.count!; i++) {
       (o as T.InstancedMesh).getMatrixAt(i, cast);
       const m = cast.elements;
@@ -114,7 +119,7 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
         box(edgeX, h, 0.12, 0.21, 0.079, 0.34, 0x463f37);
       if (heritage) continue;
       const market = path === "/market.jpg";
-      const bays = market ? 3 : 4,
+      const bays = facadeBays ?? (market ? 3 : 4),
         step = 12 / bays;
       for (let row = 0; row < 3; row++) {
         const sill = -3.91 + 3 * row;

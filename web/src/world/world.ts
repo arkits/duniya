@@ -1,3 +1,4 @@
+import { facadeAtlas } from "./facade-atlas.ts";
 import { palmFrond } from "./trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createGrid } from "../physics/grid.ts";
@@ -211,9 +212,10 @@ export async function world(
       }),
     );
   const sun = setupAtmosphere(scene, { tar, dusk, ocean: open?.ocean });
-  const [shopfront, place] = await Promise.all([
+  const [shopfront, place, neighbourhoods] = await Promise.all([
     shopsPromise,
     architecturePromise,
+    facadeAtlas(),
   ]);
   const art = place ? await marketMaterials(loader, atlas) : null;
   const groups = new Map<string, Batch>(),
@@ -401,6 +403,20 @@ export async function world(
     surfaces.push(
       atlas(wall, (i % 2) * 0.5, Math.floor(i / 2) * 0.5, 0.5, 0.5, 3),
     );
+  // The first row of the city atlas fits Fort's three-storey panels.
+  // atlas() already insets by .002, so allow another .002 for the gutter.
+  const period = [0, 1, 2, 3].map((column) => {
+    const material = atlas(
+      neighbourhoods,
+      column * 0.25 + 0.002,
+      0.752,
+      0.246,
+      0.246,
+      3,
+    );
+    material.userData.facadeBays = column % 2 === 0 ? 4 : 3;
+    return material;
+  });
   function ground(
     x: number,
     y: number,
@@ -726,6 +742,12 @@ export async function world(
             height = levels * 9 + 3.65;
           const style = Math.floor(rand() * 4),
             color = [0xe8d1ae, 0xb8cacc, 0xe9ab87, 0xe8cc88][style];
+          // Keep the original four-bay fronts behind projecting balconies.
+          // Use the same finish on every storey and return of a corner lot.
+          const panel =
+            style % 2 === 0 && (k + l + i) % 3 !== 0
+              ? period[(i + 2 * j + k + 3 * l + style + 8) % 4]
+              : surfaces[style];
           const cornerCafe =
             art && a === TEA_HOUSE.x + 6 && b === TEA_HOUSE.z + 3;
           if (cornerCafe) {
@@ -759,16 +781,7 @@ export async function world(
               });
             if (!valid) {
               for (let n = 1; n < levels; n++)
-                face(
-                  0,
-                  8.15 + n * 9,
-                  6,
-                  11.98,
-                  9,
-                  1,
-                  0xffffff,
-                  surfaces[style],
-                );
+                face(0, 8.15 + n * 9, 6, 11.98, 9, 1, 0xffffff, panel);
               continue;
             }
             for (let n = 0; n < levels; n++) {
@@ -785,7 +798,7 @@ export async function world(
                   ? art.fort
                   : art && (l + k + j) % 3 === 0
                     ? art.market
-                    : surfaces[style],
+                    : panel,
               );
               if (gothic) {
                 for (const u of [-5.92, -2, 2, 5.92]) {
