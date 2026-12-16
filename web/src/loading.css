@@ -74,6 +74,63 @@
   width: 100%;
 }
 
+/* Until Play is pressed, the button stands where the progress will be. */
+#load.waiting .load-status,
+#load:not(.waiting) #start {
+  display: none;
+}
+
+#start {
+  display: grid;
+  justify-items: end;
+  gap: 0.9em;
+  margin-bottom: 1vh;
+  font: 600 15px/1.3 var(--ui-font);
+  text-shadow: 0 2px 4px #000;
+}
+
+#play {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0.42em 1.5em 0.42em 1.2em;
+  border: 0;
+  border-radius: 4px;
+  color: #17130c;
+  background: var(--gold);
+  box-shadow: 0 3px 16px #0009;
+  font: 700 clamp(26px, 2.3vw, 44px)/1.15 var(--ui-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#play::before {
+  content: "";
+  width: 0.6em;
+  height: 0.7em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+#play:hover,
+#play:active {
+  background: #ffd067;
+}
+
+#play:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
+#install {
+  max-width: 17em;
+  margin: 0;
+  text-align: right;
+}
+
 .load-status {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -147,6 +204,14 @@
 
   #load h1 {
     width: min(56vw, 40vh);
+  }
+
+  #start {
+    justify-items: start;
+  }
+
+  #install {
+    text-align: left;
   }
 }
 

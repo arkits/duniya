@@ -1,4 +1,4 @@
-import { noteStage } from "./telemetry/sentry.ts";
+import { noteLoaded, noteStage } from "./telemetry/sentry.ts";
 
 // Reserve the last few percent for the first rendered frame.
 const EXPECTED = 19; // promises main.ts tracks before the first frame
@@ -31,6 +31,7 @@ export function finishLoading() {
   if (finished) return;
   stage("Chalo!");
   noteStage("playing");
+  noteLoaded();
   finished = true;
   const load = el("load");
   if (!load) return;

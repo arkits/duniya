@@ -22,6 +22,7 @@ try {
     if (m.type() === "error") errors.push(m.text());
   });
   await p.goto(process.env.GAME_URL || "http://127.0.0.1:5173/");
+  await p.click("#play");
   await p.waitForSelector("#load", { state: "detached", timeout: 30000 });
   const snap = async (name) =>
     p.screenshot({ path: "/tmp/duniya-" + name + ".jpg" });

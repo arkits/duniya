@@ -8,6 +8,7 @@ import {
   logger,
   setContext,
   setTag,
+  startInactiveSpan,
 } from "@sentry/browser";
 import { createCrashMarker } from "./crash-marker.ts";
 import type * as T from "three";
@@ -25,7 +26,7 @@ if (dsn) {
     // three.js reports shader compile and link failures with console.error.
     integrations: [
       captureConsoleIntegration({ levels: ["error"] }),
-      browserTracingIntegration(), // load times, by device
+      browserTracingIntegration(),
     ],
     tracesSampleRate: 1,
     tracePropagationTargets: [], // static files only, nothing to trace into
@@ -69,6 +70,17 @@ function watchForKills() {
 export function noteStage(stage: string) {
   marker?.update({ stage });
   if (dsn) logger.info("Stage: " + stage);
+}
+
+/**
+ * Report how long the game took to load, by device. Sentry's own page load
+ * includes the wait on the start screen.
+ */
+export function noteLoaded() {
+  const play = performance.getEntriesByName("play")[0]; // from start.ts
+  if (!dsn || !play) return;
+  const startTime = (performance.timeOrigin + play.startTime) / 1000;
+  startInactiveSpan({ name: "Load game", op: "game.load", startTime }).end();
 }
 
 /** Attach GPU details and report lost WebGL contexts. */

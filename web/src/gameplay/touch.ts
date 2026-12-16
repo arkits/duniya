@@ -2,6 +2,7 @@
 // appears where it lands, dragging anywhere else looks around, and the buttons
 // follow what the player can do. Buttons and the stick send ordinary key
 // events, so arenas, menus and driving need no touch code of their own.
+import { goLandscape } from "./fullscreen.ts";
 
 /** What a finger on the screen is doing. */
 interface Finger {
@@ -238,17 +239,6 @@ function key(type: string, code?: string) {
 
 const portrait = () => matchMedia("(orientation: portrait)").matches;
 
-/** Fullscreen and a landscape lock, where the browser has them (not iPhone). */
-async function goLandscape() {
-  try {
-    if (!document.fullscreenElement)
-      await document.documentElement.requestFullscreen();
-    await screen.orientation.lock("landscape");
-  } catch {
-    // unsupported or refused: the player turns the phone instead
-  }
-}
-
 /**
  * @param hud      element to build the controls in
  * @param arenas   [{ code, name }] travel buttons shown on the city map
@@ -384,7 +374,8 @@ export function createTouchControls({
       if (type === "pointerup") actions.gesture();
     });
   root.addEventListener("contextmenu", (e) => e.preventDefault());
-  root.addEventListener("click", goLandscape, { once: true });
+  // Play already went fullscreen. This returns to it after switching apps.
+  root.addEventListener("click", goLandscape);
   turn.addEventListener("click", goLandscape);
   addEventListener("blur", liftAll);
 

@@ -613,15 +613,21 @@
       </svg>
       <span id="wasted">Wasted</span>
     </div>
-    <div id="load">
+    <div id="load" class="waiting">
       <div class="load-art" aria-hidden="true"></div>
       <h1><img src="/loading/duniya.svg" alt="Duniya Mumbai" /></h1>
+      <div id="start">
+        <button id="play" type="button" autofocus>Play</button>
+        <p id="install" hidden>
+          To play full screen, tap Share, then Add to Home Screen.
+        </p>
+      </div>
       <div class="load-status">
         <span id="load-stage" role="status">Flagging down a cab</span>
         <span id="load-percent">0%</span>
         <div class="load-track"></div>
       </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

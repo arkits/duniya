@@ -27,6 +27,7 @@ try {
     if (errors.length) throw new Error(errors.join("\n"));
   };
   await page.goto(process.env.GAME_URL ?? "http://127.0.0.1:5173");
+  await page.click("#play");
   await page.waitForSelector("#load", { state: "detached", timeout: 60000 });
   await shot("fort-street", 850);
   await press("e");

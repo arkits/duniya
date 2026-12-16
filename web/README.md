@@ -38,7 +38,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 
 ### Phones and tablets
 
-Touch devices get on-screen controls and play in landscape. Drag on the left side of the screen to move or steer, and push the stick all the way to sprint. Drag anywhere else to look around. The buttons change with what you are doing. Tap the minimap to open the city map, which also lists the boss arenas. Held upright, the game pauses and asks you to turn the phone. The controls are in `src/gameplay/touch.ts`.
+Touch devices get on-screen controls and play in landscape. Play makes the page full screen where the browser allows it. On an iPhone only the installed game is full screen, and the start screen says how to install it. Drag on the left side of the screen to move or steer, and push the stick all the way to sprint. Drag anywhere else to look around. The buttons change with what you are doing. Tap the minimap to open the city map, which also lists the boss arenas. Held upright, the game pauses and asks you to turn the phone. The controls are in `src/gameplay/touch.ts`.
 
 iOS closes a page that uses too much memory, so phones and tablets default to low detail and shrink loaded textures to 512 pixels (`src/render/texture-budget.ts`). High detail chosen in the settings menu keeps the small textures. Add `?quality=high` to turn both off.
 
@@ -106,7 +106,8 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 | Folder            | Contents                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------- |
-| `src/main.ts`     | Entry point, input, game loop and loading                                                |
+| `src/start.ts`    | Entry point: the start screen, which loads the game when Play is pressed                 |
+| `src/main.ts`     | Input, game loop and loading                                                             |
 | `src/world/`      | Fort blocks, buildings, shops, street dressing, coast openings and walkable ground       |
 | `src/world/open/` | The streamed map of Mumbai                                                               |
 | `src/districts/`  | Chowpatty, Gateway of India and the Sea Link                                             |

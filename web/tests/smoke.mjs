@@ -35,7 +35,11 @@ try {
   const frame = () => p.evaluate(() => new Promise(requestAnimationFrame));
   const snap = (name) => p.screenshot({ path: join(shots, name + ".jpg") });
 
-  await p.goto(url.href);
+  const models = [];
+  p.on("request", (r) => r.url().includes(".glb") && models.push(r.url()));
+  await p.goto(url.href, { waitUntil: "networkidle" });
+  assert.deepEqual(models, [], "nothing loads before Play");
+  await p.click("#play");
   await p.waitForSelector("#load", { state: "detached" });
   say("loaded");
   await snap("start");
