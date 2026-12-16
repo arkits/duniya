@@ -72,6 +72,11 @@ export function scooterMap() {
   return map;
 }
 
+// Speedometer set into the top of the headlight nacelle, tilted back to the
+// rider. Its scale runs 2.3 rad either side of upright (animateVehicle).
+const dial = { x: 348, y: 1050, tilt: 0.55, needle: 17 };
+const needleRed = 0xd53926;
+
 export const scooterPaint = [0x519396, 0xe5d4af, 0xa82f22, 0x284964, 0x667861];
 
 // In static scenes the whole scooter batches by finish. The playable
@@ -477,6 +482,40 @@ export function parkedScooter(moving = false) {
     ],
     0.86,
   );
+  const onDial = (g: T.BufferGeometry, c: number) =>
+    add(g.rotateZ(dial.tilt), c, dial.x, dial.y);
+  for (const [r, from, to, c] of [
+    [47, -42, 12, chrome],
+    [41, 12, 14, 0x101113],
+    [5, 14, 20, chrome],
+  ])
+    onDial(
+      new T.CylinderGeometry(r, r, to - from, 28).translate(
+        0,
+        (from + to) / 2,
+        0,
+      ),
+      c,
+    );
+  onDial(
+    new T.TorusGeometry(44, 3.5, 6, 32).rotateX(PI / 2).translate(0, 13, 0),
+    chrome,
+  );
+  for (let i = 0; i <= 20; i++) {
+    const long = i % 2 ? 5 : 10;
+    onDial(
+      new T.BoxGeometry(long, 1.5, i % 2 ? 1.2 : 2.2)
+        .translate(37 - long / 2, 14.5, 0)
+        .rotateY(2.3 - i * 0.23),
+      i > 16 ? needleRed : glass,
+    );
+  }
+  // The playable scooter has a needle of its own.
+  if (!moving)
+    onDial(
+      new T.BoxGeometry(32, 2, 3).translate(12, dial.needle, 0).rotateY(2.3),
+      needleRed,
+    );
   for (const [x, r, d, c] of [
     [488, 82, 27, rubber],
     [509, 79, 24, chrome],
@@ -592,5 +631,18 @@ export function scooterModel(reflection: T.Texture, upholstery = scooterMap()) {
   fork.position.set(0, radius, -wheelOffsets[1]);
   for (const m of fork.children)
     m.geometry.translate(0, -radius, wheelOffsets[1]);
+  const needle = new T.Mesh(
+    new T.BoxGeometry(0.003, 0.032, 0.002).translate(0, 0.012, 0),
+    new T.MeshStandardMaterial({ color: needleRed, roughness: 0.4 }),
+  );
+  needle.name = "ScooterNeedle";
+  const { x, y, tilt, needle: lift } = dial;
+  needle.position.set(
+    0,
+    (y + lift * cos(tilt)) / 1000 - radius,
+    wheelOffsets[1] - (x - lift * sin(tilt)) / 1000,
+  );
+  needle.rotation.set(tilt - PI / 2, 0, 2.3);
+  fork.add(needle);
   return { scene };
 }

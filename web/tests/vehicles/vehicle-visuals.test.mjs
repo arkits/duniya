@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { Vector3 } from "three";
+import { Texture, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 import { SPECS } from "../../src/vehicles/handling.ts";
+import { scooterModel } from "../../src/world/scooter.ts";
 import { parkedMotorbike } from "../../src/world/street-dress.ts";
 
 for (const [file, count] of [
@@ -75,4 +76,23 @@ test("parked bikes keep street contact and tint only their enamel", () => {
   assert.ok(frame.attributes.color.array.some((x) => x < 0.1));
   assert.ok(panels.attributes.color.array.every((x) => x === 1));
   assert.ok((frame.index.count + panels.index.count) / 3 < 4000);
+});
+
+test("the scooter's speedometer turns with the bars, faces the rider and follows the speed", () => {
+  const { scene } = scooterModel(null, new Texture());
+  const fork = scene.getObjectByName("Fork"),
+    needle = fork.getObjectByName("ScooterNeedle");
+  const animate = animateVehicle(scene);
+  const reading = (kmh) => {
+    scene.userData.physics = { steer: 0, speed: kmh / 3.6 };
+    animate(1 / 60, false);
+    return needle.rotation.z;
+  };
+  const zero = reading(0);
+  assert.ok(zero > 2);
+  assert.ok(Math.abs(reading(50)) < 1e-6);
+  assert.equal(reading(SPECS.scooter.top * 3.6 * 2), -zero);
+  scene.updateMatrixWorld(true);
+  const normal = new Vector3(0, 0, 1).transformDirection(needle.matrixWorld);
+  assert.ok(normal.y > 0.7 && normal.z > 0.4, "tilts up and back");
 });
