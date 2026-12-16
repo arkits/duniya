@@ -176,9 +176,14 @@ export function animateVehicle(root: Vehicle) {
     root.userData.riderPose === "tractor" &&
     root.getObjectByName("TractorSteering");
   const fork = root.getObjectByName("Fork");
+  const cruiser = root.userData.riderPose === "cruiser";
+  const needle = cruiser && root.getObjectByName("CruiserNeedle");
+  const beacons: T.MeshStandardMaterial[] = [];
+  let flashTime = 0;
   const crank = root.userData.bicycle && root.getObjectByName("Crank");
   const stand =
-    (root.userData.scooter || crank) && root.getObjectByName("Stand");
+    (root.userData.scooter || cruiser || crank) &&
+    root.getObjectByName("Stand");
   const wheelbase = fork
     ? -2 * fork.position.z
     : (root.userData.wheelbase ?? 2.4);
@@ -186,13 +191,19 @@ export function animateVehicle(root: Vehicle) {
     ? new T.Vector3(0, 0.635, 0.2).normalize()
     : root.userData.scooter
       ? new T.Vector3(0, 0.755, 0.203).normalize()
-      : steeringAxis;
+      : cruiser
+        ? new T.Vector3(0, 1, 0.625).normalize()
+        : steeringAxis;
   let forkAngle = 0;
   if (fork) fork.rotation.order = "YZX";
   root.traverse((o) => {
     if (o.name.startsWith("Wheel")) {
       o.rotation.order = fork ? "YZX" : "YXZ";
       wheels.push(o);
+    }
+    if (o.isMesh && o.material.name === "AmbulanceBeacon") {
+      o.material = o.material.clone();
+      beacons.push(o.material);
     }
     if (o.isMesh && ["a71512", "e83727", "ec2521"].includes(o.material.name)) {
       o.material = o.material.clone();
@@ -220,6 +231,25 @@ export function animateVehicle(root: Vehicle) {
           )
         : 0;
     const steer = root.userData.physics?.steer ?? angle;
+    if (needle) {
+      const kmh =
+        3.6 *
+        Math.abs(
+          root.userData.physics?.speed ?? distance / Math.max(dt, 0.001),
+        );
+      needle.rotation.z = 2.3 - 4.6 * Math.min(1, kmh / 160);
+    }
+    if (beacons.length) {
+      flashTime = (flashTime + dt) % 0.92;
+      // Two short pulses on each side, alternating while the van moves.
+      const pulse = flashTime % 0.46;
+      const lit =
+        Math.abs(distance) > 0.18 * dt &&
+        (pulse < 0.084 || (pulse > 0.144 && pulse < 0.228));
+      for (const [i, m] of beacons.entries())
+        m.emissiveIntensity =
+          lit && i === Math.floor(flashTime / 0.46) ? 5 : 0.09;
+    }
     walk?.(dt, distance, turn, steer);
     if (steering) steering.rotation.z = steer * 1.82;
     if (fork) {

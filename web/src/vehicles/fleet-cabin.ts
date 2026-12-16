@@ -56,6 +56,32 @@ function seating(
     van,
     wall,
   } = p;
+  if (p.model === "Padmini") {
+    // Full-width vinyl benches with piping, vertical flutes and no headrests.
+    for (const z of [0.276, end - 0.192]) {
+      const span = 2 * w - 0.139;
+      box(0, 0.577, z - 0.195, span, 0.155, 0.527, seat, 0.069);
+      box(0, 0.822, z, span, 0.543, 0.146, seat, 0.064, -0.155);
+      for (let i = -8; i <= 8; i++) {
+        const x = (i * span) / 18;
+        box(
+          x,
+          0.823,
+          z - 0.072,
+          span / 18 - 0.003,
+          0.442,
+          0.032,
+          seat,
+          0.015,
+          -0.155,
+        );
+        box(x, 0.647, z - 0.226, span / 18 - 0.003, 0.028, 0.347, seat, 0.012);
+      }
+      box(0, 1.063, z + 0.001, span - 0.082, 0.011, 0.032, p.accent, 0.005);
+    }
+    box(0, 0.883, end - 0.045, 2 * w, 0.164, 0.412, dash, 0.036);
+    return;
+  }
   const width = Math.min(0.59, w * 0.81);
   for (const s of sides) {
     const cx = s * x;
@@ -109,6 +135,8 @@ function seating(
       );
     }
   }
+  // The Traveller has an open partition and the actual GLB treatment bay.
+  if (p.model === "Ambulance") return;
   if (wall) {
     box(0, 0.96, end, 2 * w, p.ceiling - 0.3, 0.092, trim, 0.026);
     for (let i = -6; i <= 6; i++)
@@ -446,8 +474,15 @@ function glass(b: ReturnType<typeof batch>, p: CabinLayout, paint: number) {
     }
     if (p.wheel === "classic") {
       rod([0, 0.973, front], [0, 0.939, p.nose + 0.113], 0.008, chrome);
-      rod([0, 0.938, p.nose + 0.16], [0, 1.012, p.nose + 0.16], 0.007, chrome);
-      b.ring(0, 1.024, p.nose + 0.16, 0.029, 0.005, chrome);
+      if (p.model === "Ambassador") {
+        rod(
+          [0, 0.938, p.nose + 0.16],
+          [0, 1.012, p.nose + 0.16],
+          0.007,
+          chrome,
+        );
+        b.ring(0, 1.024, p.nose + 0.16, 0.029, 0.005, chrome);
+      }
     }
   }
 }
@@ -632,6 +667,7 @@ export function buildInterior(
     truck: layout.wheel === "truck",
     van: layout.model === "Omni" || layout.model === "MarutiOmni",
   };
+  if (p.model === "Padmini" && color != null) p.trim = color;
   const paint = color ?? (p.van ? 0xdca436 : 0xddd7c8);
   seating(shell, p);
   doors(shell, p);

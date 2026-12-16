@@ -148,6 +148,8 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Bolero",
     "Omni",
     "MarutiOmni",
+    "Padmini",
+    "Ambulance",
     "Tempo",
     "Punjab",
     "Konkan",
@@ -155,6 +157,12 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     const active = vehicle(false);
     if (["Taxi", "Omni", "Tempo"].includes(name)) active.userData.cabin = name;
     else active.userData.model = name;
+    if (name === "Ambulance") {
+      const bay = new T.Mesh(new T.BoxGeometry(1.7, 0.1, 3.2));
+      bay.position.set(0, 0.68, 1.05);
+      bay.name = "PatientBay";
+      active.add(bay);
+    }
     const frame = { active, dt: 1 / 60, yaw: active.rotation.y, pitch: 0 };
     assert.equal(fp.nextView(active), "Driver’s seat", name);
     fp.toggle(active);
@@ -200,6 +208,13 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
       ["Swift", "Thar", "Scorpio", "Esteem"].includes(name),
       name,
     );
+    const bay = cabin.root.getObjectByName("PatientBay");
+    assert.equal(!!bay, name === "Ambulance", name);
+    if (bay) {
+      const source = active.getObjectByName("PatientBay");
+      assert.notEqual(bay, source);
+      assert.equal(bay.geometry, source.geometry);
+    }
     const meter = cabin.root.getObjectByName("Fare meter");
     assert.equal(!!meter, name === "Omni" || name === "Taxi", name);
     if (name === "Omni") {
@@ -215,5 +230,5 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     fp.toggle(active);
     assert.equal(fp.update({ ...frame, dt: 0.5 }), 0, name);
   }
-  assert.equal(eyes.size, 14);
+  assert.equal(eyes.size, 16);
 });

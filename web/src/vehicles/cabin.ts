@@ -272,6 +272,7 @@ export function createCabin(
     shell.build();
   }
   let previous: Vehicle | undefined;
+  let patientBay: T.Object3D | undefined;
   function update(
     active: Vehicle,
     dt: number,
@@ -281,6 +282,14 @@ export function createCabin(
   ) {
     if (active !== previous) {
       const next = cabinFor(active);
+      // The main vehicle is hidden in first person. Reuse its bay without
+      // disposing the vehicle's shared geometry when the driver changes cars.
+      patientBay?.removeFromParent();
+      patientBay =
+        next?.model === "Ambulance"
+          ? active.getObjectByName("PatientBay")?.clone()
+          : undefined;
+      if (patientBay) root.add(patientBay);
       const { model, bodyColor } = active.userData;
       const color = model
         ? active.getObjectByName(model + "_paint")?.material.color.getHex()

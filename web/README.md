@@ -64,6 +64,8 @@ Fort and the Sea Link also carry the [Hindustan Ambassador](docs/ambassador.jpg)
 
 Continue past the Esteem and cross the next junction to find the [white Maruti Omni, red tractor and bullock cart](docs/working-vehicles.jpg) parked in that order on the left. Press **E** to get in and **V** for the driver's view. The three-row Omni also appears in traffic. The tractor and the pair of bullocks have their own steering and speed limits.
 
+On the opposite kerb, look for the [Avenger-style cruiser, Maharashtra 108 ambulance and civilian Premier Padmini](docs/cruiser-ambulance-padmini.jpg). The cruiser has forward footrests and a speedometer that turns with the bars. In the ambulance, look behind the front seats to see the stretcher bay through the partition. The blue lights flash while driving. The civilian Padmini has chrome bumpers, pleated vinyl benches and a body-coloured dashboard. It comes in turquoise, navy and cream. The black-and-yellow taxi remains available for fares.
+
 Hard collisions dent panels and display a damage percentage below the speedometer. Damage stays with the vehicle when you get out. It reduces acceleration and top speed, but you can still reverse and drive away. Press R to repair the fleet.
 
 Street furniture breaks when you hit it hard enough. Lamp posts, traffic signals and signs topple over. Fruit carts, kiosks, bus shelters, benches, crates and bins fly apart, and bullets wear down the lighter ones. What a thing weighs and how well it is fixed comes out of your speed: a bin barely slows a taxi, while a lamp post needs about 13 km/h to fell and takes that much off you. Hits that fall short leave it weaker. Cars can climb the kerbs to get at all this, in the Fort as well.
@@ -170,7 +172,7 @@ Optimized models, image-generated textures and gun recordings are included in `p
 
 From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. The bus starts parked and cannot be driven.
 
-Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains fourteen separate vehicle roots. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads, tractor, jointed bullocks and shared sign atlas. [The fleet selector](src/vehicles/fleet.ts) rotates paint colours and mixes these vehicles with the existing traffic.
+Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains seventeen separate vehicle roots. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads, tractor, jointed bullocks and shared sign atlas. [The fleet selector](src/vehicles/fleet.ts) rotates paint colours and mixes these vehicles with the existing traffic.
 
 Run `python3 scripts/gunfire.py <library> <reloads>` from `web/` to rebuild the gunshots and reloads in `public/audio`. It needs numpy, ffmpeg and the recordings linked in the credits.
 

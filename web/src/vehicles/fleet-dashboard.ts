@@ -258,7 +258,48 @@ function consolePanel(
           : "S A H Y A D R I";
     text(plate, label, 0, 2, 43);
   }
-  if (p.wheel === "classic") {
+  if (p.model === "Ambulance") {
+    // Radio handset on a clip beside the dispatch console.
+    const { ctx } = panel(root, -0.422, 0.794, -0.572, 0.317, 0.068, 512);
+    ctx.fillStyle = "#14312f";
+    ctx.fillRect(-256, -56, 512, 112);
+    text(ctx, "108   •   MUMBAI", 0, 2, 44, "#ceeee4");
+    b.box(-0.214, 0.778, -0.527, 0.086, 0.135, 0.067, rubber, 0.023);
+    for (let i = 0; i < 5; i++)
+      b.box(
+        -0.214,
+        0.812 - i * 0.012,
+        -0.493,
+        0.061,
+        0.005,
+        0.006,
+        steel,
+        0.002,
+      );
+    let last = [-0.215, 0.718, -0.527];
+    for (let i = 1; i <= 54; i++) {
+      const t = i / 54;
+      const next = [
+        -0.215 + 0.126 * t,
+        0.718 -
+          0.127 * Math.sin(Math.PI * t) +
+          0.009 * Math.cos(t * 18 * Math.PI),
+        -0.527 + 0.01 * Math.sin(t * 18 * Math.PI),
+      ];
+      b.rod(last, next, 0.005, rubber);
+      last = next;
+    }
+  }
+  if (p.model === "Padmini") {
+    const { ctx } = panel(root, -0.359, 0.772, -0.571, 0.268, 0.056, 512);
+    ctx.fillStyle = "#213033";
+    ctx.fillRect(-256, -56, 512, 112);
+    ctx.strokeStyle = "#dbd2ba";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(-250, -48, 500, 96);
+    text(ctx, "P A D M I N I", 0, 2, 48);
+  }
+  if (p.model === "Ambassador") {
     // Bookmatched walnut veneer, cut away around the radio and instrument pod.
     const { ctx: wood } = panel(root, -0.39, 0.76, -0.572, 0.339, 0.084, 512);
     wood.fillStyle = "#67311c";

@@ -148,10 +148,36 @@ export function specFor(car: Vehicle): Spec {
   const u = car.userData;
   if (u?.bicycle) return SPECS.bicycle;
   if (u?.scooter) return SPECS.scooter;
-  if (u?.bike) return SPECS.bike;
+  if (u?.bike && u.riderPose !== "cruiser") return SPECS.bike;
   if (u?.model) {
     if (!regionalSpecs.has(u.model)) {
-      const spec = { ...SPECS.taxi, wheelbase: u.wheelbase! };
+      const spec = {
+        ...(u.bike ? SPECS.bike : SPECS.taxi),
+        wheelbase: u.wheelbase!,
+      };
+      if (u.riderPose === "cruiser")
+        Object.assign(spec, {
+          accel: 6.15,
+          top: 34.5,
+          maxSteer: 0.51,
+          steerRate: 2.55,
+        });
+      if (u.model === "Ambulance")
+        Object.assign(spec, {
+          accel: 4.12,
+          top: 29.8,
+          brake: 7.2,
+          reverseTop: 5.2,
+          grip: 0.83,
+          steerRate: 2.09,
+        });
+      if (u.model === "Padmini")
+        Object.assign(spec, {
+          accel: 4.61,
+          top: 30.5,
+          brake: 7.26,
+          grip: 0.82,
+        });
       if (u.truck)
         Object.assign(spec, {
           accel: 3.4,

@@ -20,7 +20,7 @@ async function load() {
   );
   // Decode geometry and glTF extras in Node, with a stand-in for the sign atlas.
   globalThis.self = globalThis;
-  globalThis.createImageBitmap = async () => ({ width: 2048, height: 1024 });
+  globalThis.createImageBitmap = async () => ({ width: 2048, height: 1536 });
   try {
     const { scene } = await new GLTFLoader().parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
@@ -46,6 +46,8 @@ const names = [
   "Punjab",
   "Konkan",
   "MarutiOmni",
+  "Padmini",
+  "Ambulance",
 ];
 function clone(name) {
   const root = parked[name].scene.clone();
@@ -53,10 +55,10 @@ function clone(name) {
   return root;
 }
 
-test("fleet GLB has ten enclosed passenger vehicles and two freight bodies with usable axle pivots", () => {
+test("fleet GLB has distinct enclosed vehicles with usable axle pivots", () => {
   assert.deepEqual(
     Object.keys(parked).sort(),
-    [...names, "BullockCart", "Tractor"].sort(),
+    [...names, "BullockCart", "Tractor", "Avenger"].sort(),
   );
   const shells = new Set();
   for (const name of names) {
@@ -73,11 +75,16 @@ test("fleet GLB has ten enclosed passenger vehicles and two freight bodies with 
       Math.abs(length - 2 * (u.half + u.halfWidth)) < 0.12,
       name + " length",
     );
-    assert.ok(u.truck ? length > 6.5 : length < 4.6);
+    if (name === "Ambulance") assert.ok(Math.abs(length - 5.585) < 0.1);
+    else assert.ok(u.truck ? length > 6.5 : length < 4.6);
     assert.equal(Boolean(u.truck), name === "Punjab" || name === "Konkan");
     if (!u.truck) {
       assert.ok(panelsOf(root).doorFR, name);
-      assert.equal(!!panelsOf(root).doorRR, name !== "Thar", name);
+      assert.equal(
+        !!panelsOf(root).doorRR,
+        name !== "Thar" && name !== "Ambulance",
+        name,
+      );
     }
     shells.add(root.getObjectByName(name + "_paint").geometry);
     assert.ok(root.getObjectByName(name + "_print").material.map);
@@ -110,9 +117,9 @@ test("fleet GLB has ten enclosed passenger vehicles and two freight bodies with 
 test("the mixed rotation preserves legacy vehicles and shares geometry across paint variants", async () => {
   const { trafficModel } = await load();
   const tempo = {};
-  const pool = Array.from({ length: 78 }, () => trafficModel(tempo));
+  const pool = Array.from({ length: 90 }, () => trafficModel(tempo));
   assert.equal(pool.filter((o) => o === tempo).length, 3);
-  assert.equal(pool.filter((o) => !o).length, 39);
+  assert.equal(pool.filter((o) => !o).length, 45);
   for (const name of names) {
     const copies = pool.filter((o) => o?.scene?.name === name);
     assert.equal(copies.length, 3);
@@ -120,7 +127,7 @@ test("the mixed rotation preserves legacy vehicles and shares geometry across pa
     assert.equal(new Set(shells.map((o) => o.geometry)).size, 1);
     assert.equal(
       new Set(shells.map((o) => o.material.color.getHex())).size,
-      copies[0].scene.userData.truck ? 1 : 3,
+      copies[0].scene.userData.truck || name === "Ambulance" ? 1 : 3,
     );
   }
 });
@@ -254,4 +261,65 @@ test("both bullocks plant their hooves, step independently and settle at rest", 
   assert.ok(points().every((p) => Math.abs(p.y - 0.055) < 0.0001));
   assert.equal(ignite(cart), false);
   assert.equal(instruments(cart, 1.2).gear, "");
+});
+
+test("the Traveller carries a stretcher bay and flashes its own blue light bar only in motion", () => {
+  const van = clone("Ambulance");
+  const bay = van.getObjectByName("PatientBay");
+  const bounds = new Box3().setFromObject(bay);
+  assert.ok(bounds.min.z < -0.5 && bounds.max.z > 2.6);
+  assert.ok(bounds.min.y > 0.6 && bounds.max.y > 2.2);
+  assert.equal(specFor(van).wheelbase, 3.35);
+  const update = animateVehicle(van);
+  const lights = ["BeaconLeft", "BeaconRight"].map(
+    (key) => van.getObjectByName(key).material,
+  );
+  const other = clone("Ambulance").getObjectByName("BeaconLeft").material;
+  assert.notEqual(other, lights[0]);
+  const pulses = [0, 0];
+  for (let i = 0; i < 46; i++) {
+    van.position.z -= 0.2;
+    update(0.02, false);
+    const active = lights.map((m) => m.emissiveIntensity > 1);
+    assert.ok(!active.every(Boolean));
+    active.forEach((on, i) => {
+      if (on) pulses[i]++;
+    });
+  }
+  assert.ok(pulses.every((n) => n > 0));
+  update(0.02, false);
+  assert.ok(lights.every((m) => m.emissiveIntensity < 1));
+  assert.ok(other.emissiveIntensity < 1);
+});
+
+test("the low cruiser rolls on different tyre sizes and steers its screen and speedometer with the fork", () => {
+  const bike = clone("Avenger");
+  assert.equal(bike.userData.bike, true);
+  assert.equal(bike.userData.riderPose, "cruiser");
+  const fork = bike.getObjectByName("Fork");
+  const needle = fork.getObjectByName("CruiserNeedle");
+  const wheels = bike.children.filter((o) => o.name.startsWith("Wheel"));
+  assert.equal(wheels.length, 2);
+  assert.notEqual(wheels[0].position.y, wheels[1].position.y);
+  assert.ok(fork.position.equals(wheels[0].position));
+  assert.equal(
+    wheels[1].position.z - wheels[0].position.z,
+    specFor(bike).wheelbase,
+  );
+  assert.ok(fork.getObjectByName("Avenger_glass").material.transparent);
+  assert.ok(Math.abs(new Box3().setFromObject(bike).min.y) < 0.003);
+  const animate = animateVehicle(bike);
+  animate(0.05);
+  const zero = needle.rotation.z;
+  bike.userData.physics = { steer: 0.44, speed: 14 };
+  bike.position.z = -0.7;
+  animate(0.05, true);
+  assert.ok(needle.rotation.z < zero);
+  assert.ok(fork.rotation.y > 0 && fork.rotation.z > 0);
+  assert.equal(bike.getObjectByName("Stand").visible, false);
+  assert.ok(
+    bike.getObjectByName("Avenger_brake").material.emissiveIntensity > 1,
+  );
+  for (const wheel of wheels)
+    assert.ok(Math.abs(wheel.rotation.x * wheel.position.y + 0.7) < 0.00001);
 });

@@ -822,6 +822,9 @@ const cars = [
   vehicle(65.62, -101, 0, false, regional.parked.MarutiOmni),
   vehicle(65.62, -111, 0, false, regional.parked.Tractor),
   vehicle(65.62, -121, 0, false, regional.parked.BullockCart),
+  vehicle(78.53, -101, pi, true, regional.parked.Avenger),
+  vehicle(78.38, -111, pi, false, regional.parked.Ambulance),
+  vehicle(78.45, -121, pi, false, regional.parked.Padmini),
   vehicle(78.45, 66, pi, false, regional.parked.Thar),
   vehicle(65.62, 54, 0, false, regional.parked.Scorpio),
   vehicle(65.9, 66, 0, false, regional.parked.Punjab),
@@ -1372,6 +1375,8 @@ const parkedModels = [
   regional.parked.Scorpio,
   regional.parked.Maruti800,
   regional.parked.MarutiOmni,
+  regional.parked.Padmini,
+  regional.parked.Avenger,
   bike,
   taxi,
 ];
@@ -1381,7 +1386,13 @@ const parking = createStreetParking(
   cars,
   (i, rank) => {
     const model = rank ? auto : parkedModels[i % parkedModels.length];
-    return vehicle(0, 0, 0, model === auto || model === bike, model);
+    return vehicle(
+      0,
+      0,
+      0,
+      model === auto || model === bike || model === regional.parked.Avenger,
+      model,
+    );
   },
   resolveQuality() === "low",
   autoRank,
@@ -2853,7 +2864,9 @@ function hud(pos: XZ) {
               ? "Ride bicycle"
               : nearest.userData.scooter
                 ? "Ride scooter"
-                : "Ride motorcycle"
+                : nearest.userData.riderPose === "cruiser"
+                  ? "Ride cruiser"
+                  : "Ride motorcycle"
             : nearest.userData.auto
               ? "Drive auto-rickshaw"
               : nearest.userData.riderPose === "tractor"
@@ -2862,7 +2875,11 @@ function hud(pos: XZ) {
                   ? "Drive bullock cart"
                   : nearest.userData.model === "MarutiOmni"
                     ? "Drive Maruti Omni"
-                    : "Enter vehicle")
+                    : nearest.userData.model === "Padmini"
+                      ? "Drive Premier Padmini"
+                      : nearest.userData.model === "Ambulance"
+                        ? "Drive ambulance"
+                        : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   if (prompt) pinPrompt($("enter"), nearest!, camera);

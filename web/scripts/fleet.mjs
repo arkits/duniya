@@ -7,10 +7,12 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { passengerCars } from "./fleet/cars.mjs";
 import { modelCars } from "./fleet/shell.ts";
 import { trucks } from "./fleet/trucks.mjs";
-
 import { tractor } from "./fleet/tractor.mjs";
 import { bullockCart } from "./fleet/cart.mjs";
 import { passengerOmni } from "./fleet/van.mjs";
+import { padmini } from "./fleet/padmini.mjs";
+import { ambulance } from "./fleet/ambulance.mjs";
+import { cruiser } from "./fleet/cruiser.mjs";
 
 const scene = new Scene();
 for (const root of [
@@ -20,6 +22,9 @@ for (const root of [
   tractor(),
   bullockCart(),
   passengerOmni(),
+  padmini(),
+  ambulance(),
+  cruiser(),
 ]) {
   root.position.x = scene.children.length * 3.4;
   scene.add(root);

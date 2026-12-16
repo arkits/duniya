@@ -91,6 +91,13 @@ function backpack() {
 // Contact points in the forward-facing character rig, before its half turn
 // into vehicle space. Left/right limbs mirror the first coordinate.
 const ridingPoses = {
+  cruiser: {
+    seat: [0, 0.842, -0.236],
+    lean: 0.125,
+    neck: -0.086,
+    foot: [0.218, 0.361, 0.233],
+    wrist: [0.328, 1.089, 0.125],
+  },
   bike: {
     seat: [0, 0.896, -0.182],
     lean: 0.36,
@@ -162,7 +169,7 @@ export function mountRider(
   const contacts = ridingPoses[pose];
   const auto = pose === "auto",
     bicycle = pose === "bicycle",
-    movingBars = bicycle || pose === "scooter";
+    movingBars = bicycle || pose === "scooter" || pose === "cruiser";
   const arms: Arm[] = [],
     legs: Leg[] = [];
   const body = clone(model.scene);
@@ -239,7 +246,10 @@ export function mountRider(
     }
   }
   const rider = new T.Group();
-  const helmet = pose === "bike" || pose === "scooter" ? ridingHelmet() : null;
+  const helmet =
+    pose === "bike" || pose === "scooter" || pose === "cruiser"
+      ? ridingHelmet()
+      : null;
   if (bicycle) {
     rider.userData.pedal = (crank: T.Object3D) => {
       const facing = rider.getWorldQuaternion(new Q());

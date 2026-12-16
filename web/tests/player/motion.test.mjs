@@ -382,6 +382,42 @@ for (const name of ["kabir", "mira"]) {
     animate(0.05, false);
     assert.ok(stand.visible);
   });
+  test(
+    name + " reaches the cruiser pegs and follows both grips at full lock",
+    async () => {
+      const fleet = await read("models/fleet");
+      const bike = fleet.scene.getObjectByName("Avenger");
+      const fork = bike.getObjectByName("Fork");
+      const rider = mountRider(model, bike.userData.riderPose);
+      bike.add(rider);
+      bike.position.set(3, 0, 4);
+      bike.rotation.y = 0.91;
+      const update = animateVehicle(bike);
+      for (const steer of [-0.51, 0, 0.51]) {
+        bike.userData.physics = { steer };
+        for (let i = 0; i < 12; i++) update(0.05);
+        for (const [side, s] of [
+          ["Left", -1],
+          ["Right", 1],
+        ]) {
+          const pos = (key) =>
+            rider.getObjectByName(side + key).getWorldPosition(new T.Vector3());
+          const wrist = fork.localToWorld(
+            new T.Vector3(s * 0.328, 1.089, -0.125).sub(fork.position),
+          );
+          assert.ok(
+            pos("Hand").distanceTo(wrist) < 0.022,
+            side + " wrist at " + steer,
+          );
+          const foot = bike.worldToLocal(pos("Foot"));
+          assert.ok(
+            foot.distanceTo(new T.Vector3(s * 0.218, 0.361, -0.233)) < 0.02,
+            side + " peg",
+          );
+        }
+      }
+    },
+  );
   test(name + " keeps hold of the scooter while steering and braking", () => {
     const { scene } = scooterModel(null, new T.Texture());
     const rider = mountRider(model, "scooter");

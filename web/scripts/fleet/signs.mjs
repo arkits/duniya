@@ -3,7 +3,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import * as T from "three";
 const width = 2048,
-  height = 1024;
+  height = 1536;
 const c = createCanvas(width, height).getContext("2d");
 const rects = new Map();
 const ink = "#121d33",
@@ -255,6 +255,89 @@ tile("stop", 1536, 896, 512, 128, red, (w, h) => {
       );
     },
   );
+});
+// Civilian badges, ambulance graphics and the cruiser instrument face.
+const white = "#f5f6f3",
+  green = "#075646",
+  navy = "#183861";
+for (const [i, plate] of [
+  "MH 01 P 1983",
+  "MH 02 ER 6108",
+  "MH 04 LK 0220",
+].entries())
+  tile("plate" + (13 + i), i * 340, 1024, 340, 104, white, (w, h) => {
+    border(w, h, ink, 4, 4);
+    text(plate, 179, 54, 58, 288, ink);
+    c.fillStyle = navy;
+    c.fillRect(9, 9, 19, 86);
+    text("IND", 18, 64, 11, 17, white);
+  });
+tile("padmini", 1020, 1024, 338, 104, ink, () =>
+  text("P A D M I N I", 169, 52, 62, 304, ivory),
+);
+tile("force", 1358, 1024, 340, 104, white, () =>
+  text("F O R C E", 170, 54, 81, 301, ink),
+);
+tile("cruise", 1698, 1024, 350, 104, "#1c1e26", () => {
+  c.transform(1, 0, -0.24, 1, 14, 0);
+  text("CRUISE  220", 175, 53, 65, 325, white);
+});
+tile("emergency", 0, 1128, 768, 128, red, () => {
+  c.translate(768, 0);
+  c.scale(-1, 1);
+  text("AMBULANCE", 384, 66, 112, 724, white);
+});
+tile("ambulance", 768, 1128, 768, 128, white, () => {
+  text("AMBULANCE", 384, 66, 115, 739, red);
+});
+tile("rescue", 1536, 1128, 512, 128, white, () => {
+  c.font = "bold 94px Noto Sans Devanagari";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = red;
+  c.fillText("रुग्णवाहिका", 256, 77, 481);
+});
+tile("service", 0, 1256, 912, 280, white, () => {
+  text("MAHARASHTRA", 456, 44, 83, 816, red);
+  text("EMERGENCY MEDICAL SERVICES", 456, 114, 53, 868, red);
+  c.fillStyle = green;
+  c.fillRect(48, 154, 816, 6);
+  text("GOVERNMENT OF MAHARASHTRA", 456, 213, 48, 810, navy);
+});
+tile("108", 912, 1256, 546, 280, white, () => {
+  border(546, 280, green, 9, 9);
+  text("108", 267, 109, 203, 407, red);
+  text("EMERGENCY", 271, 233, 48, 426, navy);
+});
+tile("star", 1458, 1256, 280, 280, white, () => {
+  c.translate(140, 140);
+  c.fillStyle = "#185490";
+  for (let i = 0; i < 3; i++) {
+    c.fillRect(-36, -123, 72, 246);
+    c.rotate(Math.PI / 3);
+  }
+  c.fillStyle = white;
+  c.fillRect(-5, -91, 10, 182);
+  c.strokeStyle = white;
+  c.lineWidth = 8;
+  c.beginPath();
+  for (let i = 0; i < 100; i++) c.lineTo(Math.sin(i * 0.15) * 22, i * 1.5 - 74);
+  c.stroke();
+});
+tile("dial", 1738, 1256, 280, 280, ink, () => {
+  c.translate(140, 140);
+  for (let i = 0; i <= 40; i++) {
+    c.save();
+    c.rotate(-2.3 + (4.6 * i) / 40);
+    c.fillStyle = i > 33 ? "#ee6558" : white;
+    c.fillRect(-2, -124, 4, i % 5 ? 9 : 18);
+    if (i % 5 === 0) text(String(i * 4), 0, -89, 21, 42, white);
+    c.restore();
+  }
+  text("km/h", 0, 41, 19, 78, white);
+  c.fillStyle = "#76aeb0";
+  c.fillRect(-48, 61, 96, 27);
+  text("05182.7", 0, 75, 19, 85, ink);
 });
 export const atlas = new T.DataTexture(
   c.getImageData(0, 0, width, height).data,

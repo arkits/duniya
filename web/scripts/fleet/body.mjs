@@ -133,13 +133,18 @@ export function body(name, color, dimensions) {
     g.computeVertexNormals();
     add(mat, g);
   }
-  function sign(key, x, y, z, w, h, yaw = 0) {
-    const g = new T.PlaneGeometry(w, h).rotateY(yaw).translate(x, y, z);
+  function decal(key, g) {
     const uv = g.attributes.uv;
     const [u, v, du, dv] = uvRect(key);
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < uv.count; i++)
       uv.setXY(i, u + du * uv.getX(i), v + dv * (1 - uv.getY(i)));
-    add("print", g);
+    return g;
+  }
+  function sign(key, x, y, z, w, h, yaw = 0) {
+    add(
+      "print",
+      decal(key, new T.PlaneGeometry(w, h).rotateY(yaw).translate(x, y, z)),
+    );
   }
   function cabin(x, y, front, seat, top, bench, back) {
     const hide = [0x433a32, 0.04, 0.85];
@@ -195,6 +200,7 @@ export function body(name, color, dimensions) {
     disc,
     surface,
     sign,
+    decal,
     cabin,
     part,
     finish,

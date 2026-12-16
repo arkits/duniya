@@ -245,13 +245,14 @@ export function createChaseCamera(
     lowest?: number;
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
-    const mode = active?.userData?.truck
-      ? TRUCK
-      : active?.userData?.bike
-        ? RIDING
-        : active
-          ? DRIVING
-          : walking;
+    const mode =
+      active?.userData?.truck || active?.userData?.model === "Ambulance"
+        ? TRUCK
+        : active?.userData?.bike
+          ? RIDING
+          : active
+            ? DRIVING
+            : walking;
     // Unreal's portrait shot uses a 1.41 m boom and a 33.6° horizontal
     // field of view. Three.js stores the vertical field of view instead.
     zoom = active
