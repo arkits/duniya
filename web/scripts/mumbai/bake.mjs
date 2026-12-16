@@ -3,11 +3,14 @@
 // Writes public/mumbai: map.json (streets and place names), overview.bin (the
 // whole city at 64 m), one tiles/<x>_<z>.bin per 512 m tile, and chart.webp
 // (the city map). src/world/open/tile.ts documents the tile layout.
+//
+// Buildings are planted at random, so a change anywhere moves them all. To
+// rework one part of the city and keep the rest as it was last baked, name it:
+//   node scripts/mumbai/bake.mjs --only=x0,z0,x1,z1 [--only=...]
 import fs from "node:fs";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
-  BAY,
   BOUNDS,
   CELL,
   CELLS,
@@ -25,10 +28,36 @@ import {
   toWorld,
 } from "../../src/world/open/geo.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
-import { encodeTile, heightAt } from "../../src/world/open/tile.ts";
+import { decodeTile, encodeTile, heightAt } from "../../src/world/open/tile.ts";
+import {
+  CHOWPATTY,
+  CHOWPATTY_LAND,
+  GATEWAY,
+  GATEWAY_LAND,
+  SEA_LINK,
+  siteAt,
+  gapTo,
+  toMapX,
+  toMapZ,
+  toSiteX,
+  toSiteZ,
+} from "../../src/world/sites.ts";
+import { sandY } from "../../src/districts/chowpatty.ts";
+import {
+  DECK,
+  ROAD_HALF as DECK_HALF,
+  deckHeight,
+} from "../../src/districts/sealink.ts";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
 
-const source = process.argv[2] ?? "scripts/source/mumbai";
+const args = process.argv.slice(2);
+const source = args.find((a) => !a.startsWith("--")) ?? "scripts/source/mumbai";
+const only = args
+  .filter((a) => a.startsWith("--only="))
+  .map((a) => a.slice(7).split(",").map(Number));
+const redone = (x, z) =>
+  !only.length ||
+  only.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 const out = "public/mumbai";
 const ROAD_LIFT = 0.07; // asphalt above the ground it is laid on
 const read = (name) =>
@@ -216,6 +245,24 @@ const mean = (l, a, b) => {
   return v / (b - a + 1);
 };
 
+// The waterfront places bring their own ground (src/world/sites.ts).
+const SPREAD = 56; // m over which the beach runs out into the shore beside it
+const gatewayGap = (x, z) => {
+  const u = toSiteX(GATEWAY, x, z),
+    v = toSiteZ(GATEWAY, x, z);
+  return Math.min(...GATEWAY_LAND.map((r) => gapTo(r, u, v)));
+};
+const beachAxes = (x, z) => [
+  toSiteX(CHOWPATTY, x, z),
+  toSiteZ(CHOWPATTY, x, z),
+];
+/** Metres to the nearest hand-built paving, all of it at street level. */
+const pavedGap = (x, z) =>
+  Math.min(
+    gatewayGap(x, z),
+    gapTo([-13, 1, CHOWPATTY_LAND[2], CHOWPATTY_LAND[3]], ...beachAxes(x, z)),
+  );
+
 // --- Coastline ------------------------------------------------------------
 const land = new Uint8Array(N);
 {
@@ -256,10 +303,20 @@ const land = new Uint8Array(N);
 each((at, i, j) => {
   const x = xOf(i),
     z = zOf(j);
-  // The bay belongs to the hand-built waterfront. Its eastern shore carries
-  // the Fort seawall on north and south.
-  if (x <= BAY.x1 && z > BAY.z0 - 24) land[at] = 0;
-  else if (x > BAY.x1 && x < 300 && z > -660 && z < 480) land[at] = 1;
+  // Beside the Fort the shore is its seawall, dead straight. Nariman Point
+  // juts out to the south of it.
+  if (z > FORT.z0 - 12 && z < 360)
+    if (x > FORT.x0) land[at] ||= x < 300 ? 1 : 0;
+    else if (z < FORT.z1 + 2 + (FORT.x0 - x) * 0.4) land[at] = 0;
+  // Open harbour before the Gateway and its jetty.
+  if (x > 330 && x < 660 && z > 336 && z < 660) {
+    const quay = gatewayGap(x, z) < 5 || (z < 344 && x < 424);
+    if (quay || x > 376 || (z > 496 && z < 566)) land[at] = quay ? 1 : 0;
+  }
+  // Sand and firm ground behind it, along the whole of Chowpatty.
+  const [u, v] = beachAxes(x, z);
+  if (v > CHOWPATTY_LAND[2] && v < CHOWPATTY_LAND[3] && u > -220 && u < 60)
+    land[at] = u > -60 ? 1 : 0;
   const edge = Math.min(
     x - BOUNDS.x0,
     BOUNDS.x1 - x,
@@ -365,6 +422,13 @@ each((at, i, j) => {
   if (cover[at] === COVER.urban && height[at] > 24 && zOf(j) < -2600)
     cover[at] = COVER.forest;
   if (!land[at]) cover[at] = COVER.sea;
+  const x = xOf(i),
+    z = zOf(j),
+    [u, v] = beachAxes(x, z);
+  if (!land[at] || u > 64 || u < -220) return;
+  // Sand, paving, then a strip of garden up to the road.
+  if (v > CHOWPATTY_LAND[2] - 20 && v < CHOWPATTY_LAND[3] + 44)
+    cover[at] = u < -22 ? COVER.beach : u < 1 ? COVER.urban : COVER.park;
 });
 // Ponds too small to read are left out; tidal ones open to the creeks.
 const water = []; // { cells, level }
@@ -394,10 +458,25 @@ const natural = (at, i, j) => {
   let y = Math.min(height[at], 0.35 + toSea[at] * 0.4);
   if (cover[at] === COVER.mangrove) y = Math.min(y, 0.1);
   if (cover[at] === COVER.beach) y = Math.min(y, -1.2 + toSea[at] * 0.06);
-  const gap = fortGap(xOf(i), zOf(j));
-  return -ROAD_LIFT + (y + ROAD_LIFT) * step(gap, 30, 320);
+  const x = xOf(i),
+    z = zOf(j),
+    flat = Math.min(
+      step(fortGap(x, z), 30, 320),
+      step(pavedGap(x, z), 16, 120),
+    );
+  return -ROAD_LIFT + (y + ROAD_LIFT) * flat;
 };
-each((at, i, j) => (height[at] = natural(at, i, j)));
+each((at, i, j) => {
+  height[at] = natural(at, i, j);
+  // Carry the sand at Chowpatty on past its ends, into the shore beside it.
+  const [u, v] = beachAxes(xOf(i), zOf(j)),
+    [x0, , z0, z1] = CHOWPATTY_LAND,
+    past = Math.max(z0 - v, v - z1);
+  if (u < x0 || u > -18 || past <= 0 || past > SPREAD) return;
+  height[at] +=
+    (sandY(u, clamp(v, z0, z1)) - height[at]) * (1 - step(past, 10, SPREAD));
+  if (land[at]) cover[at] = COVER.beach;
+});
 for (const { cells, level } of water)
   for (const at of cells) height[at] = level - 2.2;
 timer(`shore, ${water.length} lakes`);
@@ -410,7 +489,7 @@ const names = [],
   const CLASS = { secondary: 1, primary: 2, trunk: 3, motorway: 3 };
   const tidyName = (t) => {
     let n = t["name:en"] ?? t.name ?? "";
-    if (/sea link/i.test(n)) return "Rajiv Gandhi Sea Link";
+    if (/sea link/i.test(n)) return "Bandra–Worli Sea Link";
     n = n.replace(/\s*\(.*\)/, "").replace(/[,\s]+$/, "");
     return /^[\x20-\x7e–]+$/.test(n) ? n : "";
   };
@@ -436,6 +515,8 @@ const names = [],
   };
   for (const e of read("roads")) {
     if (e.tags.tunnel || e.tags.area) continue;
+    // Its southern end is a ramp beside Marine Drive.
+    const ramp = /coastal road/i.test(e.tags["name:en"] ?? e.tags.name ?? "");
     const c = CLASS[e.tags.highway],
       p = points(e.geometry);
     let run = [];
@@ -454,7 +535,8 @@ const names = [],
         if (
           isOpen(x, z) &&
           fortGap(x, z) > 36 &&
-          x > 4 - (z < BAY.z0 ? 1e9 : 0)
+          !(ramp && z > -760 && z < 0) &&
+          !(x < 14 && Math.abs(z) < 300)
         )
           run.push([x, z]);
         else flush();
@@ -466,15 +548,43 @@ const names = [],
   const north = FORT.z0 - 36,
     south = FORT.z1 + 36,
     east = FORT.x1 + 36;
+  // Its west side is the Fort's own Marine Drive, which the real one joins.
   draw(
     [
-      [14, north],
+      [-22, north],
       [east, north],
       [east, south],
       [14, south],
     ],
     2,
     "Fort Ring Road",
+  );
+  draw(
+    [
+      [14, south],
+      [-60, 338],
+      [-132, 360],
+      [-128, 384],
+      [-96, 400],
+      [-20, 416],
+      [50, 408],
+      [108, 396],
+    ],
+    1,
+    "Jamnalal Bajaj Marg",
+  );
+  // Apollo Bunder, from Colaba Causeway to the Gateway and along the sea wall.
+  draw(
+    [
+      [300, 357],
+      [312, 378],
+      [314, 480],
+      [308, 560],
+      [284, 596],
+      [194, 590],
+    ],
+    1,
+    "Apollo Bunder",
   );
   for (const cells of groups((at) => !grid[at]).list)
     if (cells.length < 45) for (const at of cells) grid[at] = 1;
@@ -517,6 +627,44 @@ const names = [],
       n: name,
       p: p.map(([x, z]) => [x, 0, z]),
     });
+  }
+  // The cable-stayed spans of the sea link are a street of their own, straight
+  // and with the rise of the hand-built deck (src/districts/sealink.ts).
+  {
+    const link = roads
+        .filter((q) => names[q.n] === "Bandra–Worli Sea Link")
+        .sort((p, q) => q.p.length - p.p.length)[0],
+      along = ([x, , z]) => toSiteX(SEA_LINK, x, z),
+      on = (x) => [
+        toMapX(SEA_LINK, x, 0),
+        deckHeight(x),
+        toMapZ(SEA_LINK, x, 0),
+      ];
+    const off = Math.max(
+      ...link.p
+        .filter((q) => along(q) < DECK.x1 && along(q) > DECK.x0)
+        .map((q) => Math.abs(toSiteZ(SEA_LINK, q[0], q[2]))),
+    );
+    if (off > 4 || along(link.p[0]) < along(link.p.at(-1)))
+      throw Error(`The sea link is ${off.toFixed(1)} m off its deck`);
+    const n = Math.round((DECK.x1 - DECK.x0) / 7.5),
+      spans = Array.from({ length: n + 1 }, (_, k) =>
+        on(DECK.x1 + ((DECK.x0 - DECK.x1) * k) / n),
+      ),
+      from = nodes.push(spans[0].slice()) - 1,
+      to = nodes.push(spans[n].slice()) - 1;
+    roads.push(
+      { ...link, a: from, b: to, half: DECK_HALF, p: spans },
+      {
+        ...link,
+        a: to,
+        p: [spans[n].slice(), ...link.p.filter((q) => along(q) < DECK.x0 - 6)],
+      },
+    );
+    // Only the near end bends back over the deck's line.
+    const start = link.p.findIndex((q) => along(q) < DECK.x1 + 6);
+    link.b = from;
+    link.p = [...link.p.slice(0, start), spans[0].slice()];
   }
   // Carry each Fort exit out to the nearest street.
   for (const [x0, x1, z0, z1] of EXITS) {
@@ -586,16 +734,22 @@ const isLand = (x, z) =>
   // One entry per point; junctions are shared between their streets.
   const list = nodes.map(() => null);
   const links = [];
-  const add = (q) => {
+  const add = (q, span) => {
+    if (span) return { y: q[1], ground: q[1], fixed: true, floor: q[1] };
     const dry = isLand(q[0], q[2]) && bilinear(height, q[0], q[2]) > -0.6;
     const ground = dry ? bilinear(height, q[0], q[2]) + ROAD_LIFT : 6.5;
     const fort = fortGap(q[0], q[2]) < 3;
     return { y: fort ? 0 : ground, ground, fixed: fort, floor: dry ? -1 : 4.5 };
   };
+  for (const r of roads)
+    if (r.half) {
+      list[r.a] = add(nodes[r.a], true);
+      list[r.b] = add(nodes[r.b], true);
+    }
   for (const r of roads) {
     r.i = r.p.map((q, k) => {
       const end = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
-      if (end < 0) return list.push(add(q)) - 1;
+      if (end < 0) return list.push(add(q, r.half)) - 1;
       list[end] ??= add(nodes[end]);
       return end;
     });
@@ -634,6 +788,7 @@ const isLand = (x, z) =>
         over = Math.abs(A.y - B.y) - 0.09 * l;
       if (over <= 0) continue;
       const s = Math.sign(A.y - B.y) * over;
+      if (A.fixed && B.fixed) continue;
       if (A.fixed) B.y += s;
       else if (B.fixed) A.y -= s;
       else ((A.y -= s / 2), (B.y += s / 2));
@@ -656,7 +811,7 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
 {
   const level = new Float32Array(N);
   for (const r of roads) {
-    const half = ROAD_HALF[r.c],
+    const half = r.half ?? ROAD_HALF[r.c],
       reach = half + FOOTPATH + 50;
     for (let k = 1; k < r.p.length; k++) {
       const [ax, ay, az] = r.p[k - 1],
@@ -701,7 +856,12 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
       z = zOf(j);
     if (x > FORT.x0 - 8 && x < FORT.x1 && z > FORT.z0 && z < FORT.z1)
       height[at] = -2.5;
-    else if (x <= BAY.x1 && z > BAY.z0) height[at] = Math.min(height[at], -8);
+    const place = siteAt(x, z);
+    if (!place) return;
+    const [u, v] = beachAxes(x, z);
+    if (place === "gateway") {
+      if (land[at]) height[at] = toSea[at] < 18 ? -2.5 : -0.4;
+    } else height[at] = u > -22 ? -0.4 : sandY(u, v) - 0.35;
   });
 }
 timer("streets");
@@ -719,6 +879,7 @@ const network = {
     b: r.b,
     c: r.c,
     n: usedNames.indexOf(r.n),
+    ...(r.half && { half: r.half }),
     p: r.p.flatMap(([x, y, z]) => [deci(x), centi(y), deci(z)]),
   })),
 };
@@ -797,6 +958,24 @@ const buildings = [];
       Math.abs(dx * p.sin + dz * p.cos) > (p.d + q.w * s + q.d * c) / 2 + 1.2;
     return clear(a, b) || clear(b, a);
   }
+  // Nothing stands between Marine Drive and the sea.
+  const drive = roads
+    .filter((q) => names[q.n] === "Marine Drive")
+    .flatMap((q) => q.p.slice(1).map((to, k) => [q.p[k], to]));
+  const seafront = (x, z) =>
+    z > -700 &&
+    z < FORT.z0 - 20 &&
+    drive.some(
+      ([a, b]) =>
+        (a[2] - z) * (b[2] - z) <= 0 &&
+        x < a[0] + ((b[0] - a[0]) * (z - a[2])) / (b[2] - a[2] || 1),
+    );
+  const claim = (b) => {
+    const k = Math.floor(b.x / P) + "_" + Math.floor(b.z / P);
+    if (!plots.has(k)) plots.set(k, []);
+    plots.get(k).push(b);
+    buildings.push(b);
+  };
   const pick = (mix) => {
     let t = rand() * Object.values(mix).reduce((a, b) => a + b, 0);
     for (const [k, w] of Object.entries(mix))
@@ -848,7 +1027,12 @@ const buildings = [];
         const x = b.x + u * b.cos + v * b.sin,
           z = b.z - u * b.sin + v * b.cos;
         const at = Math.round(jOf(z)) * NX + Math.round(iOf(x));
-        if (!isOpen(x, z) || cover[at] !== COVER.urban || toSea[at] < 12)
+        if (
+          !isOpen(x, z) ||
+          cover[at] !== COVER.urban ||
+          toSea[at] < 12 ||
+          seafront(x, z)
+        )
           return false;
         if (streets.paved(x, z, null, FOOTPATH + 0.9)) return false;
         const y = bilinear(height, x, z);
@@ -858,12 +1042,27 @@ const buildings = [];
     if (high - low > 5) return false;
     b.y = low;
     b.h += high - low;
-    const k = i + "_" + j;
-    if (!plots.has(k)) plots.set(k, []);
-    plots.get(k).push(b);
-    buildings.push(b);
+    claim(b);
     return true;
   }
+  // A street that moved may run through what stood there.
+  const stands = (b) =>
+    [-1, 0, 1].every((u) =>
+      [-1, 0, 1].every((v) => {
+        const x = b.x + (u * b.w * b.cos + v * b.d * b.sin) / 2,
+          z = b.z + (-u * b.w * b.sin + v * b.d * b.cos) / 2;
+        return isOpen(x, z) && !streets.surfaceAt(x, z);
+      }),
+    );
+  if (only.length)
+    for (const file of fs.readdirSync(path.join(out, "tiles"))) {
+      const [tx, tz] = file.slice(0, -4).split("_").map(Number),
+        { buffer } = new Uint8Array(
+          fs.readFileSync(path.join(out, "tiles", file)),
+        );
+      for (const b of decodeTile(buffer, tx, tz).buildings)
+        if (!redone(b.x, b.z) && stands(b)) claim(b);
+    }
   // Claim both sides of every street before working inland. Measure from the
   // previous lot's edge so a wider neighbour doesn't lose its whole frontage.
   const byWidth = streets.streets.slice().sort((a, b) => b.half - a.half);
@@ -873,6 +1072,10 @@ const buildings = [];
         let edge = 1;
         while (edge + 6 < street.length) {
           const start = streets.along(street, edge);
+          if (!redone(start.x, start.z)) {
+            edge += 3;
+            continue;
+          }
           const b = plan(start.x, start.z);
           // Narrow shops fit around junctions and the inside of bends.
           if (compact) {
@@ -915,6 +1118,7 @@ const buildings = [];
             z < z0 ||
             x >= x0 + span ||
             z >= z0 + span ||
+            !redone(x, z) ||
             cover[Math.round(jOf(z)) * NX + Math.round(iOf(x))] !== COVER.urban
           ) {
             u += 6;
@@ -1011,7 +1215,7 @@ for (let tz = RANGE.z0; tz < RANGE.z1; tz++)
         ...b,
         x: b.x - ox,
         z: b.z - oz,
-        tint: Math.floor(rand() * 256),
+        tint: b.tint ?? Math.floor(rand() * 256),
       })),
       lakes,
     });

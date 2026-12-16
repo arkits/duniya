@@ -12,8 +12,6 @@ import {
   GONE,
 } from "../../src/gameplay/carjack.ts";
 import { createTraffic } from "../../src/vehicles/traffic.ts";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
-import { LANES, deckHeight } from "../../src/districts/sealink.ts";
 
 function vehicle(x, z, angle, small = false) {
   const root = new T.Group();
@@ -128,27 +126,4 @@ test("city traffic hands over a car and keeps its pool full", () => {
     stolen.position.equals(at),
     "traffic no longer moves the stolen car",
   );
-});
-
-test("sea link traffic hands over a car and respawns one at the Bandra end", () => {
-  const link = {
-    lanes: LANES,
-    height: (x, z) =>
-      x <= -8 && x >= -850 && Math.abs(z) <= 11 ? deckHeight(x) : -Infinity,
-  };
-  const make = (x, z, yaw, small) => ({
-    position: new T.Vector3(x, 0, z),
-    rotation: { x: 0, y: yaw, order: "XYZ" },
-    userData: { half: small ? 0.65 : 1.19 },
-  });
-  const sim = createBridgeTraffic(link, make);
-  const car = sim.traffic.find((c) => c.lane.dir < 0),
-    old = car.root,
-    x = old.position.x;
-  assert.equal(sim.takeover(car), old);
-  assert.equal(old.position.x, x);
-  assert.ok(car.lane.dir > 0);
-  assert.equal(car.root.position.x, car.lane.x0 + 6);
-  sim.update(1 / 30, { x: 200, y: 0, z: 200 });
-  assert.equal(old.position.x, x);
 });

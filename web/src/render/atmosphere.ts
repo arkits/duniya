@@ -10,9 +10,18 @@ import {
 } from "../world/open/surf.ts";
 import { windTime } from "./breeze.ts";
 import { WATER_GLSL, WATER_LIFT, waterUniforms } from "./water-surface.ts";
-import { CAUSEWAYS, WALL_FACE } from "../districts/sealink.ts";
+import { DECK } from "../districts/sealink.ts";
+import { ARMOUR_SPANS, SEAWALL, WALL_FACE } from "../districts/seawall.ts";
 import { armourWashGLSL } from "../districts/tetrapod.ts";
 import { aerial, aerialWeights } from "./aerial.ts";
+import { siteGLSL } from "./site-glsl.ts";
+import {
+  CHOWPATTY,
+  GATEWAY,
+  SEA_LINK,
+  siteLight,
+  type Frame,
+} from "../world/sites.ts";
 import type { Mood } from "../world/open/moods.ts";
 
 // Direction *towards* the sun: west of the avenue, ~35° up (mid
@@ -163,7 +172,7 @@ function seaMaterial() {
     fog: true,
     uniforms: T.UniformsUtils.merge([
       T.UniformsLib.fog,
-      { time: { value: 0 }, shoreX: { value: SHORE_X } },
+      { time: { value: 0 } },
     ]),
     // PATCH is the finer square around the player (water-surface.ts).
     vertexShader: `varying vec3 wPos;
@@ -181,10 +190,11 @@ void main(){
   vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;
   #include <fog_vertex>
 }`,
-    fragmentShader: `uniform float time,shoreX;varying vec3 wPos;
+    fragmentShader: `uniform float time;varying vec3 wPos;
 #include <fog_pars_fragment>
 ${SKY_GLSL}
-${armourWashGLSL(CAUSEWAYS, WALL_FACE)}
+${siteGLSL(SEA_LINK)}
+${armourWashGLSL(ARMOUR_SPANS, WALL_FACE)}
 ${CITY_REFLECTIONS}
 ${WATER_GLSL}
 ${JUHU_SURF}
@@ -280,12 +290,15 @@ void main(){
   float sunPath=smoothstep(.76,.995,azimuth)*smoothstep(.006,.05,eye.y);
   col+=mix(vec3(1.,.82,.57),vec3(1.25,.6,.2),golden)*sunPath*(.12+glitter*2.25)*(1.-evening)*(1.-.93*dusk);
   col+=(1.-evening)*(1.-dusk)*${v3(SUN_TINT)}*(pow(s,900.)*14.+pow(s,90.)*.5);
-  // Deck shadow and pier shadows beneath the sea link (deck along z=0, x -36..-805).
-  float along=-p.x;
-  float strip=abs(p.y+g.x*2.)-9.5;
-  float pier=abs(mod(along,30.)-15.+g.y*1.7);
-  float span=smoothstep(30.,40.,along)*(1.-smoothstep(795.,810.,along));
-  col*=1.-span*(.35*(1.-smoothstep(-1.,2.,strip))+.43*(1.-smoothstep(.8,1.9,pier))*(1.-smoothstep(-6.,1.,strip)));
+  // Shadows of the deck and the piers of the sea link.
+  vec3 link=toSite(wPos);
+  float along=-link.x;
+  float span=smoothstep(${(-DECK.x1).toFixed(0)}.,${(-DECK.x1 + 8).toFixed(0)}.,along)*(1.-smoothstep(${(-DECK.x0 - 8).toFixed(0)}.,${(-DECK.x0).toFixed(0)}.,along));
+  if(span>0.){
+    float strip=abs(link.z+g.x*2.)-9.5;
+    float pier=abs(mod(along,30.)-15.+g.y*1.7);
+    col*=1.-span*(.35*(1.-smoothstep(-1.,2.,strip))+.43*(1.-smoothstep(.8,1.9,pier))*(1.-smoothstep(-6.,1.,strip)));
+  }
   vec2 beach=beachFrame(p);
   if(abs(beach.y)<61. && beach.x>-49. && beach.x< -15.){
     float shoal=smoothstep(-49.,-25.,beach.x)*(1.-smoothstep(32.,61.,abs(beach.y)));
@@ -297,14 +310,11 @@ void main(){
     col=mix(col,vec3(.78,.82,.8)*(1.-.77*evening),white*shoal);
   }
   ${SEA_FACE_SURF}
-  // light wash against the seawall
-  float wall=(1.-smoothstep(0.,2.2,shoreX-wPos.x))*step(wPos.x,shoreX+.5)*step(abs(wPos.z),275.);
-  float froth=smoothstep(.55,.85,noise(p*vec2(1.2,.35)+vec2(0.,time*.4)));
-  col=mix(col,vec3(.75,.78,.78),wall*froth*.55);
-  // whitewater worked up among the causeway tetrapods, and the paler,
+  // whitewater worked up among the tetrapods of Marine Drive, and the paler,
   // aerated water just beyond it
-  float aw=armourWash(p+g*.5,time);
-  float near=(1.-smoothstep(${WALL_FACE + 2}.,${WALL_FACE + 11}.,abs(p.y)))*step(-${(-CAUSEWAYS[0][0]).toFixed(0)}.,p.x)*step(p.x,${CAUSEWAYS[0][1]});
+  float off=max(-p.x,0.);
+  float aw=armourWash(vec2(p.y+g.y*.5,off+g.x*.5),time);
+  float near=(1.-smoothstep(${(WALL_FACE + 2).toFixed(1)},${(WALL_FACE + 11).toFixed(1)},off))*step(${SEAWALL[0]}.,p.y)*step(p.y,${SEAWALL[1]}.)*step(.1,off);
   col=mix(col,col*vec3(1.25,1.5,1.45)+vec3(.01,.025,.025),near*.6*(1.-F));
   col=mix(col,vec3(.78,.81,.8)*(.6+.5*max(SUN.y,0.))*(1.-evening*.6),aw);
   float alpha=1.;
@@ -332,6 +342,13 @@ void main(){
   Object.assign(material.uniforms, waterUniforms);
   return material;
 }
+
+/** An offset on a place's own axes, turned to the map's. */
+const facing = ({ cos, sin }: Frame, x: number, y: number, z: number) =>
+  new T.Vector3(x * cos + z * sin, y, z * cos - x * sin);
+/** The haze, moved to that of each place by how much of its light there is. */
+const clearer = (density: number, ...air: [density: number, k: number][]) =>
+  air.reduce((d, [own, k]) => d + (own - d) * k, density);
 
 /**
  * Builds sky, sea, haze, environment lighting and the sun.
@@ -459,10 +476,11 @@ export function setupAtmosphere(
   const dayBounce = bounce.color.clone(),
     duskBounce = new T.Color(0x9cb6f4);
   const dayFill = bounce.position.clone(),
-    seaFill = new T.Vector3(-5, 3, 2),
-    promenade = new T.Vector3(45, 42, -16);
-  const shoreSun = new T.Vector3(60, 32, 19),
-    linkSun = new T.Vector3(-45, 30, 54),
+    seaFill = facing(CHOWPATTY, -5, 3, 2),
+    promenade = facing(CHOWPATTY, 45, 42, -16);
+  const shoreSun = facing(GATEWAY, 60, 32, 19),
+    linkSun = facing(SEA_LINK, -45, 30, 54),
+    eveningSun = new T.Vector3(-60, 30, 42),
     fortSun = new T.Vector3(-6, 35, -61),
     goldSun = new T.Vector3(-49, 15.5, -55);
   // Location blend weights, read by the film for per-location grading.
@@ -474,9 +492,7 @@ export function setupAtmosphere(
     dusk: 0,
     lookout: 0,
   };
-  // open: 0 in the hand-built city .. 1 out on the streamed map, which has
-  // Fort's afternoon light whatever its coordinates.
-  const inland = { x: 0, z: 0 };
+  // open: 0 in the Fort .. 1 out on the streamed map.
   function lightAt(
     pos: { x: number; z: number },
     beach?: { setNight(k: number): void } | null,
@@ -488,13 +504,8 @@ export function setupAtmosphere(
       lookout = 0,
     }: Partial<Mood> = {},
   ) {
-    if (open > 0) pos = inland;
     windTime.value = performance.now() * 0.001;
-    const smooth = T.MathUtils.smoothstep;
-    const night = smooth(-pos.x, 6, 22) * smooth(pos.z, 8, 42);
-    const bridge =
-      smooth(-pos.x, 16, 125) * (1 - smooth(Math.abs(pos.z), 11, 32));
-    const harbour = smooth(-pos.x, 9, 40) * smooth(-pos.z, 12, 64);
+    const { night, bridge, harbour } = siteLight(pos.x, pos.z);
     evening.value = night;
     golden.value = gold;
     gloam.value = rose;
@@ -515,10 +526,12 @@ export function setupAtmosphere(
       .lerp(roseFog, rose)
       .lerp(woodFog, forest);
     (scene.fog as T.FogExp2).density =
-      T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open) -
-      0.0018 * bridge -
-      0.00083 * harbour -
-      0.00097 * night +
+      clearer(
+        T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open),
+        [0.0015, bridge],
+        [0.0021, harbour],
+        [0.0023, night],
+      ) +
       // Damp air held under the trees at Aarey.
       0.0071 * forest -
       // The lookout stands above most of the haze.
@@ -541,7 +554,8 @@ export function setupAtmosphere(
     sun.userData.offset
       .copy(fortSun)
       .lerp(shoreSun, harbour)
-      .lerp(linkSun, bridge + night)
+      .lerp(linkSun, bridge)
+      .lerp(eveningSun, night)
       .lerp(goldSun, gold);
     direction.copy(sun.userData.offset).normalize();
     sun.userData.offset.lerp(promenade, night);

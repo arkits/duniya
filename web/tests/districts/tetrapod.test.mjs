@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as T from "three";
 import {
   ARMOUR_ROWS,
   ARMOUR_TOE,
@@ -8,18 +9,15 @@ import {
   createSpray,
   tetrapodGeometry,
 } from "../../src/districts/tetrapod.ts";
+import { SEA } from "../../src/districts/sealink.ts";
 import {
-  CAUSEWAYS,
-  SEA,
-  SEAWALL_X,
+  ARMOUR_SPANS,
+  SEAWALL,
   WALL_FACE,
-} from "../../src/districts/sealink.ts";
-import {
-  ARMOUR_Z,
-  BOUNDS,
-  KERB_X,
-  beachClear,
-} from "../../src/districts/chowpatty.ts";
+  armourHeight,
+  createSeawall,
+  onArmour,
+} from "../../src/districts/seawall.ts";
 
 const seeded =
   (s = 7) =>
@@ -85,21 +83,45 @@ test("armour on a beach rests on the sand", () => {
     assert.ok(y >= ground() + 0.3 * s);
 });
 
-test("causeways cover the city and Bandra ends", () => {
-  assert.equal(CAUSEWAYS.length, 2);
-  assert.equal(CAUSEWAYS[0][1], SEAWALL_X);
-  for (const [a, b] of CAUSEWAYS) assert.ok(a < b && b - a > 40);
+test("the seawall heaps its stones on the seaward side along the whole front", () => {
+  const scene = new T.Scene();
+  createSeawall(scene);
+  scene.updateMatrixWorld(true);
+  const m = new T.Matrix4(),
+    p = new T.Vector3();
+  let west = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity,
+    n = 0;
+  scene.traverse((o) => {
+    if (!o.isInstancedMesh) return;
+    for (let i = 0; i < o.count; i++, n++) {
+      o.getMatrixAt(i, m);
+      p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);
+      west = Math.max(west, p.x);
+      z0 = Math.min(z0, p.z);
+      z1 = Math.max(z1, p.z);
+    }
+  });
+  assert.ok(n > 500, `${n} stones`);
+  assert.ok(west < -WALL_FACE, `a stone at x ${west}`);
+  assert.ok(z0 < SEAWALL[0] + 3 && z1 > SEAWALL[1] - 3, `${z0}..${z1}`);
 });
 
-test("walkers stop at the foot of the armour on the beach", () => {
-  assert.ok(ARMOUR_Z > BOUNDS.z0 + 3);
-  for (let x = -60; x < KERB_X - 0.5; x += 3)
-    assert.equal(beachClear(x, ARMOUR_Z - 0.5, 0.3), false, "x=" + x);
-  assert.ok(beachClear(-24, ARMOUR_Z + 2, 0.3));
+test("the stones can be stood on from the wall down into the water", () => {
+  assert.ok(!onArmour(-12, 0) && onArmour(-15, 0) && !onArmour(-25, 0));
+  assert.ok(!onArmour(-15, SEAWALL[1] + 1));
+  let last = Infinity;
+  for (let d = 0.5; d < 5.8; d += 0.1) {
+    const h = armourHeight(-WALL_FACE - d);
+    assert.ok(h <= last + 0.05 && h < 0.94, `${h} at ${d}`);
+    last = h;
+  }
+  assert.ok(last < SEA);
 });
 
 test("whitewater shader and spray are well formed", () => {
-  const glsl = armourWashGLSL(CAUSEWAYS, WALL_FACE);
+  const glsl = armourWashGLSL(ARMOUR_SPANS, WALL_FACE);
   assert.match(glsl, /float armourWash\(vec2 p,float t\)/);
   assert.equal(glsl.split("{").length, glsl.split("}").length);
   const spray = createSpray(

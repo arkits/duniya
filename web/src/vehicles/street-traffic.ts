@@ -5,7 +5,7 @@
 // createStreetTraffic(open, make, opts) -> { traffic, update, takeover, reset }
 //   open    createOpenWorld() result
 //   make    (x, z, yaw, small) => Object3D (main.ts vehicle())
-//   traffic entries match traffic.ts and bridge-traffic.ts, including the
+//   traffic entries match traffic.ts, including the
 //   knocked / rejoin / wreck hand-over with physics/solver.ts
 //
 // Vehicles keep left. Each one steers toward a point a little way ahead on
@@ -16,7 +16,7 @@ import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
 import type { Heading, MakeVehicle, StreetCar } from "../types/traffic.ts";
 import type { OpenWorld, Streets } from "../types/open-world.ts";
-import type { Street, StreetPoint } from "../types/streets.ts";
+import type { Signal, Street, StreetPoint } from "../types/streets.ts";
 import type { Vehicle, XZ } from "../types/vehicles.ts";
 import type { Object3D, Vector3 } from "three";
 
@@ -190,7 +190,7 @@ export function createStreetTraffic(
       fz = -Math.cos(yaw);
     let gap = Infinity,
       mover = false,
-      waiting = false;
+      waiting = null as Signal | null;
     for (const o of obstacles) {
       const at = o.position;
       if (at === root.position) continue;
@@ -205,7 +205,7 @@ export function createStreetTraffic(
       if (room < gap) {
         gap = room;
         mover = !!o.userData?.streetMover;
-        waiting = !!o.userData?.waiting;
+        waiting = o.userData?.waiting ?? null;
       }
     }
     return { gap, mover, waiting };
@@ -229,19 +229,25 @@ export function createStreetTraffic(
     obstacles: Obstacle[],
     sirens: Object3D[],
   ) {
-    const { root } = car;
+    const { root, street, dir } = car;
     let { gap, mover, waiting } = gapAhead(car, obstacles);
     const red = redAhead(car);
-    // Nobody eases past a queue at a light.
-    const queued = red < 9 || (waiting && gap < 12);
-    root.userData.waiting = queued && car.v < 2;
+    // Nobody eases past a queue at a light while it is red. It passes back
+    // which light: two that merge into one lane would wait for each other.
+    const light =
+      red < 9
+        ? signals!.ahead(street, dir)
+        : waiting && gap < 12 && signals!.aspect(waiting) !== 2
+          ? waiting
+          : null;
+    const queued = !!light;
+    root.userData.waiting = car.v < 2 ? light : null;
     if (queued) car.blocked = 0;
     else if (car.v < 0.4 && gap < 7) car.blocked += dt;
     else if (gap > 9) car.blocked = 0;
     // Two vehicles waiting on each other at a junction: the one with more
     // patience left lets the other go.
     if (mover && car.blocked > PATIENCE * car.pace) gap = Math.max(gap, 10);
-    const { street, dir } = car;
     const reach = 5 + car.v * 0.55;
     // The point to steer for may already be on the next street.
     let onto = street,

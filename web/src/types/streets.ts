@@ -15,6 +15,8 @@ export interface MapData {
     c: RoadClass;
     /** Index into names. */
     n: number;
+    /** m, where it is not the usual half width of its class. */
+    half?: number;
   }[];
   [layer: string]: any;
 }
@@ -31,6 +33,8 @@ export interface Street {
   b: number;
   class: RoadClass;
   half: number; // m, half the carriageway
+  /** The hand-built deck of the sea link, which districts/sealink.ts draws. */
+  span: boolean;
   name: string;
   n: number; // vertices
   x: Float32Array;

@@ -1,7 +1,8 @@
 // Gateway of India, Apollo Bunder plaza, Taj Mahal Palace hotel, landing
-// steps, jetty, ferries and pigeons. World coordinates, metres.
+// steps, jetty, ferries and pigeons. Metres, on its own axes: world/sites.ts
+// turns it round to face the harbour.
 //
-//   x  -125 (open sea) .. -13 (promenade seawall),  z  -245 .. -18
+//   x  -125 (open sea) .. -13 (the city's side),  z  -245 .. -18
 //   sea y = -1.55, plaza y = 0.14, camera yaw 0 looks -Z.
 //
 // Layout (plan, +z towards the bottom of this sketch):
@@ -23,6 +24,8 @@ import { createPigeons } from "./pigeons.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { JEEP, JEEP_RECT, POSTS, policeJeep } from "./gateway-police.ts";
 import { patchShader } from "../render/patch-shader.ts";
+import { siteGLSL } from "../render/site-glsl.ts";
+import { GATEWAY, toMapX, toMapZ } from "../world/sites.ts";
 import type { XZ } from "../types/vehicles.ts";
 
 export const SEA = -1.55;
@@ -53,6 +56,12 @@ export const PONTOON = [
 export const OPENINGS = [
   [-172, -164],
   [-88, -80],
+];
+/** The balustrade between them, along the street. */
+const STREET_WALLS = [
+  [-245, -172],
+  [-164, -88],
+  [-80, -24],
 ];
 const TAJ = [-48.2, -16, -242, -184];
 const ANNEX = [-37.6, -16.5, -184.1, -149.5];
@@ -90,6 +99,8 @@ const solidCircles: number[][] = [];
   solidRects.push([-64, -60, -178, -177.45]); // bay edge, east of steps
   solidRects.push([-60, -59.45, -245, -178]); // Taj forecourt sea wall
   solidRects.push([-60, -13, -245, -244.45]); // south boundary
+  // The same along the street, with two ways in.
+  for (const [z0, z1] of STREET_WALLS) solidRects.push([-13.3, -12.7, z0, z1]);
   // Step cheek walls.
   solidRects.push([-96.45, -96, -184.2, -177.5]);
   solidRects.push([-64, -63.55, -184.2, -177.5]);
@@ -757,7 +768,7 @@ function materials(tx: Record<string, T.Texture<HTMLImageElement>>) {
     ) => {
       compile.call(mat, s, renderer);
       s.vertexShader =
-        "varying vec3 masonryP;\n" +
+        `varying vec3 masonryP;\n${siteGLSL(GATEWAY)}\n` +
         patchShader(s.vertexShader, [
           "#include <project_vertex>",
           `
@@ -765,7 +776,7 @@ function materials(tx: Record<string, T.Texture<HTMLImageElement>>) {
           #ifdef USE_INSTANCING
             localPoint = instanceMatrix * localPoint;
           #endif
-          masonryP = (modelMatrix*localPoint).xyz;
+          masonryP = toSite((modelMatrix*localPoint).xyz);
           #include <project_vertex>
         `,
         ]);
@@ -2038,6 +2049,9 @@ function buildWaterfront(
   rail(-63.6, -177.72, -59.72, -177.72);
   rail(-59.72, -177.72, -59.72, -244.72);
   rail(-59.72, -244.72, -13.2, -244.72);
+  for (const [z0, z1] of STREET_WALLS) rail(-13, z0 + 0.3, -13, z1 - 0.3);
+  // The plaza stands a step above the street.
+  B.basalt.box(-13.3, -12.72, -0.6, PLAZA - 0.004, -245, -24);
   const bal = lathe(
     [
       [0.001, 0],
@@ -2649,10 +2663,19 @@ function plazaContacts(root: T.Group, birdCount: number) {
 // The flock ranges over the plaza, so its batches are culled as one region
 // (render/culling.ts) and by the size of a single bird.
 const FLOCK = new T.Sphere(new T.Vector3(-70, PLAZA + 2, -133), 68);
+// The same, on the map.
+const FLOCK_REGION = new T.Sphere(
+  new T.Vector3(
+    toMapX(GATEWAY, FLOCK.center.x, FLOCK.center.z),
+    FLOCK.center.y,
+    toMapZ(GATEWAY, FLOCK.center.x, FLOCK.center.z),
+  ),
+  FLOCK.radius,
+);
 const FLOCK_SEEN = 230; // metres from its centre; a bird is under a pixel
 function overPlaza(mesh: T.InstancedMesh) {
   mesh.boundingSphere = FLOCK.clone();
-  mesh.userData.region = FLOCK;
+  mesh.userData.region = FLOCK_REGION;
   mesh.userData.detail = 0.21;
 }
 
@@ -2853,6 +2876,8 @@ export async function createGateway(scene: T.Scene) {
   const mat: Record<string, T.MeshStandardMaterial> = materials(tx);
   const root = new T.Group();
   root.name = "gateway";
+  root.position.set(GATEWAY.x, 0, GATEWAY.z);
+  root.rotation.y = GATEWAY.yaw;
   const B: Record<string, Batch> = {};
   for (const k of Object.keys(mat))
     B[k] = new Batch({ world: !["carve", "jali"].includes(k) });

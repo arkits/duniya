@@ -6,6 +6,8 @@
 // half in height, which keeps the hills readable. x points east and z south,
 // in metres. The Fort seawall (x = -13) stands on the real Marine Drive.
 
+import { siteAt } from "../sites.ts";
+
 export const ANCHOR = Object.freeze({ lat: 18.935, lon: 72.8237 });
 export const SHRINK = 3;
 export const RELIEF = 0.5;
@@ -34,10 +36,9 @@ export const BOUNDS = Object.freeze({
 });
 export const tileKey = (tx: number, tz: number) => tx + "_" + tz;
 
-// The hand-built places keep their own ground: the Fort grid, and the bay to
-// its west with Chowpatty, the Gateway and the Sea Link.
+// The Fort grid is hand-built and keeps its own ground, as do the waterfronts
+// in ../sites.ts.
 export const FORT = Object.freeze({ x0: -13, x1: 248, z0: -288, z1: 288 });
-export const BAY = Object.freeze({ x0: -2048, x1: -13, z0: -600, z1: 2048 });
 
 const inside = (
   b: Readonly<{ x0: number; x1: number; z0: number; z1: number }>,
@@ -47,7 +48,7 @@ const inside = (
 
 /** True where the streamed map, rather than a hand-built place, is in charge. */
 export const isOpen = (x: number, z: number) =>
-  inside(BOUNDS, x, z) && !inside(FORT, x, z) && !(x <= BAY.x1 && z > BAY.z0);
+  inside(BOUNDS, x, z) && !inside(FORT, x, z) && !siteAt(x, z);
 
 // What covers each cell.
 export const COVER = Object.freeze({
@@ -95,15 +96,11 @@ export const EXITS: readonly (readonly [
   ),
 );
 
-/** How far outside the hand-built places a point is, in metres. */
+/** How far outside the Fort grid a point is, in metres. */
 export const distanceOut = (x: number, z: number) =>
-  Math.min(
-    ...[FORT, BAY].map((b) =>
-      Math.hypot(
-        Math.max(b.x0 - x, 0, x - b.x1),
-        Math.max(b.z0 - z, 0, z - b.z1),
-      ),
-    ),
+  Math.hypot(
+    Math.max(FORT.x0 - x, 0, x - FORT.x1),
+    Math.max(FORT.z0 - z, 0, z - FORT.z1),
   );
 
 // Places to travel to on the map, picked for their view or their streets.

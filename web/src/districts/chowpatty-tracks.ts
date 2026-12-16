@@ -1,4 +1,5 @@
 import * as T from "three";
+import { CHOWPATTY, toSiteX, toSiteZ } from "../world/sites.ts";
 
 // A short ring of contacts for the near shore. Use the same motion for the
 // wet sand, the edge of the moving water and the moment a step makes a wake.
@@ -270,8 +271,11 @@ export function beachTracks({
 
   let root: T.Object3D | undefined, toes: (T.Object3D | undefined)[];
   const point = new T.Vector3();
+  /** The player stands on the map, not on the beach's axes. */
   function playerFootfalls(player: T.Object3D) {
-    const { x, z } = player.position;
+    const at = player.position,
+      x = toSiteX(CHOWPATTY, at.x, at.z),
+      z = toSiteZ(CHOWPATTY, at.x, at.z);
     if (x > kerb + 0.4 || x < -79 || z < 14 || z > 237) return;
     reflectVisitor(x, player.position.y, z, 1.78);
     if (root !== player) {
@@ -283,9 +287,9 @@ export function beachTracks({
     for (let side = 0; side < 2; side++) {
       if (!toes[side]) continue;
       toes[side]!.getWorldPosition(point);
-      const yaw = root.rotation.y;
-      const px = point.x - Math.sin(yaw) * 0.084,
-        pz = point.z - Math.cos(yaw) * 0.084;
+      const yaw = root.rotation.y - CHOWPATTY.yaw;
+      const px = toSiteX(CHOWPATTY, point.x, point.z) - Math.sin(yaw) * 0.084,
+        pz = toSiteZ(CHOWPATTY, point.x, point.z) - Math.cos(yaw) * 0.084;
       if (point.y - sandY(px, pz) < 0.083) step(root, side, px, pz, yaw, 1);
     }
   }

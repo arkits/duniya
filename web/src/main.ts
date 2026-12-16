@@ -68,6 +68,17 @@ import {
   openExits,
 } from "./world/grounding.ts";
 import { waterfront, locationAt } from "./world/coast.ts";
+import {
+  CHOWPATTY,
+  GATEWAY,
+  SEA_LINK,
+  onMap,
+  toMapX,
+  toMapZ,
+  toSiteX,
+  toSiteZ,
+} from "./world/sites.ts";
+import { createSeawall } from "./districts/seawall.ts";
 import { createOpenWorld } from "./world/open/index.ts";
 import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.ts";
 import { moodAt } from "./world/open/moods.ts";
@@ -156,7 +167,6 @@ import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
 import { createTraffic } from "./vehicles/traffic.ts";
-import { createBridgeTraffic } from "./vehicles/bridge-traffic.ts";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.ts";
 import { scooterModel, scooterPaint } from "./world/scooter.ts";
 import {
@@ -199,7 +209,7 @@ import {
   yard,
   fronts,
 } from "./world/world.ts";
-import type { GridCar, PathPoint, StreetCar } from "./types/traffic.ts";
+import type { GridCar, PathPoint } from "./types/traffic.ts";
 import type { Arena } from "./types/arenas.ts";
 import type { Regard } from "./types/crowd.ts";
 import type { Viewpoint } from "./types/open-world.ts";
@@ -403,15 +413,31 @@ const regional = regionalFleet(fleet.scene);
 const puddles = wetAsphalt(scene, camera);
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
-  track(createSeaLink(scene, { open: true })),
-  track(createChowpatty(scene, sun.userData.dusk)),
-  track(createGateway(scene)),
+  track(createSeaLink(scene)),
+  track(createChowpatty(scene, sun.userData.dusk)).then((site) =>
+    onMap(CHOWPATTY, site),
+  ),
+  track(createGateway(scene)).then((site) => onMap(GATEWAY, site)),
 ]);
-const sites = { sealink, chowpatty, gateway };
+const seawall = createSeawall(scene, {
+  concrete: sealink.materials.rock.map,
+});
+const sites = { chowpatty, gateway };
+// Each of them with where it is and how far off the haze still shows it.
+const landmarks: (Site & { at: XZ; sight: number })[] = [
+  { ...chowpatty, at: CHOWPATTY, sight: 1600 },
+  { ...gateway, at: GATEWAY, sight: 1600 },
+  {
+    ...sealink,
+    at: { x: toMapX(SEA_LINK, -400, 0), z: toMapZ(SEA_LINK, -400, 0) },
+    sight: 2700,
+  },
+];
 const cityScenery = scene.children.slice();
 // What can be put away once the player is far out on the streamed map.
 const cityMeshes = cityScenery.filter(
   (o) =>
+    !landmarks.some((l) => o === (l.group ?? l.root)) &&
     (o.isMesh || o instanceof T.Group) &&
     o !== sun.userData.sky &&
     o !== sun.userData.sea &&
@@ -696,7 +722,12 @@ function clearFootpath(x: number, z: number, radius = 0.28) {
 }
 const visuals: Map<T.Object3D, (dt: number, braking?: boolean) => void> =
   new Map();
-const bikeStart = { x: -240, z: 4.48, yaw: pi / 2 };
+// On the sea link, on the way to Bandra.
+const bikeStart = {
+  x: toMapX(SEA_LINK, -170, 4.48),
+  z: toMapZ(SEA_LINK, -170, 4.48),
+  yaw: pi / 2 + SEA_LINK.yaw,
+};
 let fleetIndex = 0,
   smallIndex = 0,
   bikeIndex = 0;
@@ -1116,21 +1147,12 @@ const {
   firstSpawn: [7, 95],
   cruise: [5, 9],
 });
-const bridge = sites.sealink
-  ? createBridgeTraffic(sites.sealink, throughVehicle, { perLane: 17 })
-  : ({
-      traffic: [],
-      update() {},
-      takeover() {},
-      reset() {},
-    } as unknown as ReturnType<typeof createBridgeTraffic>);
 const streetTraffic = createStreetTraffic(open, throughVehicle, {
   count: resolveQuality() === "low" ? 12 : 26,
 });
-// Everything that drives itself: the Fort grid, the Sea Link and the streets
-// of the streamed map.
+// Everything that drives itself: the Fort grid and the streets of the streamed
+// map.
 const movers: TrafficEntry[] = (traffic as TrafficEntry[]).concat(
-  bridge.traffic,
   streetTraffic.traffic,
 );
 // Patrol SUVs that hunt the player after a crime (gameplay/police.ts): the
@@ -1507,7 +1529,15 @@ const parking = createStreetParking(
   autoRank,
 );
 const chase = createChaseCamera(camera, {
-  blocks: blocks.concat(gateway.blocks ?? []),
+  blocks: blocks.concat(
+    // Its frame is half a turn from the map's, so the far corner leads.
+    gateway.blocks.map(([x, z, w, d]) => [
+      toMapX(GATEWAY, x + w, 0),
+      toMapZ(GATEWAY, 0, z + d),
+      w,
+      d,
+    ]),
+  ),
   ground: coast.footing,
   cars,
   traffic: movers,
@@ -1690,9 +1720,7 @@ function carjack(entry: TrafficEntry): Vehicle {
   const stolen = (
     (traffic.includes(entry as GridCar)
       ? takeoverTraffic
-      : streetTraffic.traffic.includes(entry as StreetCar)
-        ? streetTraffic.takeover
-        : bridge.takeover) as (car: TrafficEntry) => Vehicle
+      : streetTraffic.takeover) as (car: TrafficEntry) => Vehicle
   )(entry);
   stolen.userData.stolen = true;
   wanted.raise();
@@ -2258,7 +2286,12 @@ const water = createWater({
   scene,
   sea: sun.userData.sea.material,
   coast,
-  beach: { cover: surfCover, level: surfLevel },
+  beach: {
+    cover: (x, z) =>
+      surfCover(toSiteX(CHOWPATTY, x, z), toSiteZ(CHOWPATTY, x, z)),
+    level: (x, z, t) =>
+      surfLevel(toSiteX(CHOWPATTY, x, z), toSiteZ(CHOWPATTY, x, z), t),
+  },
   space: physics.space,
   low: resolveQuality() === "low",
   heard: (strength, at) => audio.splash(strength, earshot(at, 12)),
@@ -2491,12 +2524,7 @@ const cityMap = createCityMap({
   pins: () => [
     { code: "Digit1", digit: 1, name: "Fort", x: 76.74, z: 31 },
     ...Object.entries(places).flatMap(([code, place]) => {
-      const s = place.arena
-        ? null
-        : (place.sight ??
-          (place.drive
-            ? bikeStart
-            : sites[place.key as keyof typeof sites]?.spawn));
+      const s = place.arena ? null : arrival(place);
       const digit = place.sight ? null : code.slice(5);
       return s ? [{ code, digit, name: place.name, ...s }] : [];
     }),
@@ -2556,6 +2584,16 @@ function openPause() {
 }
 const loaded = () => !$("load") || $("load").classList.contains("done");
 const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
+/** Where a trip to a place ends, facing `yaw`. */
+const arrival = (
+  place: Place,
+): (XZ & { yaw: number; pitch?: number }) | undefined =>
+  place.sight ??
+  (place.arena
+    ? place.arena.instance?.spawn
+    : place.drive
+      ? bikeStart
+      : sites[place.key as keyof typeof sites]?.spawn);
 let trips = 0; // a later choice overrules one still loading
 async function travel(code: string) {
   const trip = ++trips;
@@ -2568,8 +2606,8 @@ async function travel(code: string) {
     await arena.loading;
   }
   // The ground and buildings must be there before the player is.
-  const { sight } = places[code];
-  if (sight) await open.prime(sight.x, sight.z);
+  const spot = arena ? null : arrival(places[code]);
+  if (spot) await open.prime(spot.x, spot.z);
   if (trip !== trips) return;
   teleport(code);
   noteStage(places[code].key ?? code);
@@ -2609,7 +2647,7 @@ async function visit(at: XZ) {
   render.resetHistory("teleport");
   noteStage("map");
 }
-const VISIT_REACH = 2500; // m: from the far corner of the bay to its swimmers
+const VISIT_REACH = 2500; // m: from out at sea to its swimmers
 // On foot and done with whatever was going on, ready to be put somewhere else.
 function setOut() {
   sidearms.clear();
@@ -2628,18 +2666,12 @@ function setOut() {
 }
 function teleport(code: string) {
   const place = places[code],
-    s = place.sight
-      ? place.sight
-      : place.arena
-        ? place.arena.instance?.spawn
-        : place.drive
-          ? bikeStart
-          : sites[place.key as keyof typeof sites]?.spawn;
+    s = arrival(place);
   if (!s) return;
   setOut();
   yaw = s.yaw - (place.key === "gateway" ? 0.08 : 0);
   pitch =
-    (s as { pitch?: number }).pitch ??
+    s.pitch ??
     (place.key === "chowpatty"
       ? 0.146
       : place.key === "gateway"
@@ -2765,7 +2797,6 @@ function resetWorld() {
     delete root.userData.physics;
   }
   resetTraffic();
-  bridge.reset();
   streetTraffic.reset();
   for (const f of fugitives) f.root.visible = false;
   updateCrowd.reset();
@@ -3194,12 +3225,7 @@ const render = createFilm(renderer, scene, camera, {
   ...graphics.values,
   mirror: puddles,
 });
-splitBatches([
-  scene,
-  ...Object.values(sites as Record<string, Site>).map(
-    (s) => s.group ?? s.root!,
-  ),
-]);
+splitBatches([scene, ...landmarks.map((s) => s.group ?? s.root!)]);
 yard.gather(scene);
 // Takes some 40 MB, which phones don't have. Their single map draws far less.
 if (!isHandheld()) await mergeCasters(scene);
@@ -3551,7 +3577,7 @@ function findVehicle() {
   if (jack) nearest = jack.root;
 }
 function stepTraffic(dt: number, pos: T.Vector3) {
-  // The Fort grid and the bridge rest while nobody is near enough to see.
+  // The Fort grid rests while nobody is near enough to see.
   const onFoot = stepFugitives(dt, pos);
   const out = currentArena ? 0 : distanceOut(pos.x, pos.z);
   if (out < 500)
@@ -3565,7 +3591,6 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       active,
       onFoot,
     );
-  if (out < 900) bridge.update(dt, pos, active);
   open.signals.tick(dt);
   streetTraffic.update(
     dt,
@@ -3749,6 +3774,9 @@ function followPlayer(pos: XZ) {
     );
     parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;
+    for (const l of landmarks)
+      (l.group ?? l.root)!.visible =
+        Math.hypot(pos.x - l.at.x, pos.z - l.at.z) < l.sight;
   }
 }
 // Engines, horns, footsteps and the sound of the place (gameplay/city-audio.ts).
@@ -3823,8 +3851,9 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
       moodAt(pos.x, pos.y, pos.z),
     );
-  for (const site of Object.values(sites as Record<string, Site>))
-    site.update?.(dt, now / 1000, pos);
+  for (const site of landmarks)
+    if ((site.group ?? site.root)!.visible) site.update?.(dt, now / 1000, pos);
+  seawall.update(dt, now / 1000, pos);
 
   audio.sirens(cops.map(heard));
   listen(dt, input, pos);

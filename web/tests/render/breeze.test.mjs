@@ -12,6 +12,7 @@ import {
   treeGeometry,
   treeMaterials,
 } from "../../src/world/trees.ts";
+import { CHOWPATTY, toMapX, toMapZ } from "../../src/world/sites.ts";
 
 test("the breeze pins spray roots, palm stems and woody branches", () => {
   const { foliage, bark } = treeGeometry("rain", 421);
@@ -68,9 +69,15 @@ test("the shadow key crosses to the promenade while the sunset stays over water"
   lightAt({ x: 72, z: 56 });
   const day = offset.clone();
   const color = sun.color.clone();
-  lightAt({ x: -24, z: 132 });
-  assert.ok(offset.x > 0 && offset.y > 0 && offset.z < 0);
-  assert.ok(sky.material.uniforms.SUN.value.x < 0);
+  const beach = {
+    x: toMapX(CHOWPATTY, -24, 132),
+    z: toMapZ(CHOWPATTY, -24, 132),
+  };
+  lightAt(beach);
+  // From over the city, which is +x on the beach's own axes.
+  const inland = (v) => v.x * CHOWPATTY.cos - v.z * CHOWPATTY.sin;
+  assert.ok(inland(offset) > 0 && offset.y > 0);
+  assert.ok(inland(sky.material.uniforms.SUN.value) < 0);
   assert.ok(sun.color.b < color.b);
   lightAt({ x: 72, z: 56 });
   assert.deepEqual(offset, day);

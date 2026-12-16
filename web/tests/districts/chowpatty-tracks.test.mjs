@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { beachTracks } from "../../src/districts/chowpatty-tracks.ts";
 import { KERB_X, SEA_Y, shoreX, sandY } from "../../src/districts/chowpatty.ts";
+import { CHOWPATTY, toMapX, toMapZ } from "../../src/world/sites.ts";
 import { crowdPosture, POSE } from "../../src/crowd/crowd.ts";
 
 function beach() {
@@ -55,7 +56,11 @@ test("wading contacts start ripples while dry tracks have a bounded batch", () =
 test("the player leaves a track when the toe comes down", () => {
   const { prints, playerFootfalls } = beach();
   const player = new T.Group();
-  player.position.set(-24, sandY(-24, 124), 124);
+  player.position.set(
+    toMapX(CHOWPATTY, -24, 124),
+    sandY(-24, 124),
+    toMapZ(CHOWPATTY, -24, 124),
+  );
   const toe = new T.Bone();
   toe.name = "RightToeBase";
   toe.position.set(-0.12, 0.22, 0.1);

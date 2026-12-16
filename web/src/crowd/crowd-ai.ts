@@ -41,6 +41,7 @@ import type {
   ThrownPose,
   WalkGroup,
 } from "../types/crowd.ts";
+import { toMapX, toMapZ } from "../world/sites.ts";
 import type { XZ } from "../types/vehicles.ts";
 import {
   calm,
@@ -663,6 +664,7 @@ export function createSim({ rnd = Math.random } = {}) {
         x = h.x0! + rnd() * (h.x1! - h.x0!);
         z = h.z0! + rnd() * (h.z1! - h.z0!);
       }
+      if (h?.frame) [x, z] = [toMapX(h.frame, x, z), toMapZ(h.frame, x, z)];
       if (k < 9 && dist(a, x, z) < 3) continue;
       if (!a.site || clear(a.site, x, z, r)) return { x, z };
     }

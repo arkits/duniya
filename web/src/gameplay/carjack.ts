@@ -2,7 +2,7 @@
 //
 // Plain functions with no three.js import. Vehicles are { position: {x, z},
 // rotation: {y}, userData } roots; traffic entries are traffic.ts or
-// bridge-traffic.ts entries ({ root, v, live, knocked, wreck }).
+// street-traffic.ts entries ({ root, v, live, knocked, wreck }).
 //
 //   pickJack(movers, pos, reach)     nearest entry the player can take, or null
 //                                    (never a pursuing police van: entry.police)

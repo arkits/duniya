@@ -34,6 +34,7 @@
       import * as T from "three";
       import { setupAtmosphere } from "/src/render/atmosphere.ts";
       import { createChowpatty, GAPS } from "/src/districts/chowpatty.ts";
+      import { CHOWPATTY } from "/src/world/sites.ts";
 
       const q = new URLSearchParams(location.search);
       const renderer = new T.WebGLRenderer({
@@ -54,6 +55,13 @@
         0.08,
         1400,
       );
+      // The place stands turned on the map. This is its own axes.
+      const stage = new T.Group();
+      stage.position.set(CHOWPATTY.x, 0, CHOWPATTY.z);
+      stage.rotation.y = CHOWPATTY.yaw;
+      stage.add(camera);
+      scene.add(stage);
+      stage.updateMatrixWorld();
       onresize = () => {
         renderer.setSize(innerWidth, innerHeight);
         camera.aspect = innerWidth / innerHeight;
@@ -112,7 +120,7 @@
         const b = new T.Mesh(new T.BoxGeometry(w, h, d), m);
         b.position.set(x, y, z);
         b.receiveShadow = b.castShadow = true;
-        scene.add(b);
+        stage.add(b);
         return b;
       };
       add(5.3, 0.13, 537, -10.6, 0.066, 0, mat(0xd0bfa5));
@@ -185,12 +193,12 @@
           );
           head.position.y = 0.92;
           m.add(head);
-          scene.add(m);
+          stage.add(m);
         });
       // the player stand-in
       const player = new T.Mesh(capsule, mat(0x222428, { roughness: 0.6 }));
       player.castShadow = true;
-      scene.add(player);
+      stage.add(player);
       const pos = new T.Vector3(chow.spawn.x, 0, chow.spawn.z);
       let yaw = chow.spawn.yaw,
         pitch = 0.07,
@@ -261,8 +269,8 @@
         }
         camera.rotation.set(pitch, yaw, 0, "YXZ");
         const focus = fly ? camera.position : pos;
-        sun.position.copy(focus).add(sunOffset);
-        sun.target.position.copy(focus);
+        sun.position.copy(stage.localToWorld(focus.clone().add(sunOffset)));
+        sun.target.position.copy(stage.localToWorld(focus.clone()));
         chow.update(dt, t);
         renderer.render(scene, camera);
         frames++;

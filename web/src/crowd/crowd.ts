@@ -94,6 +94,7 @@ import {
 } from "./motorist.ts";
 import { cabinFor } from "../vehicles/cabin-layout.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
+import { toMapX, toMapZ, toSiteX, toSiteZ } from "../world/sites.ts";
 import type { Commuter } from "../types/people.ts";
 import type { Outfit } from "./crowd-outfits.ts";
 import type { Joints } from "../physics/ragdoll.ts";
@@ -1128,6 +1129,12 @@ export async function populate(
       girth: (child ? 1.05 : 0.98) + rnd() * 0.04,
     };
   }
+  // The waterfront places are laid out on their own axes (world/sites.ts):
+  // `site` then has its `frame`, and as `place` what it is to the map.
+  const onto = (site: CrowdSite | null | undefined, x: number, z: number) =>
+    site?.frame ? [toMapX(site.frame, x, z), toMapZ(site.frame, x, z)] : [x, z];
+  const homeOn = (site: CrowdSite | null | undefined, home: Home): Home =>
+    site?.frame ? { ...home, frame: site.frame } : home;
   // Place a person. Returns the agent, or null if the spot is taken.
   function spawn(
     site: CrowdSite | null | undefined,
@@ -1145,7 +1152,7 @@ export async function populate(
     } | null,
     opts: SpawnOptions = {},
   ) {
-    const { free = false, gap = 0.77, mode, home, lift = 0 } = opts;
+    const { free = false, gap = 0.77, mode, lift = 0 } = opts;
     if (
       !free &&
       site &&
@@ -1153,6 +1160,10 @@ export async function populate(
         Math.hypot(x - site.spawn!.x, z - site.spawn!.z) < 4.3)
     )
       return null;
+    const home = opts.home && homeOn(site, opts.home);
+    [x, z] = onto(site, x, z);
+    yaw += site?.frame?.yaw ?? 0;
+    site = site?.place ?? site;
     if (agents.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < gap * gap))
       return null;
     who ??= person({ role: opts.role });
@@ -1244,8 +1255,10 @@ export async function populate(
       spots.some(([sx, sz]) => !site.clear(sx, sz, 0.35))
     )
       return null;
-    const near = (px: number, pz: number) =>
-      agents.some((o) => (px - o.x) ** 2 + (pz - o.z) ** 2 < 0.8);
+    const near = (px: number, pz: number) => {
+      const [mx, mz] = onto(site, px, pz);
+      return agents.some((o) => (mx - o.x) ** 2 + (mz - o.z) ** 2 < 0.8);
+    };
     if (near(x, z) || spots.some(([sx, sz]) => near(sx, sz))) return null;
     const ph = spawn(
       site,
@@ -1287,6 +1300,7 @@ export async function populate(
     home: Home,
     marketPair = false,
   ) {
+    home = homeOn(site, home);
     const n = marketPair ? 2 : 2 + Math.floor(rnd() * rnd() * 3);
     const g = [];
     const fam = n > 2 && rnd() < 0.4;
@@ -1342,9 +1356,11 @@ export async function populate(
     return g;
   }
 
-  const jetty = sites.gateway;
+  const laidOut = (site: CrowdSite | null | undefined) =>
+    site && { ...(site.local ?? site), frame: site.frame, place: site };
+  const jetty: CrowdSite | null | undefined = laidOut(sites.gateway);
   // Visitors on the sand keep off the picnic mats; picnickers use the plain site.
-  const sand = sites.chowpatty;
+  const sand: CrowdSite | null | undefined = laidOut(sites.chowpatty);
   const onMat = (x: number, z: number, r: number) =>
     (sand?.mats ?? []).some((m: XZ & { w: number; d: number; yaw: number }) => {
       const dx = x - m.x,
@@ -1357,10 +1373,18 @@ export async function populate(
         Math.abs(dx * s + dz * c) < m.d / 2 + r
       );
     });
+  const offMats = (x: number, z: number, r: number) =>
+    sand!.clear(x, z, r) && !onMat(x, z, r ?? 0.3);
   const beach: CrowdSite | null | undefined = sand && {
     ...sand,
-    clear: (x: number, z: number, r: number) =>
-      sand.clear(x, z, r) && !onMat(x, z, r ?? 0.3),
+    clear: offMats,
+    place: {
+      ...sand.place,
+      clear: (x: number, z: number, r: number) =>
+        sand.frame
+          ? offMats(toSiteX(sand.frame, x, z), toSiteZ(sand.frame, x, z), r)
+          : offMats(x, z, r),
+    },
   };
   // People at work come first so visitors keep their distance.
   if (beach) {
@@ -1779,11 +1803,13 @@ export async function populate(
         [x + dx, z + dz, yaw + Math.PI],
       ];
       if (
-        spots.some(
-          ([px, pz]) =>
+        spots.some(([px, pz]) => {
+          const [mx, mz] = onto(beach, px, pz);
+          return (
             !beach.clear(px, pz, 0.3) ||
-            agents.some((a) => (a.x - px) ** 2 + (a.z - pz) ** 2 < 0.72 ** 2),
-        )
+            agents.some((a) => (a.x - mx) ** 2 + (a.z - mz) ** 2 < 0.72 ** 2)
+          );
+        })
       )
         continue;
       const team = spots.map(([px, pz, face], i) => {
@@ -1824,7 +1850,7 @@ export async function populate(
   const football = pairs.length
     ? beachFootball(
         scene,
-        beach as Site,
+        beach!.place as Site,
         pairs as Parameters<typeof beachFootball>[2],
       )
     : null;
@@ -1866,17 +1892,23 @@ export async function populate(
     // Face the customer towards the open end of the work surface.
     // Keep the path behind them clear, especially by the side coolers.
     const vendors = agents.filter(
-      (a) => a.site === beach && a.role === "vendor",
+      (a) => a.site === beach.place && a.role === "vendor",
     );
     for (const [i, vendor] of vendors.entries()) {
       if (i % 4 === 2) continue;
       const dz = (vendor.extra[2] - 0.5) * 0.82;
       const x = -16.46;
+      const [vx, vz] = beach.frame
+        ? [
+            toSiteX(beach.frame, vendor.x, vendor.z),
+            toSiteZ(beach.frame, vendor.x, vendor.z),
+          ]
+        : [vendor.x, vendor.z];
       const guest = spawn(
         beach,
         x,
-        vendor.z + dz,
-        Math.atan2(vendor.x - x, -dz),
+        vz + dz,
+        Math.atan2(vx - x, -dz),
         POSE.talk,
         null,
         { role: "ordering", gap: 0.72 },

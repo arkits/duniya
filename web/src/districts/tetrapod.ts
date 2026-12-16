@@ -1,4 +1,4 @@
-// Concrete tetrapods for the sea link's rock armour, the whitewater they
+// Concrete tetrapods for the Marine Drive seawall, the whitewater they
 // break the swell into, and the spray thrown up when a surge hits them.
 import { bufferSize } from "../render/buffer-size.ts";
 import * as T from "three";
@@ -183,6 +183,18 @@ export function armourSlope({
 const WASH_SURGE = `
 float armourSurge(float x,float t){return .5+.5*sin(x*.21-t*1.1);}`;
 
+/** GLSL for noise and for the cells of bubbles that foam is made of. */
+export const BUBBLES = `
+float awHash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
+float awNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(awHash(i),awHash(i+vec2(1,0)),f.x),mix(awHash(i+vec2(0,1)),awHash(i+1.),f.x),f.y);}
+// cell edges of rising bubbles: 0 inside a cell, 1 on its rim
+float awCells(vec2 p){vec2 i=floor(p),f=fract(p);float a=8.,b=8.;
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);
+    vec2 c=o+.5+.42*sin(6.28*vec2(awHash(i+o),awHash(i+o+19.7)));float d=dot(f-c,f-c);
+    if(d<a){b=a;a=d;}else if(d<b)b=d;}
+  return 1.-smoothstep(.0,.2,sqrt(b)-sqrt(a));}`;
+
 /**
  * GLSL for whitewater around the armour: `float armourWash(vec2 xz, float t)`
  * returns 0..1 foam cover for still-water points beside the given wall spans
@@ -199,15 +211,7 @@ export function armourWashGLSL(
     )
     .join("");
   return `${WASH_SURGE}
-float awHash(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
-float awNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(awHash(i),awHash(i+vec2(1,0)),f.x),mix(awHash(i+vec2(0,1)),awHash(i+1.),f.x),f.y);}
-// cell edges of rising bubbles: 0 inside a cell, 1 on its rim
-float awCells(vec2 p){vec2 i=floor(p),f=fract(p);float a=8.,b=8.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);
-    vec2 c=o+.5+.42*sin(6.28*vec2(awHash(i+o),awHash(i+o+19.7)));float d=dot(f-c,f-c);
-    if(d<a){b=a;a=d;}else if(d<b)b=d;}
-  return 1.-smoothstep(.0,.2,sqrt(b)-sqrt(a));}
+${BUBBLES}
 float armourWash(vec2 p,float t){
   float run=0.;${run}
   float d=abs(p.y)-${face.toFixed(2)};

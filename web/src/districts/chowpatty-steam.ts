@@ -39,7 +39,7 @@ export function cookingSteam(
         seed = float(gl_InstanceID) * 2.39996;
         age = fract(time * (.55+.08*sin(seed)) + seed);
         vec4 centre = instanceMatrix[3];
-        float d = length(centre.xyz-cameraPosition);
+        float d = length((modelMatrix*centre).xyz-cameraPosition);
         visibility = 1.-smoothstep(24.,48.,d);
         centre.xyz += vec3(.34*age*age+.09*sin(seed+age*4.),age*.94,.14*cos(seed+age*3.));
         vec4 mv = modelViewMatrix*centre;

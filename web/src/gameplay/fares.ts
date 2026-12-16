@@ -124,7 +124,7 @@ const PASSENGERS = [
 const GRUMBLES = ["Arre, dhyaan se!", "Bhai, slowly!", "My chai!", "Careful!"];
 
 export const district = (x: number) =>
-  x < 23 ? "Worli Sea Face" : x < 114 ? "Fort District" : "Mill Road";
+  x < 23 ? "Marine Drive" : x < 114 ? "Fort District" : "Mill Road";
 
 // Curbside stops on every street segment, clear of intersections, buildings,
 // lamp posts and palms. axis is the direction the street runs.

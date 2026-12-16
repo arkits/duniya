@@ -1,7 +1,9 @@
 import * as T from "three";
+import { CHOWPATTY } from "../world/sites.ts";
 import { patchShader } from "./patch-shader.ts";
+import { siteGLSL } from "./site-glsl.ts";
 
-// Half-metre samples along the lit part of the beach. The direction in RGB
+// Half-metre samples along the lit part of the beach, on its own axes. The direction in RGB
 // is the first moment of the incoming light divided by total energy (A).
 // Keeping its length lets opposite lamps cancel without losing their fill.
 const left = -37,
@@ -58,17 +60,17 @@ export function lightMarketVisitor(
 ) {
   Object.assign(shader.uniforms, light);
   shader.fragmentShader =
-    "uniform sampler2D marketIrradiance;\nuniform float marketNight;\n" +
+    `uniform sampler2D marketIrradiance;\nuniform float marketNight;\n${siteGLSL(CHOWPATTY)}\n` +
     patchShader(shader.fragmentShader, [
       "#include <lights_fragment_end>",
       `#include <lights_fragment_end>
     {
-      vec3 p=cameraPosition-vViewPosition*mat3(viewMatrix);
+      vec3 p=toSite(cameraPosition-vViewPosition*mat3(viewMatrix));
       vec2 uv=(p.xz-vec2(${left}.,${start}.))/vec2(${width / 2}.,${depth / 2}.);
       if(marketNight>0. && min(uv.x,uv.y)>0. && max(uv.x,uv.y)<1.){
         vec4 probe=texture2D(marketIrradiance,uv,0.);
         vec3 incoming=(probe.rgb*255.-128.)/127.;
-        vec3 N=inverseTransformDirection(normal,viewMatrix);
+        vec3 N=siteDir(inverseTransformDirection(normal,viewMatrix));
         float key=max(dot(N,incoming),0.);
         vec2 edge=min(uv,1.-uv)*vec2(${width / 2}.,${depth / 2}.);
         float glow=marketNight*probe.a*smoothstep(0.,1.,min(edge.x,edge.y));

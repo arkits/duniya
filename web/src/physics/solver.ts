@@ -16,8 +16,8 @@
 //     it against static geometry and other cars (roadClear) and slides. When a
 //     car (not a wall) stops it, drive() records the velocity it arrived with
 //     (userData.physics.hitV).
-//   * AI traffic follows its lanes: traffic.ts, bridge-traffic.ts and
-//     street-traffic.ts move it, police.ts drives the patrol SUVs.
+//   * AI traffic follows its lanes: traffic.ts and street-traffic.ts move it,
+//     police.ts drives the patrol SUVs.
 //   * This solver then plays the same frame again in Rapier. Driven cars start
 //     from last frame's pose with the velocity they were given, upright and
 //     held to the road. If nothing touches them they end up where they were

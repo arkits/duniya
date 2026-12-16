@@ -14,7 +14,7 @@ type Visit = (street: Street, d: number, y: number, s: number) => void;
 
 export const KERB = 0.15; // footpath above the asphalt
 const raised =
-  /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway/i;
+  /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway|sea link/i;
 /** On the ground, where people cross and side streets join. */
 export const atGrade = (s: Pick<Street, "name">) => !raised.test(s.name);
 export const localStreet = (s: Pick<Street, "class" | "name">) =>
@@ -45,7 +45,8 @@ export function createStreets(map: MapData) {
         a: r.a,
         b: r.b,
         class: r.c,
-        half: ROAD_HALF[r.c],
+        half: r.half ?? ROAD_HALF[r.c],
+        span: !!r.half,
         name: map.names[r.n] ?? "",
         n,
         x: new Float32Array(n),
@@ -336,6 +337,20 @@ export function createStreets(map: MapData) {
           [-1, 0, 1].some((side) => {
             const w = (street.half + 1.6) * side;
             return paved(q.x - q.dz * w, q.z + q.dx * w, street, FOOTPATH + 1);
+          }),
+        )
+      )
+        continue;
+      // Nor where it bends back over its own pavement.
+      if (
+        [a, p, b].some((q) =>
+          [-1, 1].some((side) => {
+            const w = (street.half + 1) * side;
+            let bent = false;
+            query(q.x - q.dz * w, q.z + q.dx * w, (on, gap) => {
+              if (on === street && gap <= street.half) bent = true;
+            });
+            return bent;
           }),
         )
       )

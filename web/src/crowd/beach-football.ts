@@ -280,7 +280,7 @@ export function beachFootball(
       game.spin += (game.direction * distance) / radius;
       game.previous = t;
       matrix.makeRotationAxis(game.axis, game.spin);
-      const floor = site.waterLevel?.(point.z) ?? -Infinity;
+      const floor = site.waterLevel?.(point.x, point.z) ?? -Infinity;
       point.y = Math.max(y + radius + bounce, floor + radius * 0.48);
       balls.setMatrixAt(balls.count++, matrix.setPosition(point));
       matrix

@@ -11,12 +11,13 @@ import type {
   Vector3,
 } from "three";
 import type { Mood } from "../crowd/mood.ts";
+import type { Frame } from "../world/sites.ts";
 import type { Point, XZ } from "./vehicles.ts";
 
 /** The place someone stands in. Only some places have water or pigeons. */
 export interface Site {
   height(x: number, z: number): number;
-  waterLevel?(z: number): number;
+  waterLevel?(x: number, z: number): number;
   splash?(x: number, z: number, scale: number): void;
   feedPigeons?(x: number, z: number): void;
 }
@@ -60,6 +61,8 @@ export type CrowdSites = Partial<
 
 /** Where walkers roam: a disc, or a rectangle. */
 export interface Home {
+  /** The axes it is given on, unless those of the map. */
+  frame?: Frame;
   x?: number;
   z?: number;
   r?: number;

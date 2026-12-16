@@ -1,11 +1,9 @@
-// How traffic.ts and bridge-traffic.ts take cars back from the contact solver
-// (physics/solver.ts), and yield to people standing in the road.
+// How traffic.ts takes cars back from the contact solver
+// (physics/solver.ts), and yields to people standing in the road.
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { createTraffic } from "../../src/vehicles/traffic.ts";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
-import { LANES, deckHeight } from "../../src/districts/sealink.ts";
 
 const DT = 1 / 60;
 function vehicle(x, z, angle, small = false) {
@@ -28,7 +26,6 @@ const city = (count = 1) => {
   assert.ok(car, "a car spawned");
   return { sim, pos, car };
 };
-const yawDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 test("a knocked city car is left to the solver, then eases back into lane", () => {
   const { sim, pos, car } = city();
@@ -99,55 +96,4 @@ test("traffic waits for a person standing in its lane", () => {
   const kerb = [{ x: 36, z: 42, r: 0.3 }];
   for (let i = 0; i < 60 * 3; i++) sim.update(DT, pos, [], null, kerb);
   assert.ok(car.v > 1, "still waiting for a person on the pavement");
-});
-
-const link = {
-  lanes: LANES,
-  height: (x, z) =>
-    x <= -8 && x >= -850 && Math.abs(z) <= 11 ? deckHeight(x) : -Infinity,
-};
-const make = (x, z, yaw) => vehicle(x, z, yaw);
-const far = { x: 200, y: 0, z: 200 };
-
-test("Sea Link: a knocked car rejoins its lane, a wreck blocks it until the player leaves", () => {
-  const { traffic, update } = createBridgeTraffic(link, make, { perLane: 1 });
-  for (let i = 0; i < 30; i++) update(DT, far);
-  const car = traffic[0];
-  car.knocked = true;
-  car.root.position.z += 1.4;
-  car.root.rotation.y += 0.3;
-  const held = car.root.position.clone();
-  for (let i = 0; i < 30; i++) update(DT, far);
-  assert.ok(car.root.position.equals(held));
-  car.knocked = false;
-  car.rejoin = true;
-  update(DT, far);
-  assert.ok(Math.abs(car.root.position.z - held.z) < 0.05, "kept its offset");
-  for (let i = 0; i < 60 * 20; i++) update(DT, far);
-  assert.equal(car.offset, 0);
-  assert.equal(car.root.position.z, car.lane.z);
-  assert.ok(
-    Math.abs(
-      yawDiff(
-        car.root.rotation.y,
-        car.lane.dir < 0 ? Math.PI / 2 : -Math.PI / 2,
-      ),
-    ) < 1e-9,
-  );
-
-  // Spun round: a wreck that stays while the player is close by.
-  const near = { x: car.root.position.x, y: 0, z: car.root.position.z + 10 };
-  car.knocked = true;
-  car.root.rotation.y += 2.4;
-  update(DT, near);
-  car.knocked = false;
-  car.rejoin = true;
-  update(DT, near);
-  assert.equal(car.wreck, true);
-  const at = car.root.position.clone();
-  for (let i = 0; i < 60; i++) update(DT, near);
-  assert.ok(car.root.position.equals(at));
-  update(DT, far);
-  assert.equal(car.wreck, false);
-  assert.equal(car.root.position.z, car.lane.z);
 });

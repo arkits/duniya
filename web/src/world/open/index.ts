@@ -39,6 +39,8 @@ import {
   foundations,
   prepareLandmarks,
 } from "./landmarks.ts";
+import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
+import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
 import { LAMPS, scatter } from "./scatter.ts";
 import { shopDisplays } from "../shop-displays.ts";
@@ -79,7 +81,7 @@ export async function createOpenWorld(
     resolve = (url: string) => url,
     base = "/mumbai/",
   }: {
-    seaMaterial: T.Material;
+    seaMaterial: T.ShaderMaterial;
     auto?: T.Object3D;
     /** Cracks and oil: roadWear(). */
     wear?: T.Texture;
@@ -405,8 +407,13 @@ export async function createOpenWorld(
     const on = streets.surfaceAt(x, z);
     if (on) {
       if (below(on.y)) return false;
-      // Parapets line the decks.
-      if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3)
+      // The sea link has crash barriers and a median of its own.
+      if (on.street!.span) {
+        const u = toSiteX(SEA_LINK, x, z),
+          v = toSiteZ(SEA_LINK, x, z);
+        if (!seaLinkClear(u, v, r)) return past(on.y);
+      } // Parapets line the decks.
+      else if (on.y - groundAt(tile, x, z) > 1.5 && on.edge < r + 0.3)
         return past(on.y);
     } else if (promenade(x, z) !== null) {
       if (drive || below(promenade(x, z)!)) return false;

@@ -1,6 +1,6 @@
 # Duniya (web)
 
-Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares across the city, walk down to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
+Duniya is a Three.js game for desktop and phones, set in a fictional Mumbai. Explore 18 city blocks, take taxi and auto-rickshaw fares across the city, walk along Marine Drive to Chowpatty, visit the Gateway of India or ride the Sea Link. Five streets lead out of Fort into a [simplified map of the real city](#the-mumbai-map), from Colaba to the hills of Sanjay Gandhi National Park, which streams in as you drive. The streets, waterfront and bridge connect in the same scene. Building interiors are decorative.
 
 ## Run locally
 
@@ -92,11 +92,11 @@ The ring around the minimap is your health. Punches, cars, explosions, hard cras
 
 ## Parkour
 
-Run at a low obstacle and press Space to vault it instead of jumping into it. This works on the seawall between Chowpatty and the coast road, the promenade benches and the shop crates. The take-off, a ballistic arc and the landing are planned before you leave the ground, and the vault is refused if anything is in the way or there is nowhere safe to land. For waist-high obstacles, the body rolls down onto one planted hand while both knees tuck over the other side. Lower ones are hurdled without a hand. Inverse kinematics keep the hand on the top and the feet above it. You land running at the speed you carried. The planner is in `src/player/vault.ts` and the pose is in `src/player/jump.ts`.
+Run at a low obstacle and press Space to vault it instead of jumping into it. This works on the seawall along Marine Drive, the promenade benches and the shop crates. The take-off, a ballistic arc and the landing are planned before you leave the ground, and the vault is refused if anything is in the way or there is nowhere safe to land. For waist-high obstacles, the body rolls down onto one planted hand while both knees tuck over the other side. Lower ones are hurdled without a hand. Inverse kinematics keep the hand on the top and the feet above it. You land running at the speed you carried. The planner is in `src/player/vault.ts` and the pose is in `src/player/jump.ts`.
 
 ## Stealing a vehicle
 
-Walk up to a car, van, truck, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid or the Sea Link, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.ts`.
+Walk up to a car, van, truck, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid, the Sea Link or any other street, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.ts`.
 
 Every theft adds a wanted star, up to three, and each star puts one patrol SUV on your tail. They follow the streets in Fort and across the Mumbai map, and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi, in a city reset the same way. Each SUV carries one patient constable and one hard one. The hard one runs faster, goes for the cuffs sooner, fights longer once hit and swings more often; about half of the hard ones throw a few punches before anyone mentions handcuffs, while their partner waits. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.ts`.
 
@@ -118,7 +118,7 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 | `src/world/open/` | The streamed map of Mumbai                                                               |
 | `src/districts/`  | Chowpatty, Gateway of India and the Sea Link                                             |
 | `src/physics/`    | Rapier rigid bodies for crashes and debris, ragdolls, pedestrian impacts and recovery    |
-| `src/vehicles/`   | Driving, road clearance, city and bridge traffic, coachwork and vehicle visuals          |
+| `src/vehicles/`   | Driving, road clearance, city traffic, coachwork and vehicle visuals          |
 | `src/player/`     | Camera, jump, motorcycle rider, clothing and animation retargeting                       |
 | `src/crowd/`      | Pedestrian decisions, group activities, commuter routes, instancing and outfits          |
 | `src/render/`     | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |
@@ -135,7 +135,7 @@ The map covers 7.7 by 15.4 km of game world at a third of the real distances and
 
 Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Haji Ali Dargah, Mount Mary Basilica, Bandra Railway Station, the airport control tower, Gilbert Hill, Kanheri Caves, Global Vipassana Pagoda and a flamingo lookout on Thane Creek. Zoom in to separate nearby pins. Each arrival faces the site.
 
-- `src/world/open/geo.ts` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive.
+- `src/world/open/geo.ts` holds the projection, the scale and the tile grid. The Fort seawall stands on the real Marine Drive. `src/world/sites.ts` places Chowpatty, the Gateway of India and the Sea Link at their real positions and turns them to face the right water. Each is still modelled on its own axes.
 - `scripts/mumbai/bake.mjs` lines both sides of the roads with buildings, fits smaller shops into gaps on bends, then fills the blocks behind them with rows facing each other across lanes. Districts set the mix of building styles and heights. The heritage shop rows extend beyond Fort to Ring Road.
 - `streamer.ts` picks the tiles to load. Each one is 512 m square and averages 16 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances.
 - `tile.ts` is the file format, `streets.ts` answers which road is under a point, `scatter.ts` places trees, lamps and street furniture, and `mesh.ts` builds the geometry. `road-mesh.ts` lays the streets and cuts each one off where another is nearer, so kerbs, markings and gutters stop at the mouth of a junction. `signals.ts` puts traffic lights at about 200 junctions and times them. `index.ts` joins them and handles collisions.
@@ -152,7 +152,7 @@ Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Ha
 
 Taxi and auto fares work here too. `src/gameplay/fare-map.ts` places the stops and finds the routes, and joins them to the Fort grid through the five exits.
 
-Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 10 seconds. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
+Run `node scripts/mumbai/fetch.mjs` from `web/` to download the source data, then `node scripts/mumbai/bake.mjs` to rebuild `public/mumbai`. The bake takes about 10 seconds. It plants buildings at random, so any change moves them all. To rework one area and keep the rest, name its corners with `--only=x0,z0,x1,z1`, which can be repeated. Streets, coast, water, parks and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright), and elevation from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles). Keep both credits with the game.
 
 ## World and rendering
 
@@ -161,7 +161,7 @@ The large JPEG textures in `public/` are compressed copies. Edit the originals i
 Effects that edit three's built-in shaders do it through `patchShader` in `src/render/patch-shader.ts`. It throws if the text to replace is gone, for example after a three.js update. In the published game it logs an error instead.
 
 - `world.ts`, `architecture.ts`, `fort-detail.ts` and `market.ts` place the buildings, stone arcades, shop interiors, bilingual signs, carts, trees, overhead wires and street furniture. The signs and the shop photos use separate UVs. The web game and Unreal exporter share the facade details in `fort-frontages.ts` and the kerbs, street plates and stop lines in `fort-junctions.ts`. `signal-post.ts` draws the traffic lights of both the Fort and the streamed map, and `signal-cycle.ts` is the 32-second cycle that the lights and the traffic share.
-- `gateway.ts`, `chowpatty.ts`, `sealink.ts` and `coast.ts` build the waterfront, its walkable surfaces and the elevated highway. At the Gateway, `pigeons.ts` tracks individual birds. Walk toward a flock, sprint past it or wait nearby to see different takeoff distances and landing sites. Lighting changes with location. The beach uses a dusk sky, while the bridge and city streets use afternoon light.
+- `gateway.ts`, `chowpatty.ts`, `sealink.ts` and `seawall.ts` build the waterfront, its walkable surfaces and the elevated highway, and `coast.ts` decides which of them a point belongs to. At the Gateway, `pigeons.ts` tracks individual birds. Walk toward a flock, sprint past it or wait nearby to see different takeoff distances and landing sites. Lighting changes with location. The beach uses a dusk sky, while the bridge and city streets use afternoon light.
 - `trees.ts` grows rain trees, desi badam, gulmohar and copperpod at [Apollo Bunder](docs/gateway-trees.jpg) and in Fort. All four grow on [Mumbai’s Lok Bhavan grounds](https://lokbhavan.maharashtra.gov.in/en/flora-and-fauna/). Run `node scripts/tree-texture.mjs` from `web/` to rebuild the leaf and flower atlas.
 - `atmosphere.ts`, `monsoon.ts` and `film.ts` handle coastal haze, animated water, reflected puddles, HDR rendering, contact shading and glare. Vehicle paint and glass use a shared street reflection probe.
 - `gameplay/water.ts` runs the sea and the lakes around the player. `physics/waves.ts` solves the wave equation on a square of water that follows you, so shots, falling debris, blasts and swimmers send out rings that bounce off quays. `physics/buoyancy.ts` floats wood and fruit and sinks metal, `render/splash.ts` sizes each splash by the energy of what fell in, and `player/swim.ts` moves and poses the swimmer. Cars can drive off a beach, a bank or the Gateway's steps: `vehicles/wading.ts` slows one in the shallows, and `physics/flotation.ts` floats it, fills it and sinks it engine first. Bikes throw their rider, and traffic, police and bullock carts stay on land.
@@ -188,7 +188,7 @@ Run `python3 scripts/gunfire.py <library> <reloads>` from `web/` to rebuild the 
 
 The engines, horns, footsteps and other recorded sounds were generated with ElevenLabs. [Recorded sounds](docs/sounds.md) lists the prompts and explains how to add or replace one.
 
-Run `node scripts/omni.mjs` from `web/` to rebuild the [Omni taxi](docs/omni.jpg), including its cabin and paint atlas. The game fits the shared wheels to the four axle pivots. The Sea Link patrol variant replaces the luggage carrier with a light bar.
+Run `node scripts/omni.mjs` from `web/` to rebuild the [Omni taxi](docs/omni.jpg), including its cabin and paint atlas. The game fits the shared wheels to the four axle pivots.
 
 To rebuild the Sketchfab Premier taxi and buildings, download the original GLBs and name them with the first six characters of their model IDs. Run `blender -b -P scripts/sketchfab.py -- /path/to/downloads` after rebuilding the original vehicles.
 

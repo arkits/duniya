@@ -1,4 +1,4 @@
-import { walls } from "./coast.ts";
+import { SEAWALL } from "../districts/seawall.ts";
 import { shopAt, hasShopCrates } from "./shop-layout.ts";
 import { pavements, kerbs, cutStrips } from "./fort-perimeter.ts";
 import type { Object3D } from "three";
@@ -128,12 +128,19 @@ for (const strip of kerbs) rect(...(strip as Rect), 0.2, "curb");
 // Promenade deck (top 0.131) with 1 cm grout lines (top 0.1395) every metre; the
 // lines are treated as the deck top so feet never dip into them.
 for (const side of [-1, 1]) {
-  rect(-10.6, side * 138.75, 5.3, 259.5, 0.131, "promenade");
-  rect(-10.53, side * 137.75, 4.8, 257.5, 0.1395, "promenade");
-  rect(-8, side * 137.75, 0.32, 256.5, 0.199, "curb");
+  rect(-10.6, side * 134.25, 5.3, 268.5, 0.131, "promenade");
+  rect(-10.53, side * 133.25, 4.8, 266.5, 0.1395, "promenade");
+  rect(-8, side * 133.25, 0.32, 266.5, 0.199, "curb");
 }
-for (const [a, b] of walls)
-  solidBox(-13, (a + b) / 2, 0.75, b - a, 0, 0.94, "seawall");
+solidBox(
+  -13,
+  (SEAWALL[0] + SEAWALL[1]) / 2,
+  0.75,
+  SEAWALL[1] - SEAWALL[0],
+  0,
+  0.94,
+  "seawall",
+);
 
 for (let i = -3; i < 3; i++) {
   const z = i * 84 + 11;

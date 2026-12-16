@@ -28,6 +28,7 @@
       import * as T from "three";
       import { setupAtmosphere } from "/src/render/atmosphere.ts";
       import { createGateway } from "/src/districts/gateway.ts";
+      import { GATEWAY } from "/src/world/sites.ts";
       const renderer = new T.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
       renderer.setSize(innerWidth, innerHeight);
@@ -44,6 +45,13 @@
         1050,
       );
       const sun = setupAtmosphere(scene, {});
+      // The place stands turned on the map. This is its own axes.
+      const stage = new T.Group();
+      stage.position.set(GATEWAY.x, 0, GATEWAY.z);
+      stage.rotation.y = GATEWAY.yaw;
+      stage.add(camera);
+      scene.add(stage);
+      stage.updateMatrixWorld();
       const gw = await createGateway(scene);
       const views = {
         spawn: [
@@ -95,10 +103,11 @@
         if (keys.q) camera.position.y -= sp;
         camera.rotation.set(pitch, yaw, 0, "YXZ");
         gw.update(dt, clock.elapsedTime);
-        const target =
+        const target = stage.localToWorld(
           params.get("view") === "aerial"
             ? new T.Vector3(-60, 0, -130)
-            : camera.position;
+            : camera.position.clone(),
+        );
         sun.position.copy(target).add(sun.userData.offset);
         sun.target.position.copy(target);
         if (params.get("view") === "aerial") {

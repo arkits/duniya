@@ -1,5 +1,5 @@
-// The self-driving vehicles: the Fort grid (vehicles/traffic.ts), the Sea Link
-// (bridge-traffic.ts), the streamed streets (street-traffic.ts) and the police.
+// The self-driving vehicles: the Fort grid (vehicles/traffic.ts), the streamed
+// streets (street-traffic.ts) and the police.
 import type { Street } from "./streets.ts";
 import type { TrafficEntry, Vehicle, XZ } from "./vehicles.ts";
 
@@ -72,23 +72,6 @@ export interface GridCar extends TrafficEntry, Partial<Knocked> {
   waitKey: string | null;
   waitSince: number;
   stuck: number;
-}
-
-/** One carriageway lane of the Sea Link. */
-export interface BridgeLane {
-  z: number;
-  dir: number;
-  x0: number;
-  x1: number;
-}
-export interface BridgeCar extends TrafficEntry, Partial<Knocked> {
-  small: boolean;
-  lane: BridgeLane;
-  v: number;
-  cruise: number;
-  half: number;
-  live: boolean;
-  lastSpeed: number;
 }
 
 /** A street to drive on into, and which way along it. */

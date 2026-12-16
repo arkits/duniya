@@ -119,6 +119,7 @@ export function paveStreets(
   let previous: Street | null = null,
     range = [0, 0];
   for (const { street, k } of streets.inTile(key)) {
+    if (street.span) continue;
     // Both ends of the range must be the same all along a street, to
     // interpolate across its segments.
     if (previous !== street) {

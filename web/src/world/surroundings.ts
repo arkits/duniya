@@ -1,20 +1,24 @@
 // What the ground and the air around a point are like, for city-audio.ts.
-import { KERB_X } from "../districts/chowpatty.ts";
-import { locationAt } from "./coast.ts";
+import { KERB_X, shoreX } from "../districts/chowpatty.ts";
 import { COVER } from "./open/geo.ts";
 import { moodAt } from "./open/moods.ts";
+import { CHOWPATTY, siteAt, toSiteX, toSiteZ } from "./sites.ts";
 import type { OpenWorld } from "../types/open-world.ts";
 import type { Surroundings } from "../gameplay/city-audio.ts";
 import type { Point, XZ } from "../types/vehicles.ts";
 
-const SHORE = -50; // x where the bay beside the Fort is open water
 const RAIL = 300; // m within which a railway is looked for
 
 export function createSurroundings(
   open: Pick<OpenWorld, "covers" | "dry" | "coverAt" | "streets">,
 ) {
-  const sea = (x: number, z: number) =>
-    open.covers(x, z) ? !open.dry(x, z) : x < SHORE;
+  const sea = (x: number, z: number) => {
+    if (open.covers(x, z)) return !open.dry(x, z);
+    return (
+      siteAt(x, z) === "chowpatty" &&
+      toSiteX(CHOWPATTY, x, z) < shoreX(toSiteZ(CHOWPATTY, x, z))
+    );
+  };
   let wait = 0,
     track: XZ | null = null;
   function nearestRail(x: number, z: number) {
@@ -32,7 +36,9 @@ export function createSurroundings(
     /** Sand underfoot? */
     sand(x: number, z: number) {
       if (!open.covers(x, z))
-        return locationAt(x, z) === "chowpatty" && x < KERB_X;
+        return (
+          siteAt(x, z) === "chowpatty" && toSiteX(CHOWPATTY, x, z) < KERB_X
+        );
       return (
         open.coverAt(x, z) === COVER.beach && !open.streets.surfaceAt(x, z)
       );

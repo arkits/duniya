@@ -1,18 +1,13 @@
-// Bandra–Worli Sea Link: a drivable cable-stayed crossing from the Worli
-// promenade (x = -8, road level 0) west to a turning plaza on the Bandra shore
-// (x = -850), with the Bandra skyline and Mahim shore beyond.
+// The cable-stayed spans of the Bandra–Worli Sea Link, which carry the streamed
+// causeways from either shore (world/sites.ts places them, the bake adds their
+// road to the street network).
 //
 //   const link = await createSeaLink(scene);
-//   link.height(x, z)    road-surface height (m) on the structure, else -Infinity
-//   link.clear(x, z, r)  true when a disc of radius r at (x, z) is on the
-//                        drivable surface and touches no barrier or median
 //   link.update(dt, t)   per frame (aviation lights)
-//   link.spawn           { x, z, yaw } westbound slow lane, yaw = PI/2 (-X)
-//   link.lanes           lane centre lines (see LANES)
-//   link.haze            { value } fog-density scale for sea-link materials
 //
-// Geometry is in metres, world axes. The road runs along -X on z = 0. India
-// drives on the left, so westbound traffic (heading -X) uses z > 0.
+// Geometry is in metres on the bridge's own axes. The road runs along x on
+// z = 0, north to Bandra towards -x. India drives on the left, so northbound
+// traffic uses z > 0.
 //
 // Cross-section (|z|):  0 .. 0.5 median kerb + double W-beam
 //                       0.5 .. 9 carriageway (edge lines 0.85 / 8.1, divider 4.5)
@@ -22,14 +17,9 @@
 // Tower legs and pile caps straddle the deck out to |z| = 21 at x = TOWERS.
 import * as T from "three";
 import { createCableMesh } from "./sealink-cables.ts";
-import { KERB_X, sandY } from "./chowpatty.ts";
-import {
-  armourSlope,
-  createSpray,
-  tetrapodGeometry,
-  weatherTetrapods,
-} from "./tetrapod.ts";
+import { tetrapodGeometry, weatherTetrapods } from "./tetrapod.ts";
 import { patchShader } from "../render/patch-shader.ts";
+import { SEA_LINK } from "../world/sites.ts";
 
 type Colour = number[];
 type UV = number[];
@@ -51,86 +41,45 @@ interface PrismOptions {
 }
 
 export const SEA = -1.55;
-export const X0 = -8; // join with the city street (its west curb line)
-export const X1 = -850; // far end barrier face
 export const ROAD_HALF = 9;
 export const DECK_HALF = 11;
-export const PLAZA_X = -805; // Bandra turning plaza spans x X1 .. PLAZA_X
-export const PLAZA_HALF = 10.6;
-export const SEAWALL_X = -12.6; // barriers start where the city seawall stood
-export const MEDIAN = { x0: -790, x1: -36, half: 0.5 };
-export const H = 12; // deck rise above road level 0
+/** Where the hand-built spans take over from the streamed causeway. */
+export const DECK = Object.freeze({ x0: -775, x1: -40 });
+export const LEVEL = 6.5; // of the causeway at either end
+export const MEDIAN = { x0: -762, x1: -53, half: 0.5 };
+export const H = 12; // of the deck at the main span
 export const CREST = 2; // extra camber of the main span
 export const TOWERS = [-345, -555];
 export const CABLES = 24; // stays per tower side and cable plane
-const RAMP0 = -22,
-  RAMP1 = -280,
-  DESC0 = -620,
-  DESC1 = PLAZA_X;
+const RAMP1 = -270,
+  DESC0 = -630;
 
-// Lane centre lines. dir is the travel direction along X. x0 -> x1 is the
-// direction of travel; westbound lanes continue into the plaza, where a U-turn
-// of radius 4.5..6.5 about (PLAZA_X - 22, 0) joins the eastbound lanes.
-export const LANES = Object.freeze([
-  { z: 2.7, dir: -1, x0: X0, x1: PLAZA_X, name: "westbound fast" },
-  { z: 6.25, dir: -1, x0: X0, x1: PLAZA_X, name: "westbound slow" },
-  { z: -2.7, dir: 1, x0: PLAZA_X, x1: X0, name: "eastbound fast" },
-  { z: -6.25, dir: 1, x0: PLAZA_X, x1: X0, name: "eastbound slow" },
-]);
-export const SPAWN = Object.freeze({ x: -20, z: 6.25, yaw: Math.PI / 2 });
-
-/** Outer face of the causeway retaining walls, |z|. */
-export const WALL_FACE = 11;
 /** Road-surface height (m) of the centre line at x. Smooth (C1) everywhere. */
 export function deckHeight(x: number) {
-  if (x >= RAMP0 || x <= DESC1) return 0;
+  if (x >= DECK.x1 || x <= DECK.x0) return LEVEL;
+  const rise = H - LEVEL;
   if (x > RAMP1)
-    return (H * (1 - Math.cos((Math.PI * (RAMP0 - x)) / (RAMP0 - RAMP1)))) / 2;
+    return (
+      LEVEL +
+      (rise * (1 - Math.cos((Math.PI * (DECK.x1 - x)) / (DECK.x1 - RAMP1)))) / 2
+    );
   if (x > DESC0)
     return H + CREST * Math.sin((Math.PI * (RAMP1 - x)) / (RAMP1 - DESC0)) ** 2;
-  return (H * (1 + Math.cos((Math.PI * (DESC0 - x)) / (DESC0 - DESC1)))) / 2;
+  return (
+    LEVEL +
+    (rise * (1 + Math.cos((Math.PI * (DESC0 - x)) / (DESC0 - DECK.x0)))) / 2
+  );
 }
 
 /**
- * x spans [x0, x1] of the two causeways (deck below 3.4 m), whose walls carry
- * tetrapod armour on both sides.
- */
-export const CAUSEWAYS = Object.freeze([
-  Object.freeze([crossing(RAMP0, RAMP1, 3.4), SEAWALL_X]),
-  Object.freeze([PLAZA_X, crossing(DESC1, DESC0, 3.4)]),
-]);
-
-/** Road height at (x, z) on the deck or plaza, -Infinity off the structure. */
-export function seaLinkHeight(x: number, z: number) {
-  if (x > X0 || x < X1 || Math.abs(z) > DECK_HALF) return -Infinity;
-  return deckHeight(x);
-}
-
-// Obstacles as [x0, x1, z0, z1]: barriers, parapets, plaza walls, median.
-const BLOCKS = [
-  [PLAZA_X, SEAWALL_X, ROAD_HALF, 40],
-  [PLAZA_X, SEAWALL_X, -40, -ROAD_HALF],
-  [X1 - 10, X1, -40, 40],
-  [X1, PLAZA_X, PLAZA_HALF, 40],
-  [X1, PLAZA_X, -40, -PLAZA_HALF],
-  [MEDIAN.x0, MEDIAN.x1, -MEDIAN.half, MEDIAN.half],
-];
-
-/**
- * True when a disc of radius r centred at (x, z) lies on the sea link's
- * drivable surface without touching a barrier, the median or the plaza walls.
- * The east edge (x = X0) and the old promenade strip (x > SEAWALL_X) are open:
- * there the city's own collision decides, so OR this with canMove.
+ * True when a disc of radius r centred at (x, z) touches neither a barrier nor
+ * the median. The ends are open: there the causeway decides.
  */
 export function seaLinkClear(x: number, z: number, r = 0) {
-  if (!(x <= X0 && x >= X1)) return false;
-  if (Math.abs(z) > (x < PLAZA_X ? PLAZA_HALF : ROAD_HALF)) return false;
-  for (const [a, b, c, d] of BLOCKS) {
-    const dx = Math.max(a - x, 0, x - b),
-      dz = Math.max(c - z, 0, z - d);
-    if (dx * dx + dz * dz < r * r || (dx === 0 && dz === 0)) return false;
-  }
-  return true;
+  if (Math.abs(z) > ROAD_HALF - r) return false;
+  const dx = Math.max(MEDIAN.x0 - x, 0, x - MEDIAN.x1),
+    dz = Math.max(Math.abs(z) - MEDIAN.half, 0);
+  return dx * dx + dz * dz >= r * r && (dx > 0 || dz > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -773,95 +722,6 @@ function paintRoad() {
   return c;
 }
 
-/** Plaza texture: u = (x + 850) / 45, v = 1 - (z + 11) / 22. */
-function paintPlaza() {
-  const W = 1024,
-    Hh = 512,
-    c = canvas(W, Hh),
-    g = c.getContext("2d")!,
-    r = mulberry(23),
-    px = (x: number) => ((x - X1) / (PLAZA_X - X1)) * W,
-    pz = (z: number) => ((z + 11) / 22) * Hh,
-    m = W / (PLAZA_X - X1);
-  asphaltBase(g, W, Hh, r, 70);
-  for (let i = 0; i < 30; i++)
-    crack(g, r() * W, r() * Hh, 5 + r() * 15, r() * 6.3, r, 1 + r());
-  // Tyre arcs from U-turns, oil where buses wait.
-  for (let i = 0; i < 26; i++) {
-    const rad = (3.6 + r() * 3.2) * m;
-    g.strokeStyle = `rgba(15,15,16,${0.12 + r() * 0.18})`;
-    g.lineWidth = 3 + r() * 6;
-    g.beginPath();
-    g.arc(
-      px(PLAZA_X - 22 + (r() - 0.5) * 3),
-      pz((r() - 0.5) * 2),
-      rad,
-      Math.PI / 2 + r() * 0.3,
-      Math.PI * 1.5 - r() * 0.3,
-    );
-    g.stroke();
-  }
-  for (let i = 0; i < 30; i++)
-    blob(
-      g,
-      r() * W,
-      r() * Hh,
-      6 + r() * 20,
-      6 + r() * 20,
-      `rgba(14,13,12,${0.15 + r() * 0.2})`,
-    );
-  // Dust against the walls.
-  for (const [a, b] of [
-    [10.6, 9.9],
-    [-10.6, -9.9],
-  ]) {
-    const gr = g.createLinearGradient(0, pz(a), 0, pz(b));
-    gr.addColorStop(0, "rgba(150,140,124,.6)");
-    gr.addColorStop(1, "rgba(150,140,124,0)");
-    g.fillStyle = gr;
-    g.fillRect(0, Math.min(pz(a), pz(b)), W, Math.abs(pz(a) - pz(b)));
-  }
-  const gr = g.createLinearGradient(0, 0, px(X1 + 0.8), 0);
-  gr.addColorStop(0, "rgba(150,140,124,.6)");
-  gr.addColorStop(1, "rgba(150,140,124,0)");
-  g.fillStyle = gr;
-  g.fillRect(0, 0, px(X1 + 0.8), Hh);
-  // Edge lines, continued centre / lane lines from the deck for a few metres.
-  g.fillStyle = "rgba(232,230,218,.9)";
-  for (const s of [-1, 1]) {
-    g.fillRect(px(X1 + 0.6), pz(s * 10.25) - 3, W, 6);
-    g.fillRect(px(PLAZA_X - 6), pz(s * 0.85) - 2, W, 4);
-  }
-  g.fillRect(px(X1 + 0.6) - 3, pz(10.25), 6, pz(-10.25) - pz(10.25));
-  // Big painted U-turn arrow from the westbound lanes into the eastbound ones.
-  const cx = px(PLAZA_X - 22),
-    cz = pz(0),
-    rad = 4.5 * m;
-  g.strokeStyle = "rgba(236,234,222,.9)";
-  g.lineWidth = 0.45 * m;
-  g.beginPath();
-  g.moveTo(px(PLAZA_X - 9), pz(4.5));
-  g.lineTo(cx, pz(4.5));
-  g.arc(cx, cz, rad, Math.PI / 2, Math.PI * 1.5, false);
-  g.lineTo(px(PLAZA_X - 12), pz(-4.5));
-  g.stroke();
-  g.fillStyle = "rgba(236,234,222,.9)";
-  g.beginPath();
-  g.moveTo(px(PLAZA_X - 9), pz(-4.5));
-  g.lineTo(px(PLAZA_X - 12.5), pz(-4.5) - 0.9 * m);
-  g.lineTo(px(PLAZA_X - 12.5), pz(-4.5) + 0.9 * m);
-  g.fill();
-  g.save();
-  g.translate(px(PLAZA_X - 15), pz(7.6));
-  g.rotate(-Math.PI / 2);
-  g.font = `bold ${1.3 * m}px Arial`;
-  g.textAlign = "center";
-  g.fillText("U TURN", 0, 0);
-  g.restore();
-  wearPaint(g, 0, 0, W, Hh, r, 2500);
-  return c;
-}
-
 // Decal atlas: 4 cells of 256 px: chevron hatch, arrow, SLOW, 80.
 function paintDecals() {
   const c = canvas(1024, 256),
@@ -1004,65 +864,10 @@ function paintSigns() {
   g.font = "bold 92px Arial";
   g.fillText("WELCOME TO BANDRA", 512, 870);
   g.font = "48px Arial";
-  g.fillText("Drive slow · U-turn ahead", 512, 952);
+  g.fillText("Drive slow · Speed limit 80", 512, 952);
   return c;
 }
 
-// Repeating 12 m x 12 m residential facade: 4 floors x 4 bays, plain band on top.
-function paintFacade() {
-  const c = canvas(512, 512),
-    g = c.getContext("2d")!,
-    r = mulberry(91);
-  g.fillStyle = "#ddd7ca";
-  g.fillRect(0, 0, 512, 512);
-  for (let f = 0; f < 4; f++) {
-    const y0 = 8 + f * 126;
-    g.fillStyle = "#c2baa9";
-    g.fillRect(0, y0 + 118, 512, 8);
-    for (let b = 0; b < 4; b++) {
-      const x0 = b * 128,
-        v = 50 + r() * 40,
-        open = r() < 0.2;
-      g.fillStyle = "#b9b2a3";
-      g.fillRect(x0 + 14, y0 + 24, 100, 76);
-      const gr = g.createLinearGradient(0, y0 + 28, 0, y0 + 96);
-      gr.addColorStop(0, `rgb(${v + 40},${v + 52},${v + 62})`);
-      gr.addColorStop(1, `rgb(${v - 20},${v - 12},${v - 4})`);
-      g.fillStyle = open ? "#2b2a28" : gr;
-      g.fillRect(x0 + 18, y0 + 28, 92, 68);
-      g.fillStyle = "#cfc8b9";
-      g.fillRect(x0 + 62, y0 + 28, 4, 68);
-      g.fillRect(x0 + 18, y0 + 58, 92, 3);
-      if (r() < 0.55) {
-        // Split AC outdoor unit on a ledge.
-        g.fillStyle = "#e9e7e0";
-        g.fillRect(x0 + 30 + r() * 50, y0 + 100, 34, 18);
-        g.fillStyle = "#8d8b86";
-        g.fillRect(x0 + 34, y0 + 104, 14, 10);
-      }
-      if (r() < 0.3) {
-        g.fillStyle = `rgb(${120 + r() * 120},${80 + r() * 100},${60 + r() * 80})`;
-        g.fillRect(x0 + 20, y0 + 30, 40, 64); // curtain
-      }
-    }
-  }
-  // Monsoon streaks.
-  for (let i = 0; i < 70; i++) {
-    const x = r() * 512,
-      y = r() * 512,
-      gr = g.createLinearGradient(0, y, 0, y + 160);
-    gr.addColorStop(0, `rgba(70,62,48,${0.12 + r() * 0.2})`);
-    gr.addColorStop(1, "rgba(70,62,48,0)");
-    g.fillStyle = gr;
-    g.fillRect(x, y, 3 + r() * 14, 160);
-  }
-  g.fillStyle = "#d4cdbf";
-  g.fillRect(0, 0, 512, 8);
-  return c;
-}
-
-// Weathered grey pylon concrete, 6 m square per repeat: v runs up the leg.
-// Formwork lift joints every 1.5 m, panel seams, rain streaks and grime.
 function paintTower(concreteImg: HTMLImageElement) {
   const S = 1024,
     c = canvas(S, S),
@@ -1227,25 +1032,7 @@ async function loadImage(url: string) {
 
 // --- Construction ------------------------------------------------------------
 
-/** First x (walking from `from` towards `to`) where the deck reaches `h`. */
-function crossing(from: number, to: number, h: number) {
-  let a = from,
-    b = to;
-  for (let i = 0; i < 60; i++) {
-    const m = (a + b) / 2;
-    if (deckHeight(m) < h) a = m;
-    else b = m;
-  }
-  return (a + b) / 2;
-}
-
-// `open`: the streamed map supplies the land north of z = -600, so the painted
-// Bandra shore stops short of it and the Mahim shore is left out.
-export async function createSeaLink(
-  scene: T.Scene,
-  { base = "/", open = false } = {},
-) {
-  const NORTH = open ? -560 : -1100;
+export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
   const [asphaltImg, concreteImg] = await Promise.all([
     loadImage(base + "asphalt.jpg"),
     loadImage(base + "concrete.jpg"),
@@ -1269,15 +1056,12 @@ export async function createSeaLink(
   detail.needsUpdate = true;
 
   const roadTex = texture(paintRoad()),
-    plazaTex = texture(paintPlaza()),
     decalTex = texture(paintDecals(), { clamp: true }),
     signTex = texture(paintSigns(), { clamp: true }),
-    facadeTex = texture(paintFacade()),
     stripeTex = texture(stripes());
 
   const mats = {
     road: asphaltMaterial(roadTex, detail, new T.Vector2(22 / 3, TILE / 3)),
-    plaza: asphaltMaterial(plazaTex, detail, new T.Vector2(45 / 3, 22 / 3)),
     decal: hazy(
       new T.MeshStandardMaterial({
         map: decalTex,
@@ -1364,29 +1148,6 @@ export async function createSeaLink(
         side: T.DoubleSide,
       }),
     ),
-    building: hazy(
-      new T.MeshStandardMaterial({
-        map: facadeTex,
-        vertexColors: true,
-        roughness: 0.85,
-      }),
-      null!,
-      1.42,
-    ),
-    land: hazy(
-      new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
-      null!,
-      1.5,
-    ),
-    foliage: hazy(
-      new T.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.85,
-        side: T.DoubleSide,
-      }),
-      null!,
-      1.5,
-    ),
     rock: hazy(
       new T.MeshStandardMaterial({
         map: concreteTex,
@@ -1398,7 +1159,6 @@ export async function createSeaLink(
   };
 
   const road = new Batch(),
-    plaza = new Batch(),
     decal = new Batch(),
     conc = new Batch(),
     tow = new Batch(),
@@ -1408,11 +1168,7 @@ export async function createSeaLink(
     lens = new Batch(),
     beacon = new Batch(),
     sign = new Batch(),
-    bld = new Batch(),
-    land = new Batch(),
-    fol = new Batch(),
-    rocks = [],
-    armour = [];
+    rocks = [];
   const r = mulberry(1977);
   const WHITE = [1, 1, 1],
     PALE = col(0xffffff),
@@ -1421,10 +1177,7 @@ export async function createSeaLink(
     STEEL = [1, 1, 1],
     DARK_STEEL = [0.45, 0.46, 0.47];
 
-  const xa = crossing(RAMP0, RAMP1, 3.4), // causeway -> viaduct (city side)
-    xb = crossing(DESC1, DESC0, 3.4); // viaduct -> causeway (Bandra side)
-
-  // ---- Road surface (one strip on the deck, plus a visual continuation) ----
+  // ---- Road surface ----
   {
     const strip = (
       x0: number,
@@ -1449,30 +1202,7 @@ export async function createSeaLink(
         road.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
     };
-    strip(PLAZA_X, X0, 2, deckHeight);
-    strip(-1150, X1 - 0.8, 8, () => 0, 0.004);
-  }
-  // Plaza slab
-  {
-    const s = plaza.count;
-    for (const [x, z] of [
-      [X1 - 0.5, -11.2],
-      [PLAZA_X + 0.02, -11.2],
-      [PLAZA_X + 0.02, 11.2],
-      [X1 - 0.5, 11.2],
-    ])
-      plaza.vert(
-        x,
-        0.002,
-        z,
-        0,
-        1,
-        0,
-        (x - X1) / (PLAZA_X - X1),
-        1 - (z + 11) / 22,
-        WHITE,
-      );
-    plaza.idx.push(s, s + 2, s + 1, s, s + 3, s + 2);
+    strip(DECK.x0, DECK.x1, 2, deckHeight);
   }
 
   // ---- Decals ----
@@ -1556,7 +1286,7 @@ export async function createSeaLink(
     [9.45, 0.25],
     [9.45, 0],
   ];
-  conc.sweep([deckRun], xb, xa, 2, PALE, { vS: 4 });
+  conc.sweep([deckRun], DECK.x0, DECK.x1, 2, PALE, { vS: 4 });
   // Drip-stained web panels: darker strips under the cantilevers.
   conc.sweep(
     [
@@ -1569,34 +1299,15 @@ export async function createSeaLink(
         [8.6, -0.5],
       ]),
     ],
-    xb,
-    xa,
+    DECK.x0,
+    DECK.x1,
     4,
     [0.78, 0.77, 0.74],
   );
-  // Causeway retaining walls (to below sea level).
-  const wallRight = [
-      [11, -3, true],
-      [11, 0.25],
-      [9.45, 0.25],
-      [9.45, 0],
-    ],
-    walls = [wallRight, mirror(wallRight as number[][])] as number[][][];
-  conc.sweep(walls, xa, SEAWALL_X, 2, [0.9, 0.89, 0.86]);
-  conc.sweep(walls, PLAZA_X, xb, 2, [0.9, 0.89, 0.86]);
-  // Abutments where the girder meets the causeways.
-  for (const x of [xa, xb]) {
-    const h = deckHeight(x),
-      s = Math.sign(x - (xa + xb) / 2);
-    conc.box(
-      x + s * 0.8,
-      (h - 0.1 + SEA - 1.5) / 2,
-      0,
-      1.6,
-      h - 0.1 - SEA + 1.5,
-      22.2,
-      PIER,
-    );
+  // End piers, where the causeways take over.
+  for (const x of [DECK.x0, DECK.x1]) {
+    const h = deckHeight(x);
+    conc.box(x, (h + SEA) / 2 - 0.8, 0, 2, h - SEA + 1.5, 22.2, PIER);
   }
   // Parapets with handrails.
   const parapet = [
@@ -1608,8 +1319,8 @@ export async function createSeaLink(
   ];
   conc.sweep(
     [parapet, mirror(parapet)],
-    PLAZA_X,
-    SEAWALL_X,
+    DECK.x0,
+    DECK.x1,
     4,
     [0.95, 0.94, 0.91],
   );
@@ -1619,12 +1330,12 @@ export async function createSeaLink(
       .concat([[z + rad, y]]);
   steel.sweep(
     [rail(10.86, 1.32, 0.045), rail(-10.86, 1.32, 0.045)],
-    PLAZA_X,
-    SEAWALL_X,
+    DECK.x0,
+    DECK.x1,
     4,
     STEEL,
   );
-  for (let x = PLAZA_X + 1; x < SEAWALL_X; x += 3)
+  for (let x = DECK.x0 + 1; x < DECK.x1; x += 3)
     for (const s of [-1, 1])
       steel.box(x, deckHeight(x) + 1.2, s * 10.86, 0.06, 0.24, 0.06, STEEL);
 
@@ -1636,7 +1347,7 @@ export async function createSeaLink(
     [9.0, 0.24],
     [9.0, 0],
   ];
-  paint.sweep([kerb, mirror(kerb)], PLAZA_X, SEAWALL_X, 2, WHITE, {
+  paint.sweep([kerb, mirror(kerb)], DECK.x0, DECK.x1, 2, WHITE, {
     uS: 2,
     vS: 0.95,
   });
@@ -1671,11 +1382,11 @@ export async function createSeaLink(
       const b = wbeam(9.0, s, yc);
       beams.push(s > 0 ? b : b.reverse());
     }
-  steel.sweep(beams, PLAZA_X + 4, SEAWALL_X - 3.5, 4, STEEL);
+  steel.sweep(beams, DECK.x0 + 4, DECK.x1 - 3.5, 4, STEEL);
   // Flared, outward-bent terminals at both ends of the outer barriers.
   for (const [x0, x1] of [
-    [PLAZA_X + 4, PLAZA_X + 0.2],
-    [SEAWALL_X - 3.5, SEAWALL_X - 0.2],
+    [DECK.x0 + 4, DECK.x0 + 0.2],
+    [DECK.x1 - 3.5, DECK.x1 - 0.2],
   ])
     for (const s of [-1, 1])
       for (const yc of [0.62, 0.98])
@@ -1693,7 +1404,7 @@ export async function createSeaLink(
       mBeams.push(W_Y.map((dy, i) => [s * (MEDIAN.half - W_OFF[i]), yc + dy]));
     }
   steel.sweep(mBeams, MEDIAN.x0 + 0.6, MEDIAN.x1 - 0.6, 4, STEEL);
-  for (let x = PLAZA_X + 1.5; x < SEAWALL_X; x += 2.5) {
+  for (let x = DECK.x0 + 1.5; x < DECK.x1; x += 2.5) {
     const h = deckHeight(x);
     for (const s of [-1, 1]) {
       steel.box(x, h + 0.75, s * 9.32, 0.1, 0.86, 0.15, DARK_STEEL);
@@ -1702,7 +1413,7 @@ export async function createSeaLink(
     }
     // Retro-reflective delineators every fourth post, amber on the outer
     // barriers, white on the median.
-    const delineate = Math.round((x - PLAZA_X - 1.5) / 2.5) % 4 === 0;
+    const delineate = Math.round((x - DECK.x0 - 1.5) / 2.5) % 4 === 0;
     if (delineate)
       for (const sd of [-1, 1])
         refl.box(x, h + 0.8, sd * 8.985, 0.09, 0.14, 0.012, [1, 0.62, 0.12]);
@@ -1735,7 +1446,7 @@ export async function createSeaLink(
   // ---- Piers ----
   const nearTower = (x: number, d: number) =>
     TOWERS.some((t) => Math.abs(x - t) < d);
-  for (let x = xa - 16; x > xb + 8; x -= 30) {
+  for (let x = DECK.x1 - 16; x > DECK.x0 + 8; x -= 30) {
     if (nearTower(x, 24)) continue;
     const h = deckHeight(x),
       top = h - 3.35;
@@ -1901,12 +1612,12 @@ export async function createSeaLink(
 
   // ---- Lamp posts (between cable anchors: x = tower + 3.5 + 7n) ----
   const lampXs = [];
-  for (let x = TOWERS[0] + 3.5 + 28 * 12; x > PLAZA_X + 4; x -= 28) {
+  for (let x = TOWERS[0] + 3.5 + 28 * 12; x > DECK.x0 + 4; x -= 28) {
     if (
-      x > SEAWALL_X - 4 ||
+      x > DECK.x1 - 4 ||
       nearTower(x, 10) ||
       Math.abs(x + 70) < 4 ||
-      Math.abs(x + 765) < 4
+      Math.abs(x + 750) < 4
     )
       continue;
     lampXs.push(x);
@@ -1996,7 +1707,7 @@ export async function createSeaLink(
   };
   for (const [gx, facing, cz, v0] of [
     [-70, 1, 4.6, 0.75],
-    [-765, -1, -4.6, 0.5],
+    [-750, -1, -4.6, 0.5],
   ]) {
     const h = deckHeight(gx);
     for (const s of [-1, 1]) {
@@ -2061,508 +1772,13 @@ export async function createSeaLink(
       facing,
     );
   }
-  // Welcome board at the plaza, chevron boards on the end barrier.
-  steel.tube(new V(-780, 0.25, 10.1), new V(-780, 4.6, 10.1), 0.07, STEEL, 6);
-  steel.tube(new V(-780, 0.25, 10.4), new V(-780, 4.6, 10.4), 0.07, STEEL, 6);
-  signQuad(0, 0, 1, 0.25, -779.94, 4.2, 9.2, 3.6, 0.9, 1);
-  for (const z of [-6, 0, 6]) {
-    steel.tube(
-      new V(X1 - 0.4, 0.8, z),
-      new V(X1 - 0.4, 2.2, z),
-      0.05,
-      STEEL,
-      6,
-    );
-    signQuad(0.5, 0.25, 1, 0.5, X1 - 0.3, 1.9, z, 2.4, 1.2, 1);
-  }
-
-  // ---- Plaza walls: jersey barriers ----
-  // [height, lateral] so that e1 = UP carries the height.
-  const jersey = [
-    [0, -0.31],
-    [0, 0.31],
-    [0.08, 0.31],
-    [0.33, 0.18],
-    [0.82, 0.075],
-    [0.82, -0.075],
-    [0.33, -0.18],
-    [0.08, -0.31],
-  ];
-  for (const s of [-1, 1])
-    for (let x = X1; x < PLAZA_X - 0.1; x += 4)
-      paint.prism(
-        new V(x + 0.05, 0, s * 10.91),
-        new V(Math.min(x + 3.95, PLAZA_X), 0, s * 10.91),
-        jersey,
-        null,
-        WHITE,
-        { ref: UP, alongU: true, uv: 2 },
-      );
-  for (let z = -11.2; z < 11.2; z += 4)
-    paint.prism(
-      new V(X1 - 0.31, 0, z + 0.05),
-      new V(X1 - 0.31, 0, Math.min(z + 3.95, 11.2)),
-      jersey,
-      null,
-      WHITE,
-      { ref: UP, alongU: true, uv: 2 },
-    );
-
-  // ---- Causeway rock armour ----
-  // Tetrapods heaped in five staggered rows down to below low water. On the
-  // Chowpatty side the city end lies on the beach (and stops short of the
-  // promenade paving), so those rest on the sand.
-  const beach = (x: number, z: number) =>
-      z > 0 && x > -92 ? sandY(x, z) : -Infinity,
-    spray = [];
-  for (const [x0, x1] of CAUSEWAYS)
-    for (const side of [-1, 1]) {
-      const end = side > 0 && x1 > KERB_X ? KERB_X - 0.6 : x1 - 0.5;
-      armour.push(
-        ...armourSlope({
-          x0: x0 + 0.5,
-          x1: end,
-          face: WALL_FACE,
-          side,
-          sea: SEA,
-          rnd: r,
-          ground: beach,
-        }),
-      );
-      for (let x = x0 + 1; x < end; x += 2.6) {
-        const z = side * (WALL_FACE + 3.3 + r() * 1.2);
-        if (beach(x, z) < SEA - 0.25) spray.push([x, SEA + 0.15, z, side]);
-      }
-    }
-
-  // ---- Bandra shore: land, promenade, headland, skyline ----
-  const SHORE = PLAZA_X - 1;
-  const landPlane = (
-    x0: number,
-    x1: number,
-    z0: number,
-    z1: number,
-    y: number,
-    nx: number,
-    nz: number,
-    colour: Colour | ((p: T.Vector3) => Colour),
-  ) => {
-    const g = new T.PlaneGeometry(x1 - x0, z1 - z0, nx, nz);
-    g.rotateX(-Math.PI / 2);
-    g.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
-    land.geometry3(g, new T.Matrix4(), colour);
-  };
-  const ln = valueNoise(4000, 4000, 60, mulberry(4));
-  landPlane(-1900, SHORE, NORTH, 1100, -0.06, 60, 60, (p) => {
-    const n = ln(p.x + 2000, p.z + 2000),
-      g = Math.max(0, n - 0.45) * 1.4;
-    return [0.42 - g * 0.15, 0.4 + g * 0.05, 0.36 - g * 0.12];
-  });
-  // Promenade along the Bandra shore (|z| > 12).
-  for (const s of [-1, 1]) {
-    landPlane(
-      SHORE - 7,
-      SHORE,
-      s > 0 ? 11.5 : -420,
-      s > 0 ? 420 : -11.5,
-      -0.02,
-      2,
-      40,
-      [0.72, 0.66, 0.56],
-    );
-  }
-  for (const s of [-1, 1])
-    for (let z = 13; z < 420; z += 2.5) {
-      steel.box(SHORE - 0.4, 0.55, s * z, 0.05, 1.1, 0.05, STEEL);
-      steel.box(SHORE - 0.4, 1.05, s * (z + 1.25), 0.05, 0.05, 2.5, STEEL);
-      steel.box(SHORE - 0.4, 0.6, s * (z + 1.25), 0.04, 0.04, 2.5, STEEL);
-    }
-  for (const s of [-1, 1])
-    for (let z = 11.5; z < 430; z += 1.6)
-      for (const [dx, y] of [
-        [0.8, SEA + 0.8],
-        [2.2, SEA + 0.2],
-        [3.6, SEA - 0.4],
-      ])
-        rocks.push([
-          SHORE + dx + (r() - 0.5) * 1.2,
-          y + (r() - 0.5) * 0.3,
-          s * (z + (r() - 0.5) * 1.2),
-          0.85 + r() * 0.3,
-        ]);
-  // Bandra headland (Land's End) with fort ruins.
+  // Welcome board at the Bandra end.
   {
-    const g = new T.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-      pn = valueNoise(400, 400, 9, mulberry(8)),
-      pos = g.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i),
-        y = pos.getY(i),
-        z = pos.getZ(i),
-        k = 0.85 + pn(x * 60 + 200, z * 60 + 200) * 0.3;
-      pos.setXYZ(
-        i,
-        x * k,
-        y * (0.9 + pn(z * 50 + 100, x * 50 + 100) * 0.25),
-        z * k,
-      );
-    }
-    const m = new T.Matrix4().compose(
-      new V(-905, -3, -250),
-      new T.Quaternion(),
-      new V(80, 30, 62),
-    );
-    land.geometry3(g, m, (p, n) =>
-      n.y > 0.75
-        ? [0.27, 0.36, 0.2]
-        : n.y > 0.45
-          ? [0.38, 0.4, 0.27]
-          : [0.42, 0.37, 0.31],
-    );
-    for (let a = 0; a < 6.28; a += 0.5) {
-      const x = -905 + Math.cos(a) * 13,
-        z = -250 + Math.sin(a) * 11;
-      conc.box(x, 25, z, 6.5, 5, 1.6, [0.74, 0.6, 0.45], {
-        rotY: -a + Math.PI / 2,
-      });
-    }
-    conc.box(-905, 27, -250, 7, 4, 7, [0.7, 0.57, 0.43]);
-    for (let i = 0; i < 70; i++) {
-      const a = r() * 6.28,
-        d = 15 + r() * 50,
-        x = -905 + Math.cos(a) * d,
-        z = -250 + Math.sin(a) * d * 0.78;
-      tree(
-        x,
-        30 * Math.sqrt(Math.max(0, 1 - (d / 70) ** 2)) - 3.5,
-        z,
-        3 + r() * 2.5,
-      );
-    }
-  }
-
-  // Trees and palms (foliage batch).
-  function tree(x: number, y: number, z: number, s: number) {
-    const g = new T.IcosahedronGeometry(1, 1),
-      m = new T.Matrix4().compose(
-        new V(x, y + s * 1.2, z),
-        new T.Quaternion(),
-        new V(s, s * 0.8, s),
-      ),
-      tone = 0.75 + r() * 0.4;
-    fol.geometry3(g, m, (p, n) => [
-      0.2 * tone * (0.8 + n.y * 0.3),
-      0.33 * tone * (0.8 + n.y * 0.3),
-      0.15 * tone,
-    ]);
-    fol.tube(
-      new V(x, y, z),
-      new V(x, y + s * 0.9, z),
-      s * 0.08,
-      [0.3, 0.24, 0.18],
-      5,
-    );
-  }
-  function palm(x: number, y: number, z: number, h: number) {
-    const lean = new V((r() - 0.5) * 0.5, 1, (r() - 0.5) * 0.5).normalize();
-    let p = new V(x, y, z);
-    for (let i = 0; i < 4; i++) {
-      const q = p
-        .clone()
-        .addScaledVector(lean, h / 4)
-        .add(new V(0, 0, 0));
-      lean.lerp(UP, 0.3).normalize();
-      fol.tube(p, q, 0.22 - i * 0.03, [0.42, 0.36, 0.28], 6, {
-        r2: 0.19 - i * 0.03,
-      });
-      p = q;
-    }
-    for (let f = 0; f < 9; f++) {
-      const a = (f / 9) * Math.PI * 2 + r(),
-        dir = new V(Math.cos(a), 0, Math.sin(a)),
-        side = new V(-dir.z, 0, dir.x);
-      let prev = p.clone(),
-        w0 = 0.05;
-      for (let k = 1; k <= 4; k++) {
-        const t = k / 4,
-          q = p
-            .clone()
-            .addScaledVector(dir, t * 3.4)
-            .add(new V(0, 0.8 * t - 2.1 * t * t, 0)),
-          w = 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.04,
-          c = [0.22 + r() * 0.06, 0.36 + r() * 0.08, 0.14];
-        fol.quad(
-          [
-            prev.clone().addScaledVector(side, -w0),
-            prev.clone().addScaledVector(side, w0),
-            q.clone().addScaledVector(side, w),
-            q.clone().addScaledVector(side, -w),
-          ],
-          [
-            [0, 0],
-            [1, 0],
-            [1, 1],
-            [0, 1],
-          ],
-          c,
-          UP,
-        );
-        prev = q;
-        w0 = w;
-      }
-    }
-  }
-  for (const s of [-1, 1])
-    for (let z = 16; z < 400; z += 9 + r() * 4) {
-      if (s < 0 && z > 170 && z < 330) continue;
-      palm(SHORE - 5, 0, s * z, 7 + r() * 3);
-    }
-  for (let i = 0; i < 90; i++) {
-    const x = SHORE - 15 - r() * 260,
-      z = (r() - 0.5) * 900;
-    if (Math.abs(z) < 26 || Math.hypot(x + 905, z + 250) < 80) continue;
-    r() < 0.5 ? palm(x, 0, z, 8 + r() * 5) : tree(x, 0, z, 3 + r() * 3);
-  }
-
-  // Buildings: residential blocks with water tanks, a few glassy towers.
-  const tints = [
-    [1, 0.97, 0.9],
-    [1, 1, 1],
-    [1, 0.88, 0.84],
-    [0.82, 0.82, 0.8],
-    [0.96, 0.92, 0.78],
-    [0.86, 0.9, 0.96],
-  ];
-  const ROOF = [0.5, 0.996];
-  function building(
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    h: number,
-    tint: number[],
-    rot: number,
-  ) {
-    bld.box(x, h / 2, z, w, h, d, tint, { rotY: rot, uv: 12, capUV: ROOF });
-    // Parapet + rooftop clutter.
-    bld.box(
-      x,
-      h + 0.5,
-      z,
-      w * 0.98,
-      1,
-      d * 0.98,
-      tint.map((v) => v * 0.9),
-      { rotY: rot, uv: 12, flatUV: ROOF },
-    );
-    const c = Math.cos(rot),
-      sn = Math.sin(rot);
-    // Step the residential towers back from the street and vary their
-    // rooflines. Use local coordinates so the lift core follows the facade.
-    if (h > 36) {
-      const variant = Math.floor(Math.abs(x * 3 + z)) % 4;
-      const block = (
-        dx: number,
-        y: number,
-        dz: number,
-        width: number,
-        height: number,
-        depth: number,
-        shade: number,
-        solid = false,
-      ) =>
-        bld.box(
-          x + dx * c + dz * sn,
-          y,
-          z - dx * sn + dz * c,
-          width,
-          height,
-          depth,
-          tint.map((v) => v * shade),
-          { rotY: rot, uv: 12, capUV: ROOF, flatUV: solid ? ROOF : null },
-        );
-      const side = variant % 2 ? -1 : 1;
-      const crown = 3 + variant * 3;
-      block(
-        -side * w * 0.095,
-        h + crown * 0.5,
-        0,
-        w * 0.68,
-        crown,
-        d * 0.72,
-        0.76,
-      );
-      block(
-        -side * w * 0.095,
-        h + crown + 0.45,
-        0,
-        w * 0.71,
-        0.9,
-        d * 0.75,
-        0.96,
-        true,
-      );
-      block(
-        side * w * 0.39,
-        h * 0.5 + 1.7,
-        d * 0.11,
-        w * 0.23,
-        h + 3.4,
-        d * 0.4,
-        0.52,
-        true,
-      );
-      block(0, h * 0.25, -d * 0.32, w * 1.17, h * 0.5, d * 0.6, 0.7);
-      if (variant === 1) {
-        for (let j = 0; j < 3; j++)
-          block(
-            -w * 0.24 + j * w * 0.21,
-            h * 0.5,
-            d * 0.5,
-            1.05,
-            h + 2,
-            1.43,
-            0.96,
-            true,
-          );
-      } else {
-        for (let y = 9; y < h - 1; y += variant === 2 ? 6 : 12) {
-          block(0, y, 0, w + 1.7, 0.78, d + 1.7, 1.04, true);
-          block(0, y - 0.78, 0, w + 0.26, 0.86, d + 0.26, 0.38, true);
-        }
-      }
-    }
-    for (let i = 0; i < 1 + r() * 3; i++) {
-      const ox = (r() - 0.5) * w * 0.6,
-        oz = (r() - 0.5) * d * 0.6,
-        sz = 2 + r() * 3;
-      bld.box(
-        x + ox * c + oz * sn,
-        h + sz / 2,
-        z - ox * sn + oz * c,
-        sz,
-        sz,
-        sz,
-        [0.55, 0.53, 0.5],
-        { rotY: rot, flatUV: ROOF },
-      );
-    }
-    if (r() < 0.6)
-      steel.tube(
-        new V(x, h, z),
-        new V(x, h + 4 + r() * 4, z),
-        0.06,
-        DARK_STEEL,
-        4,
-        { caps: false },
-      );
-  }
-  function skyline(
-    x0: number,
-    x1: number,
-    z0: number,
-    z1: number,
-    n: number,
-    near: number,
-    far: number,
-    skip: (x: number, z: number) => boolean,
-  ) {
-    for (let i = 0; i < n; i++) {
-      const x = x0 + r() * (x1 - x0),
-        z = z0 + r() * (z1 - z0);
-      if (skip(x, z)) continue;
-      const depth = (x0 - x) / (x0 - x1 || 1),
-        tall = Math.abs(z) > 220 && r() < 0.1,
-        h = tall ? 55 + r() * 60 : near + r() * (far - near) * (0.4 + depth),
-        w = tall ? 18 + r() * 12 : 14 + r() * 26,
-        d = tall ? 18 + r() * 12 : 12 + r() * 22,
-        tint = (
-          tall && r() < 0.5
-            ? [0.62, 0.72, 0.82]
-            : tints[Math.floor(r() * tints.length)]
-        ).map(
-          (v, _, a, k = 0.7 + ((((x * 7.3 + z * 3.1) % 1) + 1) % 1) * 0.28) =>
-            v * k,
-        );
-      building(x, z, w, d, h, tint, (r() - 0.5) * 0.4);
-    }
-  }
-  const clearOfLanding = (x: number, z: number) =>
-    (Math.abs(z) < 34 && x > -1180) ||
-    Math.hypot(x + 905, z + 250) < 90 ||
-    (open && z < NORTH + 20);
-  skyline(SHORE - 30, SHORE - 140, -700, 700, 70, 9, 28, clearOfLanding);
-  skyline(SHORE - 140, -1650, -950, 950, 170, 25, 75, clearOfLanding);
-  // Mahim shore across the bay (-z side).
-  if (!open) {
-    landPlane(-1700, -120, -1500, -640, -0.7, 24, 12, () => [0.36, 0.37, 0.32]);
-    for (let x = -140; x > -1680; x -= 6 + r() * 6)
-      tree(x, -0.9, -640 - r() * 8, 3 + r() * 1.5); // mangrove fringe
-    skyline(-160, -1600, -680, -980, 140, 12, 60, () => false);
-  }
-
-  // Fishing boats moored off the link.
-  for (let i = 0; i < 9; i++) {
-    const x = -120 - r() * 650,
-      z = (r() < 0.65 ? 1 : -1) * (40 + r() * 260),
-      a = r() * Math.PI,
-      hull = [
-        [1.1, -1.3],
-        [-0.1, -0.5],
-        [-0.1, 0.5],
-        [1.1, 1.3],
-      ],
-      dir = new V(Math.cos(a), 0, Math.sin(a)),
-      A = new V(x, SEA, z).addScaledVector(dir, -4.5),
-      B = new V(x, SEA, z).addScaledVector(dir, 3.5),
-      paintC = [
-        [0.15, 0.35, 0.7],
-        [0.75, 0.2, 0.15],
-        [0.15, 0.55, 0.35],
-        [0.9, 0.75, 0.2],
-      ][i % 4];
-    land.prism(A, B, hull, null, paintC, { ref: UP });
-    land.prism(
-      B,
-      B.clone()
-        .addScaledVector(dir, 1.8)
-        .add(new V(0, 0.5, 0)),
-      hull,
-      hull.map(([y, lat]) => [y + 0.2, lat * 0.15]),
-      paintC,
-      { ref: UP },
-    );
-    land.box(x - dir.x, SEA + 1.7, z - dir.z, 2.2, 1.3, 2, [0.9, 0.88, 0.82], {
-      rotY: -a,
-    });
-    steel.tube(
-      new V(x + dir.x * 1.5, SEA + 1, z + dir.z * 1.5),
-      new V(x + dir.x * 1.5, SEA + 6.5, z + dir.z * 1.5),
-      0.06,
-      [0.4, 0.32, 0.25],
-      4,
-    );
-    for (let f = 0; f < 3; f++)
-      fol.quad(
-        [
-          new V(x + dir.x * 1.5, SEA + 6.3 - f * 0.6, z + dir.z * 1.5),
-          new V(x + dir.x * 2.5, SEA + 6.2 - f * 0.6, z + dir.z * 2.5),
-          new V(x + dir.x * 2.5, SEA + 5.9 - f * 0.6, z + dir.z * 2.5),
-          new V(x + dir.x * 1.5, SEA + 5.9 - f * 0.6, z + dir.z * 1.5),
-        ],
-        [
-          [0, 0],
-          [1, 0],
-          [1, 1],
-          [0, 1],
-        ],
-        [
-          [0.9, 0.4, 0.1],
-          [0.95, 0.85, 0.2],
-          [0.8, 0.15, 0.2],
-        ][f],
-        UP,
-      );
+    const x = DECK.x0 + 25,
+      h = deckHeight(x);
+    for (const z of [10.1, 10.4])
+      steel.tube(new V(x, h + 0.25, z), new V(x, h + 4.6, z), 0.07, STEEL, 6);
+    signQuad(0, 0, 1, 0.25, x + 0.06, h + 4.2, 9.2, 3.6, 0.9, 1);
   }
 
   // ---- Assemble ----
@@ -2578,7 +1794,6 @@ export async function createSeaLink(
   };
   const meshes: Record<string, any> = {
     road: add(road, mats.road, { cast: false }),
-    plaza: add(plaza, mats.plaza, { cast: false }),
     decal: add(decal, mats.decal, { cast: false }),
     concrete: add(conc, mats.concrete),
     tower: add(tow, mats.tower),
@@ -2587,13 +1802,6 @@ export async function createSeaLink(
     lens: add(lens, mats.lens, { cast: false, receive: false }),
     reflector: add(refl, mats.reflector, { cast: false }),
     sign: add(sign, mats.sign),
-    building: add(bld, mats.building, { cast: false, receive: false }),
-    land: add(land, mats.land, { cast: false, srgb: true }),
-    foliage: add(fol, mats.foliage, {
-      cast: false,
-      receive: false,
-      srgb: true,
-    }),
   };
   if (meshes.decal) meshes.decal.renderOrder = 1;
   meshes.cable = createCableMesh(stays, mats.cable);
@@ -2601,9 +1809,7 @@ export async function createSeaLink(
   for (const p of beaconSpots)
     beacon.box(p.x, p.y, p.z, 0.45, 0.45, 0.45, WHITE);
   meshes.beacon = add(beacon, mats.beacon, { cast: false, receive: false });
-  // Concrete tetrapods, as armour the Mumbai sea faces: the causeway armour
-  // in full detail (in ~40 m chunks so it culls and casts shadows cheaply),
-  // pier and shore heaps seen from afar in a lighter cut.
+  // Concrete tetrapods heaped round the piers, in a cut light enough for afar.
   {
     const m = new T.Matrix4(),
       q = new T.Quaternion(),
@@ -2611,43 +1817,25 @@ export async function createSeaLink(
       c = new T.Color(),
       p = new V(),
       k = new V();
-    const instanced = (
-      geometry: T.BufferGeometry,
-      list: number[][],
-      cast: boolean,
-    ) => {
-      const im = new T.InstancedMesh(geometry, mats.rock, list.length);
-      list.forEach(([x, y, z, s], i) => {
-        q.setFromEuler(e.set(r() * 6.28, r() * 6.28, r() * 6.28));
-        im.setMatrixAt(i, m.compose(p.set(x, y, z), q, k.set(s, s, s)));
-        const v = 0.78 + r() * 0.34,
-          t = r() * 0.05;
-        im.setColorAt(i, c.setRGB(v * (1 + t), v, v * (0.97 - t)));
-      });
-      im.castShadow = cast;
-      im.receiveShadow = true;
-      im.computeBoundingSphere();
-      group.add(im);
-      return im;
-    };
-    const chunks = new Map();
-    for (const a of armour) {
-      const key = Math.floor(a[0] / 40) * 2 + (a[2] > 0 ? 1 : 0);
-      if (!chunks.has(key)) chunks.set(key, []);
-      chunks.get(key).push(a);
-    }
-    const fine = tetrapodGeometry();
-    meshes.armour = [...chunks.values()].map((list: number[][]) =>
-      instanced(fine, list, true),
-    );
-    meshes.rocks = instanced(
+    const heaps = new T.InstancedMesh(
       tetrapodGeometry({ sides: 7, fine: false }),
-      rocks,
-      false,
+      mats.rock,
+      rocks.length,
     );
-    meshes.spray = createSpray(spray);
-    group.add(meshes.spray);
+    rocks.forEach(([x, y, z, s], i) => {
+      q.setFromEuler(e.set(r() * 6.28, r() * 6.28, r() * 6.28));
+      heaps.setMatrixAt(i, m.compose(p.set(x, y, z), q, k.set(s, s, s)));
+      const v = 0.78 + r() * 0.34,
+        t = r() * 0.05;
+      heaps.setColorAt(i, c.setRGB(v * (1 + t), v, v * (0.97 - t)));
+    });
+    heaps.receiveShadow = true;
+    heaps.computeBoundingSphere();
+    group.add(heaps);
+    meshes.rocks = heaps;
   }
+  group.position.set(SEA_LINK.x, 0, SEA_LINK.z);
+  group.rotation.y = SEA_LINK.yaw;
   group.traverse((o) => {
     o.matrixAutoUpdate = false;
     o.updateMatrix();
@@ -2655,25 +1843,12 @@ export async function createSeaLink(
   scene.add(group);
 
   return {
-    height: seaLinkHeight,
-    clear: seaLinkClear,
-    update(dt: number, time: number) {
+    update(_dt: number, time: number) {
       // Medium-intensity obstacle lights: 40 flashes a minute.
       const ph = (time * (40 / 60)) % 1;
       mats.beacon.emissiveIntensity =
         ph < 0.35 ? 4 * Math.sin((ph / 0.35) * Math.PI) + 0.15 : 0.15;
-      meshes.spray.material.uniforms.time.value = time;
     },
-    spawn: { ...SPAWN },
-    lanes: LANES,
-    towers: TOWERS,
-    plaza: {
-      x0: X1,
-      x1: PLAZA_X,
-      half: PLAZA_HALF,
-      turn: { x: PLAZA_X - 22, z: 0 },
-    },
-    haze,
     group,
     meshes,
     materials: mats,

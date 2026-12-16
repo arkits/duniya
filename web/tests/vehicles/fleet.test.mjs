@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Box3, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createBridgeTraffic } from "../../src/vehicles/bridge-traffic.ts";
 import { regionalFleet } from "../../src/vehicles/fleet.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 import { specFor, SPECS } from "../../src/vehicles/handling.ts";
@@ -148,37 +147,6 @@ test("truck door, mass, road clearance and acceleration use the full size body",
   const keys = new Set(["KeyW"]);
   const accelerate = (car) => drive(car, 0, 0.1, keys, () => true);
   assert.ok(accelerate(truck) < accelerate(nano));
-});
-
-test("Sea Link lorries stop clear of another truck and compact cars keep their pool class", () => {
-  const link = {
-    lanes: [
-      { x0: -10, x1: -850, z: 2, dir: -1 },
-      { x0: -850, x1: -10, z: -2, dir: 1 },
-    ],
-    height: () => 0,
-  };
-  let type = "Punjab";
-  const make = (x, z, yaw, small) => {
-    assert.equal(small, false);
-    const car = clone(type);
-    car.position.set(x, 0, z);
-    car.rotation.y = yaw;
-    return car;
-  };
-  const pool = createBridgeTraffic(link, make, { perLane: 1 });
-  const truck = pool.traffic[0];
-  const blocker = clone("Konkan");
-  blocker.position.copy(truck.root.position);
-  blocker.position.x -= 29;
-  for (let i = 0; i < 400; i++) pool.update(1 / 30, { x: -25, z: 2 }, blocker);
-  const gap = truck.root.position.x - blocker.position.x;
-  assert.ok(gap > 8 && gap < 11);
-  assert.ok(truck.v < 0.1);
-  type = "Nano";
-  pool.takeover(truck);
-  assert.ok(truck.half < 1);
-  pool.takeover(truck);
 });
 
 test("open vehicles have measured clearances, no car doors and their own driving speeds", () => {

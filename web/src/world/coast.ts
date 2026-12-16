@@ -1,31 +1,38 @@
-import { isOpen } from "./open/geo.ts";
+// Where a person, a car or a swimmer may go, and how high the ground is: asks
+// the Fort, the hand-built waterfronts (sites.ts) and the streamed map, each
+// for its own ground.
 import { SEA_LEVEL } from "../render/atmosphere.ts";
-import { ARMOUR_Z, beachHeight } from "../districts/chowpatty.ts";
-import { CAUSEWAYS } from "../districts/sealink.ts";
+import { WALL_FACE, armourHeight, onArmour } from "../districts/seawall.ts";
+import { DECK, DECK_HALF } from "../districts/sealink.ts";
+import { GATEWAY, SEA_LINK, siteAt, toSiteX, toSiteZ } from "./sites.ts";
 import type { OpenWorld } from "../types/open-world.ts";
 import type { Point, XZ } from "../types/vehicles.ts";
 
-/** Where the water's edge districts stand in for the city. */
-type Sites = Partial<Record<"sealink" | "chowpatty" | "gateway", any>>;
-// World-space openings shared by the rendered promenade and collision geometry.
-export const gates = [-168, -84, 84, 168];
-export const walls = [
-  [-269.5, -172],
-  [-164, -88],
-  [-80, -9],
-  [9, 80],
-  [88, 164],
-  [172, 269.5],
-];
+/** A waterfront that answers for its own ground, in points of the map. */
+interface Waterfront {
+  height(x: number, z: number): number;
+  clear(x: number, z: number, r?: number): boolean;
+  swim(x: number, z: number, r?: number): boolean;
+}
+type Sites = Partial<Record<"chowpatty" | "gateway", Waterfront>>;
+
 // A car can bump up a kerb (0.2), so it can reach the lamps, carts and benches
 // that break. The steps of the shops (0.25) keep it out of the shopfronts.
 const KERB = 0.21;
-export const bridgeEntry = (x: number, z: number) =>
-  x <= -7 && Math.abs(z) <= 9;
+const WALL = -13; // the Fort's seawall
+const WADE = 0.45; // deepest water to stand in
+const BED = -2.6; // under the jetty and the boats
+
+/** The hand-built place a point is in, the deck of the sea link included. */
 export function locationAt(x: number, z: number) {
-  if (x >= -13 || isOpen(x, z)) return null;
-  if (Math.abs(z) <= 11) return "sealink";
-  return z > 0 ? "chowpatty" : "gateway";
+  const site = siteAt(x, z);
+  if (site || z > -2900 || z < -3900) return site;
+  const u = toSiteX(SEA_LINK, x, z);
+  return u > DECK.x0 &&
+    u < DECK.x1 &&
+    Math.abs(toSiteZ(SEA_LINK, x, z)) < DECK_HALF
+    ? "sealink"
+    : null;
 }
 // `open` (world/open/) answers for everywhere the hand-built places do not.
 export function waterfront(
@@ -36,102 +43,84 @@ export function waterfront(
   },
   open: OpenWorld | null = null,
 ) {
+  const at = (x: number, z: number) => {
+    const key = siteAt(x, z);
+    return key && sites[key];
+  };
   function height(x: number, z: number, r = 0.19) {
-    if (open?.covers(x, z)) return open.height(x, z);
-    const site = sites[locationAt(x, z)!];
+    const site = at(x, z);
     if (site) return site.height(x, z);
-    if (bridgeEntry(x, z))
-      return x <= -8 && sites.sealink ? sites.sealink.height(x, z) : 0;
+    if (onArmour(x, z)) return armourHeight(x);
+    if (open?.covers(x, z)) return open.height(x, z);
     return city.height(x, z, r);
   }
+  /** The railings of a waterfront, for someone on the street beside it. */
+  function fenced(x: number, z: number, r: number) {
+    const u = toSiteX(GATEWAY, x, z),
+      v = toSiteZ(GATEWAY, x, z);
+    return (
+      u > -101 - r &&
+      u < -12 + r &&
+      v > -246 - r &&
+      v < -23 + r &&
+      !!sites.gateway &&
+      !sites.gateway.swim(x, z, r)
+    );
+  }
   function clear(q: XZ & Partial<Point>, r: number, drive = false) {
-    const { x, z } = q;
-    if (open?.covers(x, z)) return open.clear(q, r, drive);
-    if (x <= -8 && Math.abs(z) <= 11 && sites.sealink)
-      return sites.sealink.clear(x, z, r);
-    if (x < -12.3) {
-      if (drive) return false;
-      const site = sites[z > 0 ? "chowpatty" : "gateway"];
-      if (!site) return false;
-      const gate = gates.some((g) => Math.abs(z - g) < 4 - r);
-      if (x > -13 - r) return gate;
-      return site.clear(x, z, r);
-    }
-    if (bridgeEntry(x, z) && Math.abs(z) < 9 - r && sites.sealink) return true;
+    const { x, z } = q,
+      site = at(x, z);
+    if (site) return !drive && site.clear(x, z, r);
+    if (onArmour(x, z))
+      return !drive && x < -WALL_FACE - r && armourHeight(x) > SEA_LEVEL - WADE;
+    if (open?.covers(x, z)) return open.clear(q, r, drive) && !fenced(x, z, r);
     return city.clear(q, r) && (!drive || city.height(x, z, r) <= KERB);
   }
   // --- The water -----------------------------------------------------------
   /** Still level of the water drawn over a point, above the ground or not. */
   function plane(x: number, z: number) {
+    if (siteAt(x, z)) return SEA_LEVEL;
     if (open?.covers(x, z)) return open.lake(x, z) ?? SEA_LEVEL;
     return x < WALL ? SEA_LEVEL : null;
   }
   /** The natural ground: the bed, where there is water. */
   function floor(x: number, z: number) {
-    if (open?.covers(x, z)) return open.ground(x, z);
-    if (x >= WALL) return height(x, z);
-    return bayFloor(x, z, (u, v) => sites.gateway?.height(u, v) ?? -Infinity);
+    const key = siteAt(x, z);
+    if (key) {
+      const top = height(x, z);
+      if (key === "chowpatty" || top > SEA_LEVEL + 0.05) return top;
+      return Math.min(BED, open?.ground(x, z) ?? BED);
+    }
+    if (onArmour(x, z)) return armourHeight(x);
+    return open?.covers(x, z) ? open.ground(x, z) : height(x, z);
   }
   /** What someone falling through a point lands on, down to the bed. */
-  function footing(x: number, z: number, r = 0.19) {
-    if (x >= WALL || open?.covers(x, z) || Math.abs(z) <= 11)
-      return height(x, z, r);
-    return floor(x, z);
-  }
+  const footing = (x: number, z: number, r = 0.19) =>
+    siteAt(x, z) ? floor(x, z) : height(x, z, r);
   /** Nothing in the way of a swimmer. Says nothing about the depth. */
   function swim(q: XZ & Partial<Point>, r: number) {
-    const { x, z } = q;
-    if (open?.covers(x, z)) return open.clear(q, r, false, true);
-    if (x > WALL - r || x < REACH.x0 || z < REACH.z0 || z > REACH.z1)
-      return false;
-    // The bridge's piers stand too close together, and its causeway has rock
-    // armour down both sides.
-    if (Math.abs(z) < (x > ARMOUR.x ? ARMOUR.z : 11) + r) return false;
-    return !!sites[z > 0 ? "chowpatty" : "gateway"]?.swim(x, z, r);
+    const { x, z } = q,
+      site = at(x, z);
+    if (site) return site.swim(x, z, r);
+    if (onArmour(x, z)) return x < -WALL_FACE - r;
+    return (
+      !!open?.covers(x, z) && open.clear(q, r, false, true) && !fenced(x, z, r)
+    );
   }
   /** The same for a car: out over the beach and the quays and into the water. */
   function ford(q: XZ & Partial<Point>, r: number) {
-    const { x, z, y } = q;
-    if (open?.covers(x, z)) return open.clear(q, r, true, true);
-    if (Math.abs(z) <= 11) return clear(q, r, true);
-    // Through the openings in the seawall.
-    if (x > -13 - r && x < -11.5)
-      return gates.some((g) => Math.abs(z - g) < 4 - r);
-    if (x >= -12.3) return clear(q, r, true);
-    const site = sites[z > 0 ? "chowpatty" : "gateway"];
-    // Not up the steps or back over the edge of the quay.
-    if (!site || footing(x, z, 0) > (y ?? Infinity) + 0.45) return false;
-    return site.clear(x, z, r) || swim(q, r);
+    const { x, z, y } = q,
+      site = at(x, z);
+    if (site)
+      // Not up the steps or back over the edge of the quay.
+      return (
+        footing(x, z, 0) <= (y ?? Infinity) + 0.45 &&
+        (site.clear(x, z, r) || swim(q, r))
+      );
+    if (onArmour(x, z)) return false;
+    if (open?.covers(x, z))
+      return open.clear(q, r, true, true) && !fenced(x, z, r);
+    return clear(q, r, true);
   }
   return { height, clear, plane, floor, footing, swim, ford };
-}
-
-const WALL = -13; // the seawall's far side
-// As far out as anyone can swim in the bay.
-const REACH = { x0: -430, z0: -900, z1: 620 };
-const ARMOUR = { x: CAUSEWAYS[0][0] - 6, z: ARMOUR_Z };
-/**
- * The bed of the bay west of the Fort. The beach slopes on out from where its
- * sand is drawn. `quay` gives the Gateway's paving, or its water level.
- */
-export function bayFloor(
-  x: number,
-  z: number,
-  quay: (x: number, z: number) => number,
-) {
-  // Sand ripples on a bed nobody drew.
-  const deep =
-    -6.2 -
-    0.5 * Math.sin(x * 0.043 + 1.3 * Math.sin(z * 0.031)) -
-    0.12 * Math.sin(x * 0.31 + z * 0.17);
-  if (z > 0) {
-    if (Math.abs(z) < ARMOUR_Z && x > ARMOUR.x) return SEA_LEVEL - 0.4;
-    if (z > 250) return Math.max(-5 - 0.02 * (z - 250), deep);
-    const sand = Math.max(beachHeight(x, z), -6),
-      out = Math.min(1, Math.max(0, (-92 - x) / 75));
-    return sand + (Math.min(sand, deep) - sand) * out;
-  }
-  if (Math.abs(z) < ARMOUR_Z && x > ARMOUR.x) return SEA_LEVEL - 0.4;
-  const top = quay(x, z);
-  return top > SEA_LEVEL + 0.05 ? top : Math.max(-5.4, deep);
 }

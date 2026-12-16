@@ -116,12 +116,16 @@ for (const fine of [true, false])
     );
   });
 
+// The junction east of the Fort, by where it is: the bake numbers the nodes.
+const byFort = streets.nodes.findIndex(
+  ([x, , z]) => Math.hypot(x - 386.3, z + 133.7) < 3,
+);
+
 test("markings and gutters stop short of a side street", () => {
-  // The junction in front of the Fort: node 307.
-  const [x, y, z] = streets.nodes[307],
-    [a, b] = streets.at(307);
+  const [x, y, z] = streets.nodes[byFort],
+    [a, b] = streets.at(byFort);
   assert.ok(streets.survey(x, z, a, -a.half, y).cut < 0.1);
-  const out = streets.leaving(a, 307),
+  const out = streets.leaving(a, byFort),
     far = streets.survey(x + out.x * 30, z + out.z * 30, a, -a.half, y);
   assert.equal(far.cut, 5);
   assert.notEqual(a, b);
@@ -174,7 +178,7 @@ test("cars wait at a red light and go on green", () => {
     visible: true,
   });
   const t = createStreetTraffic(open, make, { count: 26 }),
-    [x, , z] = streets.nodes[307];
+    [x, , z] = streets.nodes[byFort];
   let ran = 0,
     passed = 0,
     waited = 0,
@@ -190,17 +194,18 @@ test("cars wait at a red light and go on green", () => {
         last = before.get(car);
       if (light && last?.light === light && last.room > 0 && room <= 0) {
         passed++;
-        if (open.signals.aspect(light) === 0) ran++;
+        if (last.red > 45) ran++;
       }
-      before.set(car, { light, room });
+      const red = light && open.signals.aspect(light) === 0;
+      before.set(car, { light, room, red: red ? (last?.red ?? 0) + 1 : 0 });
       if (light && car.v < 0.1 && room < 6 && room > 0) waited++;
       since.set(car, car.live && car.v < 0.2 ? (since.get(car) ?? 0) + 1 : 0);
       stuck = Math.max(stuck, since.get(car));
     }
   }
   assert.ok(passed > 30, `${passed} cars over the line`);
-  // Only one whose nose was already over the line when it changed.
-  assert.ok(ran / passed < 0.03, `${ran} of ${passed} on red`);
+  // One too close to stop when it changed may still go on, in the first 1.5 s.
+  assert.equal(ran, 0, `${ran} of ${passed} on red`);
   assert.ok(waited > 300, `${waited} frames waiting`);
   assert.ok(stuck < 30 * 75, `one stood for ${stuck / 30} s`);
 });

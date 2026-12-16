@@ -23,7 +23,11 @@ function playground() {
   }
   const a = child(120.25, 0),
     b = child(123.55, Math.PI);
-  const play = beachFootball(scene, { height: sandY, ...tracks }, [[a, b]]);
+  const play = beachFootball(
+    scene,
+    { height: sandY, ...tracks, waterLevel: (_, z) => tracks.waterLevel(z) },
+    [[a, b]],
+  );
   const balls = scene.getObjectByName("Beach footballs");
   const shadows = new T.InstancedMesh(
     new T.PlaneGeometry(),

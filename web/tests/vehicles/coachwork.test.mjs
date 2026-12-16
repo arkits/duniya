@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { fitCoachwork } from "../../src/vehicles/coachwork.ts";
-import { dressBridgeVehicle } from "../../src/vehicles/bridge-livery.ts";
 import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 
 test("fitted coachwork and spun wheels keep valid geometry and share materials", async () => {
@@ -56,14 +55,6 @@ test("fitted coachwork and spun wheels keep valid geometry and share materials",
         .filter((o) => o.name.startsWith("Wheel"))
         .every((w) => w.rotation.x < 0),
     );
-    const patrol = van.clone();
-    patrol.userData.height = 1.91;
-    assert.equal(dressBridgeVehicle(patrol), null);
-    assert.ok(dressBridgeVehicle(patrol));
-    assert.equal(patrol.getObjectByName("RoofRack").visible, false);
-    assert.equal(patrol.getObjectByName("Omni").material.map, null);
-    assert.ok(van.getObjectByName("RoofRack").visible);
-    assert.ok(van.getObjectByName("Omni").material.map);
     assert.equal(front.geometry, spokes, "bike must keep its own wheels");
     assert.equal(spokes.attributes.finish, spokes.attributes.uv);
     assert.ok(spokes.attributes.finish.array.every((v) => v >= 0 && v <= 1));

@@ -217,6 +217,7 @@ export function scatter(
     }
   const p = {} as StreetPoint;
   for (const { street, k } of streets.inTile(key)) {
+    if (street.span) continue;
     const from = street.s[k],
       to = street.s[k + 1];
     const local = localStreet(street);

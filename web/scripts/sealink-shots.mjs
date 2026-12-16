@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 const base = process.env.GAME_URL || "http://127.0.0.1:5173";
 const out = process.argv[2] || "/tmp";
 const views = process.argv.slice(3);
-const list = views.length ? views : ["drive", "tower", "start", "aerial", "side", "under", "plaza", "bandra", "cables"];
+const list = views.length ? views : ["drive", "tower", "start", "aerial", "side", "under", "bandra", "cables"];
 const browser = await chromium.launch({ args: ["--use-angle=metal", "--enable-unsafe-swiftshader"] });
 const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];

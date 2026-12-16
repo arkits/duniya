@@ -1,8 +1,9 @@
-// Girgaon Chowpatty: the evening beach west of the Sea Face promenade.
+// Girgaon Chowpatty: the evening beach at the head of Back Bay.
 //
-// World frame (metres, same as world.ts): x runs from the open sea (-80) to the
-// seawall (-13), z from 12 to 239. The seawall at x = -13 has two openings,
-// z 80..88 and 164..172, where the beach promenade meets the road promenade
+// Metres, on its own axes (world/sites.ts lays them along the real shore): x
+// runs from the open sea (-80) to the seawall (-13), z from 12 to 239. The
+// seawall at x = -13 has two openings, z 80..88 and 164..172, where the beach
+// promenade meets the paving along the road
 // at y = 0.14. Yaw follows the chase camera: yaw 0 faces -Z, forward is
 // (-sin yaw, 0, -cos yaw).
 //
@@ -13,6 +14,7 @@ import { SAND_PRINTS } from "../render/sand.ts";
 import { marketLight } from "../render/market-light.ts";
 import { bufferSize } from "../render/buffer-size.ts";
 import * as T from "three";
+import { BUBBLES } from "./tetrapod.ts";
 import {
   beachTracks,
   SWASH,
@@ -38,12 +40,12 @@ import {
   weaveRugs,
 } from "./chowpatty-detail.ts";
 import { cookingSteam, steamSource } from "./chowpatty-steam.ts";
-import { CAUSEWAYS, WALL_FACE, deckHeight } from "./sealink.ts";
-import { armourWashGLSL } from "./tetrapod.ts";
-import { createFarShore, createSkyGrade } from "./chowpatty-far-mesh.ts";
+import { createSkyGrade } from "./chowpatty-sky.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { patchShader } from "../render/patch-shader.ts";
+import { siteGLSL } from "../render/site-glsl.ts";
+import { CHOWPATTY } from "../world/sites.ts";
 import type { XZ } from "../types/vehicles.ts";
 
 export const SEA_Y = -1.55;
@@ -52,14 +54,12 @@ export const GAPS = Object.freeze([
   Object.freeze([80, 88]),
   Object.freeze([164, 172]),
 ]);
-export const WALL_X = -13.31; // beach-side face of the existing seawall
+export const WALL_X = -13.31; // beach-side face of the seawall
+const WALL_INSIDE = -12.69;
+const PROMENADE = { x1: 1, z0: 14, z1: 237 }; // paving behind the wall
 export const KERB_X = -21.15; // seaward edge of the paved stall promenade
 export const STEP = 0.28; // tallest kerb a walker may step down/up
 export const WADE = 0.45; // deepest water a walker may stand in
-// The sea link's tetrapod armour heaps onto the sand at the beach's south end
-// (wall face at z = 11, toe ~5 m out); walkers stop at its foot.
-export const ARMOUR_Z = 16.2;
-
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const sstep = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a), 0, 1);
@@ -421,9 +421,9 @@ function clearWith(
   const { x0, z0, z1 } = BOUNDS;
   if (z - r < z0 || z + r > z1 || x - r < x0) return false;
   const inGap = GAPS.some(([a, b]) => z - r >= a && z + r <= b);
+  if (x - r > WALL_INSIDE) return true; // on the promenade
   if (x + r > WALL_X && !inGap) return false;
-  if (x > -12.7) return true; // road side of an opening: world.ts owns it
-  if (z - r < ARMOUR_Z && x < KERB_X) return false;
+  if (x > -12.7) return true;
   if (sandY(x, z) < SEA_Y - WADE && x < KERB_X) return false;
   if (Math.abs(x - KERB_X) < r + 0.12 && kerbDrop(z) > STEP) return false;
   for (const [cx, cz, cr] of L.circles) {
@@ -546,7 +546,8 @@ const POOL_PARS = `
 uniform vec4 poolPos[${POOL_COUNT}];
 uniform vec3 poolCol[${POOL_COUNT}];
 uniform float night;
-varying vec3 vWorld;
+varying vec3 vWorld; // on the beach's own axes
+${siteGLSL(CHOWPATTY)}
 float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+1.),f.x),f.y);}
@@ -566,7 +567,7 @@ vec3 pools(vec3 p, vec3 n){
 
 function worldVarying(shader: T.WebGLProgramParametersWithUniforms) {
   shader.vertexShader =
-    "varying vec3 vWorld;\n" +
+    `varying vec3 vWorld;\n${siteGLSL(CHOWPATTY)}\n` +
     patchShader(shader.vertexShader, [
       "#include <worldpos_vertex>",
       `#include <worldpos_vertex>
@@ -574,7 +575,7 @@ function worldVarying(shader: T.WebGLProgramParametersWithUniforms) {
       #ifdef USE_INSTANCING
         wp4=instanceMatrix*wp4;
       #endif
-      vWorld=(modelMatrix*wp4).xyz;`,
+      vWorld=toSite((modelMatrix*wp4).xyz);`,
     ]);
 }
 
@@ -631,6 +632,9 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
 
   const root = new T.Group();
   root.name = "chowpatty";
+  root.position.set(CHOWPATTY.x, 0, CHOWPATTY.z);
+  root.rotation.y = CHOWPATTY.yaw;
+  root.updateMatrixWorld();
   scene.add(root);
   const afterglow = { value: dusk ?? (await loadShared("twilight.jpg")) };
   const uniforms = {
@@ -668,7 +672,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       shader.fragmentShader = patchShader(shader.fragmentShader, [
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse+=diffuseColor.rgb*${poolExposure}*pools(vWorld,inverseTransformDirection(normal,viewMatrix));`,
+        reflectedLight.indirectDiffuse+=diffuseColor.rgb*${poolExposure}*pools(vWorld,siteDir(inverseTransformDirection(normal,viewMatrix)));`,
       ]);
     };
     return mat;
@@ -968,20 +972,20 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
             `#include <normal_fragment_maps>
             {
               normal=normalize(mix(normal,nonPerturbedNormal,.88*wet)+
-                (viewMatrix*vec4(-foot.y*.052+wind*.08*(1.-dampR),0.,-foot.z*.052,0.)).xyz);
+                (viewMatrix*vec4(mapDir(vec3(-foot.y*.052+wind*.08*(1.-dampR),0.,-foot.z*.052)),0.)).xyz);
             }`,
           ],
           [
             "#include <opaque_fragment>",
             `if(dampR>.01 && night>.01){
-              vec3 eye=normalize(cameraPosition-vWorld);
+              vec3 eye=normalize(toSite(cameraPosition)-vWorld);
               float ripple=vn(vWorld.xz*vec2(14.,5.));
               vec3 n=normalize(vec3(.05*(ripple-.5)-.058,1.,.024*(grit-.5)));
               vec3 reflected=reflect(-eye,n);
               float film=night*(.56*wet+.44*dampR*dampR);
               float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.);
-              vec3 sheen=twilight(reflected)*vec3(.49,.51,.57);
-              sheen+=cityReflections(eye,(ripple-.5)*.33,ripple)*.75;
+              vec3 sheen=twilight(mapDir(reflected))*vec3(.49,.51,.57);
+              sheen+=cityReflections(mapDir(eye),(ripple-.5)*.33,ripple)*.75;
               outgoingLight=mix(outgoingLight,sheen,film*(.27+.66*fresnel));
               outgoingLight*=mix(1.,silhouettes(vWorld,reflected,ripple-.5),film);
             }
@@ -1085,7 +1089,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           [
             "#include <opaque_fragment>",
             `
-            vec3 eyeDir=normalize(cameraPosition-vWorld);
+            vec3 eyeDir=normalize(toSite(cameraPosition)-vWorld);
             vec3 gloss=reflect(-eyeDir,vec3(0.,1.,0.));
             vec2 noiseUV=vWorld.xz*vec2(13.,6.);
             float breakup=fbm3(noiseUV);
@@ -1117,6 +1121,46 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     mesh.receiveShadow = true;
     mesh.name = "chowpatty-promenade";
     root.add(mesh);
+    // The walk behind the seawall, down to a kerb at the garden.
+    {
+      const { x1, z0: a, z1: b } = PROMENADE,
+        walk = new T.PlaneGeometry(1, 1, 2, 60),
+        p = walk.attributes.position,
+        w = walk.attributes.uv;
+      for (let i = 0; i < p.count; i++) {
+        const x = lerp(WALL_X, x1, p.getX(i) + 0.5),
+          z = lerp(b, a, p.getY(i) + 0.5);
+        p.setXYZ(i, x, plazaY(x), z);
+        w.setXY(i, x / 3.4, z / 3.4);
+      }
+      walk.computeVertexNormals();
+      const paving = new T.Mesh(walk, pave);
+      paving.receiveShadow = true;
+      root.add(paving);
+      for (let z = a; z < b; z += 1.2) {
+        const len = Math.min(1.18, b - z);
+        box(x1, -0.2, z + len / 2, 0.3, 0.74, len, 0xcfc8bc, M.kerb, 0, RBOX);
+      }
+      for (const z of [a, b])
+        box(
+          (WALL_X + x1) / 2,
+          -0.24,
+          z,
+          x1 - WALL_X,
+          0.74,
+          0.3,
+          0xcfc8bc,
+          M.kerb,
+        );
+      let from: number = z0;
+      for (const [open, close] of [...GAPS, [z1, z1]]) {
+        const mid = (from + open) / 2,
+          long = open - from;
+        box(-13, 0.36, mid, 0.58, 0.96, long, 0x94877a, M.stone);
+        box(-13, 0.88, mid, 0.75, 0.12, long, 0xe3d4b8, M.stone);
+        from = close;
+      }
+    }
     // Granite kerb stones with tiny irregularities, painted black/yellow by the gaps.
     for (let z = z0; z < z1; z += 1.2) {
       const len = Math.min(1.18, z1 - z),
@@ -1196,49 +1240,8 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         RBOX,
       );
     }
-    // Rock groynes running out into the sea at both ends.
-    const ROCK = new T.DodecahedronGeometry(0.5, 1);
-    {
-      const p = ROCK.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const v = new V().fromBufferAttribute(p, i);
-        v.multiplyScalar(
-          1 + 0.18 * Math.sin(v.x * 9 + v.y * 5) * Math.cos(v.z * 7),
-        );
-        p.setXYZ(i, v.x, v.y, v.z);
-      }
-      ROCK.computeVertexNormals();
-    }
-    let s = 77;
-    const r = () =>
-      (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
-    for (const [zc, side] of [
-      [z0 - 1.6, -1],
-      [z1 + 1.6, 1],
-    ])
-      for (let i = 0; i < 120; i++) {
-        const x = -13.6 - r() * 34,
-          z = zc + side * (r() * 3.2) - side * 0.3,
-          k = 0.7 + r() * 1.3;
-        put(
-          ROCK,
-          M.rock,
-          new V(x, Math.max(sandY(x, z), -3) + k * 0.25 + r() * 0.4, z),
-          new T.Euler(r() * 3, r() * 3, r() * 3),
-          new V(k * 1.3, k, k * 1.1),
-          [0x8a8278, 0x6f6a62, 0x5c5751, 0x9b9184][i % 4],
-        );
-      }
   }
 
-  // Marker lamps follow the rise of the bridge rail along the edge of the bay.
-  for (let x = -29; x > -235; x -= 4.5) {
-    const y = deckHeight(x) + 1.36;
-    const foot = new V(x, y - 0.51, 11.09);
-    const cap = new V(x, y + 0.09, 11.09);
-    beam(foot, cap, 0.071, 0x514c41, M.steel);
-    bulb(cap, 0xffc790, 3.18, 0.196);
-  }
   // ------------------------------------------------------------ surf
   const surfMat = new T.MeshStandardMaterial({
     color: 0x6f9aa0,
@@ -1285,6 +1288,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           return c*zone;
         }
         ${SWASH}
+        ${siteGLSL(CHOWPATTY)}
         ${WATER_GLSL}
         // Ripples from whoever wades here (water-surface.ts).
         vec4 stirred(vec3 w){
@@ -1301,7 +1305,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         [
           "#include <beginnormal_vertex>",
           `float zz=position.z;
-          float yC=surfY(off,zz,time)+stirred(vec3(position.x,${SEA_Y.toFixed(2)},zz)).x;
+          float yC=surfY(off,zz,time)+stirred(toMap(vec3(position.x,${SEA_Y.toFixed(2)},zz))).x;
           float yA=surfY(off+.35,zz,time),yB=surfY(off,zz+.35,time);
           vec3 objectNormal=normalize(vec3(-(yA-yC)/.35,1.,-(yB-yC)/.35));
           #ifdef USE_TANGENT
@@ -1322,13 +1326,14 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         ${CITY_REFLECTIONS}
         ${WAKES}
         ${SHORE_REFLECTIONS}
+        ${siteGLSL(CHOWPATTY)}
         ${WATER_GLSL}
         uniform float time,night;varying float vOff;varying float vDepth;varying vec3 vW;varying float vCrest;
         float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
         float lace(vec2 p){return n2(p)*.55+n2(p*2.3+7.)*.3+n2(p*5.1)*.15;}
-        ${armourWashGLSL(CAUSEWAYS, WALL_FACE)}\n` + shader.fragmentShader;
+        ${BUBBLES}\n` + shader.fragmentShader;
       shader.fragmentShader = patchShader(
         shader.fragmentShader,
         [
@@ -1356,13 +1361,14 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           foam=max(foam,(1.-smoothstep(.0,.3,depth))*cover*cells*smoothstep(.45,.7,l)*.55);
           foam=max(foam,rim*scallop*(.52+.48*cells)*cover);
           foam*=smoothstep(-21.,-14.,vOff);
-          foam=max(foam,armourWash(vW.xz,time)*cover);
           vec3 wake=stepWaves(vW.xz,time);
           foam=max(foam,wake.z*(.36+.64*cells));
           vec4 stir=vec4(0.);
-          if(inSquare(vec3(vW.x,${SEA_Y.toFixed(2)},vW.z))){
-            vec2 sq=squareUv(vW.xz);
+          vec3 there=toMap(vec3(vW.x,${SEA_Y.toFixed(2)},vW.z));
+          if(inSquare(there)){
+            vec2 sq=squareUv(there.xz);
             stir=ripplesAt(sq)*squareFade(sq);
+            stir.yz=siteDir(vec3(stir.y,0.,stir.z)).xz;
           }
           foam=max(foam,smoothstep(.06,.7,stir.w*(.5+l))*mix(.45,1.,cells)*cover);
           float shallow=1.-smoothstep(0.,.9,vDepth);
@@ -1375,7 +1381,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.95,.93),foam);
           // Fade to the wet sand on the landward side of the sea plane.
           float veil=mix(.53,1.,1.-smoothstep(.02,.92,vOff));
-          veil*=1.-.85*bodySight(vW,normalize(vW-cameraPosition));
+          veil*=1.-.85*bodySight(toMap(vW),normalize(toMap(vW)-cameraPosition));
           diffuseColor.a=cover*mix(veil*smoothstep(-22.,-15.,vOff),1.,foam);
           if(diffuseColor.a<.004)discard;
           `,
@@ -1388,8 +1394,8 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           "#include <opaque_fragment>",
           `// Roll the dusk reflection over the face of each wave. Keep
           // the blue underside visible where the crest folds towards us.
-          vec3 eye=normalize(cameraPosition-vW);
-          vec3 surface=inverseTransformDirection(normal,viewMatrix);
+          vec3 eye=normalize(toSite(cameraPosition)-vW);
+          vec3 surface=siteDir(inverseTransformDirection(normal,viewMatrix));
           vec2 waveUV=vW.xz*vec2(3.4,1.6)-vec2(.97,.25)*time;
           float ripple=n2(waveUV+l*.4);
           vec2 slope=vec2(ripple-.5,n2(waveUV*1.5+1.7)-.5);
@@ -1398,10 +1404,10 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
           vec3 reflected=reflect(-eye,surface);
           reflected.y=max(.012,reflected.y);
           float graze=pow(1.-clamp(dot(eye,surface),0.,1.),4.);
-          vec3 horizon=twilight(normalize(reflected))*vec3(.38,.49,.59);
+          vec3 horizon=twilight(mapDir(normalize(reflected)))*vec3(.38,.49,.59);
           vec3 body=mix(vec3(.008,.018,.033),vec3(.094,.071,.059),shallow);
           vec3 water=mix(body,horizon,.28+.67*graze);
-          water+=cityReflections(eye,slope.x*.45+surface.x,ripple);
+          water+=cityReflections(mapDir(eye),slope.x*.45+surface.x,ripple);
           if(vOff> -5.)water*=silhouettes(vW,reflected,slope.x);
           vec3 froth=mix(vec3(.128,.126,.147),vec3(.28,.249,.226),.36*l+.4*vCrest+.24*fine);
           outgoingLight=mix(outgoingLight,mix(water,froth,foam),night*.95);
@@ -3221,8 +3227,6 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     root.add(m);
   }
   root.add(bulbMesh(bulbs), glowPoints([...bulbs, ...halos]));
-  const far = createFarShore(uniforms, SEA_Y);
-  root.add(far.group);
   const skyGrade = createSkyGrade(uniforms);
   root.add(skyGrade);
 
@@ -3237,7 +3241,8 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
   }
   const cam = new V(SPAWN.x, 2, SPAWN.z);
   const sandMesh = root.getObjectByName("chowpatty-sand")!;
-  sandMesh.onBeforeRender = (_r, _s, camera) => cam.copy(camera.position);
+  sandMesh.onBeforeRender = (_r, _s, camera) =>
+    root.worldToLocal(cam.copy(camera.position));
 
   let flutter = 0,
     chase = 0;
@@ -3246,7 +3251,6 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     uniforms.time.value = time;
     tracks.updateSpray();
     const k = uniforms.night.value;
-    far.update(scene.fog as T.FogExp2);
     skyGrade.visible = k > 0.3;
     awning.emissiveIntensity = M.cloth.emissiveIntensity = 0.014 * k;
     signMat.emissiveIntensity = 0.05 + 0.32 * k;
@@ -3346,7 +3350,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     crowdLight: marketLight(L.lights, uniforms.night),
     reflectVisitor: tracks.reflectVisitor,
     footfall: tracks.step,
-    waterLevel: tracks.waterLevel,
+    waterLevel: (_x: number, z: number) => tracks.waterLevel(z),
     splash: tracks.splash,
     playerFootfalls: tracks.playerFootfalls,
     clear: beachClear,

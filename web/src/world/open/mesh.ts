@@ -1,7 +1,6 @@
 // Meshes for the streamed map. One kit holds the shared materials and
 // geometry; build() turns a decoded tile into a group, retire() frees it.
 import { createBandraAutos } from "./bandra-autos.ts";
-import { stayTower } from "./sea-link.ts";
 import { JUHU_SURF, WORLI_ROAD } from "./surf.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import { DISPLAY_SHADER } from "../shop-displays.ts";
@@ -51,7 +50,7 @@ type TextureName =
 export interface KitOptions {
   textures: Record<TextureName, T.Texture> & { wear?: T.Texture };
   streets: Streets;
-  seaMaterial: T.Material;
+  seaMaterial: T.ShaderMaterial;
   auto?: T.Object3D;
   low?: boolean;
   /** s, for the traffic lights. */
@@ -238,22 +237,25 @@ vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
   return textureGrad(fronts,(cell+.012+.976*uv)*.25,dx*.244,dy*.244).rgb;
 }`;
 
-function materials({
-  asphalt,
-  facade,
-  neighbourhoods,
-  neighbourhoods2,
-  tower,
-  sprays,
-  frond,
-  floor,
-  print,
-  districts,
-  frontages,
-  displays,
-  boards,
-  wear,
-}: KitOptions["textures"]) {
+function materials(
+  {
+    asphalt,
+    facade,
+    neighbourhoods,
+    neighbourhoods2,
+    tower,
+    sprays,
+    frond,
+    floor,
+    print,
+    districts,
+    frontages,
+    displays,
+    boards,
+    wear,
+  }: KitOptions["textures"],
+  evening: T.IUniform<number>,
+) {
   const maps = {
     wearMap: { value: wear ?? null },
     asphaltMap: { value: asphalt },
@@ -595,7 +597,7 @@ function materials({
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
-        varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}`,
+        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
         float local=floor(vLook.z*.5+.25),tint=vLook.z-local*2.;
@@ -682,6 +684,19 @@ function materials({
             if(v<0.||v>storey)base=paint*.32;
           }
         }
+        if(evening>0.&&!roof){
+          // Dusk over Chowpatty: some rooms have their lights on. The glass is
+          // the darkest part of every photograph.
+          vec2 cell=floor(room);
+          float who=oHash(cell+seed*191.+vSide.xz*7.);
+          float on=step(who,.34+.2*fract(seed*23.));
+          float glass=1.-smoothstep(.03,.13,dot(base,vec3(.3,.59,.11)));
+          vec3 bulb=mix(vec3(1.,.55,.2),vec3(.78,.86,1.),step(.82,fract(who*57.)));
+          // Too far off to make out a window, the wall glows as a whole.
+          float near=1.-smoothstep(.5,1.6,fp);
+          oLit=v>storey+.13?bulb*mix(.06,on*(.1+1.15*glass)*(.55+.9*fract(who*31.)),near):base*vec3(1.35,1.05,.7);
+          oLit*=evening*evening;
+        }
         if(!roof){
           // Monsoon streaks, and grime where the wall meets the ground.
           float damp=oNoise(vec2(u*.9,v*.07+seed*40.));
@@ -699,9 +714,9 @@ function materials({
         }
         oGlass=style>1.5&&style<2.5&&!roof&&v>3.6?1.:0.;
         diffuseColor.rgb=base;`,
-      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);`,
+      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);totalEmissiveRadiance+=oLit;`,
     },
-    maps,
+    { ...maps, evening },
   );
   const LEAF = `
         float n=oNoise(vAt.xz*3.1+vAt.y*2.3)*.6+oNoise(vAt.zy*7.3+vAt.x*3.)*.4;`;
@@ -751,11 +766,23 @@ function materials({
       roughness: 0.93,
     }),
   );
-  const metal = new T.MeshStandardMaterial({
-    color: 0x4a4d4c,
-    roughness: 0.6,
-    metalness: 0.3,
-  });
+  // The lamp posts, whose heads come on at dusk.
+  const metal = shade(
+    new T.MeshStandardMaterial({
+      color: 0x4a4d4c,
+      roughness: 0.6,
+      metalness: 0.3,
+    }),
+    "lamp",
+    {
+      pars: "varying float vBulb;",
+      vertex: "vBulb=step(7.5,position.y)*step(1.75,position.z);",
+      head: "uniform float evening;varying float vBulb;",
+      color: "",
+      rough: "totalEmissiveRadiance+=vBulb*evening*vec3(3.4,2.1,1.);",
+    },
+    { evening },
+  );
   const bark = shade(
     new T.MeshStandardMaterial({ roughness: 1 }),
     "bark",
@@ -976,7 +1003,10 @@ export function createKit({
   low = false,
   clock = { value: 0 },
 }: KitOptions) {
-  const mats = materials(textures);
+  const evening: T.IUniform<number> = seaMaterial?.uniforms?.evening ?? {
+    value: 0,
+  };
+  const mats = materials(textures, evening);
   const flock = createFlock();
   const rank = auto && createBandraAutos(auto);
   const moorings = createWaterLife(streets, low);
@@ -1202,6 +1232,7 @@ export function createKit({
       stone.tri(p, r, s);
     };
     for (const { street, k } of streets.inTile(key)) {
+      if (street.span) continue;
       const edge = street.half + FOOTPATH,
         { half } = street;
       const [a, b] = [k, k + 1].map((at) => [
@@ -1213,7 +1244,6 @@ export function createKit({
       const gap = (e: number[]) =>
         e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
       if (Math.max(gap(a), gap(b)) < 1.6) continue;
-      stayTower(street, k, tile.ox, tile.oz, fine, quad);
       // On a deck: parapets, fascia, soffit and a pier at every other point.
       for (const side of [-1, 1]) {
         const at = (e: number[], off: number, lift: number) => [

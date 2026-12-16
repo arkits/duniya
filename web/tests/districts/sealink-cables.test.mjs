@@ -4,8 +4,7 @@ import {
   cablePoint,
   cableGeometry,
 } from "../../src/districts/sealink-cables.ts";
-import { isPatrol, POLICE_EVERY } from "../../src/vehicles/bridge-livery.ts";
-import { TOWERS, CABLES, deckHeight } from "../../src/districts/sealink.ts";
+import { TOWERS, CABLES, DECK } from "../../src/districts/sealink.ts";
 
 test("stay cables hit both anchors and sag at mid-span", () => {
   const c = { a: [0, 0, 0], b: [100, 50, 2], r: 0.07, sag: 0.3 };
@@ -28,12 +27,5 @@ test("cable fans stay on the main span and between the bridge ends", () => {
   const reach = 12 + (CABLES - 1) * 4;
   for (const t of TOWERS)
     for (const x of [t - reach, t + reach])
-      assert.ok(Number.isFinite(deckHeight(x)) && x < -8 && x > -850);
-});
-
-test("patrol vans are a minority of Omni vans", () => {
-  const n = Array.from({ length: 50 }, (_, i) => isPatrol(i)).filter(
-    Boolean,
-  ).length;
-  assert.equal(n, 50 / POLICE_EVERY);
+      assert.ok(x < DECK.x1 && x > DECK.x0);
 });

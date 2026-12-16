@@ -402,12 +402,11 @@ test("soleOffset matches the commuter rig's bind pose", async () => {
   assert.ok(Math.abs(offset) < 0.005, "bind sole offset " + offset);
 });
 
-test("the bridge slip road cuts through the promenade at street level", () => {
-  for (let x = -13; x < -6; x += 0.25)
-    for (let z = -7; z <= 7; z += 0.5) {
-      assert.equal(groundHeight(x, z, 0.96), 0);
-      assert.ok(!solidAt(x, z, 0.96));
-    }
+test("the promenade and its seawall run unbroken past the Fort", () => {
+  for (let z = -140; z <= 140; z += 0.5) {
+    assert.ok(groundHeight(-11, z, 0) > 0.1, `promenade at ${z}`);
+    assert.ok(solidAt(-13, z, 0.3), `seawall at ${z}`);
+  }
 });
 
 test("late street props block their full radius across grid cells and allow clearance above", () => {

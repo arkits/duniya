@@ -106,7 +106,7 @@ test("low obstacles are hurdled, waist-high ones get a hand", () => {
 
 test("street furniture: the seawall, benches and crates vault; pillars do not", () => {
   assert.equal(ledgeTop(-13, 40, 0.3), 0.94); // seawall
-  assert.equal(ledgeTop(-13, 84, 0.3), 0); // a gate in it
+  assert.equal(ledgeTop(-13, 84, 0.3), 0.94); // unbroken along the front
   assert.equal(ledgeTop(-30, 40, 0.3), 0);
   assert.equal(ledgeTop(-11.789, 17, 0.3), 1.11); // promenade bench
   assert.equal(ledgeTop(8.3, 11, 0.3), Infinity); // sign pole

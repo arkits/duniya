@@ -78,21 +78,21 @@ export const onChart = ({ x, z }: XZ) =>
 // Region names, in world space. `min` hides a label until zoomed in that far.
 const LABELS: Label[] = [
   { text: "Fort", x: 108, z: -300, size: 30, min: 0.3 },
-  { text: "Girgaum Chowpatty", x: -40, z: 262, size: 17, min: 0.8 },
-  { text: "Apollo Bunder", x: -56, z: -268, size: 17, min: 0.8 },
+  { text: "Girgaum Chowpatty", x: -420, z: -640, size: 17, min: 0.5 },
+  { text: "Apollo Bunder", x: 384, z: 328, size: 17, min: 0.8 },
   {
     text: "Bandra–Worli Sea Link",
-    x: -430,
-    z: -38,
+    x: -560,
+    z: -3400,
     size: 17,
     spaced: true,
-    min: 0.3,
+    min: 0.22,
   },
   { text: "Mumbai", x: 900, z: -6900, size: 30, max: 0.12 },
-  { text: "Arabian Sea", x: -1250, z: -3300, size: 24, sea: true },
+  { text: "Arabian Sea", x: -2300, z: -2500, size: 24, sea: true },
   { text: "Mumbai Harbour", x: 1900, z: -900, size: 20, sea: true },
   { text: "Thane Creek", x: 4700, z: -4300, size: 16, sea: true, min: 0.1 },
-  { text: "Back Bay", x: -250, z: -260, size: 16, sea: true, min: 0.7 },
+  { text: "Back Bay", x: -420, z: -250, size: 18, sea: true, min: 0.2 },
 ];
 
 export function createCityMap({

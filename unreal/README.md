@@ -41,6 +41,8 @@ The ground materials incorporate two CC0 scans from Poly Haven, [Worn Asphalt by
 ## Building the map
 
 > **Known issue:** the map exporter currently fails on `main` with "Unexpected Mumbai crowd pose set". The Three.js crowd in `crowd.js` moved to a 25-frame pose layout with outfits and morph targets. `export-mumbai.mjs`, `prepare-residents.mjs` and `import_residents.py` still expect the old layout of ten pose batches, and the resident assets must be re-imported after they are updated. Until then, a clean checkout cannot rebuild `Content/MumbaiData`. An existing local cache still works.
+>
+> The exporter also expects the old waterfront, with Chowpatty, the Gateway and the Sea Link beside Fort and the Sea Link traffic in `bridge-traffic.ts`. The Three.js version has since moved them to their real positions. Export from commit `0beceb0` or earlier to get the old layout.
 
 Use Node 22, Unreal 5.9, Visual Studio C++ Build Tools with a Windows SDK, and the .NET Framework 4.8 SDK. Set `UE_ROOT` to the UE_5.9 installation directory if the launcher has not registered it.
 

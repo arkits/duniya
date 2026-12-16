@@ -6,7 +6,7 @@ import { ownInstances } from "../physics/props.ts";
 import { createYard } from "./yard.ts";
 import { createFronts } from "./storefronts.ts";
 import { tieSolids } from "./grounding.ts";
-import { walls } from "./coast.ts";
+import { SEAWALL } from "../districts/seawall.ts";
 import {
   pavements,
   kerbs,
@@ -1025,13 +1025,13 @@ export async function world(
   }
   // Promenade and seawall
   for (const side of [-1, 1])
-    box(-10.6, 0.066, side * 138.75, 5.3, 0.13, 259.5, 0xd0bfa5);
-  for (const [from, to] of walls) {
+    box(-10.6, 0.066, side * 134.25, 5.3, 0.13, 268.5, 0xd0bfa5);
+  {
+    const [from, to] = SEAWALL;
     box(-13, 0.42, (from + to) / 2, 0.62, 0.84, to - from, 0x94877a);
     box(-13, 0.88, (from + to) / 2, 0.75, 0.12, to - from, 0xe3d4b8);
   }
   for (let z = -266; z < 266; z++) {
-    if (Math.abs(z) < 10) continue;
     box(-8, 0.099, z, 0.32, 0.2, 1, z % 2 ? 0x222227 : 0xffbd33);
     box(-10.53, 0.135, z, 4.8, 0.009, 0.019, 0x92877b);
   }
@@ -1094,7 +1094,7 @@ export async function world(
     }
   }
   for (let z = -253; z < 265; z += 14) {
-    if (Math.abs(z) > 10) palm(-9.23, z);
+    palm(-9.23, z);
     if (Math.abs(z % 84) > 10 && Math.abs(z % 84) < 74) palm(8.8, z + 1);
   }
   for (let x of roads)
