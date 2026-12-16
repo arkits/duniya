@@ -12,6 +12,10 @@ export const yard = { left: -40, right: -14, back: -40, front: 46 };
 /** Ground height in the yard, relative to the pin. Falls with the road. */
 export const yardLevel = (v: number) => -0.06 + 0.006 * v;
 
+/** Poles that carry the cables, and the one with a street light. */
+export const poles = [40, 14.35, -12, -38];
+export const mast = { u: -14.8, v: 22.3 };
+
 export type Stall = { u: number; v: number; side: number; i: number };
 export const STALL = { w: 3.5, d: 1.5 };
 /** `side` is the way the counter faces across the aisle. */
@@ -99,5 +103,14 @@ export function prepareYard(tile: ReturnType<typeof decodeTile>) {
 type Walls = (u: number, v: number, w: number, d: number, top: number) => void;
 export function yardWalls(box: Walls) {
   box(stationSpan.x - stationSpan.length / 2 + 0.6, 0, 1.2, 2.6, 6.6);
-  for (const s of marketStalls) box(s.u, s.v, STALL.d, STALL.w, 1.2);
+  for (const s of marketStalls) {
+    box(s.u, s.v, STALL.d, STALL.w, 1.2);
+    // Crates behind the seller, and the posts of the awning.
+    box(s.u - s.side * 2.15, s.v + 0.05, 0.5, 1.75, 0.9);
+    for (const end of [-1, 1])
+      for (const off of [-1.9, 1.6])
+        box(s.u + s.side * off, s.v + end * 1.95, 0.12, 0.12, 2.6);
+  }
+  for (const v of poles) box(-31.6, v, 0.3, 0.3, 9);
+  box(mast.u, mast.v, 0.26, 0.26, 8.9);
 }

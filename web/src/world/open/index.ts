@@ -14,6 +14,7 @@
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import * as T from "three";
+import { forecourtWalls } from "./forecourts.ts";
 import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
 import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
@@ -75,14 +76,12 @@ export async function createOpenWorld(
   scene: T.Scene,
   {
     seaMaterial,
-    auto,
     wear,
     quality = "high",
     resolve = (url: string) => url,
     base = "/mumbai/",
   }: {
     seaMaterial: T.ShaderMaterial;
-    auto?: T.Object3D;
     /** Cracks and oil: roadWear(). */
     wear?: T.Texture;
     quality?: string;
@@ -164,7 +163,6 @@ export async function createOpenWorld(
     streets,
     low: quality === "low",
     seaMaterial,
-    auto,
     clock: signals.clock,
   });
   const root = new T.Group();
@@ -205,6 +203,7 @@ export async function createOpenWorld(
     tile.skyline.solids.forEach(addBox);
     tile.buildings.forEach(addBox);
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
+    forecourtWalls(tile).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     Object.assign(
       tile,

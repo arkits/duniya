@@ -1,7 +1,7 @@
 // Garden and woodland planting around the district pins. Plain data, no
 // three.js: flora.ts turns it into instances and the tests check it in Node.
 // Positions are in each site's own frame, like district-layout.ts.
-import { districts } from "./district-layout.ts";
+import { banyan, districts } from "./district-layout.ts";
 import { pier } from "./pier-layout.ts";
 import { TILE } from "./geo.ts";
 import { groundAt, type decodeTile } from "./tile.ts";
@@ -117,9 +117,6 @@ export function planting(tile: GroundTile): Plant[] {
   }
   return plants;
 }
-
-// The banyan stands inside the wall and shades the gate, as in the concept.
-export const banyan = { u: 15.3, v: 6.8, trunk: 1.1 };
 
 /** Canopies that belong to the same planting. Trunks block like any tree. */
 export function plantedTrees(tile: GroundTile): Tree[] {

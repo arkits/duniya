@@ -89,6 +89,7 @@ import {
   yardLevel,
 } from "./world/open/station-layout.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
+import { bandraRank } from "./world/open/bandra-autos.ts";
 import { createStreetTraffic } from "./vehicles/street-traffic.ts";
 import { makeRoadClear } from "./vehicles/collisions.ts";
 import { dressFort } from "./world/fort-frontages.ts";
@@ -447,7 +448,6 @@ const cityMeshes = cityScenery.filter(
 stage("Charting greater Mumbai");
 const open = await track(
   createOpenWorld(scene, {
-    auto: auto.scene,
     seaMaterial: sun.userData.sea.material,
     wear: roadWear(),
     quality: resolveQuality(),
@@ -1497,6 +1497,23 @@ const fareMap = createFareMap({
   dry: open.dry,
 });
 const fares = createFares(scene, { city: fareMap });
+// The autos outside Bandra station share one coat of paint.
+let green: T.Material | null = null;
+function paintGreen(car: Vehicle) {
+  car.userData.bodyColor = 0x197852;
+  car.traverse((o) => {
+    if (!o.isMesh || o.material.name !== "24262a") return;
+    if (!green) {
+      const finish = o.material,
+        coat = finish.clone();
+      coat.onBeforeCompile = finish.onBeforeCompile;
+      coat.customProgramCacheKey = finish.customProgramCacheKey;
+      coat.color.set(0x197852);
+      green = coat;
+    }
+    o.material = green;
+  });
+}
 const parkedModels = [
   regional.parked.Swift,
   regional.parked.WagonR,
@@ -1522,16 +1539,18 @@ const parking = createStreetParking(
   cars,
   (i, rank) => {
     const model = rank ? auto : parkedModels[i % parkedModels.length];
-    return vehicle(
+    const car = vehicle(
       0,
       0,
       0,
       model === auto || model === bike || model === regional.parked.Avenger,
       model,
     );
+    if (rank?.green) paintGreen(car);
+    return car;
   },
   resolveQuality() === "low",
-  autoRank,
+  [...autoRank, ...bandraRank],
 );
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(

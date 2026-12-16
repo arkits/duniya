@@ -239,7 +239,7 @@ export function districtFolk(): Folk[] {
   circle("hajiAli", -4.8, 15, 3, "island steps");
   for (const side of [-1, 1])
     add("planetarium", side * 2.29, 30.05, -side * 0.24, "watchman");
-  circle("planetarium", -3.7, 23.6, 3, "planetarium visitors");
+  circle("planetarium", -2.6, 23.6, 3, "planetarium visitors");
   circle("bandraStation", 4.75, 37, 3, "commuters");
   circle("bandraStation", -3.69, 21, 2, "waiting for the train");
   circle("basilica", -3.48, 43, 3, "after Mass");

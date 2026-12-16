@@ -314,10 +314,8 @@ export function foundations(s: Site): Box[] {
     box(u, v, w, d, bottom + 0.4, s.yaw, bottom);
   }
   function round(x: number, z: number, r: number, h: number) {
-    for (let i = 0; i < 4; i++) {
-      const a = (Math.PI * i) / 4;
-      box(x, z, r * 1.9, r * 0.76, h, a);
-    }
+    for (let i = 0; i < 8; i++)
+      box(x, z, r * 1.97, r * 0.41, h, (Math.PI * i) / 8);
   }
   districtWalls(s.id, box);
   switch (s.id) {
@@ -328,7 +326,7 @@ export function foundations(s: Site): Box[] {
     case "hiranandani":
     case "lakeHomes":
       for (const t of skyline) box(t.u, t.v, t.w + 5, t.w + 5, t.h);
-      box(0, 11, 62, 17, 18);
+      box(0, 11.4, 64, 18.6, 18);
       break;
     case "powai":
       pierWalls(box, ceiling);
@@ -354,7 +352,7 @@ export function foundations(s: Site): Box[] {
       break;
     case "basilica":
       box(0, 0, 16.2, 33, 18);
-      box(0, 13, 22, 8, 31);
+      box(0, 13.3, 22, 8.6, 31);
       break;
     case "pagoda":
       round(0, 0, 22.8, 50);
@@ -362,12 +360,15 @@ export function foundations(s: Site): Box[] {
       for (const side of [-1, 1]) round(side * 26.5, 12, 4.3, 12);
       break;
     case "planetarium":
-      round(0, 0, 13.4, 20);
+      round(0, 0, 14.5, 20);
+      for (const side of [-1, 1]) round(side * 14.2, 0, 4.7, 5);
       box(0, 13, 9, 4, 4);
       break;
     case "tower":
       round(0, 0, 14, 6);
       box(0, 0, 11, 11, 59);
+      box(-18, 9, 32, 10.3, 10);
+      for (let j = 0; j < 4; j++) box(-30 + j * 8, 3, 0.4, 0.4, 6.4);
       break;
   }
   return boxes;

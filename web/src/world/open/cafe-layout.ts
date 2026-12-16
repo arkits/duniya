@@ -39,5 +39,8 @@ export function cafeWalls(box: Box) {
   const b = bungalow;
   box((b.front + b.back) / 2, (b.from + b.to) / 2, 6.9, b.to - b.from, 8);
   box(counter.u, counter.v, counter.w, counter.d, 1.1);
-  for (const t of tables) box(t.u, t.v, 0.8, 0.8, 0.9);
+  for (const t of tables) {
+    box(t.u, t.v, 0.8, 0.8, 0.9);
+  }
+  for (const m of menus) box(m.u, m.v, 0.55, 0.55, 1);
 }

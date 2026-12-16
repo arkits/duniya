@@ -1,6 +1,5 @@
 // Meshes for the streamed map. One kit holds the shared materials and
 // geometry; build() turns a decoded tile into a group, retire() frees it.
-import { createBandraAutos } from "./bandra-autos.ts";
 import { JUHU_SURF, WORLI_ROAD } from "./surf.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import { DISPLAY_SHADER } from "../shop-displays.ts";
@@ -53,7 +52,6 @@ export interface KitOptions {
   textures: Record<TextureName, T.Texture> & { wear?: T.Texture };
   streets: Streets;
   seaMaterial: T.ShaderMaterial;
-  auto?: T.Object3D;
   low?: boolean;
   /** s, for the traffic lights. */
   clock?: T.IUniform<number>;
@@ -1016,7 +1014,6 @@ export function createKit({
   textures,
   streets,
   seaMaterial,
-  auto,
   low = false,
   clock = { value: 0 },
 }: KitOptions) {
@@ -1025,7 +1022,6 @@ export function createKit({
   };
   const mats = materials(textures, evening);
   const flock = createFlock();
-  const rank = auto && createBandraAutos(auto);
   const moorings = createWaterLife(streets, low);
   const monuments = createMonuments(mats.monument);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
@@ -1716,8 +1712,6 @@ export function createKit({
         );
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
-          else if (site.id === "bandraStation" && rank)
-            parts.push(...rank(tile));
         const lamps = instances(
           lamp,
           mats.metal,

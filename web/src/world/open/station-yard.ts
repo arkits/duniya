@@ -6,6 +6,8 @@ import { props, cream, iron, timber, tin } from "./district-props.ts";
 import {
   blocks,
   crossing,
+  mast,
+  poles,
   ranks,
   marketStalls,
   yard,
@@ -464,7 +466,6 @@ export function stationYard(w: Workshop) {
   hoarding(w, 33, 17, 5, 10);
 
   // Poles with transformer cans and far too many cables.
-  const poles = [40, 14.35, -12, -38];
   for (const v of poles) {
     const y = yardLevel(v);
     ring(-31.6, y - 0.5, v, 0.15, 9.4, 0x77746c, 0.1, 0, 8);
@@ -483,18 +484,17 @@ export function stationYard(w: Workshop) {
     }
   }
   // The junction pole on the opposite curb also carries a street light.
-  const mast = -14.8,
-    corner = 22.3,
+  const { u: post, v: corner } = mast,
     ground = yardLevel(corner);
-  ring(mast, ground, corner, 0.13, 8.9, 0x646565, 0.085, 0, 8);
+  ring(post, ground, corner, 0.13, 8.9, 0x646565, 0.085, 0, 8);
   bar(
-    [mast, ground + 7.9, corner],
-    [mast + 2.4, ground + 8.5, corner],
+    [post, ground + 7.9, corner],
+    [post + 2.4, ground + 8.5, corner],
     0.083,
     iron,
   );
-  box(mast + 2.56, ground + 8.47, corner, 1.02, 0.17, 0.4, iron);
-  box(mast + 2.56, ground + 8.38, corner, 0.87, 0.055, 0.33, cream);
+  box(post + 2.56, ground + 8.47, corner, 1.02, 0.17, 0.4, iron);
+  box(post + 2.56, ground + 8.38, corner, 0.87, 0.055, 0.33, cream);
   if (!fine) return;
   for (const [i, v] of poles.entries()) {
     for (let k = 0; k < 4; k++)
@@ -528,7 +528,7 @@ export function stationYard(w: Workshop) {
     for (let k = 0; k < 4; k++)
       cable(
         [-31.6, yardLevel(v) + 8.2 - k * 0.29, v],
-        [mast, ground + 8.33 - k * 0.34, corner],
+        [post, ground + 8.33 - k * 0.34, corner],
         0.82 + 0.23 * k,
         iron,
         0,

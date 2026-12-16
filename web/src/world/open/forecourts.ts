@@ -1,7 +1,7 @@
 // Ground the stalls, benches and planting on the same triangles as their
 // occupants. The upper and lower ends of a walk may live on different tiles.
 import * as T from "three";
-import type { Tile } from "../../types/open-world.ts";
+import type { Box, Tile } from "../../types/open-world.ts";
 import { approaches, gardenSeats, onApproach, stalls } from "./approaches.ts";
 import { lookout } from "./creek.ts";
 import { props, iron, timber, cream } from "./district-props.ts";
@@ -10,6 +10,37 @@ import { TILE } from "./geo.ts";
 import { groundAt } from "./tile.ts";
 
 export const GARLAND = 37;
+
+/** What lines a way in, in its own frame: the mesh and the walls share it. */
+const BOULDERS: Record<string, { from: number; gap: number; off: number }> = {
+  kanheri: { from: 15, gap: 0.94, off: 5.4 },
+  gilbert: { from: 26, gap: 1.57, off: 7.3 },
+};
+function boulders(id: string) {
+  const row = BOULDERS[id];
+  if (!row) return [];
+  return [-1, 1].flatMap((side) =>
+    Array.from({ length: 29 }, (_, i) => {
+      const x = side * (row.off + 1.65 * Math.cos(i * 17 + side));
+      const r = 0.31 + 0.79 * Math.cos(i * 9.8 + x) ** 2;
+      return { i, side, x, v: row.from + i * row.gap, r };
+    }),
+  );
+}
+const GATE = { v: 29, pillars: [2.86, 8.5] };
+const lampsAt = [22, 38, 54, 70, 86, 102]; // of the airport tower
+const lanternsAt = [26, 46, 63]; // of the basilica
+function borders(id: string) {
+  const garden = id === "pagoda",
+    beds: { side: number; x: number; v: number }[] = [];
+  if (!garden && id !== "planetarium") return beds;
+  for (const side of [-1, 1])
+    for (let v = garden ? 36 : 19; v < (garden ? 90 : 41); v += 2) {
+      if (garden ? v % 22 < 5 : Math.abs(v - GATE.v) < 2) continue;
+      beds.push({ side, x: side * (garden ? 5.83 : 4.39), v });
+    }
+  return beds;
+}
 const petals = [0xff8b08, 0xffcf3a, 0xb71a48, 0xfff4ce];
 
 export function basket(
@@ -113,7 +144,7 @@ function bench({ box }: Workshop, side: number, y: number, z: number) {
 }
 
 function gate({ box, put }: Workshop, side: number, y: number, z: number) {
-  for (const u of [2.86, 8.5]) {
+  for (const u of GATE.pillars) {
     const x = u * side;
     box(x, y + 0.73, z, 0.48, 1.61, 0.48, 0xc5b699, STONE);
     box(x, y + 1.58, z, 0.58, 0.12, 0.58, cream);
@@ -178,41 +209,34 @@ export function forecourt(w: Workshop, tile: Tile, id: string) {
   if (id === "pagoda")
     for (const { side, v } of gardenSeats)
       place(side * 4.68, v, (y) => bench(w, side, y, v));
-  for (const side of [-1, 1]) {
-    if (id === "kanheri" || id === "gilbert") {
-      const cave = id === "kanheri";
-      for (let i = 0; i < 29; i++) {
-        const v = (cave ? 15 : 26) + i * (cave ? 0.94 : 1.57);
-        const x = side * ((cave ? 5.4 : 7.3) + 1.65 * Math.cos(i * 17 + side));
-        place(x, v, (y) => {
-          const r = 0.31 + 0.79 * Math.cos(i * 9.8 + x) ** 2;
-          w.put(
-            new T.DodecahedronGeometry(r).rotateY(i).scale(1.22, 0.89, 1.37),
-            x,
-            y - 0.17,
-            v,
-            0x80705e,
-            35,
-          );
-          for (let k = 0; k < 7; k++) {
-            const a = k * 2.4;
-            const leaf = new T.OctahedronGeometry(0.49)
-              .scale(0.213, 1, 0.094)
-              .rotateZ(0.79 + 0.44 * Math.sin(k))
-              .rotateY(a);
-            w.put(
-              leaf,
-              x - side * r - 0.32 * Math.cos(a),
-              y + 0.24,
-              v + 0.32 * Math.sin(a),
-              k % 2 ? 0x627333 : 0x42512b,
-            );
-          }
-        });
+  for (const { i, side, x, v, r } of boulders(id))
+    place(x, v, (y) => {
+      w.put(
+        new T.DodecahedronGeometry(r).rotateY(i).scale(1.22, 0.89, 1.37),
+        x,
+        y - 0.17,
+        v,
+        0x80705e,
+        35,
+      );
+      for (let k = 0; k < 7; k++) {
+        const a = k * 2.4;
+        const leaf = new T.OctahedronGeometry(0.49)
+          .scale(0.213, 1, 0.094)
+          .rotateZ(0.79 + 0.44 * Math.sin(k))
+          .rotateY(a);
+        w.put(
+          leaf,
+          x - side * r - 0.32 * Math.cos(a),
+          y + 0.24,
+          v + 0.32 * Math.sin(a),
+          k % 2 ? 0x627333 : 0x42512b,
+        );
       }
-    }
+    });
+  for (const side of [-1, 1]) {
     if (id === "tower")
-      for (let v = 22; v < 108; v += 16) {
+      for (const v of lampsAt) {
         const x = side * 5.47;
         place(x, v, (y) => {
           w.ring(x, y - 0.31, v, 0.102, 6.45, iron, 0.063, 0, 8);
@@ -230,18 +254,14 @@ export function forecourt(w: Workshop, tile: Tile, id: string) {
           );
         });
       }
-    if (id === "planetarium") place(side * 3, 29, (y) => gate(w, side, y, 29));
+    if (id === "planetarium")
+      place(side * 3, GATE.v, (y) => gate(w, side, y, GATE.v));
     if (id === "basilica")
-      for (const v of [26, 46, 63])
+      for (const v of lanternsAt)
         place(side * 5.76, v, (y) => props(w).lantern(side * 5.76, y, v, 3.22));
-    const garden = id === "pagoda";
-    if (garden || id === "planetarium")
-      for (let v = garden ? 36 : 19; v < (garden ? 90 : 41); v += 2) {
-        if (garden ? v % 22 < 5 : Math.abs(v - 29) < 2) continue;
-        const x = side * (garden ? 5.83 : 4.39);
-        place(x, v, (y) => border(w, side, x, y, v));
-      }
   }
+  for (const { side, x, v } of borders(id))
+    place(x, v, (y) => border(w, side, x, y, v));
   return built;
 }
 
@@ -255,3 +275,60 @@ export const courts = [
   "basilica",
   "bandraStation",
 ].map((id) => approaches.get(id)!);
+
+/** Solid boxes for all of that whose middle is on a tile. */
+export function forecourtWalls(tile: Tile) {
+  const boxes: Box[] = [];
+  for (const { id, yaw, cos, sin } of courts) {
+    const solid = (
+      u: number,
+      v: number,
+      w: number,
+      d: number,
+      h: number,
+      bottom = -0.6,
+    ) => {
+      const { x, z } = onApproach(id, u, v),
+        dx = x - tile.ox,
+        dz = z - tile.oz;
+      if (dx < 0 || dx >= TILE || dz < 0 || dz >= TILE) return;
+      boxes.push({
+        x,
+        z,
+        y: groundAt(tile, x, z) + bottom,
+        w,
+        d,
+        h: h - bottom,
+        yaw,
+        cos,
+        sin,
+        landmark: true,
+      });
+    };
+    for (const s of stalls) if (s.id === id) solid(s.u, s.v, 1.3, 2.52, 1.35);
+    for (const b of boulders(id)) {
+      const top = 0.89 * b.r - 0.17;
+      if (top > 0.3) solid(b.x, b.v, 1.95 * b.r, 2.2 * b.r, top);
+    }
+    for (const b of borders(id)) solid(b.x, b.v, 1.14, 2, 0.7);
+    if (id === "pagoda")
+      for (const { side, v } of gardenSeats)
+        solid(side * 4.75, v, 0.7, 2.11, 1);
+    if (id === "creek") {
+      // The front rail of the boardwalk, open in the middle for the view.
+      for (const side of [-1, 1]) solid(side * 3.12, 13.12, 3.3, 0.24, 1.1);
+      solid(-6.93, 13.12, 4.61, 0.24, 1.1);
+    }
+    for (const side of [-1, 1]) {
+      if (id === "tower")
+        for (const v of lampsAt) solid(side * 5.47, v, 0.2, 0.2, 6);
+      if (id === "basilica")
+        for (const v of lanternsAt) solid(side * 5.76, v, 0.22, 0.22, 3.2);
+      if (id === "planetarium") {
+        for (const u of GATE.pillars) solid(side * u, GATE.v, 0.5, 0.5, 2);
+        solid(side * 5.68, GATE.v, 5.6, 0.1, 1.35);
+      }
+    }
+  }
+  return boxes;
+}

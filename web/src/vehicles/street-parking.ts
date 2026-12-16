@@ -14,12 +14,43 @@ import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 interface Bay extends Point {
   yaw: number;
   pitch: number;
-  /** A place in an auto-rickshaw rank rather than at the kerb. */
-  rank?: boolean;
 }
+/**
+ * A place in an auto-rickshaw rank rather than at the kerb. Without a height
+ * the auto settles on whatever slope is there.
+ */
+export interface RankBay extends XZ {
+  yaw: number;
+  y?: number;
+  pitch?: number;
+  /** Painted green, rather than black. */
+  green?: boolean;
+}
+type Place = Omit<Bay, "y" | "pitch"> &
+  Omit<RankBay, "x" | "z" | "yaw"> & { rank?: boolean };
 
 const span = 128;
 const distance = (a: XZ, b: XZ) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+
+/** Where an auto's three tyres rest on sloping ground. */
+function settle(
+  tile: Parameters<typeof groundAt>[0],
+  { x, z, yaw }: RankBay,
+): { y: number; pitch: number; roll: number } {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  const level = (u: number, v: number) =>
+    groundAt(tile, x + u * c + v * s, z - u * s + v * c);
+  const left = level(-0.669, 0.803),
+    right = level(0.669, 0.803),
+    back = (left + right) / 2,
+    front = level(0, -1.09);
+  return {
+    y: front + ((back - front) * 1.09) / 1.893,
+    pitch: Math.atan2(front - back, 1.893),
+    roll: Math.atan2(right - left, 1.338),
+  };
+}
 
 // Lay out both kerbs once, leaving the intersections, hailed taxi stops
 // and the tight bends clear. The nose on the left kerb follows the road.
@@ -87,27 +118,31 @@ export function createStreetParking(
   open: Pick<OpenWorld, "streets" | "covers" | "streamer" | "clear">,
   stops: FareStop[],
   cars: Vehicle[],
-  make: (i: number, rank: boolean) => Vehicle,
+  make: (i: number, rank: RankBay | null) => Vehicle,
   low = false,
-  ranks: Bay[] = [],
+  ranks: RankBay[] = [],
 ) {
-  const cells: Map<string, Bay[]> = new Map(),
-    occupied: Map<Bay, Vehicle> = new Map(),
+  const cells: Map<string, Place[]> = new Map(),
+    occupied: Map<Place, Vehicle> = new Map(),
     spare: Vehicle[] = [],
-    idle: Vehicle[] = []; // autos kept for the next rank
+    // Autos kept for the next rank, by colour.
+    black: Vehicle[] = [],
+    green: Vehicle[] = [];
+  const pool = (b: Place) => (!b.rank ? spare : b.green ? green : black);
   const range = low ? 88 : 118,
     limit = low ? 12 : 24;
-  for (const b of [
+  const places: Place[] = [
     ...parkingBays(open.streets, stops),
     ...ranks.map((r) => ({ ...r, rank: true })),
-  ]) {
+  ];
+  for (const b of places) {
     const key = Math.floor(b.x / span) + "_" + Math.floor(b.z / span);
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key)!.push(b);
   }
   let last: (XZ & { loading: boolean }) | null = null,
     created = 0;
-  function retire(bay: Bay) {
+  function retire(bay: Place) {
     const car = occupied.get(bay)!;
     occupied.delete(bay);
     cars.splice(cars.indexOf(car), 1);
@@ -115,14 +150,14 @@ export function createStreetParking(
     car.position.y = -1000;
     repair(car);
     delete car.userData.physics;
-    (bay.rank ? idle : spare).push(car);
+    pool(bay).push(car);
   }
   function update(p: XZ, active: Vehicle | null, movers: TrafficEntry[]) {
     if (last && distance(last, p) < 16 && !last.loading) return;
     last = { x: p.x, z: p.z, loading: false };
     // Hold a car the player took, even if it is miles from its original bay.
     // When the pool fills up, prefer a nearby gap over a distant parked car.
-    const distant: { bay: Bay; d: number }[] = [];
+    const distant: { bay: Place; d: number }[] = [];
     for (const [bay, car] of occupied) {
       if (car === active) continue;
       const d = distance(car.position, p);
@@ -131,7 +166,7 @@ export function createStreetParking(
     }
     if (!open.covers(p.x, p.z)) return;
     distant.sort((a, b) => a.d - b.d);
-    const candidates: Bay[] = [];
+    const candidates: Place[] = [];
     const cx = Math.floor(p.x / span),
       cz = Math.floor(p.z / span);
     for (let i = cx - 1; i <= cx + 1; i++)
@@ -155,7 +190,8 @@ export function createStreetParking(
         continue;
       }
       if (
-        Math.abs(groundAt(tile, b.x, b.z) - b.y) > 0.35 ||
+        (b.y !== undefined &&
+          Math.abs(groundAt(tile, b.x, b.z) - b.y) > 0.35) ||
         !open.clear(b, 1, true) ||
         cars.some((c) => distance(c.position, b) < (b.rank ? 9 : 36)) ||
         movers.some(
@@ -164,10 +200,14 @@ export function createStreetParking(
       )
         continue;
       if (occupied.size >= limit) retire(distant.pop()!.bay);
-      const car =
-        (b.rank ? idle.pop() : spare.pop()) ?? make(created++, !!b.rank);
-      car.position.set(b.x, b.y + 0.015, b.z);
-      car.rotation.set(b.pitch, b.yaw, 0, "YXZ");
+      const car = pool(b).pop() ?? make(created++, b.rank ? b : null);
+      const {
+        y,
+        pitch = 0,
+        roll,
+      } = b.y === undefined ? settle(tile, b) : { ...b, y: b.y, roll: 0 };
+      car.position.set(b.x, y + 0.015, b.z);
+      car.rotation.set(pitch, b.yaw, roll, "YXZ");
       car.visible = true;
       cars.push(car);
       occupied.set(b, car);

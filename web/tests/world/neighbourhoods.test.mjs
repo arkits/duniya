@@ -9,7 +9,7 @@ import {
   bridgeCircuit,
   onBridge,
 } from "../../src/world/open/footbridges.ts";
-import { createBandraAutos } from "../../src/world/open/bandra-autos.ts";
+import { bandraRank } from "../../src/world/open/bandra-autos.ts";
 import { districtFolk, promenadeSeats } from "../../src/crowd/district-folk.ts";
 import {
   createStreetParking,
@@ -488,29 +488,81 @@ test("commuters stay on both station decks and face along the turns", () => {
   }
 });
 
-test("Bandra's waiting autos sit on the sloping forecourt off the street", () => {
-  const tile = readTile(keyAt(bandra));
-  const body = new T.Mesh(
-    new T.BoxGeometry(),
-    new T.MeshStandardMaterial({ name: "24262a", color: 0x24262a }),
+test("Bandra's waiting autos are real ones, on the sloping forecourt off the street", async (t) => {
+  const open = await loadMap(t);
+  await visit(open, bandra);
+  const cars = [],
+    made = [];
+  const parking = createStreetParking(
+    open,
+    [],
+    cars,
+    (i, rank) => {
+      const car = new T.Group();
+      if (rank) made.push(rank);
+      return car;
+    },
+    false,
+    [...autoRank, ...bandraRank],
   );
-  const [queue] = createBandraAutos(body)(tile);
-  assert.equal(body.material.color.getHex(), 0x24262a);
-  assert.notEqual(queue.material, body.material);
-  assert.ok(queue.count >= 6);
-  const frame = new T.Matrix4();
-  for (let i = 0; i < queue.count; i++) {
-    queue.getMatrixAt(i, frame);
+  parking.update(bandra, null, []);
+  assert.equal(made.length, bandraRank.length);
+  assert.ok(made.every((b) => b.green));
+  for (const b of bandraRank) {
+    const car = cars.find((c) => c.position.x === b.x && c.position.z === b.z);
+    car.updateMatrixWorld(true);
     for (const [u, v] of [
       [-0.669, 0.803],
       [0.669, 0.803],
       [0, -1.09],
     ]) {
-      const wheel = new T.Vector3(u, 0, v).applyMatrix4(frame);
-      const x = tile.ox + wheel.x,
-        z = tile.oz + wheel.z;
-      assert.ok(Math.abs(wheel.y - groundAt(tile, x, z)) < 0.025);
-      assert.ok(!streets.surfaceAt(x, z), String(i));
+      const tyre = new T.Vector3(u, 0, v).applyMatrix4(car.matrixWorld);
+      const under = open.height(tyre.x, tyre.z);
+      assert.ok(Math.abs(tyre.y - under) < 0.04, `${tyre.y - under}`);
+      assert.ok(!streets.surfaceAt(tyre.x, tyre.z));
     }
+    // Nobody stands in one, and the way in stays open.
+    const inside = ({ x, z }) => {
+      const dx = x - b.x,
+        dz = z - b.z,
+        c = Math.cos(b.yaw),
+        s = Math.sin(b.yaw);
+      return Math.abs(dx * c - dz * s) < 0.9 && Math.abs(dx * s + dz * c) < 1.6;
+    };
+    for (const f of districtFolk()) assert.ok(!inside(f), `${f.x},${f.z}`);
+    for (const walk of walks.filter((w) => w.id === "bandraStation"))
+      for (const off of [0.75, 1.5, 2.25])
+        for (let s = walk.start; s <= walk.end; s += 0.25)
+          assert.ok(!inside(walkPoint({ walk, off, s, dir: 1 })));
+  }
+});
+
+test("stalls along the ways in stop people and cars, and leave the path open", async (t) => {
+  const open = await loadMap(t);
+  for (const id of new Set(stalls.map((s) => s.id))) {
+    await visit(open, approaches.get(id));
+    for (const s of stalls.filter((s) => s.id === id))
+      for (const du of [-0.5, 0, 0.5])
+        for (const dv of [-1.1, 0, 1.1]) {
+          const p = at(approaches.get(id), s.u + du, s.v + dv);
+          const label = `${id} ${s.u + du},${s.v + dv}`;
+          assert.ok(
+            !open.clear({ ...p, y: open.height(p.x, p.z) }, 0.1),
+            label,
+          );
+          assert.ok(!open.clear(p, 0.1, true), label);
+        }
+  }
+  for (const walk of walks.filter((w) => approaches.has(w.id))) {
+    await visit(open, approaches.get(walk.id));
+    for (const off of [0.8, 1.5, 2.2])
+      for (let s = walk.start; s <= walk.end; s += 0.5) {
+        const p = walkPoint({ walk, off, s, dir: 1 });
+        if (!open.streamer.tileAt(p.x, p.z)?.ready) continue;
+        assert.ok(
+          open.clear({ ...p, y: open.height(p.x, p.z) }, 0.25),
+          `${walk.id} walk at ${s}, ${off}`,
+        );
+      }
   }
 });

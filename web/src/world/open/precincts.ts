@@ -35,6 +35,9 @@ export function caveWalls(box: Box, ceiling: Box) {
   for (const side of [-1, 1]) {
     ceiling(4.98 * side, 0, 3.26, 17.2, 6.4);
     box(12.8 * side, 0.9, 12.4, 19.2, 16);
+    // The boulders at the foot of the cut.
+    box(14.7 * side, 11.2, 11.6, 1.8, 12);
+    box(19.7 * side, -0.4, 1.8, 24, 12);
     box(4.6 * side, 9.5, 4, 1.8, 11);
     for (const z of hallRows) box(side * 4.8, z, 0.94, 0.94, 8);
   }

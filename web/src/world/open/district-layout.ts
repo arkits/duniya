@@ -8,6 +8,8 @@ import type { Tile, Tree } from "../../types/open-world.ts";
 /** The Trombay docks in their own frame. Water starts at the quay. */
 export const HARBOUR = { width: 165, quay: -60, far: -340, reach: 400 };
 export const stacks = [13, 39, 65];
+// The banyan stands inside the wall and shades the gate, as in the concept.
+export const banyan = { u: 15.3, v: 6.8, trunk: 1.1 };
 export const flare = { u: 104, v: 30, h: 42 };
 
 type Rect = [x: number, z: number, halfWidth: number, halfDepth: number];
@@ -352,7 +354,8 @@ export function districtWalls(id: string, box: Box) {
   switch (id) {
     case "dharavi":
       for (const side of [-1, 1]) {
-        box(8.4 * side, 0, 8, 48, 10);
+        // Out to the edge of the shop shelves.
+        box(8.13 * side, 0, 8.54, 48, 10);
         for (const z of stalls) box(side * 3.64, z, 1.59, 3.95, 1.38);
       }
       break;
@@ -365,10 +368,13 @@ export function districtWalls(id: string, box: Box) {
       box(-10.2, 0, 0.38, 74, 1.91);
       box(10.2, -22, 0.38, 24, 1.35);
       box(12, 5, 0.24, 2, 3.35);
+      for (let i = 0; i < 4; i++) box(-10.78, -36 + i * 21, 0.29, 0.29, 8);
       break;
     case "malabar":
       box(12, 0, 0.72, 42, 3.5);
-      box(28, 0, 16, 28, 12);
+      box(28, 0, 16, 28.9, 12);
+      box(banyan.u, banyan.v, 2.6, 3, 6);
+      for (let j = -3; j <= 3; j++) box(19.28, j * 3.87 + 1.6, 0.5, 0.5, 10);
       break;
     case "borivali":
       for (const side of [-1, 1]) box(17.4 * side, 7, 4.1, 18, 9.9);

@@ -6,7 +6,7 @@ import { stationYard } from "./station-yard.ts";
 import { hiranandani } from "./lakeside.ts";
 import { harbour, lookout } from "./docks.ts";
 import { cafes } from "./cafes.ts";
-import { banyan } from "./planting.ts";
+import { banyan } from "./district-layout.ts";
 import { shores, lamps } from "./district-layout.ts";
 import { props, iron, cream, timber, tin } from "./district-props.ts";
 import { STONE, GLASS, TILE_ROOF, type Workshop } from "./heritage.ts";

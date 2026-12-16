@@ -184,6 +184,17 @@ export function bridgeWalls(solid: Wall, above: Wall) {
     for (const at of trestles)
       for (const edge of [-1, 1])
         solid(side * at, landing + 1.48 * edge, 0.5, 0.5, rise - SLAB);
+    // The braces between them reach down to the paving.
+    for (const edge of [-1, 1])
+      solid(
+        (side * (trestles[0] + trestles[1])) / 2,
+        landing + 1.48 * edge,
+        trestles[1] - trestles[0],
+        0.14,
+        1.5,
+      );
+    for (const v of lines) solid(side * 23.8, v, 0.3, 0.3, 11.95);
+    if (side > 0) solid(24, 32, 0.3, 0.3, 9.1);
     for (const v of piers)
       for (const edge of [-1, 1])
         solid(side * deck + 1.45 * edge, v, 0.28, 0.28, rise - SLAB);
@@ -207,3 +218,5 @@ export function bridgeWalls(solid: Wall, above: Wall) {
 /** u of the columns under the landing, v of those under the deck. */
 export const trestles = [head + 0.4, end - 0.4];
 export const piers = [7, -8.6, -22];
+/** v of the poles that carry the power lines past the roof. */
+export const lines = [-8, 17];

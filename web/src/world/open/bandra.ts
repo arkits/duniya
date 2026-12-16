@@ -6,6 +6,7 @@ import {
   STATION,
   TRAIN,
   backFoot,
+  lines,
   piers,
   trestles,
 } from "./bandra-bridges.ts";
@@ -368,7 +369,7 @@ export function bandraPlatforms(w: Workshop) {
   const { bar, cable } = props(w);
   // The poles stand on the platform edge, their lines framing the roof.
   for (const side of [-1, 1]) {
-    for (const v of [-8, 17]) {
+    for (const v of lines) {
       const u = side * 23.8;
       bar([u, -1, v], [u, 11.95, v], 0.145, iron);
       bar([u - 0.85, 11.6, v], [u + 0.85, 11.6, v], 0.092, steel);
