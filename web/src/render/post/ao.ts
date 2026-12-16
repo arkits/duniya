@@ -13,6 +13,9 @@ export const AO_PRESETS = {
   high: { samples: 10, contact: 4, blur: true },
 };
 
+/** Ambient visibility left in the deepest corner. */
+const AO_FLOOR = 0.35;
+
 export function createAO(
   renderer: T.WebGLRenderer,
   {
@@ -48,6 +51,7 @@ export function createAO(
     `${VIEW_POS_GLSL}
 #define SAMPLES ${q.samples}
 #define CONTACT ${q.contact}
+#define FLOOR ${AO_FLOOR}
 uniform sampler2D depth;
 uniform mat4 proj;
 uniform vec2 fullPixel;
@@ -98,7 +102,7 @@ void main(){
     float f=max(r2-vv,0.)/r2;
     sum+=f*f*f*max(vn-.15*sqrt(vv)-.001*z,0.)/(.01+vv);
   }
-  float ao=max(0.,1.-sum*intensity*2.4*radius*s/float(SAMPLES));
+  float occluded=sum*intensity*2.4*radius*s/float(SAMPLES);
 #if CONTACT>0
   // Contact shading: a small disc (at least ~2 texels so it never collapses
   // onto the centre pixel) catches the narrow crease where an object meets
@@ -116,9 +120,13 @@ void main(){
     float f=max(cr2-vv,0.)/cr2;
     csum+=f*f*max(vn-.2*sqrt(vv)-.0015*z,0.)/(.002+vv);
   }
-  float contact=max(0.,1.-csum*contactIntensity*cr/float(CONTACT));
-  ao*=mix(contact,1.,smoothstep(fade*.25,fade*.45,z));
+  float contact=csum*contactIntensity*cr/float(CONTACT);
+  occluded+=contact*(1.-smoothstep(fade*.25,fade*.45,z));
 #endif
+  // Neighbours a few centimetres away push the sum far past 1 in a corner,
+  // which would paint it black. Light shading is kept as it is and deep
+  // corners level off at FLOOR, since they still see some of the room.
+  float ao=1.-(1.-FLOOR)*(1.-exp(-occluded/(1.-FLOOR)));
   ao=mix(ao,1.,smoothstep(fade*.55,fade,z));
   gl_FragColor=vec4(ao,z,0.,1.);
 }`,
