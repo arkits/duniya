@@ -60,6 +60,8 @@ import {
   PIECES,
 } from "./crowd-outfits.ts";
 import { createStreetCrowd } from "./street-crowd.ts";
+import { createStare } from "./stare.ts";
+import { onlooker } from "./commuters.ts";
 import {
   beachFamilies,
   districtFolk,
@@ -916,15 +918,18 @@ vec2 tiltYZ(vec2 p,float angle){
  float c=cos(angle),s=sin(angle);
  return mat2(c,s,-s,c)*p;
 }
+// Chin down by pitch, then round to their left by yaw. A true rotation: people
+// staring back at the player turn far enough for anything less to show.
+vec3 nod(vec3 v,float yaw,float pitch){
+ v.yz=tiltYZ(v.yz,pitch);
+ v.xz=tiltYZ(v.xz,-yaw);
+ return v;
+}
 vec3 turnedNormal(vec3 n,vec3 rest,float head){
  if(drinking())n.yz=tiltYZ(n.yz,cupTilt()*cupGrip(rest));
  if(sellingFruit())n.yz=tiltYZ(n.yz,sortingAngle(rest));
  if(oPose.w>=2.)n.yz=tiltYZ(n.yz,(oPose.w-2.)*.85*cameraArm(rest));
- float yaw=oExtra.w*head+oPose.z*smoothstep(.52,.78,rest.y/stand);
- float pitch=oPose.y*head;
- n.xz+=yaw*vec2(n.z,-n.x)-.5*yaw*yaw*n.xz;
- n.yz+=pitch*vec2(-n.z,n.y)-.5*pitch*pitch*n.yz;
- return n;
+ return nod(n,oExtra.w*head+oPose.z*smoothstep(.52,.78,rest.y/stand),oPose.y*head);
 }
 vec3 shape(vec3 p,vec3 rest,float head,float arm){
  float mass=oBuild.x;
@@ -949,11 +954,8 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
  float kid=oExtra.x;
  float jaw=1.-smoothstep(stand-.19,stand-.12,rest.y);
  local.x*=1.+head*(mass*.055+jaw*(.045*mass-.085*kid));
- float yaw=oExtra.w*head;
- float pitch=oPose.y*head;
  p.x+=rest.x*head*(mass*.055+jaw*(.045*mass-.085*kid));
- p.xz+=yaw*vec2(local.z,-local.x)-.5*yaw*yaw*local.xz;
- p.yz+=pitch*vec2(-local.z,local.y)-.5*pitch*pitch*local.yz;
+ p+=nod(local,oExtra.w*head,oPose.y*head)-local;
  p+=local*head*kid*vec3(.29,.18,.24);
  // Shorter chin, fuller cheeks and a smaller projecting nose in children.
  p.y+=kid*head*.019*smoothstep(.15,.238,stand-rest.y);
@@ -2081,6 +2083,19 @@ export async function populate(
   const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
   const markets = new Set(["dharavi", "borivali", "bandraStation"]);
   const heading = { x: 0, z: -1 };
+  const passers = commuters.map(onlooker);
+  const stare = createStare({
+    people: () => [...sim.active, ...passers],
+  });
+  const aim = new T.Vector3();
+  // Along the middle of the screen: in third person the view is shifted to
+  // keep the player off centre, so the camera's own axis is not it.
+  function gazeOf(view: T.Camera, pos: T.Vector3) {
+    view.updateMatrixWorld();
+    sight.setFromMatrixPosition(view.matrixWorld);
+    aim.set(0, 0, 0.5).unproject(view).sub(sight).normalize();
+    return { eye: sight, dir: aim, at: pos, speed: sim.player.speed };
+  }
 
   // One instanced body and one garment mesh per scan and pose, sized for
   // everyone; each frame fills them with whoever currently holds that pose.
@@ -2811,6 +2826,10 @@ export async function populate(
       }
       streetCrowd.update(pos, heading);
     }
+    stare.update(
+      dt,
+      view && !driving && !sim.player.down ? gazeOf(view, pos) : null,
+    );
     const active = sim.update(dt, pos, driving);
     for (const [a, fall] of falls) {
       if (
@@ -3098,13 +3117,32 @@ export async function populate(
         nod = 0.16;
         turn = 0.05 * Math.sin(5 * elapsed + a.gesture) + 0.42 * hand * thrown;
       }
+      // Looking back at the player, whatever the head was doing.
+      const { regard } = a,
+        steady = 1 - (a.sip ?? 0);
+      if (regard && !a.heed) a.heedYaw = a.extra[3];
+      a.heed = fall ? 0 : T.MathUtils.damp(a.heed ?? 0, +!!regard, 6, dt);
+      if (regard) {
+        a.heedYaw = T.MathUtils.damp(a.heedYaw, regard.head, 7, dt);
+        // The scans sit with the chin down, lowest of all on the kerb.
+        a.heedPitch = regard.pitch - (onKerb ? 0.36 : a.seated ? 0.25 : 0);
+        a.heedTwist = regard.chest;
+      } else if (a.heed < 0.01) a.heed = 0;
+      const heed = a.heed * (chai ? steady : 1);
+      if (heed) {
+        nod = T.MathUtils.lerp(nod, a.heedPitch, heed);
+        turn = T.MathUtils.lerp(turn, a.heedTwist, heed);
+      }
       a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
       a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
       if (focus) a.extra[3] *= Math.exp(-8 * dt);
+      const idling = a.extra[3];
+      if (heed) a.extra[3] = T.MathUtils.lerp(idling, a.heedYaw, heed);
       // The helmet is drawn on its own: hold the head still inside it.
       const rider = a.role === "rider";
       if (rider) a.extra[3] = a.pitch = a.twist = 0;
       write(b.attrs, b.mesh, i, a);
+      a.extra[3] = idling;
       if (chai) b.attrs.oPose.setW(i, 0.1 + 0.8 * a.sip);
       if (composing)
         b.attrs.oPose.setW(i, crowdPosture(POSE.photo, false, a.review));

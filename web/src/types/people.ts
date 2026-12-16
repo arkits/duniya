@@ -10,7 +10,7 @@ import type { createSoleProbe } from "../player/wardrobe.ts";
 import type { dressBeacons } from "../vehicles/patrol-suv.ts";
 import type { Mood } from "../crowd/mood.ts";
 import type { Zeal } from "../gameplay/arrest.ts";
-import type { Agent } from "./crowd.ts";
+import type { Agent, Regard } from "./crowd.ts";
 import type { TrafficEntry, Vehicle, XZ } from "./vehicles.ts";
 
 export type Model = Pick<GLTF, "scene">;
@@ -42,6 +42,8 @@ export interface Commuter extends Human {
   /** Where they left off to fight or run, until they are back. */
   left?: XZ | null;
   guard: number; // 0..1, how far their fists are up
+  /** Looking back at the player, who is staring at them. */
+  regard?: Regard | null;
 }
 
 export type Fugitive = ReturnType<typeof createFugitive>;

@@ -198,6 +198,7 @@ import {
 } from "./world/world.ts";
 import type { GridCar, PathPoint, StreetCar } from "./types/traffic.ts";
 import type { Arena } from "./types/arenas.ts";
+import type { Regard } from "./types/crowd.ts";
 import type { Viewpoint } from "./types/open-world.ts";
 import type {
   Commuter,
@@ -566,11 +567,14 @@ function human(x: number, z: number, model: Model = person): Human {
   const headPose = head.quaternion.clone();
   const glance = new T.Quaternion();
   const angles = new T.Euler(0, 0, 0, "YXZ");
-  let clock = 0;
+  let clock = 0,
+    heed = 0,
+    gazeYaw = 0,
+    gazePitch = 0;
   return {
     root,
     model,
-    update(dt, next, pace = 1.4) {
+    update(dt, next, pace = 1.4, regard: Regard | null = null) {
       if (next !== state) {
         actions[state]?.fadeOut(0.2);
         actions[next].reset();
@@ -591,6 +595,15 @@ function human(x: number, z: number, model: Model = person): Human {
       angles.y = Math.sin(clock * 0.68) * look * (next === 0 ? 0.34 : 0.16);
       angles.x =
         0.038 * Math.sin(clock * 2.32) + (next === 0 ? 0.068 * look : 0);
+      // Or at the player, who is staring at them (crowd/stare.ts).
+      heed = T.MathUtils.damp(heed, +!!regard, 6, dt);
+      if (regard) {
+        const { head, chest, pitch } = regard;
+        gazeYaw = T.MathUtils.damp(gazeYaw, head + chest, 7, dt);
+        gazePitch = pitch;
+      }
+      angles.y = T.MathUtils.lerp(angles.y, gazeYaw, heed);
+      angles.x = T.MathUtils.lerp(angles.x, gazePitch, heed);
       head.quaternion.multiply(glance.setFromEuler(angles));
     },
   };
@@ -3670,6 +3683,7 @@ function stepWalkers(dt: number, pos: T.Vector3) {
         dt,
         pace > 2.2 ? 2 : pace ? 1 : 0,
         (pace || h.pace) / h.root.scale.y,
+        h.regard,
       );
       if (!h.left) h.shopping?.update(dt);
     }

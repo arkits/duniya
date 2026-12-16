@@ -1,5 +1,5 @@
 import type { Commuter } from "../types/people.ts";
-import type { Agent } from "../types/crowd.ts";
+import type { Agent, Onlooker } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Object3D } from "three";
 import {
@@ -26,6 +26,52 @@ export function startCommute(h: Commuter, id: number) {
   h.guard = 0;
 }
 
+/** As crowd/stare.ts sees them, next to the instanced residents. */
+export function onlooker(h: Commuter): Onlooker {
+  const { root } = h,
+    q = root.position;
+  return {
+    get x() {
+      return q.x;
+    },
+    get y() {
+      return q.y;
+    },
+    get z() {
+      return q.z;
+    },
+    get yaw() {
+      return root.rotation.y;
+    },
+    get height() {
+      return 1.75 * root.scale.y;
+    },
+    get mode() {
+      return h.left ? "fight" : h.dir ? "wander" : "idle";
+    },
+    get moving() {
+      return !!h.dir && !h.regard?.stop;
+    },
+    get vx() {
+      return Math.sin(root.rotation.y) * h.pace;
+    },
+    get vz() {
+      return Math.cos(root.rotation.y) * h.pace;
+    },
+    get regard() {
+      return h.regard;
+    },
+    set regard(r) {
+      h.regard = r;
+    },
+    mood: h.mood,
+    gesture: h.time,
+    role: "commuter",
+    seated: false,
+    group: null,
+  };
+}
+
 /** Remembers where they all are; returns a function that puts them back. */
 export function rememberCommutes(walkers: Commuter[]) {
   const starts = walkers.map((h) => ({
@@ -42,7 +88,7 @@ export function rememberCommutes(walkers: Commuter[]) {
       h.root.rotation.y = yaw;
       h.dir = dir;
       h.wait = h.release = h.pass = h.guard = 0;
-      h.left = null;
+      h.left = h.regard = null;
       calm(h.mood);
     }
   };
@@ -137,10 +183,10 @@ export function stepUpset(
   return { pace: h.pace, blow: false };
 }
 
-function turn(root: Object3D, yaw: number, dt: number) {
-  const a = yaw - root.rotation.y;
-  root.rotation.y +=
-    Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-10 * dt));
+function turn(root: Object3D, yaw: number, dt: number, rate = 1e3) {
+  const a = yaw - root.rotation.y,
+    by = Math.atan2(Math.sin(a), Math.cos(a)) * (1 - Math.exp(-10 * dt));
+  root.rotation.y += Math.max(-rate * dt, Math.min(rate * dt, by));
 }
 
 export function stepCommute(
@@ -154,6 +200,11 @@ export function stepCommute(
   const root = h.root,
     q = root.position;
   h.time += dt;
+  const { regard } = h;
+  if (regard && (regard.stop || (!h.dir && regard.yaw != null))) {
+    turn(root, regard.yaw ?? root.rotation.y, dt, regard.pace);
+    return false;
+  }
   if (!h.dir) {
     // Shoppers look up from the counter when someone walks by.
     const dx = pos.x - q.x,

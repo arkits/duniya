@@ -144,6 +144,7 @@ export function freshen(a: Agent, x: number, z: number, yaw: number) {
     target: null,
     look: null,
     glanceAt: null,
+    regard: null,
     stuck: 0,
     detour: 0,
     plan: 0,
@@ -323,7 +324,7 @@ export function createSim({ rnd = Math.random } = {}) {
     return { x, z };
   }
   function tickWalk(g: WalkGroup, dt: number) {
-    if (g.members.some((m) => BUSY.has(m.mode))) return;
+    if (g.members.some((m) => BUSY.has(m.mode) || m.regard?.stop)) return;
     const lag = Math.max(
       ...g.members.map((m) => {
         const s = slotOf(g, m);
@@ -486,7 +487,8 @@ export function createSim({ rnd = Math.random } = {}) {
         g.speaker = g.members[(g.members.indexOf(prev!) + 1) % n];
     }
     for (const m of g.members) {
-      m.talking = m === g.speaker && m.mode === "idle" ? 1 : 0;
+      // The talk dries up when somebody stares at them.
+      m.talking = m === g.speaker && m.mode === "idle" && !m.regard ? 1 : 0;
       if (m !== g.speaker && m.mode === "idle" && !m.glanceAt)
         m.glanceAt = { who: g.speaker, t: 0.8 + rnd() * 1.5 };
       if (m.mode !== "idle" || m.rest > 2) continue;
@@ -501,7 +503,12 @@ export function createSim({ rnd = Math.random } = {}) {
   function life(a: Agent, dt: number) {
     if (a.glanceAt && (a.glanceAt.t -= dt) <= 0) a.glanceAt = null;
     if (a.phoneT! > 0 && (a.phoneT! -= dt) <= 0) a.rest = a.anchor?.pose ?? 0;
-    if (a.seated || (a.fidget -= dt) > 0) return;
+    if (a.regard && !a.seated && LIVELY.has(a.role)) {
+      // Down goes the phone while they look back at the player (stare.ts).
+      if (a.rest === POSE.phone) a.rest = Math.floor(a.gesture) % 3;
+      if (a.anchor?.pose === POSE.phone) a.phoneT = 1.2;
+    }
+    if (a.seated || a.regard || (a.fidget -= dt) > 0) return;
     a.fidget = 3 + rnd() * 7;
     // Notice someone walking past, or the player coming close.
     let who: Agent | null = null,
@@ -811,6 +818,7 @@ export function createSim({ rnd = Math.random } = {}) {
       } else a.away = 0;
     },
     wander(a, dt) {
+      if (a.regard?.stop) return;
       if (!a.target || dist(a, a.target.x, a.target.z) < 0.9 || a.stuck > 1.5) {
         if (a.target && a.stuck < 1.5 && rnd() < (a.guide ? 0.035 : 0.3)) {
           a.mode = "pause";
@@ -831,15 +839,16 @@ export function createSim({ rnd = Math.random } = {}) {
     },
     pause(a, dt) {
       if (a.glanceAt && (a.glanceAt.t -= dt) <= 0) a.glanceAt = null;
-      a.pose = a.stand;
-      if ((a.timer -= dt) <= 0) a.mode = "wander";
+      a.pose = a.regard ? POSE.talk : a.stand;
+      if (!a.regard && (a.timer -= dt) <= 0) a.mode = "wander";
     },
     slot(a, dt) {
+      if (a.regard?.stop) return;
       const g = a.group as WalkGroup,
         s = slotOf(g, a),
         d = dist(a, s.x, s.z);
       if (g.pause > 0 && d < 0.45) {
-        a.pose = a.stand;
+        a.pose = a.regard ? POSE.talk : a.stand;
         a.face = yawTo(a, g.x, g.z);
         return;
       }
@@ -1065,11 +1074,16 @@ export function createSim({ rnd = Math.random } = {}) {
             (a.look.who?.x ?? a.look.x) - a.x,
             (a.look.who?.z ?? a.look.z) - a.z,
           )
-        : a.face;
+        : (a.regard?.yaw ?? a.face);
       if (target != null && a.mode !== "fallen") {
         const diff = wrap(target - a.yaw);
+        // Unhurried when they only turn to look back at the player.
+        const rate =
+          a.regard && !a.look
+            ? Math.min(a.regard.pace, 4 * Math.abs(diff) + 0.2)
+            : 3 * spin;
         a.yaw = wrap(
-          a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), 3 * spin * dt),
+          a.yaw + Math.sign(diff) * Math.min(Math.abs(diff), rate * dt),
         );
       }
     }
@@ -1137,7 +1151,9 @@ export function createSim({ rnd = Math.random } = {}) {
             ? POSE.flinch
             : a.mode === "goto" || a.mode === "yield" || a.mode === "fight"
               ? POSE.talk
-              : a.stand;
+              : a.regard
+                ? POSE.talk
+                : a.stand;
     }
     if (a.stumble > 0 && !a.moving) a.pose = POSE.walk;
     a.seated = isSeated(a.pose);

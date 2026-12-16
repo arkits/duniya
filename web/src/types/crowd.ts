@@ -74,6 +74,41 @@ export interface Look extends XZ {
   who?: XZ;
   player?: boolean;
 }
+/** Looking back at the player (crowd/stare.ts). Angles in radians. */
+export interface Regard {
+  /** Where the body turns, at `pace` rad/s. Null: it stays as it is. */
+  yaw: number | null;
+  pace: number;
+  /** They stop walking for it. */
+  stop: boolean;
+  /** From the body: the head towards a person's left, the shoulders on top. */
+  head: number;
+  chest: number;
+  pitch: number; // chin down
+}
+/** Anyone who may notice being stared at: residents and skinned commuters. */
+export interface Onlooker extends Point {
+  readonly yaw: number;
+  readonly height: number;
+  readonly seated: boolean;
+  readonly role: string;
+  readonly mode: string;
+  readonly moving: boolean;
+  readonly vx: number;
+  readonly vz: number;
+  readonly gesture: number;
+  readonly mood: Mood;
+  readonly dead?: boolean;
+  readonly group: { members: Onlooker[] } | null;
+  regard?: Regard | null;
+}
+/** Where the player looks: from `eye` along `dir`, standing at `at`. */
+export interface Gaze {
+  eye: Point;
+  dir: Point;
+  at: Point;
+  speed: number; // m/s
+}
 export interface Goal extends XZ {
   t: number;
   d?: number;
@@ -221,6 +256,7 @@ export interface Agent extends Point {
   fallSpeed?: number;
   phoneT?: number;
   away?: number;
+  regard?: Regard | null;
   guide?: ((a: Agent) => XZ | null | undefined) | null;
   /** What the renderer (crowd/crowd.ts) and the activities keep on them. */
   [detail: string]: any;
