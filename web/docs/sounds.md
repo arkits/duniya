@@ -16,6 +16,8 @@ The engines, horns, crashes, blows, footsteps and place sounds in `public/audio`
 
 `wind` and `road` are shaped noise from the same script.
 
+The four `amb-street` variations are laid out by the script too: the wordless stretches of one generated take, with distant engines and horns over it. The game drifts between them at random.
+
 Loops were generated with looping on. Each is as long as its entry in `LOOPS`, except the skid, which is cut from a 3 s take.
 
 | Sound            | Prompt                                                                                                                       |

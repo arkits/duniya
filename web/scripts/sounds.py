@@ -32,7 +32,7 @@ ENGINES = {
     "truck-idle": 1,
     "truck-drive": 2,
 }
-PLACES = {"amb-street": 1, "amb-market": 1, "amb-beach": 1, "amb-rain": 1}
+PLACES = {"amb-market": 1, "amb-beach": 1, "amb-rain": 1}
 # Takes to keep, and the longest each may ring on, in seconds.
 SINGLE = {
     "engine-start": ([1, 2], 1.9),
@@ -210,12 +210,105 @@ ROAD = (
 )
 
 
+# The stretches of amb-street-1 without anyone speaking up, in seconds.
+WORDLESS = [(0.9, 3.2), (5.9, 9.0), (9.9, 13.6)]
+STREETS = 4  # variations
+
+
+def muffle(x, hz):
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    return np.fft.irfft(np.fft.rfft(x, axis=0) / (1 + (f / hz) ** 4)[:, None], len(x), 0)
+
+
+def plain(x):
+    """Hold each band above a hum at one level, and make the top, which is
+    only air, from noise. A squeak or a hiss that comes round several times a
+    minute is all anyone would notice."""
+    edges = (700, 1100, 1700, 2300, 3000, 3900, 5500, 8000, 12000)
+    air = np.random.default_rng(0).standard_normal(x.shape)
+    y = muffle(x, edges[0])
+    n = RATE // 25
+    for low, high in zip(edges, (*edges[1:], RATE)):
+        band = muffle(x, high) - muffle(x, low)
+        level = np.sqrt(np.convolve((band**2).mean(1), np.ones(n) / n, "same"))
+        usual = np.median(level)
+        if low < 2300:
+            y += band * (usual / np.maximum(level, 1e-7))[:, None]
+        else:
+            hiss = muffle(air, high) - muffle(air, low)
+            y += hiss * usual / hiss.std()
+    return y
+
+
+def street(bed, engines, horns, seed):
+    """20 s of a street that repeats: traffic wash, vehicles going by a few
+    roads away and horns further off, in an order of its own."""
+    rng = np.random.default_rng(seed)
+    length = 20 * RATE
+    y = np.zeros((length, 2))
+
+    def lay(x, at, gain):
+        # Whatever runs over the end carries on at the start.
+        i = (int(at * RATE) + np.arange(len(x))) % length
+        np.add.at(y, i, gain * x / np.sqrt((x**2).mean()))
+
+    grains, overlap = 12, 0.6
+    hop = 20 / grains
+    n = int((hop + overlap) * RATE)
+    ramp = np.sin(np.linspace(0, np.pi / 2, int(overlap * RATE)))[:, None]
+    stretch = -1
+    for k in range(grains):
+        stretch = rng.choice([i for i in range(len(WORDLESS)) if i != stretch])
+        a, b = WORDLESS[stretch]
+        start = int(rng.uniform(a, b - hop - overlap) * RATE)
+        x = bed[start : start + n, :: rng.choice([1, -1])].copy()
+        x[: len(ramp)] *= ramp
+        x[-len(ramp) :] *= ramp[::-1]
+        lay(x, k * hop, 1)
+    for k, engine in enumerate(rng.permutation(len(engines))):
+        t = np.linspace(-1, 1, int(rng.uniform(5, 8) * RATE))
+        # Coming, going, and a little lower once it has passed.
+        at = np.cumsum(rng.uniform(0.85, 1.1) * (1 - 0.04 * np.tanh(5 * t)))
+        x = engines[engine][:, 0]
+        x = np.interp(at % (len(x) - 1), np.arange(len(x)), x)
+        x *= np.exp(-((2.6 * t) ** 2))
+        pan = (0.5 + 0.4 * np.tanh(2 * t) * rng.choice([1, -1])) * np.pi / 2
+        x = np.stack([x * np.cos(pan), x * np.sin(pan)], 1)
+        x = muffle(x, rng.uniform(600, 1100))
+        lay(x, 5 * k + rng.uniform(0, 3), rng.uniform(0.35, 0.6))
+    for k in range(3):
+        x = horns[rng.integers(len(horns))][:, 0]
+        # Far enough for the buildings to answer.
+        t = np.arange(int(1.4 * RATE)) / RATE
+        echo = rng.standard_normal((len(t), 2)) * np.exp(-5 * t)[:, None] * 0.02
+        echo[0] = 1
+        size = len(x) + len(t)
+        x = np.fft.irfft(
+            np.fft.rfft(x, size)[:, None] * np.fft.rfft(echo, size, 0), size, 0
+        )
+        pan = rng.uniform(0.25, 0.75) * np.pi / 2
+        x = muffle(x * [np.cos(pan), np.sin(pan)], rng.uniform(900, 1800))
+        lay(x, 6.7 * k + rng.uniform(0, 5), rng.uniform(0.2, 0.4))
+    return y
+
+
 def main(takes):
     takes = Path(takes)
     for name, take in ENGINES.items():
         save(name, loop(load(takes / f"{name}-{take}.mp3", 1), 0.14), "96k")
     for name, take in PLACES.items():
         save(name, loop(load(takes / f"{name}-{take}.mp3", 2), 0.1), "96k")
+    bed = plain(load(takes / "amb-street-1.mp3", 2))
+    engines = [
+        load(takes / f"{name}-{ENGINES[name]}.mp3", 1)
+        for name in ("auto-drive", "bike-drive", "car-drive", "truck-drive")
+    ]
+    horns = [
+        single(load(takes / f"horn-{name}.mp3", 1), 0.6)
+        for name in ("auto-1", "auto-2", "bike-1", "car-1", "car-2", "car-3")
+    ]
+    for i in range(1, STREETS + 1):
+        save(f"amb-street-{i}", loop(street(bed, engines, horns, i), 0.1), "96k")
     save("wind", loop(hiss(12, *WIND, 1), 0.1), "96k")
     save("road", loop(hiss(8, *ROAD, 2), 0.1), "96k")
     y = skid(load(takes / "skid-1.mp3", 1))

@@ -117,11 +117,12 @@ class FakeAudio {
   async decodeAudioData(file) {
     return { file, sampleRate: 48000, getChannelData: () => [1] };
   }
+  files() {
+    return this.started.splice(0).map((s) => s.buffer.file);
+  }
   /** Names of the files started since the last call. */
   heard() {
-    return this.started
-      .splice(0)
-      .map((s) => s.buffer.file.replace(/^\/audio\/|(-\d)?\.mp3$/g, ""));
+    return this.files().map((f) => f.replace(/^\/audio\/|(-\d)?\.mp3$/g, ""));
   }
 }
 const settled = () => new Promise((done) => setTimeout(done, 5));
@@ -283,6 +284,21 @@ test("wind is heard once under way, and tyres only on wheels", () =>
     assert.ok(!heard().includes("wind"));
     await frame({ speed: 12 });
     assert.deepEqual(heard(), ["wind", "road"]);
+  }));
+
+test("the street never plays the same recording twice running", () =>
+  withAudio(async ({ frame }) => {
+    let n = 0;
+    Math.random = () => (n = (n + 0.37) % 1);
+    const around = { street: 1, market: 0, beach: 0, rain: 0 },
+      played = [];
+    for (let t = 0; t < 400; t += 1) {
+      await frame({ around, dt: 0.5 });
+      played.push(...FakeAudio.last.files());
+    }
+    assert.ok(played.length > 20 && played.length < 60, `${played.length}`);
+    assert.equal(new Set(played).size, 4);
+    assert.ok(played.every((f, i) => f !== played[i - 1]));
   }));
 
 test("only the nearest traffic is heard", () =>

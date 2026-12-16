@@ -73,6 +73,13 @@ const LOUDNESS: Record<Engine, number> = {
   bike: 0.85,
   truck: 1,
 };
+// A place with several recordings drifts from one to another.
+const SCENES: Record<keyof Surroundings, Loop[]> = {
+  street: ["amb-street-1", "amb-street-2", "amb-street-3", "amb-street-4"],
+  market: ["amb-market"],
+  beach: ["amb-beach"],
+  rain: ["amb-rain"],
+};
 
 /**
  * How likely a driver is to honk in the next second. `waited` is how long
@@ -439,12 +446,41 @@ export function cityAudio<S extends Synth>(synth: S) {
   const down = new WeakSet<object>();
 
   // --- Places --------------------------------------------------------------
-  const places: Partial<
-    Record<keyof Surroundings, NonNullable<ReturnType<typeof strand>>>
-  > = {};
+  type Strand = NonNullable<ReturnType<typeof strand>>;
+  /** Loops played in no particular order, each fading into the next. */
+  function medley(loops: Loop[]) {
+    let on: Strand | null = null,
+      name: Loop | null = null,
+      left = 0; // s until the next
+    const leaving: { voice: Strand; left: number }[] = [];
+    return (level: number, dt: number) => {
+      left -= dt;
+      const others = loops.filter((l) => l !== name);
+      if (left <= 0 && others.length) {
+        const next = others[Math.floor(Math.random() * others.length)],
+          voice = strand(next, outdoors);
+        // Until it has loaded, the old one plays on.
+        if (voice) {
+          if (on) leaving.push({ voice: on, left: 5 });
+          on = voice;
+          name = next;
+          left = 8 + 9 * Math.random();
+        }
+      }
+      on?.set(level, 1, leaving.length ? 1 : 0.5);
+      for (const old of [...leaving]) {
+        old.voice.set(0, 1, 1);
+        if ((old.left -= dt) > 0) continue;
+        old.voice.stop();
+        leaving.splice(leaving.indexOf(old), 1);
+      }
+    };
+  }
+  const places: Partial<Record<keyof Surroundings, ReturnType<typeof medley>>> =
+    {};
   let wind: ReturnType<typeof strand> = null,
     road: ReturnType<typeof strand> = null;
-  function ambience({ around, inside, active, speed }: Moment) {
+  function ambience({ around, inside, active, speed, dt }: Moment) {
     const v = active ? Math.abs(speed) : 0,
       mix = rideMix(
         v,
@@ -464,9 +500,8 @@ export function cityAudio<S extends Synth>(synth: S) {
     for (const name of Object.keys(PLACES) as (keyof Surroundings)[]) {
       const level =
         around[name] * PLACES[name] * (name === "rain" ? 1 : mix.places);
-      if (level > 0.01 && !places[name])
-        places[name] = strand(`amb-${name}`, outdoors) ?? undefined;
-      places[name]?.set(level, 1, 0.5);
+      if (level > 0.01) places[name] ??= medley(SCENES[name]);
+      places[name]?.(level, dt);
     }
   }
 
