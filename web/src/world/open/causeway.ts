@@ -73,22 +73,24 @@ export function seaWalls(w: Workshop) {
       z = v - 0.47,
       y = height(z);
     const paint = i % 2 ? 0x823e2b : 0x246462;
-    box(x, y + 0.225, z, 0.48, 0.44, 1.51, paint);
-    for (let j = 0; j < 8; j++)
-      box(
-        x - side * 0.247,
-        y + 0.24,
-        z - 0.65 + j * 0.18,
-        0.026,
-        0.29,
-        0.045,
-        0x28312c,
-      );
-    box(x, y + 0.454, z, 0.56, 0.067, 1.61, timber);
-    for (let j = 0; j < 3; j++)
-      basket(w, x, y + 0.49, z - 0.51 + j * 0.51, i + j);
-    basket(w, side * 2.59, height(v + 0.7) + 0.55, v + 0.7, i + 2);
-    basket(w, x, y, v - 1.64, i + 1);
+    w.stall(() => {
+      box(x, y + 0.225, z, 0.48, 0.44, 1.51, paint);
+      for (let j = 0; j < 8; j++)
+        box(
+          x - side * 0.247,
+          y + 0.24,
+          z - 0.65 + j * 0.18,
+          0.026,
+          0.29,
+          0.045,
+          0x28312c,
+        );
+      box(x, y + 0.454, z, 0.56, 0.067, 1.61, timber);
+      for (let j = 0; j < 3; j++)
+        basket(w, x, y + 0.49, z - 0.51 + j * 0.51, i + j);
+      basket(w, side * 2.59, height(v + 0.7) + 0.55, v + 0.7, i + 2);
+      basket(w, x, y, v - 1.64, i + 1);
+    });
     for (let j = 0; j < 16; j++) {
       const u = side * (1.57 + 0.44 * Math.sin(74 * j)),
         d = v - 1.6 + 0.49 * Math.cos(37 * j);

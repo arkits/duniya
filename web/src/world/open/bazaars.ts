@@ -46,7 +46,7 @@ function valance(
 }
 
 export function dharavi(w: Workshop) {
-  const { box, put, ring, fine } = w,
+  const { box, put, ring, ware, fine } = w,
     { board, bar, cart, cable } = props(w);
   box(0, -0.142, 0, 8.96, 0.221, 49, 0xb49a7e, 29);
   for (const side of [-1, 1]) {
@@ -83,7 +83,7 @@ export function dharavi(w: Workshop) {
         PLASTER,
       );
       box(8.04 * s, h, z, 8.9, 0.18, 8, 0x736f64);
-      box(4.34 * s, 1.47, z, 0.18, 3.04, 6.8, 0x292a28);
+      const inside = () => box(4.34 * s, 1.47, z, 0.18, 3.04, 6.8, 0x292a28);
       box(
         4.19 * s,
         1.43,
@@ -124,113 +124,182 @@ export function dharavi(w: Workshop) {
           }
         }
       }
-      if (!fine) continue;
-      // Recessed kirana shelves. Keep the stock inside the jambs so the
-      // seller can use the gap between adjacent carts.
-      for (const edge of [-3.31, -0.08])
-        box(4.115 * s, 1.47, z + edge, 0.27, 2.94, 0.116, timber);
-      box(
-        4.08 * s,
-        0.415,
-        z - 1.69,
-        0.342,
-        0.83,
-        3.15,
-        k % 2 ? 0x396064 : 0x805137,
-        30,
-      );
-      for (let row = 0; row < 3; row++) {
-        const y = 0.86 + row * 0.48;
-        box(4.066 * s, y, z - 1.69, 0.394, 0.064, 3.13, timber);
-        for (let n = 0; n < 10; n++) {
-          const v = z - 3.04 + n * 0.3;
-          const seed = k * 11 + row * 7 + n * (3 + (k % 3)) + Math.floor(n / 2),
-            hue = cloth[(seed + Math.floor(n / 3)) % 6];
-          const h = 0.19 + 0.047 * (seed % 5);
-          if (seed % 5 === 0) continue;
-          if (seed % 3 === 0) {
-            ring(4.064 * s, y + 0.032, v, 0.104, h, hue, 0.11, 31, 7);
-            ring(4.064 * s, y + 0.032 + h, v, 0.113, 0.039, cream, 0.113, 0, 7);
-          } else
-            box(4.065 * s, y + 0.032 + h * 0.5, v, 0.214, h, 0.232, hue, 31);
-        }
+      if (!fine) {
+        inside();
+        continue;
       }
-      // Unpacked stock at the foot of the counter. The alley side
-      // remains open for the customers at the cart next door.
-      if (k % 3 === 1) {
-        for (let n = 0; n < 3; n++) {
-          const v = z - 1.2 - 0.68 * n,
-            u = s * (3.66 + 0.06 * n),
-            h = 0.42 + 0.08 * ((n + k) % 3);
-          ring(u, -0.04, v, 0.23, h, 0x99693f, 0.31, 30, 10);
-          ring(u, h - 0.04, v, 0.31, 0.09, 0xcb9c62, 0.262, 0, 10);
-          ring(u, h + 0.05, v, 0.28, 0.046, 0xdcb483, 0.29, 0, 10);
-          ring(
-            u,
-            h + 0.095,
-            v,
-            0.256,
-            0.086,
-            [0xd38923, 0xd9bd86, 0x9d5234][n],
-            0.08,
-            0,
-            10,
-          );
-        }
-      } else if (k % 3 === 2) {
-        for (let n = 0; n < 2; n++) {
-          const u = 3.655 * s,
-            v = z - 1.52 - 0.74 * n;
-          ring(u, -0.035, v, 0.286, 0.33, 0xac603b, 0.342, 0, 10);
-          ring(u, 0.295, v, 0.342, 0.24, 0xc17047, 0.173, 0, 10);
-          ring(u, 0.535, v, 0.168, 0.065, 0x934022, 0.22, 0, 10);
-          ring(u, 0.6, v, 0.174, 0.004, 0x352922, 0.174, 0, 10);
-        }
-      } else {
-        box(s * 3.68, 0.19, z - 2.1, 0.65, 0.44, 0.83, 0x80552f, 30);
-        for (let j = 0; j < 3; j++)
-          box(s * 3.34, 0.096 + j * 0.115, z - 2.1, 0.039, 0.074, 0.85, timber);
-        ring(s * 3.66, -0.04, z - 1.23, 0.248, 0.66, 0x346377, 0.265, 30, 10);
-        for (const y of [0.12, 0.45, 0.62])
-          ring(s * 3.66, y, z - 1.23, 0.275, 0.032, iron, 0.275, 0, 10);
-      }
-      // A lip of corrugated metal and a timber batten under each awning.
-      box(lip * s, 2.828, z, 0.076, 0.115, 7.86, 0x705443, 30);
-      if (k % 3 !== 2)
-        valance(
-          w,
-          s,
-          z,
-          lip - 0.045,
-          [0xb07651, 0x446c6a, 0xc39e69, 0x954330][k % 4],
+      w.stall(() => {
+        // Thrown back by a shot, the stock hits this wall.
+        inside();
+        // Recessed kirana shelves. Keep the stock inside the jambs so the
+        // seller can use the gap between adjacent carts.
+        for (const edge of [-3.31, -0.08])
+          box(4.115 * s, 1.47, z + edge, 0.27, 2.94, 0.116, timber);
+        box(
+          4.08 * s,
+          0.415,
+          z - 1.69,
+          0.342,
+          0.83,
+          3.15,
+          k % 2 ? 0x396064 : 0x805137,
+          30,
         );
-      // A pendant under the awning, on the open side of the shutter.
-      const lamp = z - 0.89;
-      bar([s * 3.5, 3.1, lamp], [s * 3.5, 2.53, lamp], 0.023, iron);
-      ring(s * 3.5, 2.45, lamp, 0.16, 0.12, iron, 0.044, 0, 10);
-      ring(s * 3.5, 2.39, lamp, 0.052, 0.063, 0xffc368, 0.074, LAMP, 8);
-      box(3.81 * s, 2.76, z - 1.69, 0.085, 0.073, 3.36, timber);
-      board(5 + ((k + s + 1) % 5), 4.18 * s, 3.96, z, 2.63, (-s * Math.PI) / 2);
-      box(4.05 * s, 5.58, z, 0.58, 0.61, 0.95, 0xd6cfc2);
-      put(
-        new T.CylinderGeometry(0.239, 0.239, 0.1, 10).rotateZ(Math.PI / 2),
-        3.73 * s,
-        5.58,
-        z,
-        0x464743,
-      );
-      for (let j = 0; j < 5; j++)
-        for (let l = 0; l < 4; l++)
-          box(
-            3.83 * s,
-            2.6 - l * 0.227,
-            z - 2.91 + j * 0.198,
-            0.091,
-            0.202,
-            0.17,
-            cloth[(k + j * 3 + l) % 6],
-            31,
+        for (let row = 0; row < 3; row++) {
+          const y = 0.86 + row * 0.48;
+          box(4.066 * s, y, z - 1.69, 0.394, 0.064, 3.13, timber);
+          for (let n = 0; n < 10; n++) {
+            const v = z - 3.04 + n * 0.3;
+            const seed =
+                k * 11 + row * 7 + n * (3 + (k % 3)) + Math.floor(n / 2),
+              hue = cloth[(seed + Math.floor(n / 3)) % 6];
+            const h = 0.19 + 0.047 * (seed % 5);
+            if (seed % 5 === 0) continue;
+            if (seed % 3 === 0) {
+              ware("metal", () => {
+                ring(4.064 * s, y + 0.032, v, 0.104, h, hue, 0.11, 31, 7);
+                ring(
+                  4.064 * s,
+                  y + 0.032 + h,
+                  v,
+                  0.113,
+                  0.039,
+                  cream,
+                  0.113,
+                  0,
+                  7,
+                );
+              });
+            } else
+              ware("plastic", () =>
+                box(
+                  4.065 * s,
+                  y + 0.032 + h * 0.5,
+                  v,
+                  0.214,
+                  h,
+                  0.232,
+                  hue,
+                  31,
+                ),
+              );
+          }
+        }
+        // Unpacked stock at the foot of the counter. The alley side
+        // remains open for the customers at the cart next door.
+        if (k % 3 === 1) {
+          for (let n = 0; n < 3; n++) {
+            const v = z - 1.2 - 0.68 * n,
+              u = s * (3.66 + 0.06 * n),
+              h = 0.42 + 0.08 * ((n + k) % 3);
+            ware("cloth", () => {
+              ring(u, -0.04, v, 0.23, h, 0x99693f, 0.31, 30, 10);
+              ring(u, h - 0.04, v, 0.31, 0.09, 0xcb9c62, 0.262, 0, 10);
+              ring(u, h + 0.05, v, 0.28, 0.046, 0xdcb483, 0.29, 0, 10);
+              ring(
+                u,
+                h + 0.095,
+                v,
+                0.256,
+                0.086,
+                [0xd38923, 0xd9bd86, 0x9d5234][n],
+                0.08,
+                0,
+                10,
+              );
+            });
+          }
+        } else if (k % 3 === 2) {
+          for (let n = 0; n < 2; n++) {
+            const u = 3.655 * s,
+              v = z - 1.52 - 0.74 * n;
+            ware("stone", () => {
+              ring(u, -0.035, v, 0.286, 0.33, 0xac603b, 0.342, 0, 10);
+              ring(u, 0.295, v, 0.342, 0.24, 0xc17047, 0.173, 0, 10);
+              ring(u, 0.535, v, 0.168, 0.065, 0x934022, 0.22, 0, 10);
+              ring(u, 0.6, v, 0.174, 0.004, 0x352922, 0.174, 0, 10);
+            });
+          }
+        } else {
+          ware("wood", () => {
+            box(s * 3.68, 0.19, z - 2.1, 0.65, 0.44, 0.83, 0x80552f, 30);
+            for (let j = 0; j < 3; j++)
+              box(
+                s * 3.34,
+                0.096 + j * 0.115,
+                z - 2.1,
+                0.039,
+                0.074,
+                0.85,
+                timber,
+              );
+          });
+          ware("metal", () => {
+            ring(
+              s * 3.66,
+              -0.04,
+              z - 1.23,
+              0.248,
+              0.66,
+              0x346377,
+              0.265,
+              30,
+              10,
+            );
+            for (const y of [0.12, 0.45, 0.62])
+              ring(s * 3.66, y, z - 1.23, 0.275, 0.032, iron, 0.275, 0, 10);
+          });
+        }
+        // A lip of corrugated metal and a timber batten under each awning.
+        box(lip * s, 2.828, z, 0.076, 0.115, 7.86, 0x705443, 30);
+        if (k % 3 !== 2)
+          valance(
+            w,
+            s,
+            z,
+            lip - 0.045,
+            [0xb07651, 0x446c6a, 0xc39e69, 0x954330][k % 4],
           );
+        // A pendant under the awning, on the open side of the shutter.
+        const lamp = z - 0.89;
+        bar([s * 3.5, 3.1, lamp], [s * 3.5, 2.53, lamp], 0.023, iron);
+        ring(s * 3.5, 2.45, lamp, 0.16, 0.12, iron, 0.044, 0, 10);
+        ring(s * 3.5, 2.39, lamp, 0.052, 0.063, 0xffc368, 0.074, LAMP, 8);
+        box(3.81 * s, 2.76, z - 1.69, 0.085, 0.073, 3.36, timber);
+        board(
+          5 + ((k + s + 1) % 5),
+          4.18 * s,
+          3.96,
+          z,
+          2.63,
+          (-s * Math.PI) / 2,
+        );
+        box(4.05 * s, 5.58, z, 0.58, 0.61, 0.95, 0xd6cfc2);
+        put(
+          new T.CylinderGeometry(0.239, 0.239, 0.1, 10).rotateZ(Math.PI / 2),
+          3.73 * s,
+          5.58,
+          z,
+          0x464743,
+        );
+        for (let j = 0; j < 5; j++)
+          for (let l = 0; l < 4; l++)
+            ware(
+              "plastic",
+              () =>
+                box(
+                  3.83 * s,
+                  2.6 - l * 0.227,
+                  z - 2.91 + j * 0.198,
+                  0.091,
+                  0.202,
+                  0.17,
+                  cloth[(k + j * 3 + l) % 6],
+                  31,
+                ),
+              j,
+            );
+      });
       cable([3.84 * s, 5.28, z - 4], [3.84 * s, 5.28, z + 4], 0.77);
       // Service drops run along the shop fronts, with spare cable
       // coiled round the poles and junction boxes above the shutters.
@@ -328,9 +397,9 @@ export function dharavi(w: Workshop) {
 // Beach toys under tarpaulins. Hang the swim rings from a bamboo rail,
 // leaving a patch of the counter open between the balls.
 function toyShops(w: Workshop) {
-  const { put, box, ring, fine } = w;
+  const { put, box, ring, ware, fine } = w;
   const colors = [0xe75937, 0xeeb927, 0x30949a, 0xcb3f6f, 0x5f76aa];
-  for (const [i, { x, z }] of beachShops.entries()) {
+  const shop = ({ x, z }: (typeof beachShops)[number], i: number) => {
     const tarp = [0x3b6684, 0x87704d, 0x366764][i % 3];
     box(x + 0.77, 1.29, z, 0.1, 2.72, 4.34, tarp, 30);
     box(x - 0.47, 0.5, z, 0.78, 1.07, 4.26, 0x92654a, 30);
@@ -345,32 +414,40 @@ function toyShops(w: Workshop) {
     );
     for (const side of [-1, 1])
       ring(x - 0.84, -0.05, z + side * 2.11, 0.046, 2.72, timber, 0.046, 0, 7);
-    if (!fine) continue;
+    if (!fine) return;
     box(x - 0.84, 2.51, z, 0.064, 0.064, 4.46, timber);
     for (let j = 0; j < 5; j++) {
       const v = z + (j - 2) * 0.77,
         y = 2.07 - 0.095 * ((i + j) % 3);
       box(x - 0.84, (2.51 + y) / 2, v, 0.012, 2.51 - y, 0.012, timber);
-      put(
-        new T.TorusGeometry(0.264, 0.087, 6, 16).rotateY(
-          Math.PI / 2 + 0.36 * Math.sin(j + i),
-        ),
-        x - 0.84,
-        y,
-        v,
-        colors[(i + j) % 5],
+      ware(
+        "plastic",
+        () =>
+          put(
+            new T.TorusGeometry(0.264, 0.087, 6, 16).rotateY(
+              Math.PI / 2 + 0.36 * Math.sin(j + i),
+            ),
+            x - 0.84,
+            y,
+            v,
+            colors[(i + j) % 5],
+          ),
+        j,
       );
       if ((i + j) % 3 === 2) continue;
       for (const side of [-1, 1])
-        put(
-          new T.SphereGeometry(0.163, 8, 5),
-          x - 0.58,
-          1.263,
-          v + side * 0.164,
-          colors[(i + 2 * j + side + 3) % 5],
+        ware("plastic", () =>
+          put(
+            new T.SphereGeometry(0.163, 8, 5),
+            x - 0.58,
+            1.263,
+            v + side * 0.164,
+            colors[(i + 2 * j + side + 3) % 5],
+          ),
         );
     }
-  }
+  };
+  beachShops.forEach((at, i) => w.stall(() => shop(at, i)));
 }
 
 export function juhu(w: Workshop) {

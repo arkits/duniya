@@ -15,6 +15,8 @@ export function stallCrates(
     d: number,
     color: number,
   ) => void,
+  /** Told when one crate is drawn. */
+  crate = (draw: () => void) => draw(),
 ) {
   if (stall.seed > 0.5) return;
   const count = stall.seed < 0.18 ? 2 : 1;
@@ -32,18 +34,20 @@ export function stallCrates(
       d: number,
       tint = col,
     ) => box(x + dx, ground + y, z + dz, w, h, d, tint);
-    board(0, 0.143, 0, 0.46, 0.28, 0.63, 0x34251b);
-    for (const side of [-1, 1]) {
-      for (const y of [0.065, 0.183, 0.309]) {
-        board(0.258 * side, y, 0, 0.03, 0.084, 0.71);
-        board(0, y, 0.34 * side, 0.5, 0.084, 0.028);
+    crate(() => {
+      board(0, 0.143, 0, 0.46, 0.28, 0.63, 0x34251b);
+      for (const side of [-1, 1]) {
+        for (const y of [0.065, 0.183, 0.309]) {
+          board(0.258 * side, y, 0, 0.03, 0.084, 0.71);
+          board(0, y, 0.34 * side, 0.5, 0.084, 0.028);
+        }
+        for (const end of [-1, 1])
+          board(0.235 * side, 0.18, 0.315 * end, 0.045, 0.36, 0.045);
       }
-      for (const end of [-1, 1])
-        board(0.235 * side, 0.18, 0.315 * end, 0.045, 0.36, 0.045);
-    }
-    for (let j = -2; j <= 2; j++)
-      board(-0.276, 0.18, j * 0.163, 0.018, 0.346, 0.026);
-    board(-0.289, 0.183, 0.09, 0.006, 0.07, 0.127, 0xddcca1);
+      for (let j = -2; j <= 2; j++)
+        board(-0.276, 0.18, j * 0.163, 0.018, 0.346, 0.026);
+      board(-0.289, 0.183, 0.09, 0.006, 0.07, 0.127, 0xddcca1);
+    });
   }
 }
 

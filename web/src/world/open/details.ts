@@ -3,6 +3,7 @@
 import * as T from "three";
 import { cartCanopy } from "../cart-canopy.ts";
 import { ownInstances } from "../../physics/props.ts";
+import { stocktake } from "../../physics/shelves.ts";
 import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
@@ -14,6 +15,7 @@ import type { Box, Furniture, Tile } from "../../types/open-world.ts";
 import type { Stock } from "./market.ts";
 import type { createGroundCover } from "./groundcover.ts";
 import type { Point } from "../../types/vehicles.ts";
+import type { Shelf, WareOf } from "../../physics/shelves.ts";
 
 /** Adds one instance in its host's frame. */
 /** Something that gets fittings: a building, furniture or a lamp's plate. */
@@ -143,6 +145,7 @@ function handcart(
   fruit: Piece,
   wheel: Piece,
   cloth: Piece,
+  ware: WareOf,
 ) {
   const paint = pick(CANVAS, hash(Math.round(x), Math.round(z), 7181));
   const wood = 0xa06336;
@@ -197,95 +200,118 @@ function handcart(
         const v = hash(j, row, 33),
           x = (j - 2.55) * 0.25 - 0.11,
           z = (row - 1) * 0.241;
-        fruit(
-          x,
-          0.956,
-          z,
-          0.241,
-          0.266 + 0.04 * v,
-          0.239,
-          v < 0.5 ? 0x8aab26 : 0x577526,
-        );
-        if (row === 2 && j % 2 === 0) {
-          drum(x, 1.083, z, 0.159, 0.043, 0.159, 0xf4dda7);
-          drum(x, 1.18, z, 0.014, 0.21, 0.014, 0xc14134);
-        }
+        ware("fruit", () => {
+          fruit(
+            x,
+            0.956,
+            z,
+            0.241,
+            0.266 + 0.04 * v,
+            0.239,
+            v < 0.5 ? 0x8aab26 : 0x577526,
+          );
+          if (row === 2 && j % 2 === 0) {
+            drum(x, 1.083, z, 0.159, 0.043, 0.159, 0xf4dda7);
+            drum(x, 1.18, z, 0.014, 0.21, 0.014, 0xc14134);
+          }
+        });
       }
-    drum(0.746, 0.935, 0.17, 0.154, 0.23, 0.154, 0xb3a193);
-    for (let j = -2; j <= 2; j++)
-      box(
-        0.746 + j * 0.025,
-        1.136,
-        0.17,
-        0.015,
-        0.29,
-        0.015,
-        j % 2 ? CREAM : paint,
-        0,
-        0,
-        -j * 0.09,
-      );
+    ware("metal", () => {
+      drum(0.746, 0.935, 0.17, 0.154, 0.23, 0.154, 0xb3a193);
+      for (let j = -2; j <= 2; j++)
+        box(
+          0.746 + j * 0.025,
+          1.136,
+          0.17,
+          0.015,
+          0.29,
+          0.015,
+          j % 2 ? CREAM : paint,
+          0,
+          0,
+          -j * 0.09,
+        );
+    });
   } else if (type === 1) {
     // Woven flower baskets, strings of marigolds draped over the rail.
     const flowers = [0xffb51d, 0xc12840, 0xff6c0e];
     for (let j = 0; j < 3; j++) {
       const x = (j - 1) * 0.612;
-      drum(x, 0.905, 0.046, 0.55, 0.2, 0.55, 0xbe884a, TANK);
-      fruit(x, 1.015, 0.046, 0.554, 0.245, 0.554, flowers[j]);
+      ware("wood", () => {
+        drum(x, 0.905, 0.046, 0.55, 0.2, 0.55, 0xbe884a, TANK);
+        fruit(x, 1.015, 0.046, 0.554, 0.245, 0.554, flowers[j]);
+      });
       for (let i = 0; i < 10; i++) {
         const a = (i * Math.PI) / 5;
-        fruit(
-          x + Math.cos(a) * 0.202,
-          1.096,
-          0.046 + Math.sin(a) * 0.202,
-          0.135,
-          0.131,
-          0.135,
-          flowers[j],
+        ware("fruit", () =>
+          fruit(
+            x + Math.cos(a) * 0.202,
+            1.096,
+            0.046 + Math.sin(a) * 0.202,
+            0.135,
+            0.131,
+            0.135,
+            flowers[j],
+          ),
         );
       }
       for (let i = -5; i <= 5; i++) {
         const a = (i * Math.PI) / 10;
-        fruit(
-          x + 0.27 * Math.sin(a),
-          0.829 - 0.234 * Math.cos(a),
-          0.476,
-          0.089,
-          0.091,
-          0.085,
-          i % 4 === 0 ? CREAM : flowers[2 - j],
+        ware(
+          "fruit",
+          () =>
+            fruit(
+              x + 0.27 * Math.sin(a),
+              0.829 - 0.234 * Math.cos(a),
+              0.476,
+              0.089,
+              0.091,
+              0.085,
+              i % 4 === 0 ? CREAM : flowers[2 - j],
+            ),
+          j,
         );
       }
     }
   } else {
     // Nimbu soda: glass bottles in a crate, a cooler and a tray of limes.
-    box(-0.614, 0.94, 0, 0.572, 0.235, 0.655, paint);
-    for (const face of [-1, 1])
-      box(-0.614, 1.011, face * 0.33, 0.48, 0.048, 0.018, CREAM);
+    ware("wood", () => {
+      box(-0.614, 0.94, 0, 0.572, 0.235, 0.655, paint);
+      for (const face of [-1, 1])
+        box(-0.614, 1.011, face * 0.33, 0.48, 0.048, 0.018, CREAM);
+    });
     for (let i = -1; i <= 1; i++)
       for (let j = -1; j <= 1; j++) {
         const x = -0.614 + i * 0.15,
           z = j * 0.18;
         const tint = j % 2 ? 0x29704c : 0x22767a;
-        drum(x, 1.13, z, 0.103, 0.187, 0.103, tint);
-        drum(x, 1.267, z, 0.043, 0.126, 0.043, tint);
-        drum(x, 1.331, z, 0.06, 0.023, 0.06, CREAM);
+        ware("glass", () => {
+          drum(x, 1.13, z, 0.103, 0.187, 0.103, tint);
+          drum(x, 1.267, z, 0.043, 0.126, 0.043, tint);
+          drum(x, 1.331, z, 0.06, 0.023, 0.06, CREAM);
+        });
       }
-    drum(0.575, 1.127, -0.051, 0.559, 0.616, 0.559, 0xb9372c, TANK);
-    drum(0.575, 1.43, -0.051, 0.589, 0.092, 0.589, CREAM);
-    box(0.575, 0.97, 0.259, 0.07, 0.067, 0.14, STEEL);
-    drum(-0.037, 0.874, 0.118, 0.473, 0.106, 0.473, 0xc2b3a4);
+    ware("plastic", () => {
+      drum(0.575, 1.127, -0.051, 0.559, 0.616, 0.559, 0xb9372c, TANK);
+      drum(0.575, 1.43, -0.051, 0.589, 0.092, 0.589, CREAM);
+      box(0.575, 0.97, 0.259, 0.07, 0.067, 0.14, STEEL);
+    });
+    ware("wood", () =>
+      drum(-0.037, 0.874, 0.118, 0.473, 0.106, 0.473, 0xc2b3a4),
+    );
     for (let j = 0; j < 12; j++) {
       const a = j * 2.4,
         r = 0.052 * Math.sqrt(j);
-      fruit(
-        -0.037 + r * Math.cos(a),
-        1.032 - r * 0.4,
-        0.118 + r * Math.sin(a),
-        0.114,
-        0.111,
-        0.113,
-        j % 2 ? 0x8eac22 : 0xf5d135,
+      ware("fruit", () =>
+        fruit(
+          -0.037 + r * Math.cos(a),
+          1.032 - r * 0.4,
+          0.118 + r * Math.sin(a),
+          0.114,
+          0.111,
+          0.113,
+          j % 2 ? 0x8eac22 : 0xf5d135,
+        ),
       );
     }
   }
@@ -323,11 +349,12 @@ function streetProp(
   drum: Piece,
   fruit: Piece,
   wheel: Piece,
+  ware: WareOf,
 ) {
   const { kind, w, variant: t } = p;
   const colour = pick(CANVAS, t);
   if (kind === "pottery" || kind === "fish" || kind === "books")
-    return marketStall(p, box, drum, fruit, STRIPES, TERRACOTTA, SPINE);
+    return marketStall(p, box, drum, fruit, STRIPES, TERRACOTTA, SPINE, ware);
   if (kind === "shelter" || kind === "bench") {
     const shelter = kind === "shelter";
     for (const side of [-1, 1]) {
@@ -378,33 +405,41 @@ function streetProp(
       box(side * 0.99, 1.5, 0.56, 0.055, 1.62, 0.06, STEEL);
     if (t < 0.5) {
       // Steel tea urn, lid and a stack of cups.
-      drum(-0.69, 0.99, 0.66, 0.25, 0.46, 0.25, 0xb5aaa1);
-      drum(-0.69, 1.24, 0.66, 0.27, 0.05, 0.27, STEEL);
-      drum(-0.69, 1.29, 0.66, 0.07, 0.06, 0.07, STEEL);
-      drum(-0.43, 0.89, 0.66, 0.1, 0.25, 0.1, CREAM, TANK);
+      ware("metal", () => {
+        drum(-0.69, 0.99, 0.66, 0.25, 0.46, 0.25, 0xb5aaa1);
+        drum(-0.69, 1.24, 0.66, 0.27, 0.05, 0.27, STEEL);
+        drum(-0.69, 1.29, 0.66, 0.07, 0.06, 0.07, STEEL);
+      });
+      ware("plastic", () =>
+        drum(-0.43, 0.89, 0.66, 0.1, 0.25, 0.1, CREAM, TANK),
+      );
     } else {
       // Slatted crates with a row of oranges and limes.
       for (const side of [-1, 1]) {
-        for (const y of [0.81, 0.88])
-          box(side * 0.47, y, 0.67, 0.81, 0.055, 0.24, 0x865830);
+        ware("wood", () => {
+          for (const y of [0.81, 0.88])
+            box(side * 0.47, y, 0.67, 0.81, 0.055, 0.24, 0x865830);
+        });
         for (let row = 0; row < 2; row++)
           for (let j = 0; j < 6 - row; j++) {
             const r = hash(j, row + side, 18),
               size = 0.115 + 0.016 * r;
-            fruit(
-              side * 0.47 + (j - 2.5 + 0.5 * row) * 0.124,
-              0.952 + row * 0.098,
-              0.67 + 0.024 * r,
-              size,
-              size,
-              size,
-              side < 0
-                ? r < 0.5
-                  ? 0xff9d0d
-                  : 0xe6740d
-                : r < 0.5
-                  ? 0xb8bf31
-                  : 0x87a128,
+            ware("fruit", () =>
+              fruit(
+                side * 0.47 + (j - 2.5 + 0.5 * row) * 0.124,
+                0.952 + row * 0.098,
+                0.67 + 0.024 * r,
+                size,
+                size,
+                size,
+                side < 0
+                  ? r < 0.5
+                    ? 0xff9d0d
+                    : 0xe6740d
+                  : r < 0.5
+                    ? 0xb8bf31
+                    : 0x87a128,
+              ),
             );
           }
       }
@@ -432,33 +467,40 @@ function streetProp(
       const x = (i - 1.5) * 0.451;
       for (let j = 0; j < 2; j++) {
         const y = 0.995 + 0.65 * j;
-        box(
-          x,
-          y,
-          -0.14,
-          0.424,
-          0.594,
-          0.036,
-          CREAM,
-          PRINT + ((i + j) % 2),
-          -0.13,
+        ware(
+          "cloth",
+          () =>
+            box(
+              x,
+              y,
+              -0.14,
+              0.424,
+              0.594,
+              0.036,
+              CREAM,
+              PRINT + ((i + j) % 2),
+              -0.13,
+            ),
+          2 * i + j,
         );
         box(x, y + 0.29, -0.19, 0.159, 0.04, 0.065, STEEL);
       }
       const h = 0.145 + 0.104 * hash(i, Math.round(p.z));
-      box(x, 0.35 + h * 0.5, 0.15, 0.412, h, 0.442, CREAM);
-      box(
-        x,
-        0.35 + h,
-        0.15,
-        0.416,
-        0.443,
-        0.016,
-        CREAM,
-        PRINT + (i % 2),
-        -Math.PI / 2,
-      );
-      box(x, 0.35 + h * 0.51, 0.15, 0.018, h + 0.032, 0.452, colour);
+      ware("wood", () => {
+        box(x, 0.35 + h * 0.5, 0.15, 0.412, h, 0.442, CREAM);
+        box(
+          x,
+          0.35 + h,
+          0.15,
+          0.416,
+          0.443,
+          0.016,
+          CREAM,
+          PRINT + (i % 2),
+          -Math.PI / 2,
+        );
+        box(x, 0.35 + h * 0.51, 0.15, 0.018, h + 0.032, 0.452, colour);
+      });
     }
   } else if (kind === "juice") {
     // Cane press, coloured flywheel, steel rollers and a tied bundle.
@@ -487,22 +529,35 @@ function streetProp(
       );
     for (let i = -3; i <= 3; i++) {
       const x = 0.671 + 0.067 * i;
-      drum(
-        x,
-        1.572,
-        -0.128,
-        0.063,
-        1.07 + hash(i, 8) * 0.32,
-        0.063,
-        i % 2 ? 0xc4c35f : 0x94a748,
-        0,
-        0,
-        -i * 0.038,
+      ware("wood", () =>
+        drum(
+          x,
+          1.572,
+          -0.128,
+          0.063,
+          1.07 + hash(i, 8) * 0.32,
+          0.063,
+          i % 2 ? 0xc4c35f : 0x94a748,
+          0,
+          0,
+          -i * 0.038,
+        ),
       );
     }
     box(0.667, 1.33, -0.116, 0.515, 0.049, 0.103, 0x915737);
     for (let i = 0; i < 3; i++)
-      drum(0.36 + i * 0.165, 1.131, 0.275, 0.137, 0.23, 0.137, 0xe3e2d5, TANK);
+      ware("glass", () =>
+        drum(
+          0.36 + i * 0.165,
+          1.131,
+          0.275,
+          0.137,
+          0.23,
+          0.137,
+          0xe3e2d5,
+          TANK,
+        ),
+      );
     box(0, 0.498, 0.468, 1.75, 0.364, 0.031, CREAM, PRINT + 2);
   } else if (kind === "bins") {
     for (const side of [-1, 1]) {
@@ -737,6 +792,8 @@ export function createDetails(
   range: number,
   groundCover: ReturnType<typeof createGroundCover>,
   plantRange: number,
+  /** Gets the stalls among the furniture as they are drawn. */
+  shelves = new Set<Shelf>(),
 ) {
   const block = new T.BoxGeometry(),
     tank = new T.CylinderGeometry(0.5, 0.5, 1, 12);
@@ -755,6 +812,8 @@ export function createDetails(
     let host: any;
     const placed = settler(),
       solid: Solid = [0, 0, 0, 0, 0, 0];
+    const stock = stocktake<{ batch: number; index: number }>(),
+      stalls: ({ host: any } & ReturnType<typeof stock.take>)[] = [];
     const batches: {
       geometry: T.BufferGeometry;
       transforms: number[];
@@ -770,7 +829,8 @@ export function createDetails(
       const transforms: number[] = [],
         colours: number[] = [],
         owners: any[] = [];
-      batches.push({ geometry, transforms, colours, owners, surface });
+      const at =
+        batches.push({ geometry, transforms, colours, owners, surface }) - 1;
       return (
         u,
         y,
@@ -810,6 +870,7 @@ export function createDetails(
           .compose(position, turn, scale.set(w, h, d))
           .toArray(transforms, transforms.length);
         tone.setHex(colour);
+        stock.note({ batch: at, index: owners.length });
         colours.push(tone.r + 2 * finish, tone.g, tone.b);
         owners.push(host.prop ?? (host.kind ? host : null));
       };
@@ -824,17 +885,19 @@ export function createDetails(
       placed.reset();
       if (host.kind === "plate") districtPlate(host, box, drum);
       else if (host.kind === "cart")
-        handcart(host, box, drum, fruit, wheel, cloth);
-      else if (host.kind) streetProp(host, box, drum, fruit, wheel);
+        handcart(host, box, drum, fruit, wheel, cloth, stock.ware);
+      else if (host.kind) streetProp(host, box, drum, fruit, wheel, stock.ware);
       else {
         // The walls, which mesh.ts draws.
         placed.add([0, host.h / 2, 0, host.w, host.h, host.d]);
         building(host, box, drum, roof, facadeFor(host));
       }
+      const all = stock.take();
+      if (all.wares.length) stalls.push({ host, ...all });
     }
-    return batches
-      .filter((b) => b.colours.length)
-      .map(({ geometry, transforms, colours, owners, surface }) => {
+    const meshes = batches.map(
+      ({ geometry, transforms, colours, owners, surface }) => {
+        if (!owners.length) return null;
         const mesh = new T.InstancedMesh(geometry, surface, colours.length / 3);
         mesh.instanceMatrix.array.set(transforms);
         mesh.instanceColor = new T.InstancedBufferAttribute(
@@ -842,6 +905,8 @@ export function createDetails(
           3,
         );
         mesh.castShadow = mesh.receiveShadow = true;
+        // Marks it as not yet placed, for whoever asks before the next frame.
+        mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
         if (surface === fabric) mesh.customDepthMaterial = windDepth;
         else mesh.userData.still = true;
@@ -849,7 +914,30 @@ export function createDetails(
         ownInstances(mesh, owners);
         hideBroken(mesh);
         return mesh;
-      });
+      },
+    );
+    const piece = (m: { batch: number; index: number }) => ({
+      mesh: meshes[m.batch]!,
+      index: m.index,
+    });
+    return {
+      meshes: meshes.filter((m) => m !== null),
+      stalls: stalls.map(
+        ({ host: { x, y, z, w, h, d }, host, wares, fixed }): Shelf => ({
+          // A canopy may reach out further than the stall is wide.
+          sphere: new T.Sphere(
+            new T.Vector3(x, y + h / 2, z),
+            Math.hypot(w, h, d) / 2 + 0.4,
+          ),
+          prop: host,
+          wares: wares.map(({ marks, ...about }) => ({
+            ...about,
+            pieces: marks.map(piece),
+          })),
+          fixed: fixed.map(piece),
+        }),
+      ),
+    };
   }
 
   // A tile can contain over a thousand buildings. Only assemble the fittings on
@@ -904,8 +992,10 @@ export function createDetails(
           if (cell.plants) for (const mesh of cell.plants) mesh.visible = close;
           const near = d2 < range * range;
           if (near && cell.hosts.length && !cell.meshes) {
-            cell.meshes = build(cell.tile, cell.hosts);
-            group.add(...cell.meshes);
+            const { meshes, stalls } = build(cell.tile, cell.hosts);
+            cell.meshes = meshes;
+            group.add(...meshes);
+            for (const shelf of stalls) shelves.add(shelf);
           }
           if (cell.meshes) for (const mesh of cell.meshes) mesh.visible = near;
         }

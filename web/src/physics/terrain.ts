@@ -25,7 +25,7 @@
 //   * blocks(x, z, size), where given, has the convex blocks of what is over
 //     the ground of a patch: the flyovers.
 
-import RAPIER, { GROUND, WALL, groups } from "./rapier.ts";
+import RAPIER, { FRUIT, GROUND, WALL, groups } from "./rapier.ts";
 import type { RigidBody, World } from "@dimforge/rapier3d-compat";
 import type { RoadClear, XZ } from "../types/vehicles.ts";
 
@@ -318,19 +318,26 @@ export function createTerrain(
         z0 - origin.z,
       ),
     );
-    world.createCollider(
-      RAPIER.ColliderDesc.heightfield(
-        S - 1,
-        S - 1,
-        heights,
-        { x: PATCH + 2 * step, y: 1, z: PATCH + 2 * step },
-        RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES,
-      )
-        .setTranslation(PATCH / 2, 0, PATCH / 2)
-        .setFriction(0.6)
-        .setCollisionGroups(groups(GROUND, 0xffff)),
-      body,
-    );
+    // Told to ignore its inner edges, so that cars slide over them, the field
+    // loses hold of a round flat hull: a basket or a plate sinks through it.
+    // Small wares lie on a plain one.
+    for (const [flags, hits] of [
+      [RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES, 0xffff & ~FRUIT],
+      [undefined, FRUIT],
+    ])
+      world.createCollider(
+        RAPIER.ColliderDesc.heightfield(
+          S - 1,
+          S - 1,
+          heights,
+          { x: PATCH + 2 * step, y: 1, z: PATCH + 2 * step },
+          flags,
+        )
+          .setTranslation(PATCH / 2, 0, PATCH / 2)
+          .setFriction(0.6)
+          .setCollisionGroups(groups(GROUND, hits!)),
+        body,
+      );
     if (clear) {
       let bank = false;
       if (wet)

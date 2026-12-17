@@ -262,6 +262,7 @@ export function createBreakables({
   space,
   yards,
   scene,
+  onGive = () => {},
   onSmash = () => {},
   onMend = () => {},
   onCrack = () => {},
@@ -270,6 +271,8 @@ export function createBreakables({
   space: Space;
   yards: Yard[];
   scene: T.Object3D;
+  /** About to come apart, at `push` m/s: what stands on it leaves first. */
+  onGive?: (prop: Prop, push: XZ) => void;
   onSmash?: (smash: Smash) => void;
   onMend?: (prop: Prop) => void;
   onCrack?: (crack: Crack) => void;
@@ -326,8 +329,9 @@ export function createBreakables({
     striker: Vehicle | null,
     cause: Cause,
   ) {
-    const parts = yard.take(prop);
     prop.broken = true;
+    onGive(prop, push);
+    const parts = yard.take(prop);
     const record = { yard, age: 0, stump: null as Piece["draw"] | null };
     broken.set(prop, record);
     space.terrain.drop(prop.x, prop.z, Math.hypot(prop.w, prop.d) / 2 + 0.4);

@@ -1,5 +1,6 @@
 // The landmark workshop bakes these components into one mesh at each LOD.
 import * as T from "three";
+import type { WareOf } from "../../physics/shelves.ts";
 import { hallRows, porchPosts, stationPosts } from "./precincts.ts";
 
 export const STONE = 1,
@@ -41,6 +42,10 @@ export type Workshop = {
     finish?: number,
     n?: number,
   ) => void;
+  /** A stall, whose wares can be shot off it. */
+  stall: (draw: () => void) => void;
+  /** Within one: what is drawn inside is one thing for sale. */
+  ware: WareOf;
 };
 
 export function bandraStation({ box, ring, put, fine }: Workshop) {

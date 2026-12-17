@@ -7,7 +7,7 @@ import { lakeWalk, pier, posts, rows } from "./pier-layout.ts";
 export function powai(workshop: Workshop) {
   const { put, box, ring, fine } = workshop;
   lakeside(workshop);
-  const { board } = props({ box, put, ring, fine });
+  const { board } = props(workshop);
   // Timber launch shed on piles beyond the left rail. The main pier
   // remains open along its full length.
   box(-18, -1.1, -31, 13, 0.4, 9, 0x855435);

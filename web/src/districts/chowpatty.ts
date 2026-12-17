@@ -28,6 +28,8 @@ import { WATER_GLSL, waterUniforms } from "../render/water-surface.ts";
 import { palmFrond } from "../world/trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { createCarouselHorses } from "./chowpatty-horses.ts";
+import { addShelf, stocktake } from "../physics/shelves.ts";
+import type { Stuff } from "../physics/shelves.ts";
 import {
   COUNTER_HEIGHT,
   createVendorModels,
@@ -705,8 +707,23 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       mat: T.Material;
       items: [T.Matrix4, T.Color][];
       shadow: boolean;
+      wares: boolean;
     }
   >();
+  // What can be shot off a stall goes in batches of its own, which stay whole
+  // (render/culling.ts).
+  const stock = stocktake<{ batch: string; index: number }>(),
+    stocked: {
+      center: T.Vector3;
+      radius: number;
+      wares: ReturnType<typeof stock.take>["wares"];
+    }[] = [];
+  let ware = false;
+  const loose = (stuff: Stuff, draw: () => void, string?: number) => {
+    ware = true;
+    stock.ware(stuff, draw, string);
+    ware = false;
+  };
   const dummy = new T.Object3D();
   function put(
     geo: T.BufferGeometry,
@@ -717,8 +734,10 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     color: number | T.Color = 0xffffff,
     shadow = true,
   ) {
-    const key = geo.uuid + mat.uuid;
-    if (!batches.has(key)) batches.set(key, { geo, mat, items: [], shadow });
+    const key = geo.uuid + mat.uuid + ware;
+    if (!batches.has(key))
+      batches.set(key, { geo, mat, items: [], shadow, wares: ware });
+    if (ware) stock.note({ batch: key, index: batches.get(key)!.items.length });
     dummy.position.copy(pos);
     if (rot instanceof Q) dummy.quaternion.copy(rot);
     else if (rot instanceof T.Euler) dummy.rotation.copy(rot);
@@ -1682,7 +1701,13 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
         0x333333,
       );
     }
-    stallCrates(s, plazaY(-15.62), box);
+    const crates = plazaY(-15.62);
+    stallCrates(s, crates, box, (draw) => loose("wood", draw));
+    stocked.push({
+      center: new V(-15.62, crates + 0.2, z),
+      radius: 1.4,
+      wares: stock.take().wares,
+    });
     // cart body: chassis, painted box with panels, steel counter
     box(-15.1, y0 + 0.58, z, 1.62, 0.06, W - 0.3, 0x2a2a2a, M.dark);
     const top = y0 + COUNTER_HEIGHT;
@@ -1799,6 +1824,15 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     counter.position.set(-15.1, top, z);
     root.add(counter);
     counters.push(counter);
+    addShelf(
+      counter,
+      model.shelf(kind, counter, [
+        new T.Matrix4()
+          .makeScale(1.66, COUNTER_HEIGHT, W - 0.26)
+          .setPosition(-15.1, y0 + COUNTER_HEIGHT / 2, z)
+          .premultiply(root.matrixWorld),
+      ]),
+    );
     const steam = steamSource(counter, kind);
     if (steam) hotSurfaces.push(steam);
     // Leave some counters clear for customers on foot.
@@ -1844,16 +1878,27 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       for (let i = 0; i <= count; i++) {
         const t = i / count;
         const y = y0 + 2.41 - 0.189 * Math.abs(Math.sin(3 * pi * t));
-        put(
-          BULB,
-          M.food,
-          new V(-16.93, y, z + W * (t - 0.5)),
-          r(),
-          new V(0.096, 0.101, 0.094),
-          i % 5 < 3 ? 0xffb20a : 0xef540b,
-          false,
+        // Tied up where its three swags meet, so each falls on its own.
+        loose(
+          "fruit",
+          () =>
+            put(
+              BULB,
+              M.food,
+              new V(-16.93, y, z + W * (t - 0.5)),
+              r(),
+              new V(0.096, 0.101, 0.094),
+              i % 5 < 3 ? 0xffb20a : 0xef540b,
+              false,
+            ),
+          Math.min(2, Math.floor(3 * t)),
         );
       }
+      stocked.push({
+        center: new V(-16.93, y0 + 2.32, z),
+        radius: W / 2 + 0.3,
+        wares: stock.take().wares,
+      });
     }
   }
   function stool(x: number, z: number, color: number) {
@@ -2628,6 +2673,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     brazier.position.set(c.x, gy, c.z);
     brazier.rotation.y = c.z > 160 ? pi : 0;
     root.add(brazier);
+    addShelf(brazier, model.shelf("roaster", brazier, []));
     hotSurfaces.push(steamSource(brazier, "roaster"));
     lightSpots.push(new V(c.x, gy + 1.56, c.z));
     bulbs.push([c.x, gy + 0.75, c.z, 0, 0xff6a1a, 3.2]);
@@ -3220,7 +3266,8 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       false,
     );
   // ------------------------------------------------------------ assemble batches
-  for (const { geo, mat, items, shadow } of batches.values()) {
+  const drawn = new Map<string, T.InstancedMesh>();
+  for (const [key, { geo, mat, items, shadow, wares }] of batches) {
     const m = new T.InstancedMesh(geo, mat, items.length);
     items.forEach(([mm, c], i) => {
       m.setMatrixAt(i, mm);
@@ -3230,8 +3277,23 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     m.castShadow = shadow && geo !== PLANE;
     m.receiveShadow = true;
     m.computeBoundingSphere();
+    if (wares) m.userData.whole = m.userData.wares = true;
     root.add(m);
+    drawn.set(key, m);
   }
+  for (const { center, radius, wares } of stocked)
+    if (wares.length)
+      addShelf(root, {
+        sphere: new T.Sphere(center, radius).applyMatrix4(root.matrixWorld),
+        wares: wares.map(({ marks, ...about }) => ({
+          ...about,
+          pieces: marks.map(({ batch, index }) => ({
+            mesh: drawn.get(batch)!,
+            index,
+          })),
+        })),
+        fixed: [],
+      });
   {
     const g = mergeGeometries(signGeos);
     const m = new T.Mesh(g, signMat);

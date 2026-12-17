@@ -25,7 +25,7 @@ const PINK = 0xff3f92,
   MINT = 0x3fd8b4;
 
 export function cafes(w: Workshop) {
-  const { put, box, ring, fine } = w,
+  const { put, box, ring, ware, fine } = w,
     { board, bar, cable } = props(w);
   const { floor: y, deck, front, back, from, middle, to, height } = cafe;
   const depth = back - front,
@@ -213,32 +213,38 @@ export function cafes(w: Workshop) {
 
   // Juice counter: fruit in the racks, a blender, jugs on the top.
   const c = counter;
-  box(c.u, y + c.h / 2, c.v, c.w, c.h, c.d, 0xe9a23a, tin);
-  box(c.u - 0.03, y + c.h, c.v, c.w + 0.16, 0.07, c.d + 0.14, 0xdfd8c6);
-  board(19, c.u - c.w / 2 - 0.04, y + 0.55, c.v, 2.5, -Math.PI / 2);
-  if (fine)
-    for (let i = 0; i < 30; i++)
-      put(
-        new T.IcosahedronGeometry(0.085, 1),
-        c.u - 0.18 + (i % 3) * 0.16,
-        y + c.h + 0.12 + (i % 4 === 0 ? 0.12 : 0),
-        c.v - 1.85 + Math.floor(i / 3) * 0.17,
-        [0xf08a1c, 0xd8361f, 0x8fb02e, 0xf2c12f][Math.floor(i / 6) % 4],
+  w.stall(() => {
+    box(c.u, y + c.h / 2, c.v, c.w, c.h, c.d, 0xe9a23a, tin);
+    box(c.u - 0.03, y + c.h, c.v, c.w + 0.16, 0.07, c.d + 0.14, 0xdfd8c6);
+    board(19, c.u - c.w / 2 - 0.04, y + 0.55, c.v, 2.5, -Math.PI / 2);
+    if (fine)
+      for (let i = 0; i < 30; i++)
+        ware("fruit", () =>
+          put(
+            new T.IcosahedronGeometry(0.085, 1),
+            c.u - 0.18 + (i % 3) * 0.16,
+            y + c.h + 0.12 + (i % 4 === 0 ? 0.12 : 0),
+            c.v - 1.85 + Math.floor(i / 3) * 0.17,
+            [0xf08a1c, 0xd8361f, 0x8fb02e, 0xf2c12f][Math.floor(i / 6) % 4],
+          ),
+        );
+    for (let i = 0; i < 4; i++)
+      ware("glass", () =>
+        ring(
+          c.u,
+          y + c.h + 0.03,
+          c.v + 0.5 + i * 0.38,
+          0.085,
+          0.34,
+          [0xe2561f, 0xc32448, 0xe8b02c, 0x8dad3c][i],
+          0.11,
+          GLASS,
+          9,
+        ),
       );
-  for (let i = 0; i < 4; i++)
-    ring(
-      c.u,
-      y + c.h + 0.03,
-      c.v + 0.5 + i * 0.38,
-      0.085,
-      0.34,
-      [0xe2561f, 0xc32448, 0xe8b02c, 0x8dad3c][i],
-      0.11,
-      GLASS,
-      9,
-    );
+  });
 
-  for (const t of tables) {
+  const table = (t: (typeof tables)[number]) => {
     ring(t.u, y, t.v, 0.24, 0.04, iron, 0.2, 0, 10);
     ring(t.u, y, t.v, 0.035, 0.72, iron, 0.035, 0, 6);
     ring(t.u, y + 0.71, t.v, 0.38, 0.04, timber, 0.38, 0, 16);
@@ -252,19 +258,21 @@ export function cafes(w: Workshop) {
         box(t.u, y + h, v + side * 0.2, 0.42, 0.09, 0.03, timber);
       for (const a of [-1, 1])
         box(t.u + a * 0.19, y + 0.64, v + side * 0.2, 0.03, 0.42, 0.03, iron);
-      ring(
-        t.u + side * 0.1,
-        y + 0.75,
-        t.v + side * 0.2,
-        0.032,
-        0.1,
-        side > 0 ? cream : 0xd9772c,
-        0.04,
-        0,
-        8,
+      ware("glass", () =>
+        ring(
+          t.u + side * 0.1,
+          y + 0.75,
+          t.v + side * 0.2,
+          0.032,
+          0.1,
+          side > 0 ? cream : 0xd9772c,
+          0.04,
+          0,
+          8,
+        ),
       );
     }
-    if (!t.parasol) continue;
+    if (!t.parasol) return;
     ring(t.u, y + 0.7, t.v, 0.025, 1.75, 0xcfc4ae, 0.025, 0, 6);
     for (let k = 0; k < 8; k++)
       put(
@@ -282,7 +290,8 @@ export function cafes(w: Workshop) {
         t.v,
         k % 2 ? 0xf0b62f : 0xc8402a,
       );
-  }
+  };
+  for (const t of tables) w.stall(() => table(t));
   // Chalked menus on the pavement.
   for (const m of menus)
     for (const side of [-1, 1]) {

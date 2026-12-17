@@ -35,6 +35,7 @@ import { ownInstances } from "../../physics/props.ts";
 import { hideBroken } from "../../render/owned.ts";
 import type { Streets, Tile, Tree } from "../../types/open-world.ts";
 import type { Prop } from "../../physics/props.ts";
+import type { Shelf } from "../../physics/shelves.ts";
 
 type TextureName =
   | "asphalt"
@@ -1053,7 +1054,9 @@ export function createKit({
   const mats = materials(textures, evening);
   const flock = createFlock();
   const moorings = createWaterLife(streets, low);
-  const monuments = createMonuments(mats.monument);
+  /** The stalls of all the tiles drawn now, and what is on them. */
+  const shelves = new Set<Shelf>();
+  const monuments = createMonuments(mats.monument, shelves);
   const groundCover = createGroundCover(textures.groundcover, streets, low);
   const facadeFor = createFacades(streets);
   const skyline = createSkyline(mats.skyline);
@@ -1063,6 +1066,7 @@ export function createKit({
     low ? 95 : 155,
     groundCover,
     low ? 36 : 65,
+    shelves,
   );
   const block = new T.BoxGeometry().translate(0, 0.5, 0);
   const crown = canopy(low ? 28 : 40);
@@ -1765,6 +1769,7 @@ export function createKit({
 
   return {
     materials: mats,
+    shelves,
     focus(x: number, z: number) {
       details.update(x, z);
       for (const [leaves, { clump, ...at }] of woods) {
@@ -1876,6 +1881,12 @@ export function createKit({
     },
     retire(group: T.Group) {
       details.remove(group);
+      const drawn = new Set<T.Object3D>(group.children);
+      for (const shelf of shelves)
+        if (drawn.has(shelf.wares[0].pieces[0].mesh)) {
+          shelf.gone = true;
+          shelves.delete(shelf);
+        }
       group.removeFromParent();
       for (const o of group.children) {
         if (o.material === mats.monument) continue; // cached per site and level

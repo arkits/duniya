@@ -7,16 +7,19 @@ import { createShotMatter } from "../render/shot-matter.ts";
 import { damageVehicle } from "../vehicles/damage.ts";
 import { shatter } from "../vehicles/glass.ts";
 import { createProps } from "./props.ts";
+import { createWares } from "./wares.ts";
 import { advance, createLoadout, launch, loadout } from "./shooting.ts";
 import { createCityCast } from "./shot-world.ts";
 import type { Object3D } from "three";
 import type { CrowdApi } from "../types/crowd.ts";
 import type { Balloon, Firearm, Hit, Weapon } from "../types/shooting.ts";
 import type { Human } from "../types/people.ts";
-import type { TrafficEntry, Vehicle } from "../types/vehicles.ts";
+import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
+import type { Prop } from "../physics/props.ts";
 import type { createPhysics } from "../physics/solver.ts";
 import type { createWanted } from "./police.ts";
 import type { Water } from "./water.ts";
+import type { Shelf } from "../physics/shelves.ts";
 import type { createBreakables } from "../physics/breakables.ts";
 import { hipsOf } from "../physics/knockdown.ts";
 
@@ -35,6 +38,8 @@ interface SidearmOptions {
   physics: ReturnType<typeof createPhysics>;
   /** Street furniture that gives way when shot. */
   breakables?: ReturnType<typeof createBreakables> | null;
+  /** The stalls that stand now (physics/shelves.ts). */
+  shelves?: () => Iterable<Shelf>;
   water?: Pick<Water, "height" | "strike" | "plip"> | null;
   wanted: Pick<ReturnType<typeof createWanted>, "raise">;
   /** Somebody was shot dead. `root` is a walker's; the crowd has none. */
@@ -74,6 +79,7 @@ export function createSidearms({
   crowd,
   physics,
   breakables = null,
+  shelves = () => [],
   water = null,
   wanted,
   onKill,
@@ -100,6 +106,7 @@ export function createSidearms({
       });
     },
   });
+  const wares = createWares(scene, { space: physics.space, shelves });
   const cast = createCityCast({
     objects,
     ground,
@@ -110,6 +117,7 @@ export function createSidearms({
     agents: crowd.agents!,
     targets,
     props,
+    wares,
     water: water?.height,
   });
   // Rounds fired at the player go past everybody else.
@@ -122,6 +130,7 @@ export function createSidearms({
     walkers: [],
     agents: [],
     props,
+    wares,
     water: water?.height,
   });
   const foes: FoeShot[] = [];
@@ -308,6 +317,28 @@ export function createSidearms({
     } else if (kind === "fruit") {
       props.shoot(ref, point, shot.velocity);
       audio.impact("fruit", pan, gain);
+    } else if (kind === "ware") {
+      const { stuff, color, burst } = wares.shoot(ref, point, shot.velocity);
+      const juicy = stuff === "fruit",
+        spray = juicy ? "juice" : burst ? "glass" : "chips";
+      matter.spray(point, travel, spray, {
+        count: burst ? 26 : juicy ? 16 : 7,
+        speed: 2.8,
+        cone: 0.6,
+        color,
+      });
+      matter.spray(point, normal, spray, { count: 5, speed: 1.4, color });
+      audio.impact(
+        juicy || stuff === "cloth"
+          ? "fruit"
+          : burst
+            ? "break"
+            : stuff === "metal"
+              ? "metal"
+              : "wall",
+        pan,
+        gain,
+      );
     } else if (kind === "vehicle") {
       fx.burst(point, spec.color);
       // A magazine into the player's car leaves it running.
@@ -406,6 +437,7 @@ export function createSidearms({
     // Debris, blood and loose fruit keep moving whatever the gun does.
     matter.update(dt);
     props.update(dt);
+    wares.update(dt);
     for (let i = later.length - 1; i >= 0; i--)
       if ((later[i].t -= dt) <= 0) later.splice(i, 1)[0].run();
     const firing = gear.step(dt);
@@ -531,8 +563,16 @@ export function createSidearms({
   }
   return {
     incoming,
-    spill: props.spill,
-    restock: props.restock,
+    /** A stall is about to come apart under what is on it. */
+    spill(prop: Prop, push: XZ) {
+      props.spill(prop, push);
+      wares.spill(prop, push);
+    },
+    /** It stands again. */
+    restock(prop: Prop) {
+      props.restock(prop);
+      wares.restock(prop);
+    },
     get equipped() {
       return !!gear.slot;
     },
@@ -580,6 +620,7 @@ export function createSidearms({
       clear();
       gear.reset();
       props.reset();
+      wares.reset();
     },
     restore() {
       pose?.restore();

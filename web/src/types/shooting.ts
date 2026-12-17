@@ -2,6 +2,7 @@
 // happens then (gameplay/sidearms.ts).
 import type { Collider, RigidBody } from "@dimforge/rapier3d-compat";
 import type { Color, InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
+import type { WareRef } from "../gameplay/wares.ts";
 import type { Prop } from "../physics/props.ts";
 import type { Agent } from "./crowd.ts";
 import type { Point, Vehicle } from "./vehicles.ts";
@@ -78,6 +79,7 @@ export type Hit = {
   | { kind: "walker"; ref: Object3D }
   | { kind: "balloon"; ref: any; target: Balloon }
   | { kind: "fruit"; ref: Fruit; prop?: unknown }
+  | { kind: "ware"; ref: WareRef }
 );
 /** The first thing between two points. */
 export type CityCast = (from: Vector3, to: Vector3) => Hit | null;

@@ -48,29 +48,33 @@ function borders(id: string) {
 const petals = [0xff8b08, 0xffcf3a, 0xb71a48, 0xfff4ce];
 
 export function basket(
-  { put, ring }: Workshop,
+  { put, ring, ware }: Workshop,
   x: number,
   y: number,
   z: number,
   i: number,
 ) {
-  ring(x, y, z, 0.151, 0.13, 0x936036, 0.22, 0, 10);
-  ring(x, y + 0.12, z, 0.229, 0.031, 0xe2b468, 0.229, 0, 10);
+  ware("wood", () => {
+    ring(x, y, z, 0.151, 0.13, 0x936036, 0.22, 0, 10);
+    ring(x, y + 0.12, z, 0.229, 0.031, 0xe2b468, 0.229, 0, 10);
+  });
   for (let j = 0; j < 10; j++) {
     const r = 0.054 * Math.sqrt(j),
       a = j * 2.4;
-    put(
-      new T.IcosahedronGeometry(0.074),
-      x + r * Math.sin(a),
-      y + 0.222 - 0.008 * j,
-      z + r * Math.cos(a),
-      petals[j === 8 ? (i + 1) % 4 : i % 4],
+    ware("fruit", () =>
+      put(
+        new T.IcosahedronGeometry(0.074),
+        x + r * Math.sin(a),
+        y + 0.222 - 0.008 * j,
+        z + r * Math.cos(a),
+        petals[j === 8 ? (i + 1) % 4 : i % 4],
+      ),
     );
   }
 }
 
 function offerings(w: Workshop, x: number, y: number, z: number) {
-  const { put, box, ring } = w,
+  const { put, box, ring, ware } = w,
     side = Math.sign(x);
   const { bar } = props(w);
   box(x, y + 0.88, z, 1.26, 0.11, 2.52, timber);
@@ -113,8 +117,10 @@ function offerings(w: Workshop, x: number, y: number, z: number) {
       const h = 0.16 + 0.036 * ((j + 3 * k) % 5),
         u = x + side * (0.08 + 0.13 * (k % 3)),
         v = z + j * 0.54 - 0.89 + 0.14 * Math.floor(k / 3);
-      ring(u, y + 0.94, v, 0.047, h, cream, 0.047, 0, 7);
-      ring(u, y + 0.94 + h, v, 0.023, 0.071, 0xffad36, 0, LAMP, 5);
+      ware("plastic", () => {
+        ring(u, y + 0.94, v, 0.047, h, cream, 0.047, 0, 7);
+        ring(u, y + 0.94 + h, v, 0.023, 0.071, 0xffad36, 0, LAMP, 5);
+      });
     }
     // Weight the swing by distance from the hook, keeping both ends fixed.
     for (let k = 0; k <= 20; k++) {
@@ -123,13 +129,18 @@ function offerings(w: Workshop, x: number, y: number, z: number) {
       const bloom = new T.IcosahedronGeometry(0.069);
       const uv = bloom.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setY(i, drop);
-      put(
-        bloom,
-        x - side * 0.84,
-        y + 2.22 - drop,
-        z - 0.76 + j * 0.51 + 0.149 * Math.cos(a),
-        petals[(j + Math.floor(k / 3)) % 4],
-        GARLAND,
+      ware(
+        "fruit",
+        () =>
+          put(
+            bloom,
+            x - side * 0.84,
+            y + 2.22 - drop,
+            z - 0.76 + j * 0.51 + 0.149 * Math.cos(a),
+            petals[(j + Math.floor(k / 3)) % 4],
+            GARLAND,
+          ),
+        j,
       );
     }
   }
@@ -206,7 +217,7 @@ export function forecourt(w: Workshop, tile: Tile, id: string) {
   stalls.forEach(({ id: where, u, v }, i) => {
     if (id === where)
       place(u, v, (y) => {
-        if (id === "basilica") offerings(w, u, y, v);
+        if (id === "basilica") w.stall(() => offerings(w, u, y, v));
         else props(w).cart(u, y, v, i, true);
       });
   });

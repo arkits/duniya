@@ -191,6 +191,7 @@ import { createSkidMarks } from "./render/skid-marks.ts";
 import { createPhysics } from "./physics/solver.ts";
 import { createBreakables } from "./physics/breakables.ts";
 import { isPole, isTree } from "./physics/props.ts";
+import { shelvesIn } from "./physics/shelves.ts";
 import { createMasonry } from "./gameplay/masonry.ts";
 import { createCityCast } from "./gameplay/shot-world.ts";
 import { ready as rapierReady } from "./physics/rapier.ts";
@@ -2075,15 +2076,15 @@ const breakables: ReturnType<typeof createBreakables> = createBreakables({
   space: physics.space,
   yards: [yard, open.yard],
   scene,
+  onGive: (prop, push) => sidearms.spill(prop, push),
   onSmash(smash) {
-    const { prop, spec, nx, nz, speed } = smash;
+    const { prop, spec, speed } = smash;
     crashFx.smash(smash);
     audio.smash(
       isTree(prop) ? "tree" : isPole(spec) ? "pole" : spec.stuff,
       0.25 + spec.mass / 400 + speed / 30,
       earshot(smash, 14),
     );
-    sidearms.spill(prop, { x: nx * speed, z: nz * speed });
   },
   onMend: (prop) => sidearms.restock(prop),
   onCrack(crack) {
@@ -2320,6 +2321,8 @@ const { wanted } = force;
 // The first crew, so that nothing has to be compiled in the middle of a chase.
 for (const m of [0, 1, 2, 3].map(() => force.foot.enlist("police")))
   if (m) force.foot.stow(m);
+// The stalls that are always there. The streamed map has its own.
+const standing = shelvesIn(scene);
 const sidearms = createSidearms({
   scene,
   camera,
@@ -2350,7 +2353,8 @@ const sidearms = createSidearms({
   objects: cityScenery,
   ground: coast.footing,
   water,
-  walls: open.ray,
+  walls: open.shot,
+  shelves: () => [...open.shelves, ...standing],
   cars,
   movers,
   walkers: people,

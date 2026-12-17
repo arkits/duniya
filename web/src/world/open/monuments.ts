@@ -13,6 +13,8 @@ import {
 } from "./heritage.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { windTime } from "../../render/breeze.ts";
+import { stocktake } from "../../physics/shelves.ts";
+import type { Lot, Run, Shelf } from "../../physics/shelves.ts";
 import { stalls } from "./district-layout.ts";
 import { DRAIN, PLASTER } from "./bazaars.ts";
 import { YARD, yardColour } from "./station-yard.ts";
@@ -245,6 +247,13 @@ export const monumentShader = {
 // thousands of them, and they are built while the game runs.
 const CUBE = new T.BoxGeometry().toNonIndexed().attributes;
 
+/** What is on the stalls in one geometry, in its own frame. */
+interface Stocked {
+  box: T.Box3;
+  wares: Lot<Run>[];
+  fixed: Run[];
+}
+
 function workshop(fine: boolean) {
   // One list of loose triangles that grows as it needs to.
   let count = 0,
@@ -267,6 +276,24 @@ function workshop(fine: boolean) {
     uv = grown(uv, 2);
     color = grown(color, 3);
   }
+  const stock = stocktake<Run>(),
+    stalls: Stocked[] = [];
+  let open: T.Box3 | null = null; // round the stall being drawn
+  const corner = new T.Vector3();
+  function stall(draw: () => void) {
+    open = new T.Box3();
+    draw();
+    const all = stock.take();
+    if (all.wares.length) stalls.push({ box: open, ...all });
+    open = null;
+  }
+  /** Keeps what was drawn since `from` as one piece of the open stall. */
+  function note(from: number, round = false) {
+    if (!open) return;
+    for (let i = from; i < count; i++)
+      open.expandByPoint(corner.fromArray(position, i * 3));
+    stock.note({ start: from, count: count - from, round });
+  }
   // IDs 10–25 address the 4 × 4 bilingual sign sheet. Pack U into
   // the fractional part of the finish to keep the shared vertex format.
   const packed = (finish: number) =>
@@ -282,7 +309,7 @@ function workshop(fine: boolean) {
     }
   }
   function put(
-    { index, attributes: a }: T.BufferGeometry,
+    { index, attributes: a, type }: T.BufferGeometry,
     x: number,
     y: number,
     z: number,
@@ -309,6 +336,7 @@ function workshop(fine: boolean) {
     }
     tone.set(colour);
     paint(from, finish, (i) => a.uv.getX(at(i)));
+    note(from, /^(Sphere|Icosahedron)/.test(type));
   }
   function box(
     x: number,
@@ -343,6 +371,7 @@ function workshop(fine: boolean) {
     }
     tone.set(colour);
     paint(from, finish, (i) => t[i * 2]);
+    note(from);
   }
   // Rings are specified bottom first, optionally tapering to another radius.
   const ring = (
@@ -397,6 +426,9 @@ function workshop(fine: boolean) {
     ring,
     panel,
     orbit,
+    stall,
+    ware: stock.ware,
+    stalls,
     geometry() {
       const g = new T.BufferGeometry();
       for (const [name, list, size] of [
@@ -1371,8 +1403,30 @@ fabricDepth.onBeforeCompile = (shader) => {
     ]);
 };
 
-export function createMonuments(material: T.MeshStandardMaterial) {
-  const geometries = new Map<string, T.BufferGeometry>();
+const _pose = new T.Matrix4();
+
+export function createMonuments(
+  material: T.MeshStandardMaterial,
+  /** Gets the stalls among them as they are drawn. */
+  shelves = new Set<Shelf>(),
+) {
+  const geometries = new Map<string, T.BufferGeometry>(),
+    stocked = new Map<string, Stocked[]>();
+  function open(key: string, mesh: T.Mesh, tile: Tile) {
+    const { x, y, z } = mesh.position;
+    _pose
+      .makeRotationY(mesh.rotation.y)
+      .setPosition(x + tile.ox, y, z + tile.oz);
+    for (const { box, wares, fixed } of stocked.get(key) ?? [])
+      shelves.add({
+        sphere: box.getBoundingSphere(new T.Sphere()).applyMatrix4(_pose),
+        wares: wares.map(({ marks, ...about }) => ({
+          ...about,
+          pieces: marks.map((run) => ({ mesh, run })),
+        })),
+        fixed: fixed.map((run) => ({ mesh, run })),
+      });
+  }
   /** The railway through a tile, or null: kept with the sites once built. */
   function rails(tile: Tile, fine: boolean) {
     const key = "railway " + tile.tx + " " + tile.tz + " " + fine;
@@ -1396,10 +1450,12 @@ export function createMonuments(material: T.MeshStandardMaterial) {
           const tools = workshop(fine);
           builders[s.id as keyof typeof builders](tools);
           geometries.set(key, tools.geometry());
+          if (fine) stocked.set(key, tools.stalls);
         }
         const mesh = new T.Mesh(geometries.get(key), material);
         mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
         mesh.rotation.y = s.yaw;
+        open(key, mesh, tile);
         mesh.name = s.name;
         mesh.receiveShadow = true;
         mesh.castShadow = fine;
@@ -1420,11 +1476,13 @@ export function createMonuments(material: T.MeshStandardMaterial) {
           const tools = workshop(true);
           if (!forecourt(tools, tile, s.id)) continue;
           geometries.set(key, tools.geometry());
+          stocked.set(key, tools.stalls);
         }
         const mesh = new T.Mesh(geometries.get(key), material);
         mesh.name = key;
         mesh.position.set(x, 0, z);
         mesh.rotation.y = s.yaw;
+        open(key, mesh, tile);
         mesh.castShadow = mesh.receiveShadow = true;
         if (s.id === "basilica" || s.id === "bandraStation")
           mesh.customDepthMaterial = fabricDepth;

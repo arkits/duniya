@@ -3,6 +3,7 @@ import * as T from "three";
 import { createVendorModels } from "../districts/chowpatty-vendors.ts";
 import { cookingSteam, steamSource } from "../districts/chowpatty-steam.ts";
 import { windTime, windMaterial, windDepth } from "../render/breeze.ts";
+import { addShelf } from "../physics/shelves.ts";
 import { TEA_HOUSE } from "./shop-layout.ts";
 
 /** world()'s box: centre, size and colour. */
@@ -105,6 +106,14 @@ export function teaCounter(scene: T.Object3D, box: Box) {
     model.position.set(x - 0.12 + 0.84 * size, top + 0.002, z + offset);
     hot.push(steamSource(model, kind));
     scene.add(model);
+    addShelf(
+      model,
+      food.shelf(kind, model, [
+        new T.Matrix4()
+          .makeScale(0.89, top, 5.49)
+          .setPosition(x + 0.325, top / 2, z),
+      ]),
+    );
   }
   const steam = cookingSteam(hot, windTime, 4);
   steam.name = "fort-tea-steam";
@@ -180,6 +189,16 @@ function snackStrips() {
       matrix.setPosition(TEA_HOUSE.x, 2.63, TEA_HOUSE.z + u),
     );
     packets.setColorAt(i, new T.Color(dye));
+    addShelf(packets, {
+      sphere: new T.Sphere(
+        new T.Vector3(TEA_HOUSE.x, 2.25, TEA_HOUSE.z + u),
+        0.5,
+      ),
+      wares: [
+        { stuff: "plastic", string: i, pieces: [{ mesh: packets, index: i }] },
+      ],
+      fixed: [],
+    });
   }
   return packets;
 }

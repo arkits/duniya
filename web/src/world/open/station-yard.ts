@@ -71,7 +71,7 @@ const produce = [
 ];
 
 function stall(tools: Workshop, s: Stall) {
-  const { put, box, ring, fine } = tools,
+  const { put, box, ring, ware, fine } = tools,
     { bar } = props(tools);
   const { u, v, side, i } = s,
     y = yardLevel(v);
@@ -248,25 +248,34 @@ function stall(tools: Workshop, s: Stall) {
         c = [
           0xb8322f, 0x2d6c88, 0xe6b03a, 0x6e3a78, 0x2f7d58, 0xe9ddc9, 0xd0622c,
         ][Math.floor(noise(k + 30) * 7)];
-      put(
-        new T.BoxGeometry(0.42, h, 0.05).rotateY(0.2 * (noise(k + 9) - 0.5)),
-        stock,
-        y + height - 0.128 - h / 2,
-        v - w / 2 + 0.2 + (k * (w - 0.4)) / 12,
-        c,
-        CLOTH,
+      ware(
+        "cloth",
+        () =>
+          put(
+            new T.BoxGeometry(0.42, h, 0.05).rotateY(
+              0.2 * (noise(k + 9) - 0.5),
+            ),
+            stock,
+            y + height - 0.128 - h / 2,
+            v - w / 2 + 0.2 + (k * (w - 0.4)) / 12,
+            c,
+            CLOTH,
+          ),
+        k,
       );
     }
 
     for (let k = 0; k < 18; k++)
-      box(
-        u - d / 2 + 0.3 + (k % 3) * 0.46,
-        y + 0.82 + 0.08 * noise(k),
-        v - w / 2 + 0.36 + Math.floor(k / 3) * 0.56,
-        0.38,
-        0.12 + 0.16 * noise(k),
-        0.44,
-        [0xb8322f, 0x2d6c88, 0xe6b03a, 0x6e3a78, 0xe9ddc9][k % 5],
+      ware("cloth", () =>
+        box(
+          u - d / 2 + 0.3 + (k % 3) * 0.46,
+          y + 0.82 + 0.08 * noise(k),
+          v - w / 2 + 0.36 + Math.floor(k / 3) * 0.56,
+          0.38,
+          0.12 + 0.16 * noise(k),
+          0.44,
+          [0xb8322f, 0x2d6c88, 0xe6b03a, 0x6e3a78, 0xe9ddc9][k % 5],
+        ),
       );
   } else if (kind === 4) {
     // Packets on strings and jars of farsan along the counter.
@@ -275,33 +284,40 @@ function stall(tools: Workshop, s: Stall) {
       const z = v - w / 2 + 0.25 + (k * (w - 0.5)) / 14;
       const count = 3 + Math.floor(3 * noise(k));
       for (let l = 0; l < count; l++)
-        box(
-          stock + side * 0.037 * Math.sin(k + l),
-          y + height - 0.235 - l * 0.206,
-          z,
-          0.073,
-          0.216,
-          0.167,
-          [0xd9392b, 0xf1b51c, 0x2f7f55, 0x2b5f9c, 0xe36f1e][k % 5],
-          31,
-          0.26 * Math.sin(l + k),
+        ware(
+          "plastic",
+          () =>
+            box(
+              stock + side * 0.037 * Math.sin(k + l),
+              y + height - 0.235 - l * 0.206,
+              z,
+              0.073,
+              0.216,
+              0.167,
+              [0xd9392b, 0xf1b51c, 0x2f7f55, 0x2b5f9c, 0xe36f1e][k % 5],
+              31,
+              0.26 * Math.sin(l + k),
+            ),
+          k,
         );
     }
     for (let k = 0; k < 14; k++) {
       const a = u + (k % 2 ? 0.3 : -0.22),
         b = v - w / 2 + 0.3 + (k * (w - 0.6)) / 13;
-      ring(
-        a,
-        y + 0.77,
-        b,
-        0.105,
-        0.25,
-        [0xd99c3a, 0xc2612b, 0xead29a][k % 3],
-        0.105,
-        0,
-        9,
-      );
-      ring(a, y + 1.02, b, 0.11, 0.055, 0xb23227, 0.11, 0, 9);
+      ware("plastic", () => {
+        ring(
+          a,
+          y + 0.77,
+          b,
+          0.105,
+          0.25,
+          [0xd99c3a, 0xc2612b, 0xead29a][k % 3],
+          0.105,
+          0,
+          9,
+        );
+        ring(a, y + 1.02, b, 0.11, 0.055, 0xb23227, 0.11, 0, 9);
+      });
     }
   } else {
     // Tilted crates of fruit and vegetables, heaped in the middle.
@@ -311,11 +327,13 @@ function stall(tools: Workshop, s: Stall) {
         const a = u + side * (r * 0.66 - 0.34),
           b = v - w / 2 + 0.5 + c * 0.83,
           h = y + 0.83 + (1 - r) * 0.12;
-        box(a, h - 0.018, b, 0.61, 0.09, 0.78, 0x72492c);
-        for (const end of [-1, 1]) {
-          box(a + end * 0.29, h + 0.041, b, 0.033, 0.145, 0.78, 0xb18b54);
-          box(a, h + 0.041, b + end * 0.37, 0.54, 0.145, 0.032, 0x996a42);
-        }
+        ware("wood", () => {
+          box(a, h - 0.018, b, 0.61, 0.09, 0.78, 0x72492c);
+          for (const end of [-1, 1]) {
+            box(a + end * 0.29, h + 0.041, b, 0.033, 0.145, 0.78, 0xb18b54);
+            box(a, h + 0.041, b + end * 0.37, 0.54, 0.145, 0.032, 0x996a42);
+          }
+        });
         const colour = colours[(c + r + i) % 3],
           tone = new T.Color(colour);
         for (let k = 0; k < 17; k++) {
@@ -329,59 +347,79 @@ function stall(tools: Workshop, s: Stall) {
           if (colour === 0x6d3a68 || colour === 0x5f8f2c)
             shape.scale(0.74, 1.55, 0.7);
           shape.rotateZ(noise(12 + k) - 0.5).rotateY(5 * noise(85 + k));
-          put(
-            shape,
-            a + (heap ? ((q % 2) - 0.5) * 0.16 : ((q % 3) - 1) * 0.17),
-            h + (heap ? 0.242 : 0.115),
-            b +
-              (heap
-                ? (Math.floor(q / 2) - 0.8) * 0.17
-                : (Math.floor(q / 3) - 1.5) * 0.175),
-            tone.getHex(),
+          ware("fruit", () =>
+            put(
+              shape,
+              a + (heap ? ((q % 2) - 0.5) * 0.16 : ((q % 3) - 1) * 0.17),
+              h + (heap ? 0.242 : 0.115),
+              b +
+                (heap
+                  ? (Math.floor(q / 2) - 0.8) * 0.17
+                  : (Math.floor(q / 3) - 1.5) * 0.175),
+              tone.getHex(),
+            ),
           );
         }
       }
     // Hang a spring scale and its three-point pan from the crossbar.
     const b = v + w / 2 - 0.57;
-    ring(stock, y + 1.8, b, 0.008, height - 1.9, iron, 0.008, 0, 4);
-    ring(stock, y + 1.63, b, 0.066, 0.19, 0x536461, 0.066, 0, 8);
-    ring(stock, y + 1.31, b, 0.079, 0.064, 0xa7adaa, 0.193, 0, 12);
-    for (let k = 0; k < 3; k++) {
-      const angle = (k * 2 * Math.PI) / 3;
-      bar(
-        [stock, y + 1.63, b],
-        [stock + 0.18 * Math.sin(angle), y + 1.37, b + 0.18 * Math.cos(angle)],
-        0.009,
-        iron,
-      );
-    }
+    ware(
+      "metal",
+      () => {
+        ring(stock, y + 1.8, b, 0.008, height - 1.9, iron, 0.008, 0, 4);
+        ring(stock, y + 1.63, b, 0.066, 0.19, 0x536461, 0.066, 0, 8);
+        ring(stock, y + 1.31, b, 0.079, 0.064, 0xa7adaa, 0.193, 0, 12);
+        for (let k = 0; k < 3; k++) {
+          const angle = (k * 2 * Math.PI) / 3;
+          bar(
+            [stock, y + 1.63, b],
+            [
+              stock + 0.18 * Math.sin(angle),
+              y + 1.37,
+              b + 0.18 * Math.cos(angle),
+            ],
+            0.009,
+            iron,
+          );
+        }
+      },
+      100,
+    );
     // Two hands of bananas curling up around the cut stem.
     const z = v - w / 2 + 0.57;
-    ring(stock, y + 1.62, z, 0.019, height - 1.72, 0x635426, 0.009, 0, 5);
-    for (let k = 0; k < 14; k++) {
-      const angle = (k * 2 * Math.PI) / 7 + 0.45 * Math.floor(k / 7);
-      const banana = new T.TorusGeometry(0.12, 0.032, 5, 5, 2.2)
-        .rotateZ(-2.79)
-        .translate(0.107, 0, 0)
-        .rotateY(angle);
-      put(
-        banana,
-        stock,
-        y + 1.81 - 0.097 * Math.floor(k / 7) + noise(k) * 0.033,
-        z,
-        [0xd89e1d, 0xeeba23, 0xd0b531, 0xe6b927][k % 4],
-      );
-    }
+    ware(
+      "fruit",
+      () => {
+        ring(stock, y + 1.62, z, 0.019, height - 1.72, 0x635426, 0.009, 0, 5);
+        for (let k = 0; k < 14; k++) {
+          const angle = (k * 2 * Math.PI) / 7 + 0.45 * Math.floor(k / 7);
+          const banana = new T.TorusGeometry(0.12, 0.032, 5, 5, 2.2)
+            .rotateZ(-2.79)
+            .translate(0.107, 0, 0)
+            .rotateY(angle);
+          put(
+            banana,
+            stock,
+            y + 1.81 - 0.097 * Math.floor(k / 7) + noise(k) * 0.033,
+            z,
+            [0xd89e1d, 0xeeba23, 0xd0b531, 0xe6b927][k % 4],
+          );
+        }
+      },
+      101,
+    );
   }
   for (let k = 0; k < 4; k++)
-    box(
-      back - side * (0.22 + 0.1 * noise(k)),
-      y + 0.16 + 0.31 * Math.floor(k / 2),
-      v + (k % 2 ? 0.5 : -0.35) * (1 + 0.4 * noise(k + 5)),
-      0.44,
-      0.3,
-      0.62,
-      [0xb38a53, 0x2d6aa0, 0xa0764a, 0xbf3b30][(k + i) % 4],
+    ware("wood", () =>
+      box(
+        back - side * (0.22 + 0.1 * noise(k)),
+        y + 0.16 + 0.31 * Math.floor(k / 2),
+        v + (k % 2 ? 0.5 : -0.35) * (1 + 0.4 * noise(k + 5)),
+        0.44,
+        0.3,
+        0.62,
+        [0xb38a53, 0x2d6aa0, 0xa0764a, 0xbf3b30][(k + i) % 4],
+      ),
     );
 }
 
@@ -421,7 +459,7 @@ export function stationYard(w: Workshop) {
     p.setY(i, p.getY(i) + yardLevel(mid + p.getZ(i)));
   floor.computeVertexNormals();
   put(floor, (left + right) / 2, -0.135, mid, 0x928678, YARD);
-  for (const s of marketStalls) stall(w, s);
+  for (const s of marketStalls) w.stall(() => stall(w, s));
 
   // Awnings and bilingual boards over the shops behind the stalls.
   const stripes = [0xb63a2d, 0x2f6b8c, 0xd99a2b, 0x3f7a4d];

@@ -8,6 +8,9 @@
 //                                 that someone with their feet there is on
 //   open.clear(q, r, drive)       may a disc stand here?
 //   open.ray(o, d, reach)         distance to a building, or Infinity
+//   open.shot(o, d, reach)        the same for a bullet, which finds its own way
+//                                 between the goods on a stall
+//   open.shelves                  those stalls (physics/shelves.ts)
 //   open.frontAt(point)           the shop in a wall there, or null
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
@@ -564,7 +567,14 @@ export async function createOpenWorld(
    * Distance along a unit ray to the first wall, for the camera and shots.
    * `fixed` leaves out street furniture.
    */
-  function ray(o: Point, d: Point, reach: number, pad = 0, fixed = false) {
+  function ray(
+    o: Point,
+    d: Point,
+    reach: number,
+    pad = 0,
+    fixed = false,
+    through: (b: Box) => boolean = () => false,
+  ) {
     let best = Infinity;
     const ex = o.x + d.x * reach,
       ez = o.z + d.z * reach;
@@ -597,12 +607,32 @@ export async function createOpenWorld(
             t0 = Math.max(t0, Math.min(a, c));
             t1 = Math.min(t1, Math.max(a, c));
           }
-          if (t0 <= t1 && t1 > 0) best = Math.min(best, Math.max(0, t0));
+          if (t0 <= t1 && t1 > 0 && t0 < best && !through(b))
+            best = Math.max(0, t0);
         }
       },
     );
     return best <= reach ? best : Infinity;
   }
+
+  // People and cars keep out of a box round each stall. Bullets meet the stall
+  // itself, and what is on it, in gameplay/wares.ts.
+  function stocked(b: Box) {
+    if (b.style != null || b.deck || !(b.kind || b.landmark)) return false;
+    for (const { sphere, prop, wares } of kit.shelves)
+      if (
+        prop
+          ? prop === b
+          : b.landmark && gap(b, sphere.center.x, sphere.center.z) === 0
+      ) {
+        for (let o = wares[0].pieces[0].mesh.parent; o; o = o.parent)
+          if (!o.visible) return false;
+        return wares[0].pieces[0].mesh.visible;
+      }
+    return false;
+  }
+  const shot = (o: Point, d: Point, reach: number) =>
+    ray(o, d, reach, 0, false, stocked);
 
   /** The shop whose front a point on a wall is part of, or null. */
   function frontAt(point: Point) {
@@ -767,6 +797,8 @@ export async function createOpenWorld(
     lake,
     clear,
     ray,
+    shot,
+    shelves: kit.shelves,
     frontAt,
     place,
     /** Land rather than sea, anywhere on the map, to within a block. */

@@ -2,6 +2,8 @@
 // customer. The same brazier sits either on a cart or on legs in the sand.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { stocktake } from "../physics/shelves.ts";
+import type { Lot, Run, Shelf } from "../physics/shelves.ts";
 
 // The floor stock and the working surface share this datum.
 export const COUNTER_HEIGHT = 0.96;
@@ -112,15 +114,23 @@ export function createVendorModels(
     }),
     fire: new T.MeshBasicMaterial({ vertexColors: true }),
   };
-  const templates = new Map<string, T.Group>();
-  return (kind: string) => {
-    if (!templates.has(kind)) {
+  /** A run of triangles in the mesh of one finish. */
+  type Cut = Run & { finish: string };
+  const templates = new Map<
+    string,
+    { group: T.Group; wares: Lot<Cut>[]; fixed: Cut[] }
+  >();
+  function template(kind: string) {
+    let made = templates.get(kind);
+    if (!made) {
       const group = new T.Group();
       group.name = "chowpatty-" + kind;
-      for (const [finish, parts] of Object.entries(
-        build(kind, counterHeight),
-      )) {
+      const { batches, wares, fixed } = build(kind, counterHeight),
+        starts: Record<string, number[]> = {};
+      for (const [finish, parts] of Object.entries(batches)) {
         if (!parts.length) continue;
+        let from = 0;
+        starts[finish] = parts.map((g) => (from += g.index!.count));
         const mesh = new T.Mesh(
           mergeGeometries(parts),
           materials[finish as keyof typeof materials],
@@ -129,17 +139,69 @@ export function createVendorModels(
         mesh.receiveShadow = finish === "goods" || finish === "metal";
         group.add(mesh);
       }
-      templates.set(kind, group);
+      const run = ({ finish, part }: Mark): Cut => {
+        const { index, type } = batches[finish as keyof typeof batches][part];
+        return {
+          finish,
+          start: starts[finish][part] - index!.count,
+          count: index!.count,
+          round: /^(Sphere|Icosahedron)/.test(type),
+        };
+      };
+      made = {
+        group,
+        wares: wares.map((w) => ({ ...w, marks: w.marks.map(run) })),
+        fixed: fixed.map(run),
+      };
+      templates.set(kind, made);
     }
-    return templates.get(kind)!.clone();
-  };
+    return made;
+  }
+  /** A counter's worth of one trade, sharing its geometry with the others. */
+  const model = (kind: string) => template(kind).group.clone();
+  return Object.assign(model, {
+    /**
+     * What can be shot off a model, once it stands where it belongs. `beds`
+     * are the solid boxes under it, as unit cubes placed in the world.
+     */
+    shelf(kind: string, model: T.Object3D, beds: T.Matrix4[]): Shelf {
+      const { wares, fixed } = template(kind);
+      model.updateWorldMatrix(true, true);
+      const piece = (run: Cut) => ({
+        mesh: model.getObjectByName(kind + "-" + run.finish) as T.Mesh,
+        run,
+      });
+      return {
+        sphere: new T.Box3()
+          .setFromObject(model)
+          .getBoundingSphere(new T.Sphere()),
+        wares: wares.map(({ marks, ...about }) => ({
+          ...about,
+          pieces: marks.map(piece),
+        })),
+        fixed: fixed.map(piece),
+        beds,
+      };
+    },
+  });
 }
 
+/** Where a piece went: the nth geometry of a finish. */
+interface Mark {
+  finish: string;
+  part: number;
+}
 function build(kind: string, counterHeight: number) {
   const batches: Record<
     "goods" | "metal" | "glass" | "fire" | "shadow",
     T.BufferGeometry[]
   > = { goods: [], metal: [], glass: [], fire: [], shadow: [] };
+  const stock = stocktake<Mark>(),
+    { ware } = stock;
+  function add(finish: keyof typeof batches, g: T.BufferGeometry) {
+    stock.note({ finish, part: batches[finish].length });
+    batches[finish].push(g);
+  }
   let seed = 301;
   const random = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
   // Feather the contact patches into steel and fabric without casting
@@ -159,7 +221,7 @@ function build(kind: string, counterHeight: number) {
       .scale(width, depth, 1)
       .rotateX(-half)
       .translate(x, y + 0.003, z);
-    batches.shadow.push(geo);
+    add("shadow", geo);
   }
   function part(
     shape: T.BufferGeometry,
@@ -197,7 +259,7 @@ function build(kind: string, counterHeight: number) {
           : new T.Quaternion().setFromEuler(new T.Euler(...(rotation as Vec3))),
       );
     geo.translate(x, y, z);
-    batches[finish as keyof typeof batches].push(geo);
+    add(finish as keyof typeof batches, geo);
   }
   const block = (
     x: number,
@@ -300,7 +362,9 @@ function build(kind: string, counterHeight: number) {
       );
     }
   }
-  function tray(
+  const tray = (...of: Parameters<typeof sheet>) =>
+    ware("metal", () => sheet(...of));
+  function sheet(
     x: number,
     y: number,
     z: number,
@@ -323,31 +387,35 @@ function build(kind: string, counterHeight: number) {
     fill: number,
     c = steel,
   ) {
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, 0],
-        [r * 0.58, 0],
-        [r * 0.86, h * 0.42],
-        [r, h],
-        [r * 0.92, h],
-        [r * 0.8, h * 0.52],
-        [0, h * 0.48],
-      ],
-      c,
-    );
-    rim(x, y + h, z, 2 * r, c);
-    if (fill) disc(x, y + h * 0.882, z, r * 1.837, h * 0.072, fill, "goods");
-    contact(x, y, z, 2.91 * r, 2.86 * r);
+    ware("metal", () => {
+      turn(
+        x,
+        y,
+        z,
+        [
+          [0, 0],
+          [r * 0.58, 0],
+          [r * 0.86, h * 0.42],
+          [r, h],
+          [r * 0.92, h],
+          [r * 0.8, h * 0.52],
+          [0, h * 0.48],
+        ],
+        c,
+      );
+      rim(x, y + h, z, 2 * r, c);
+      if (fill) disc(x, y + h * 0.882, z, r * 1.837, h * 0.072, fill, "goods");
+      contact(x, y, z, 2.91 * r, 2.86 * r);
+    });
   }
   function condiments(x: number, z: number, colors: number[]) {
     colors.forEach((c, i) => {
       const u = x + 0.225 * i;
-      bowl(u, 0, z, 0.102, 0.105, c);
-      garnish(u, 0.097, z, 0.078, [c, c, cream], 14, 0.012);
-      rod([u, 0.09, z], [u + 0.076, 0.23, z - 0.07], 0.012);
+      ware("metal", () => {
+        bowl(u, 0, z, 0.102, 0.105, c);
+        garnish(u, 0.097, z, 0.078, [c, c, cream], 14, 0.012);
+        rod([u, 0.09, z], [u + 0.076, 0.23, z - 0.07], 0.012);
+      });
     });
   }
   function can(
@@ -358,13 +426,15 @@ function build(kind: string, counterHeight: number) {
     h: number,
     c = steel,
   ) {
-    contact(x, y, z, 3.13 * r, 3.13 * r);
-    disc(x, y + h / 2, z, r * 2, h, c);
-    for (const k of [0.06, 0.82, 1]) rim(x, y + h * k, z, 2 * r);
-    disc(x, y + h + 0.012, z, 2.08 * r, 0.024);
-    disc(x, y + h + 0.043, z, r * 0.42, 0.04, iron);
-    for (const j of [-1, 1])
-      rim(x + j * r, y + h * 0.69, z, r * 0.47, brass, [0, half, 0]);
+    ware("metal", () => {
+      contact(x, y, z, 3.13 * r, 3.13 * r);
+      disc(x, y + h / 2, z, r * 2, h, c);
+      for (const k of [0.06, 0.82, 1]) rim(x, y + h * k, z, 2 * r);
+      disc(x, y + h + 0.012, z, 2.08 * r, 0.024);
+      disc(x, y + h + 0.043, z, r * 0.42, 0.04, iron);
+      for (const j of [-1, 1])
+        rim(x + j * r, y + h * 0.69, z, r * 0.47, brass, [0, half, 0]);
+    });
   }
   function cloth(x: number, z: number, w: number, d: number) {
     block(x, 0.001, z, w, 0.002, d, 0xfff6e2, null, "goods", 1);
@@ -374,31 +444,35 @@ function build(kind: string, counterHeight: number) {
     }
   }
   function basket(x: number, y: number, z: number, r: number, h: number) {
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, 0],
-        [r * 0.71, 0],
-        [r, h],
-        [r * 0.94, h],
-        [r * 0.84, h * 0.63],
-        [0, h * 0.63],
-      ],
-      0xd3964d,
-      "goods",
-      2,
-    );
-    rim(x, y + h, z, 2 * r, 0xd69750);
+    ware("wood", () => {
+      turn(
+        x,
+        y,
+        z,
+        [
+          [0, 0],
+          [r * 0.71, 0],
+          [r, h],
+          [r * 0.94, h],
+          [r * 0.84, h * 0.63],
+          [0, h * 0.63],
+        ],
+        0xd3964d,
+        "goods",
+        2,
+      );
+      rim(x, y + h, z, 2 * r, 0xd69750);
+    });
   }
   function cooler(x: number, y: number, z: number, w: number, c: number) {
-    block(x, y + 0.22, z, w, 0.44, 0.49, c);
-    for (const k of [0.03, 0.37, 0.45])
-      block(x, y + k, z, w + 0.022, 0.035, 0.512, cream);
-    for (const j of [-1, 1])
-      block(x + j * w * 0.33, y + 0.37, z + 0.265, 0.047, 0.115, 0.018, iron);
-    block(x, y + 0.24, z + 0.251, w * 0.58, 0.034, 0.012, cream);
+    ware("plastic", () => {
+      block(x, y + 0.22, z, w, 0.44, 0.49, c);
+      for (const k of [0.03, 0.37, 0.45])
+        block(x, y + k, z, w + 0.022, 0.035, 0.512, cream);
+      for (const j of [-1, 1])
+        block(x + j * w * 0.33, y + 0.37, z + 0.265, 0.047, 0.115, 0.018, iron);
+      block(x, y + 0.24, z + 0.251, w * 0.58, 0.034, 0.012, cream);
+    });
   }
   function stove(x: number, z: number, w: number, d: number) {
     block(x, 0.075, z, w, 0.135, d, iron, null, "metal");
@@ -434,7 +508,7 @@ function build(kind: string, counterHeight: number) {
     stock: (y: number) => void,
   ) {
     for (const y of [0, 0.265, 0.53]) {
-      tray(x, y, z, w, 0.56, y === 0.53 ? c : steel);
+      sheet(x, y, z, w, 0.56, y === 0.53 ? c : steel);
       if (y < 0.53) stock(y + 0.024);
     }
     for (const j of [-1, 1])
@@ -454,52 +528,54 @@ function build(kind: string, counterHeight: number) {
   }
 
   function pav(x: number, y: number, z: number, vada: boolean) {
-    contact(x, y, z, 0.247, 0.226);
-    oval(x, y + 0.024, z, 0.187, 0.054, 0.165, 0xd79750);
-    if (vada) {
-      oval(x, y + 0.071, z, 0.179, 0.091, 0.165, 0xc36612);
-      for (let i = 0; i < 12; i++) {
-        const t = (i * pi) / 6;
-        part(
-          crumb,
-          x + 0.081 * Math.sin(t),
-          y + 0.069,
-          z + 0.075 * Math.cos(t),
-          0.029,
-          0.034,
-          0.025,
-          i % 3 ? 0xd9861f : 0xb6590e,
-          [0, t, 0],
-        );
+    ware("fruit", () => {
+      contact(x, y, z, 0.247, 0.226);
+      oval(x, y + 0.024, z, 0.187, 0.054, 0.165, 0xd79750);
+      if (vada) {
+        oval(x, y + 0.071, z, 0.179, 0.091, 0.165, 0xc36612);
+        for (let i = 0; i < 12; i++) {
+          const t = (i * pi) / 6;
+          part(
+            crumb,
+            x + 0.081 * Math.sin(t),
+            y + 0.069,
+            z + 0.075 * Math.cos(t),
+            0.029,
+            0.034,
+            0.025,
+            i % 3 ? 0xd9861f : 0xb6590e,
+            [0, t, 0],
+          );
+        }
+        oval(x, y + 0.097, z, 0.172, 0.019, 0.17, leaf);
+        oval(x, y + 0.104, z + 0.014, 0.151, 0.016, 0.15, chilli);
       }
-      oval(x, y + 0.097, z, 0.172, 0.019, 0.17, leaf);
-      oval(x, y + 0.104, z + 0.014, 0.151, 0.016, 0.15, chilli);
-    }
-    const h = y + (vada ? 0.122 : 0.055);
-    const bun = ball.clone();
-    const pos = bun.attributes.position;
-    const square = (v: number) =>
-      (Math.sign(v) * Math.pow(Math.abs(v * 2), 0.58)) / 2;
-    for (let i = 0; i < pos.count; i++)
-      pos.setXYZ(
-        i,
-        square(pos.getX(i)),
-        Math.max(-0.28, pos.getY(i)),
-        square(pos.getZ(i)),
+      const h = y + (vada ? 0.122 : 0.055);
+      const bun = ball.clone();
+      const pos = bun.attributes.position;
+      const square = (v: number) =>
+        (Math.sign(v) * Math.pow(Math.abs(v * 2), 0.58)) / 2;
+      for (let i = 0; i < pos.count; i++)
+        pos.setXYZ(
+          i,
+          square(pos.getX(i)),
+          Math.max(-0.28, pos.getY(i)),
+          square(pos.getZ(i)),
+        );
+      bun.computeVertexNormals();
+      part(
+        bun,
+        x,
+        h + 0.015,
+        z,
+        0.179,
+        0.105,
+        0.163,
+        random() > 0.5 ? 0xd48435 : 0xcf722c,
+        [0, random() * 0.14, 0],
       );
-    bun.computeVertexNormals();
-    part(
-      bun,
-      x,
-      h + 0.015,
-      z,
-      0.179,
-      0.105,
-      0.163,
-      random() > 0.5 ? 0xd48435 : 0xcf722c,
-      [0, random() * 0.14, 0],
-    );
-    oval(x, h - 0.01, z, 0.193, 0.033, 0.177, 0xfac977);
+      oval(x, h - 0.01, z, 0.193, 0.033, 0.177, 0xfac977);
+    });
   }
   function bottles(x: number, z: number, n = 5) {
     const colors = [rose, 0xf9900e, 0x49ae35, 0x68285f, 0x108dc2, 0xf4bb28];
@@ -508,197 +584,205 @@ function build(kind: string, counterHeight: number) {
       const u = x + i * 0.152,
         c = colors[i],
         h = 0.36 + 0.04 * (i % 2);
-      turn(
-        u,
-        0.024,
-        z,
-        [
-          [0, 0],
-          [0.057, 0],
-          [0.065, 0.025],
-          [0.065, h - 0.14],
-          [0.058, h - 0.115],
-          [0.026, h - 0.08],
-          [0.022, h],
-          [0, h],
-        ],
-        c,
-      );
-      disc(u, h + 0.028, z, 0.057, 0.04, brass);
-      disc(u, 0.187, z, 0.133, 0.119, cream, "goods");
-      disc(u, 0.188, z + 0.066, 0.081, 0.007, c, "goods", [half, 0, 0]);
-      block(u, 0.188, z + 0.071, 0.049, 0.014, 0.004, cream);
-      rod([u, h + 0.05, z], [u + 0.028, h + 0.1, z], 0.011);
+      ware("glass", () => {
+        turn(
+          u,
+          0.024,
+          z,
+          [
+            [0, 0],
+            [0.057, 0],
+            [0.065, 0.025],
+            [0.065, h - 0.14],
+            [0.058, h - 0.115],
+            [0.026, h - 0.08],
+            [0.022, h],
+            [0, h],
+          ],
+          c,
+        );
+        disc(u, h + 0.028, z, 0.057, 0.04, brass);
+        disc(u, 0.187, z, 0.133, 0.119, cream, "goods");
+        disc(u, 0.188, z + 0.066, 0.081, 0.007, c, "goods", [half, 0, 0]);
+        block(u, 0.188, z + 0.071, 0.049, 0.014, 0.004, cream);
+        rod([u, h + 0.05, z], [u + 0.028, h + 0.1, z], 0.011);
+      });
     }
   }
   function drink(x: number, y: number, z: number, c: number, sundae = false) {
-    contact(x, y, z, 0.201, 0.193);
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, 0],
-        [0.068, 0],
-        [0.068, 0.012],
-        [0.025, 0.025],
-        [0.024, 0.06],
-        [0.067, 0.085],
-        [0, 0.086],
-      ],
-      0xb9d3d6,
-    );
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, 0.082],
-        [0.067, 0.085],
-        [0.087, 0.326],
-        [0, 0.326],
-      ],
-      c,
-      "goods",
-    );
-    rim(x, y + 0.326, z, 0.174);
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0.07, 0.079],
-        [0.093, 0.333],
-      ],
-      0xa4dae7,
-      "glass",
-    );
-    disc(x, y + 0.317, z, 0.174, 0.026, cream, "goods");
-    if (sundae) {
-      for (let i = 0; i < 19; i++) {
-        const a = i * 2.4;
-        part(
-          crumb,
-          x + 0.071 * Math.sin(a),
-          y + 0.091 + random() * 0.019,
-          z + 0.071 * Math.cos(a),
-          0.008,
-          0.009,
-          0.008,
-          0x491735,
+    ware("glass", () => {
+      contact(x, y, z, 0.201, 0.193);
+      turn(
+        x,
+        y,
+        z,
+        [
+          [0, 0],
+          [0.068, 0],
+          [0.068, 0.012],
+          [0.025, 0.025],
+          [0.024, 0.06],
+          [0.067, 0.085],
+          [0, 0.086],
+        ],
+        0xb9d3d6,
+      );
+      turn(
+        x,
+        y,
+        z,
+        [
+          [0, 0.082],
+          [0.067, 0.085],
+          [0.087, 0.326],
+          [0, 0.326],
+        ],
+        c,
+        "goods",
+      );
+      rim(x, y + 0.326, z, 0.174);
+      turn(
+        x,
+        y,
+        z,
+        [
+          [0.07, 0.079],
+          [0.093, 0.333],
+        ],
+        0xa4dae7,
+        "glass",
+      );
+      disc(x, y + 0.317, z, 0.174, 0.026, cream, "goods");
+      if (sundae) {
+        for (let i = 0; i < 19; i++) {
+          const a = i * 2.4;
+          part(
+            crumb,
+            x + 0.071 * Math.sin(a),
+            y + 0.091 + random() * 0.019,
+            z + 0.071 * Math.cos(a),
+            0.008,
+            0.009,
+            0.008,
+            0x491735,
+          );
+        }
+        turn(
+          x,
+          y,
+          z,
+          [
+            [0.071, 0.109],
+            [0.075, 0.157],
+          ],
+          0xb32451,
+          "goods",
         );
+        turn(
+          x,
+          y,
+          z,
+          [
+            [0.075, 0.157],
+            [0.078, 0.193],
+          ],
+          0xffdfb6,
+          "goods",
+        );
+        oval(x, y + 0.34, z, 0.145, 0.119, 0.145, 0xffedce);
+        garnish(x, y + 0.394, z, 0.041, [0x708335, 0xb27629], 12, 0.012);
+        oval(x - 0.018, y + 0.409, z, 0.042, 0.042, 0.042, 0xb30b26);
       }
-      turn(
-        x,
-        y,
-        z,
-        [
-          [0.071, 0.109],
-          [0.075, 0.157],
-        ],
-        0xb32451,
+      rod(
+        [x + 0.035, y + 0.29, z - 0.03],
+        [x + 0.085, y + 0.489, z - 0.065],
+        0.011,
+        rose,
         "goods",
       );
-      turn(
-        x,
-        y,
-        z,
-        [
-          [0.075, 0.157],
-          [0.078, 0.193],
-        ],
-        0xffdfb6,
-        "goods",
-      );
-      oval(x, y + 0.34, z, 0.145, 0.119, 0.145, 0xffedce);
-      garnish(x, y + 0.394, z, 0.041, [0x708335, 0xb27629], 12, 0.012);
-      oval(x - 0.018, y + 0.409, z, 0.042, 0.042, 0.042, 0xb30b26);
-    }
-    rod(
-      [x + 0.035, y + 0.29, z - 0.03],
-      [x + 0.085, y + 0.489, z - 0.065],
-      0.011,
-      rose,
-      "goods",
-    );
+    });
   }
   function coconut(x: number, y: number, z: number, open: boolean) {
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, 0],
-        [0.084, 0.012],
-        [0.125, 0.105],
-        [0.116, 0.208],
-        [0.078, 0.25],
-        [0, 0.26],
-      ],
-      random() > 0.5 ? 0x93ac33 : 0x638a32,
-      "goods",
-      0,
-      10,
-    );
-    if (open) {
+    ware("fruit", () => {
       turn(
         x,
-        y + 0.207,
+        y,
         z,
         [
-          [0.117, 0],
-          [0.067, 0.056],
-          [0, 0.056],
+          [0, 0],
+          [0.084, 0.012],
+          [0.125, 0.105],
+          [0.116, 0.208],
+          [0.078, 0.25],
+          [0, 0.26],
         ],
-        cream,
+        random() > 0.5 ? 0x93ac33 : 0x638a32,
         "goods",
         0,
         10,
       );
-      disc(x, y + 0.265, z, 0.051, 0.005, wood, "goods");
-      rod([x, y + 0.26, z], [x - 0.057, y + 0.427, z], 0.012, rose, "goods");
-    } else disc(x, y + 0.26, z, 0.057, 0.024, wood, "goods");
+      if (open) {
+        turn(
+          x,
+          y + 0.207,
+          z,
+          [
+            [0.117, 0],
+            [0.067, 0.056],
+            [0, 0.056],
+          ],
+          cream,
+          "goods",
+          0,
+          10,
+        );
+        disc(x, y + 0.265, z, 0.051, 0.005, wood, "goods");
+        rod([x, y + 0.26, z], [x - 0.057, y + 0.427, z], 0.012, rose, "goods");
+      } else disc(x, y + 0.26, z, 0.057, 0.024, wood, "goods");
+    });
   }
   function corn(x: number, y: number, z: number, angle: number, raw = false) {
-    const rot = [half, angle, 0, "YXZ"] as unknown as number[];
-    turn(
-      x,
-      y,
-      z,
-      [
-        [0, -0.162],
-        [0.038, -0.15],
-        [0.048, -0.105],
-        [0.051, 0.088],
-        [0.045, 0.142],
-        [0.034, 0.155],
-        [0, 0.159],
-      ],
-      raw ? 0x9aaf42 : 0xffffff,
-      "goods",
-      raw ? 0 : 3,
-      16,
-      rot,
-    );
-    const stalk = (l: number) => [
-      x + l * Math.sin(angle),
-      y,
-      z + l * Math.cos(angle),
-    ];
-    rod(stalk(0.13), stalk(0.29), 0.037, cream, "goods");
-    for (const j of [-1, 1]) {
-      const p = stalk(0.22);
-      oval(
-        p[0] + j * 0.019,
+    ware("fruit", () => {
+      const rot = [half, angle, 0, "YXZ"] as unknown as number[];
+      turn(
+        x,
         y,
-        p[2],
-        0.038,
-        0.034,
-        0.19,
-        raw ? leaf : 0xae934a,
-        [0, angle + j * 0.16, 0],
+        z,
+        [
+          [0, -0.162],
+          [0.038, -0.15],
+          [0.048, -0.105],
+          [0.051, 0.088],
+          [0.045, 0.142],
+          [0.034, 0.155],
+          [0, 0.159],
+        ],
+        raw ? 0x9aaf42 : 0xffffff,
+        "goods",
+        raw ? 0 : 3,
+        16,
+        rot,
       );
-    }
+      const stalk = (l: number) => [
+        x + l * Math.sin(angle),
+        y,
+        z + l * Math.cos(angle),
+      ];
+      rod(stalk(0.13), stalk(0.29), 0.037, cream, "goods");
+      for (const j of [-1, 1]) {
+        const p = stalk(0.22);
+        oval(
+          p[0] + j * 0.019,
+          y,
+          p[2],
+          0.038,
+          0.034,
+          0.19,
+          raw ? leaf : 0xae934a,
+          [0, angle + j * 0.16, 0],
+        );
+      }
+    });
   }
   function grill(x: number, y: number, z: number) {
     block(x, y + 0.08, z, 1.09, 0.16, 0.62, 0x67554b, null, "metal");
@@ -830,15 +914,17 @@ function build(kind: string, counterHeight: number) {
       condiments(0.46, 0.545, [chilli, cream]);
       bowl(0.959, 0, 0.548, 0.134, 0.099, leaf);
       for (let i = 0; i < 6; i++)
-        oval(
-          0.96 + 0.078 * Math.cos(i * 1.25),
-          0.121,
-          0.55 + 0.079 * Math.sin(i * 1.25),
-          0.084,
-          0.079,
-          0.084,
-          0xb6c837,
-        );
+        ware("fruit", () => {
+          oval(
+            0.96 + 0.078 * Math.cos(i * 1.25),
+            0.121,
+            0.55 + 0.079 * Math.sin(i * 1.25),
+            0.084,
+            0.079,
+            0.084,
+            0xb6c837,
+          );
+        });
       break;
     case "vada":
       display(-0.66, 0.31, 0.84, 0xe34021, (y) => {
@@ -855,20 +941,24 @@ function build(kind: string, counterHeight: number) {
       for (const j of [-1, 1])
         rim(0.5 + j * 0.418, 0.375, -0.11, 0.148, iron, [0, half, 0]);
       for (let i = 0; i < 10; i++)
-        oval(
-          0.5 + 0.27 * Math.sin((i * pi) / 5),
-          0.353,
-          -0.11 + 0.265 * Math.cos((i * pi) / 5),
-          0.139,
-          0.114,
-          0.143,
-          0xeb8c13,
-        );
-      disc(0.5, 0.356, -0.11, 0.227, 0.016);
-      for (let i = -2; i <= 2; i++)
-        for (let j = -2; j <= 2; j++)
-          disc(0.5 + i * 0.033, 0.365, -0.11 + j * 0.033, 0.016, 0.005, iron);
-      rod([0.5, 0.356, -0.11], [0.817, 0.55, -0.497], 0.024);
+        ware("fruit", () => {
+          oval(
+            0.5 + 0.27 * Math.sin((i * pi) / 5),
+            0.353,
+            -0.11 + 0.265 * Math.cos((i * pi) / 5),
+            0.139,
+            0.114,
+            0.143,
+            0xeb8c13,
+          );
+        });
+      ware("metal", () => {
+        disc(0.5, 0.356, -0.11, 0.227, 0.016);
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++)
+            disc(0.5 + i * 0.033, 0.365, -0.11 + j * 0.033, 0.016, 0.005, iron);
+        rod([0.5, 0.356, -0.11], [0.817, 0.55, -0.497], 0.024);
+      });
       cloth(0.436, 0.56, 1.117, 0.55);
       condiments(0.057, 0.509, [leaf, chilli, 0x9f3913]);
       bowl(0.853, 0, 0.53, 0.205, 0.047, cream);
@@ -890,15 +980,17 @@ function build(kind: string, counterHeight: number) {
       condiments(0.667, 0.49, [0x926138, 0x71922d]);
       bowl(-0.784, 0, 0.409, 0.189, 0.18, cream);
       for (let i = 0; i < 5; i++)
-        oval(
-          -0.783 + Math.sin(i * 1.26) * 0.111,
-          0.19,
-          0.41 + Math.cos(i * 1.26) * 0.11,
-          0.134,
-          0.138,
-          0.134,
-          0xffe9b6,
-        );
+        ware("fruit", () => {
+          oval(
+            -0.783 + Math.sin(i * 1.26) * 0.111,
+            0.19,
+            0.41 + Math.cos(i * 1.26) * 0.11,
+            0.134,
+            0.138,
+            0.134,
+            0xffe9b6,
+          );
+        });
       cooler(-0.839, -counterHeight, 1.211, 0.63, 0xb12d62);
       break;
 
@@ -911,12 +1003,26 @@ function build(kind: string, counterHeight: number) {
       disc(-0.375, 0.196, 0.019, 1.173, 0.055, iron);
       rim(-0.375, 0.227, 0.019, 1.166, iron);
       if (dosa) {
-        disc(-0.37, 0.229, 0.019, 0.805, 0.011, 0xedaf4d, "goods");
-        disc(-0.37, 0.236, 0.019, 0.69, 0.006, 0xffe094, "goods");
-        garnish(-0.37, 0.246, 0.019, 0.18, [chilli, 0xecaa33, leaf], 52, 0.041);
+        ware("fruit", () => {
+          disc(-0.37, 0.229, 0.019, 0.805, 0.011, 0xedaf4d, "goods");
+          disc(-0.37, 0.236, 0.019, 0.69, 0.006, 0xffe094, "goods");
+          garnish(
+            -0.37,
+            0.246,
+            0.019,
+            0.18,
+            [chilli, 0xecaa33, leaf],
+            52,
+            0.041,
+          );
+        });
+
         tray(0.684, 0, 0.371, 0.739, 0.44);
         for (const z of [0.283, 0.44])
-          disc(0.68, 0.095, z, 0.135, 0.63, 0xeab14f, "goods", [0, 0, half]);
+          ware("fruit", () => {
+            disc(0.68, 0.095, z, 0.135, 0.63, 0xeab14f, "goods", [0, 0, half]);
+          });
+
         can(0.81, 0, -0.27, 0.219, 0.39);
       } else {
         disc(
@@ -937,12 +1043,18 @@ function build(kind: string, counterHeight: number) {
           152,
           0.035,
         );
-        block(-0.477, 0.291, 0, 0.123, 0.047, 0.086, 0xffe487, [0, 0.33, 0]);
+        ware("fruit", () => {
+          block(-0.477, 0.291, 0, 0.123, 0.047, 0.086, 0xffe487, [0, 0.33, 0]);
+        });
+
         for (let i = 0; i < 5; i++) {
           const x = -0.077 + 0.127 * Math.cos(i * 0.74 - 1.48),
             z = 0.337 * Math.sin(i * 0.74 - 1.48);
           if (bhaji) pav(x, 0.225, z, false);
-          else disc(x, 0.255, z, 0.148, 0.058, 0xe69228, "goods");
+          else
+            ware("fruit", () =>
+              disc(x, 0.255, z, 0.148, 0.058, 0xe69228, "goods"),
+            );
         }
         if (bhaji) {
           tray(0.719, 0, -0.222, 0.737, 0.588);
@@ -956,19 +1068,27 @@ function build(kind: string, counterHeight: number) {
         } else can(0.708, 0, -0.25, 0.289, 0.415, brass);
         condiments(0.427, 0.407, [0xe09eab, leaf, chilli]);
       }
-      block(
-        -0.62,
-        0.299,
-        -0.175,
-        0.143,
-        0.018,
-        0.193,
-        steel,
-        [0.16, 0, 0],
-        "metal",
-      );
-      rod([-0.62, 0.305, -0.236], [-0.62, 0.447, -0.709], 0.024);
-      rod([-0.62, 0.406, -0.566], [-0.62, 0.45, -0.736], 0.042, wood, "goods");
+      ware("metal", () => {
+        block(
+          -0.62,
+          0.299,
+          -0.175,
+          0.143,
+          0.018,
+          0.193,
+          steel,
+          [0.16, 0, 0],
+          "metal",
+        );
+        rod([-0.62, 0.305, -0.236], [-0.62, 0.447, -0.709], 0.024);
+        rod(
+          [-0.62, 0.406, -0.566],
+          [-0.62, 0.45, -0.736],
+          0.042,
+          wood,
+          "goods",
+        );
+      });
       break;
     }
     case "puri":
@@ -979,46 +1099,50 @@ function build(kind: string, counterHeight: number) {
           for (let i = 0; i < 18; i++) {
             const x = -0.978 + (i % 6) * 0.132,
               z = 0.053 + Math.floor(i / 6) * 0.161;
-            oval(
-              x,
-              y + 0.054,
-              z,
-              0.126,
-              0.111,
-              0.126,
-              i % 3 ? 0xeeb25a : 0xdc8f37,
-            );
-            disc(x, y + 0.107, z, 0.039, 0.004, wood, "goods");
+            ware("fruit", () => {
+              oval(
+                x,
+                y + 0.054,
+                z,
+                0.126,
+                0.111,
+                0.126,
+                i % 3 ? 0xeeb25a : 0xdc8f37,
+              );
+              disc(x, y + 0.107, z, 0.039, 0.004, wood, "goods");
+            });
           }
         });
         for (const x of [0.168, 0.785]) {
-          turn(
-            x,
-            0,
-            -0.122,
-            [
-              [0, 0],
-              [0.152, 0],
-              [0.27, 0.148],
-              [0.282, 0.292],
-              [0.17, 0.419],
-              [0.194, 0.457],
-              [0.161, 0.457],
-              [0.15, 0.367],
-              [0, 0.366],
-            ],
-            brass,
-          );
-          disc(
-            x,
-            0.391,
-            -0.122,
-            0.299,
-            0.024,
-            x < 0.5 ? 0x495b1c : 0x813912,
-            "goods",
-          );
-          rod([x, 0.382, -0.122], [x + 0.15, 0.658, -0.222], 0.021);
+          ware("metal", () => {
+            turn(
+              x,
+              0,
+              -0.122,
+              [
+                [0, 0],
+                [0.152, 0],
+                [0.27, 0.148],
+                [0.282, 0.292],
+                [0.17, 0.419],
+                [0.194, 0.457],
+                [0.161, 0.457],
+                [0.15, 0.367],
+                [0, 0.366],
+              ],
+              brass,
+            );
+            disc(
+              x,
+              0.391,
+              -0.122,
+              0.299,
+              0.024,
+              x < 0.5 ? 0x495b1c : 0x813912,
+              "goods",
+            );
+            rod([x, 0.382, -0.122], [x + 0.15, 0.658, -0.222], 0.021);
+          });
         }
         condiments(0.012, 0.522, [0xe3ab43, leaf, chilli, 0xc8986d]);
       } else {
@@ -1027,48 +1151,60 @@ function build(kind: string, counterHeight: number) {
           const x = -0.883 + i * 0.338,
             h = sev ? 0.29 : 0.417 - 0.036 * i;
           const c = [0xffedc0, 0xf6b624, 0xc08733, 0xf4d177, 0xbd571f][i];
-          disc(x, h / 2, -0.29, 0.296, h, c, "goods");
-          disc(x, h, -0.29, 0.32, 0.046, chilli);
-          disc(x, h * 0.56, -0.29, 0.3, 0.091, cream, "goods");
-          disc(x, h * 0.56, -0.139, 0.067, 0.012, leaf, "goods", [half, 0, 0]);
+          ware("plastic", () => {
+            disc(x, h / 2, -0.29, 0.296, h, c, "goods");
+            disc(x, h, -0.29, 0.32, 0.046, chilli);
+            disc(x, h * 0.56, -0.29, 0.3, 0.091, cream, "goods");
+            disc(x, h * 0.56, -0.139, 0.067, 0.012, leaf, "goods", [
+              half,
+              0,
+              0,
+            ]);
+          });
         }
-        bowl(0.746, 0, -0.135, 0.337, 0.272, 0xffd77d);
-        garnish(
-          0.746,
-          0.256,
-          -0.135,
-          0.293,
-          [cream, leaf, chilli, 0xffbd35],
-          98,
-          0.026,
-        );
-        rod([0.724, 0.238, -0.185], [0.941, 0.58, -0.34], 0.03);
+        ware("metal", () => {
+          bowl(0.746, 0, -0.135, 0.337, 0.272, 0xffd77d);
+          garnish(
+            0.746,
+            0.256,
+            -0.135,
+            0.293,
+            [cream, leaf, chilli, 0xffbd35],
+            98,
+            0.026,
+          );
+          rod([0.724, 0.238, -0.185], [0.941, 0.58, -0.34], 0.03);
+        });
         if (sev) {
           tray(-0.632, 0, 0.337, 0.87, 0.58);
           for (let i = 0; i < 8; i++) {
             const x = -0.93 + (i % 4) * 0.193,
               z = 0.2 + Math.floor(i / 4) * 0.232;
-            disc(x, 0.048, z, 0.178, 0.044, 0xcd782b, "goods");
-            oval(x, 0.079, z, 0.156, 0.043, 0.156, 0xe9ab31);
-            garnish(x, 0.104, z, 0.066, [cream, leaf, chilli], 12);
+            ware("fruit", () => {
+              disc(x, 0.048, z, 0.178, 0.044, 0xcd782b, "goods");
+              oval(x, 0.079, z, 0.156, 0.043, 0.156, 0xe9ab31);
+              garnish(x, 0.104, z, 0.066, [cream, leaf, chilli], 12);
+            });
           }
         } else {
           for (let i = 0; i < 4; i++) {
             const x = -0.941 + i * 0.203;
-            turn(
-              x,
-              0,
-              0.32,
-              [
-                [0, 0],
-                [0.04, 0],
-                [0.093, 0.236],
-                [0, 0.236],
-              ],
-              cream,
-              "goods",
-            );
-            garnish(x, 0.242, 0.32, 0.075, [leaf, 0xebaa22, cream], 26);
+            ware("fruit", () => {
+              turn(
+                x,
+                0,
+                0.32,
+                [
+                  [0, 0],
+                  [0.04, 0],
+                  [0.093, 0.236],
+                  [0, 0.236],
+                ],
+                cream,
+                "goods",
+              );
+              garnish(x, 0.242, 0.32, 0.075, [leaf, 0xebaa22, cream], 26);
+            });
           }
         }
         condiments(0, 0.55, [leaf, chilli, 0xffc623, 0xd78d91, cream]);
@@ -1108,48 +1244,54 @@ function build(kind: string, counterHeight: number) {
       tray(0.013, 0, 0.575, 1.357, 0.235);
       for (let i = 0; i < 6; i++) {
         const u = -0.517 + 0.214 * i;
-        disc(u, 0.103, 0.574, 0.126, 0.158, cream, "goods");
-        oval(
-          u,
-          0.208,
-          0.574,
-          0.141,
-          0.21,
-          0.137,
-          [rose, 0x853478, 0xffa820, 0x52bf39][i % 4],
-        );
-        block(u, 0.331, 0.574, 0.02, 0.123, 0.009, 0xe6ba7e);
+        ware("fruit", () => {
+          disc(u, 0.103, 0.574, 0.126, 0.158, cream, "goods");
+          oval(
+            u,
+            0.208,
+            0.574,
+            0.141,
+            0.21,
+            0.137,
+            [rose, 0x853478, 0xffa820, 0x52bf39][i % 4],
+          );
+          block(u, 0.331, 0.574, 0.02, 0.123, 0.009, 0xe6ba7e);
+        });
       }
       break;
     }
     case "kulfi":
-      cooler(-0.501, 0, 0, 1.043, 0x2485cc);
-      for (const x of [-0.786, -0.237]) {
-        disc(x, 0.478, 0, 0.39, 0.025);
-        disc(x, 0.509, 0, 0.107, 0.051, iron);
-      }
+      ware("plastic", () => {
+        cooler(-0.501, 0, 0, 1.043, 0x2485cc);
+        for (const x of [-0.786, -0.237]) {
+          disc(x, 0.478, 0, 0.39, 0.025);
+          disc(x, 0.509, 0, 0.107, 0.051, iron);
+        }
+      });
       can(0.655, 0, -0.176, 0.309, 0.539, brass);
       tray(0.028, 0, 0.523, 1.862, 0.353);
       for (let i = 0; i < 11; i++) {
         const x = -0.793 + i * 0.162;
-        turn(
-          x,
-          0.025,
-          0.53,
-          [
-            [0, 0],
-            [0.056, 0],
-            [0.067, 0.098],
-            [0.041, 0.242],
-            [0, 0.251],
-          ],
-          [0xffecb7, 0xc4d369, 0xf7ae39][i % 3],
-          "goods",
-          0,
-          10,
-        );
-        block(x, 0.307, 0.53, 0.02, 0.107, 0.008, wood);
-        rim(x, 0.12, 0.53, 0.131);
+        ware("fruit", () => {
+          turn(
+            x,
+            0.025,
+            0.53,
+            [
+              [0, 0],
+              [0.056, 0],
+              [0.067, 0.098],
+              [0.041, 0.242],
+              [0, 0.251],
+            ],
+            [0xffecb7, 0xc4d369, 0xf7ae39][i % 3],
+            "goods",
+            0,
+            10,
+          );
+          block(x, 0.307, 0.53, 0.02, 0.107, 0.008, wood);
+          rim(x, 0.12, 0.53, 0.131);
+        });
       }
       break;
 
@@ -1180,48 +1322,57 @@ function build(kind: string, counterHeight: number) {
           "metal",
         );
       for (const x of [-0.748, -0.408])
-        block(x, 0.287, -0.068, 0.239, 0.065, 0.239, 0xeeba62);
+        ware("fruit", () => {
+          block(x, 0.287, -0.068, 0.239, 0.065, 0.239, 0xeeba62);
+        });
+
       const slice = new T.CylinderGeometry(0.162, 0.162, 1, 3);
       tray(0.528, 0, 0.37, 1.024, 0.556);
       for (let i = 0; i < 8; i++) {
         const x = 0.161 + (i % 4) * 0.241,
           z = 0.199 + Math.floor(i / 4) * 0.259;
-        [cream, leaf, chilli, 0xffd648, cream].forEach((c, j) =>
-          part(slice, x, 0.041 + j * 0.026, z, 1, 0.027, 1, c),
-        );
+        ware("fruit", () => {
+          [cream, leaf, chilli, 0xffd648, cream].forEach((c, j) =>
+            part(slice, x, 0.041 + j * 0.026, z, 1, 0.027, 1, c),
+          );
+        });
       }
       condiments(-0.906, 0.49, [leaf, chilli, cream]);
       for (let i = 0; i < 10; i++)
-        block(
-          0.717,
-          0.022 + i * 0.041,
-          -0.26,
-          0.332,
-          0.037,
-          0.306,
-          i % 2 ? cream : 0xf8cd7a,
-          [0, i * 0.014, 0],
-        );
+        ware("fruit", () => {
+          block(
+            0.717,
+            0.022 + i * 0.041,
+            -0.26,
+            0.332,
+            0.037,
+            0.306,
+            i % 2 ? cream : 0xf8cd7a,
+            [0, i * 0.014, 0],
+          );
+        });
       break;
     }
     case "chai": {
       const x = -0.513;
       stove(x, 0, 0.701, 0.611);
-      turn(x, 0.173, 0, [
-        [0, 0],
-        [0.193, 0],
-        [0.257, 0.07],
-        [0.281, 0.229],
-        [0.224, 0.339],
-        [0.147, 0.385],
-        [0.164, 0.415],
-        [0, 0.415],
-      ]);
-      disc(x, 0.614, 0, 0.137, 0.053, iron);
-      rim(x, 0.622, 0, 0.525, iron, [0, 0, 0]);
-      rod([x + 0.192, 0.34, 0], [x + 0.411, 0.437, 0], 0.117);
-      rod([x + 0.398, 0.437, 0], [x + 0.518, 0.605, 0], 0.08);
-      rim(x + 0.52, 0.604, 0, 0.089);
+      ware("metal", () => {
+        turn(x, 0.173, 0, [
+          [0, 0],
+          [0.193, 0],
+          [0.257, 0.07],
+          [0.281, 0.229],
+          [0.224, 0.339],
+          [0.147, 0.385],
+          [0.164, 0.415],
+          [0, 0.415],
+        ]);
+        disc(x, 0.614, 0, 0.137, 0.053, iron);
+        rim(x, 0.622, 0, 0.525, iron, [0, 0, 0]);
+        rod([x + 0.192, 0.34, 0], [x + 0.411, 0.437, 0], 0.117);
+        rod([x + 0.398, 0.437, 0], [x + 0.518, 0.605, 0], 0.08);
+        rim(x + 0.52, 0.604, 0, 0.089);
+      });
       for (let i = 0; i < 3; i++)
         can(
           0.218 + i * 0.329,
@@ -1232,35 +1383,39 @@ function build(kind: string, counterHeight: number) {
           [0x974629, brass, steel][i],
         );
       cloth(0.462, 0.507, 1.104, 0.65);
-      tray(0.463, 0.016, 0.486, 0.893, 0.369, iron);
       for (let i = 0; i < 10; i++) {
         const u = 0.127 + (i % 5) * 0.168,
           z = 0.401 + Math.floor(i / 5) * 0.166;
-        turn(
-          u,
-          0.042,
-          z,
-          [
-            [0, 0],
-            [0.045, 0],
-            [0.067, 0.167],
-            [0, 0.167],
-          ],
-          0xaf6335,
-          "goods",
-          0,
-          10,
-        );
-        disc(u, 0.211, z, 0.132, 0.006, 0xe3a162, "goods");
-        rim(u, 0.221, z, 0.139);
+        ware("glass", () => {
+          turn(
+            u,
+            0.042,
+            z,
+            [
+              [0, 0],
+              [0.045, 0],
+              [0.067, 0.167],
+              [0, 0.167],
+            ],
+            0xaf6335,
+            "goods",
+            0,
+            10,
+          );
+          disc(u, 0.211, z, 0.132, 0.006, 0xe3a162, "goods");
+          rim(u, 0.221, z, 0.139);
+        });
       }
-      for (const j of [-1, 1])
-        rod(
-          [0.46 + j * 0.409, 0.041, 0.48],
-          [0.46 + j * 0.409, 0.33, 0.48],
-          0.015,
-        );
-      rod([0.051, 0.33, 0.48], [0.869, 0.33, 0.48], 0.021);
+      ware("metal", () => {
+        sheet(0.463, 0.016, 0.486, 0.893, 0.369, iron);
+        for (const j of [-1, 1])
+          rod(
+            [0.46 + j * 0.409, 0.041, 0.48],
+            [0.46 + j * 0.409, 0.33, 0.48],
+            0.015,
+          );
+        rod([0.051, 0.33, 0.48], [0.869, 0.33, 0.48], 0.021);
+      });
       can(-0.872, -counterHeight, 1.211, 0.241, 0.529);
       can(-0.389, -counterHeight, 1.132, 0.164, 0.378, brass);
       break;
@@ -1275,7 +1430,10 @@ function build(kind: string, counterHeight: number) {
               -0.418 + j * 0.255 + h * 0.128,
               false,
             );
-      block(0.705, 0.071, 0, 0.581, 0.142, 0.616, wood);
+      ware("wood", () => {
+        block(0.705, 0.071, 0, 0.581, 0.142, 0.616, wood);
+      });
+
       coconut(0.734, 0.142, 0, true);
       for (let i = 0; i < 5; i++) coconut(-0.835 + i * 0.363, 0, 0.523, true);
       basket(0.78, -counterHeight, 1.291, 0.389, 0.353);
@@ -1295,33 +1453,37 @@ function build(kind: string, counterHeight: number) {
         block(-0.142, h / 2, z, 1.814, h, 0.244, wood);
         for (let i = 0; i < 8; i++) {
           const x = -0.926 + i * 0.221;
-          bowl(
-            x,
-            h,
-            z,
-            0.099,
-            0.103,
-            [0x983e2c, 0xe8af43, 0x77a32e, 0xf5ede1, 0xcb6544][(i + row) % 5],
-            brass,
-          );
-          rim(x, h + 0.086, z, 0.191, brass);
+          ware("metal", () => {
+            bowl(
+              x,
+              h,
+              z,
+              0.099,
+              0.103,
+              [0x983e2c, 0xe8af43, 0x77a32e, 0xf5ede1, 0xcb6544][(i + row) % 5],
+              brass,
+            );
+            rim(x, h + 0.086, z, 0.191, brass);
+          });
         }
       }
       tray(-0.069, 0, 0.453, 1.885, 0.477, brass);
       for (let i = 0; i < 11; i++) {
         const x = -0.871 + i * 0.158;
-        oval(x, 0.054, 0.456, 0.24, 0.041, 0.38, leaf, [0, 0.315, 0]);
-        part(
-          new T.ConeGeometry(0.079, 0.122, 3),
-          x,
-          0.13,
-          0.476,
-          1,
-          1,
-          1,
-          0x2a7031,
-        );
-        oval(x, 0.189, 0.476, 0.037, 0.037, 0.037, rose);
+        ware("fruit", () => {
+          oval(x, 0.054, 0.456, 0.24, 0.041, 0.38, leaf, [0, 0.315, 0]);
+          part(
+            new T.ConeGeometry(0.079, 0.122, 3),
+            x,
+            0.13,
+            0.476,
+            1,
+            1,
+            1,
+            0x2a7031,
+          );
+          oval(x, 0.189, 0.476, 0.037, 0.037, 0.037, rose);
+        });
       }
       break;
     case "juice": {
@@ -1340,15 +1502,17 @@ function build(kind: string, counterHeight: number) {
       for (let i = 0; i < 32; i++) {
         const a = i * 2.4,
           l = 0.315 * Math.sqrt(i / 32);
-        oval(
-          0.51 + l * Math.cos(a),
-          0.396 - l * l * 1.59,
-          -0.152 + l * Math.sin(a),
-          0.131,
-          0.131,
-          0.131,
-          i % 2 ? 0xff8112 : 0xffac19,
-        );
+        ware("fruit", () => {
+          oval(
+            0.51 + l * Math.cos(a),
+            0.396 - l * l * 1.59,
+            -0.152 + l * Math.sin(a),
+            0.131,
+            0.131,
+            0.131,
+            i % 2 ? 0xff8112 : 0xffac19,
+          );
+        });
       }
       tray(-0.012, 0, 0.58, 1.829, 0.267);
       for (let i = 0; i < 7; i++)
@@ -1363,7 +1527,7 @@ function build(kind: string, counterHeight: number) {
     default:
       throw new Error("Unknown Chowpatty counter " + kind);
   }
-  return batches;
+  return { batches, ...stock.take() };
 }
 
 // Small painted medallions on both ends of the bilingual sign boards.

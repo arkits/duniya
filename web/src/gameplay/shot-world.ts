@@ -7,6 +7,7 @@ import type { Human } from "../types/people.ts";
 import type { Balloon, CityCast, Hit } from "../types/shooting.ts";
 import type { TrafficEntry, Vehicle } from "../types/vehicles.ts";
 import type { createProps } from "./props.ts";
+import type { createWares } from "./wares.ts";
 import type { InstancedMesh, Object3D } from "three";
 import type { Prop } from "../physics/props.ts";
 import type { Point } from "../types/vehicles.ts";
@@ -29,6 +30,8 @@ interface CastOptions {
   agents: Agent[];
   targets?: () => Iterable<Balloon>;
   props?: Pick<ReturnType<typeof createProps>, "cast"> | null;
+  /** What is on the other stalls. */
+  wares?: Pick<ReturnType<typeof createWares>, "cast"> | null;
   /** Distance to a building beyond the city, or Infinity. */
   /** Only what can't be broken: no street furniture. */
   fixed?: boolean;
@@ -54,6 +57,7 @@ function indexScenery(objects: Object3D[]) {
     root.traverseVisible((mesh) => {
       if (!mesh.isMesh || mesh.material.transparent) return;
       if (mesh.userData.always) return; // posed every frame
+      if (mesh.userData.wares) return; // wares.ts traces these
       const owners = ownersOf(mesh);
       const geo = mesh.geometry;
       if (
@@ -105,6 +109,7 @@ export function createCityCast({
   agents,
   targets = () => [],
   props = null,
+  wares = null,
   fixed = false,
   walls = null, // (origin, direction, reach) => distance, beyond the city
   water = null,
@@ -285,6 +290,8 @@ export function createCityCast({
       const h = accept(prop.point, prop.kind ?? "prop", prop.ref, prop.normal);
       if (h) h.prop = prop;
     }
+    const ware = wares?.cast(ray, nearest);
+    if (ware) accept(ware.point, ware.kind, ware.ref, ware.normal);
     // Follow the same sloped bridge and beach surfaces as player movement.
     let wet = false;
     const above = (t: number) => {

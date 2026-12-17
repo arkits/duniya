@@ -6,7 +6,7 @@ export const iron = 0x2e3839,
   tin = 9;
 export type Point = [number, number, number];
 
-export function props({ box, put, ring, fine }: Workshop) {
+export function props({ box, put, ring, stall, ware, fine }: Workshop) {
   function bar(a: Point, b: Point, width: number, color: number, finish = 0) {
     const vec = new T.Vector3(...b).sub(new T.Vector3(...a));
     const g = new T.BoxGeometry(width, vec.length(), width);
@@ -99,7 +99,20 @@ export function props({ box, put, ring, fine }: Workshop) {
       finish,
     );
   }
-  function cart(x: number, y: number, z: number, i: number, parasols: boolean) {
+  const cart = (
+    x: number,
+    y: number,
+    z: number,
+    i: number,
+    parasols: boolean,
+  ) => stall(() => handcart(x, y, z, i, parasols));
+  function handcart(
+    x: number,
+    y: number,
+    z: number,
+    i: number,
+    parasols: boolean,
+  ) {
     const colors = [0xc84132, 0xf7c441, 0x347e82, 0x335d97];
     const paint = colors[i % 4];
     box(x, y + 0.91, z, 1.24, 0.18, 2.4, paint, 30);
@@ -214,41 +227,57 @@ export function props({ box, put, ring, fine }: Workshop) {
         v = z + side * 1.039;
       bar([u, y + 2.54, v], [u, y + 1.65, v], 0.013, timber);
       for (let n = 0; n < 4; n++)
-        box(
-          u,
-          y + 2.185 - n * 0.168,
-          v,
-          0.14,
-          0.19,
-          0.068,
-          colors[(i + n) % 4],
-          31,
-          side * 0.71,
+        ware(
+          "plastic",
+          () =>
+            box(
+              u,
+              y + 2.185 - n * 0.168,
+              v,
+              0.14,
+              0.19,
+              0.068,
+              colors[(i + n) % 4],
+              31,
+              side * 0.71,
+            ),
+          side,
         );
     }
     const prepX = parasols ? x + 0.48 : x - 0.19 * Math.sign(x);
     const prepZ = z + (parasols ? 0.38 : 1.56) * end;
-    ring(prepX, y + 1, prepZ, 0.107, 0.135, 0xb6b2a2, 0.178, 0, 12);
-    ring(prepX, y + 1.13, prepZ, 0.184, 0.019, 0xe1ddce, 0.184, 0, 12);
-    ring(prepX, y + 1.147, prepZ, 0.155, 0.009, 0xc37823, 0.155, 0, 12);
+    ware("metal", () => {
+      ring(prepX, y + 1, prepZ, 0.107, 0.135, 0xb6b2a2, 0.178, 0, 12);
+      ring(prepX, y + 1.13, prepZ, 0.184, 0.019, 0xe1ddce, 0.184, 0, 12);
+      ring(prepX, y + 1.147, prepZ, 0.155, 0.009, 0xc37823, 0.155, 0, 12);
+    });
     for (let n = 0; n < 3; n++) {
       const u = parasols ? x - 0.5 : x + Math.sign(x) * 0.335,
         v = z + end * ((parasols ? 0.23 : 1.34) + n * 0.156);
       const sauce = [0xa62e16, 0x658234, 0xe9a432][n];
-      ring(u, y + 1, v, 0.061, 0.225, sauce, 0.056, 0, 7);
-      ring(u, y + 1.08, v, 0.063, 0.063, cream, 0.063, 0, 7);
-      ring(u, y + 1.225, v, 0.048, 0.086, sauce, 0.016, 0, 7);
+      ware("plastic", () => {
+        ring(u, y + 1, v, 0.061, 0.225, sauce, 0.056, 0, 7);
+        ring(u, y + 1.08, v, 0.063, 0.063, cream, 0.063, 0, 7);
+        ring(u, y + 1.225, v, 0.048, 0.086, sauce, 0.016, 0, 7);
+      });
     }
     for (let j = 0; j < 3; j++) {
       const v = z + 0.74 * (j - 1);
       if ((i + j) % 3 === 0 && !(parasols && j === 1)) {
-        ring(x, y + 1, v, 0.24, 0.38, 0xbebeb3, 0.29, 0, 10);
-        ring(x, y + 1.38, v, 0.31, 0.09, 0xe0ded4, 0.09, 0, 10);
-        ring(x, y + 1.47, v, 0.05, 0.052, iron, 0.05, 0, 8);
+        ware("metal", () => {
+          ring(x, y + 1, v, 0.24, 0.38, 0xbebeb3, 0.29, 0, 10);
+          ring(x, y + 1.38, v, 0.31, 0.09, 0xe0ded4, 0.09, 0, 10);
+          ring(x, y + 1.47, v, 0.05, 0.052, iron, 0.05, 0, 8);
+        });
       } else {
-        box(x, y + 1.046, v, 0.816, 0.092, 0.65, 0x684526);
-        for (const side of [-1, 1])
-          box(x + side * 0.406, y + 1.1, v, 0.032, 0.134, 0.67, 0xc2915a);
+        // The pole of the parasol goes through the middle crate.
+        const crate = () => {
+          box(x, y + 1.046, v, 0.816, 0.092, 0.65, 0x684526);
+          for (const side of [-1, 1])
+            box(x + side * 0.406, y + 1.1, v, 0.032, 0.134, 0.67, 0xc2915a);
+        };
+        if (parasols && j === 1) crate();
+        else ware("wood", crate);
         const color = [0xf2b936, 0x89a82c, 0xd9522f, 0xd28d44][(i + j) % 4];
         for (let layer = 0; layer < 2; layer++)
           for (let row = 0; row < 3 - layer; row++)
@@ -257,12 +286,14 @@ export function props({ box, put, ring, fine }: Workshop) {
                 d = (row - 1 + layer * 0.5) * 0.184;
               if (parasols && j === 1 && Math.abs(u) + Math.abs(d) < 0.16)
                 continue;
-              put(
-                new T.IcosahedronGeometry(0.101).rotateY(f + row),
-                x + u,
-                y + 1.166 + layer * 0.134,
-                v + d,
-                color,
+              ware("fruit", () =>
+                put(
+                  new T.IcosahedronGeometry(0.101).rotateY(f + row),
+                  x + u,
+                  y + 1.166 + layer * 0.134,
+                  v + d,
+                  color,
+                ),
               );
             }
       }
