@@ -37,13 +37,14 @@
     <link rel="stylesheet" href="/src/gameplay/pause-menu.css" />
     <link rel="stylesheet" href="/src/gameplay/photos.css" />
     <link rel="stylesheet" href="/src/gameplay/touch.css" />
+    <link rel="stylesheet" href="/src/gameplay/vehicle-name.css" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- crossorigin lets src/offline.ts see which fonts to keep. -->
     <link
       rel="stylesheet"
       crossorigin
-      href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Rozha+One&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Rozha+One&family=Michroma&family=Saira+Stencil+One&family=Yatra+One&family=Yesteryear&display=swap"
     />
     <style>
       :root {
@@ -193,8 +194,11 @@
         bottom: 27px;
       }
       #place strong {
-        font: 700 20px var(--ui-font);
-        letter-spacing: 0.01em;
+        font:
+          italic 700 21px Georgia,
+          "Times New Roman",
+          serif;
+        letter-spacing: 0;
       }
       #place small {
         font-size: 11px;
@@ -583,6 +587,7 @@
       <div id="enter"></div>
       <div id="keys"></div>
       <div id="speed"></div>
+      <div id="ride"></div>
       <canvas id="damage" width="192" height="300" hidden></canvas>
     </div>
     <a id="credits" href="/credits.txt" target="_blank" rel="noopener"

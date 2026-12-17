@@ -1,0 +1,110 @@
+/* The vehicle's name, above the speedometer for a moment after getting in
+   (vehicle-name.ts). It rises out of a soft blur, a gold rule draws in under
+   it, and it settles back into the blur on the way out. */
+#ride {
+  --dial: clamp(32px, 3.5vw, 56px);
+  position: absolute;
+  right: 4%;
+  bottom: calc(12% + 3.5 * var(--dial) + 20px);
+  max-width: 46vw;
+  text-align: right;
+  color: #fbf6ea;
+  text-shadow:
+    0 1px 2px #000b,
+    0 0 22px #0009;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(8px);
+  filter: blur(6px);
+  transition:
+    opacity 0.9s cubic-bezier(0.5, 0, 0.75, 0),
+    transform 0.9s cubic-bezier(0.5, 0, 0.75, 0),
+    filter 0.9s cubic-bezier(0.5, 0, 0.75, 0);
+}
+#ride.on {
+  opacity: 1;
+  transform: none;
+  filter: none;
+  transition-duration: 0.75s;
+  transition-timing-function: cubic-bezier(0.16, 0.8, 0.24, 1);
+}
+#ride small {
+  display: block;
+  /* Trailing tracking would push the maker off the right edge's line. */
+  margin: 0 -0.38em 0.85em 0;
+  color: #ffdb8e;
+  font:
+    400 clamp(8px, 0.6vw, 11px) / 1 "Michroma",
+    var(--ui-font);
+  letter-spacing: 0.38em;
+  text-transform: uppercase;
+}
+#ride strong {
+  display: block;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+#ride::after {
+  content: "";
+  display: block;
+  height: 1px;
+  margin-top: 0.55em;
+  background: linear-gradient(90deg, transparent, #ffdb8ed0 70%, #ffdb8e);
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.7s cubic-bezier(0.5, 0, 0.75, 0);
+}
+#ride.on::after {
+  transform: scaleX(1);
+  transition: transform 1.2s 0.2s cubic-bezier(0.16, 0.8, 0.24, 1);
+}
+
+/* Chrome script, for the old saloons and the bikes. */
+#ride[data-face="heritage"] strong {
+  /* Room for the swashes, which reach past the glyph box. */
+  padding: 0 0.12em 0.08em;
+  font:
+    400 clamp(32px, 3vw, 54px) / 1 "Yesteryear",
+    Georgia,
+    serif;
+}
+/* Wide, spaced capitals, like a modern boot badge. */
+#ride[data-face="modern"] strong {
+  margin-right: -0.08em;
+  font:
+    400 clamp(18px, 1.7vw, 30px) / 1.15 "Michroma",
+    var(--ui-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* Stencilled, for the 4x4s, the services and the farm. */
+#ride[data-face="rugged"] strong {
+  margin-right: -0.04em;
+  font:
+    400 clamp(28px, 2.6vw, 46px) / 1 "Saira Stencil One",
+    var(--ui-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* Signwriter's lettering, as on the trucks, tempos and autos. */
+#ride[data-face="painted"] strong {
+  color: #ffe2a0;
+  font:
+    400 clamp(26px, 2.4vw, 42px) / 1.1 "Yatra One",
+    var(--ui-font);
+}
+
+@media (max-width: 800px) {
+  #ride {
+    bottom: calc(165px + 3.5 * var(--dial) + 14px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ride,
+  #ride.on,
+  #ride::after,
+  #ride.on::after {
+    transform: none;
+    filter: none;
+  }
+}

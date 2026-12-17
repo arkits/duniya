@@ -196,6 +196,7 @@ import { createImpactFx } from "./vehicles/impact-fx.ts";
 import { createDamageHud } from "./vehicles/damage-hud.ts";
 import { createInstruments } from "./vehicles/instruments.ts";
 import { righten } from "./physics/tipping.ts";
+import { createVehicleName } from "./gameplay/vehicle-name.ts";
 import { drive } from "./vehicles/physics.ts";
 import { rushOf, specFor } from "./vehicles/handling.ts";
 import { createSkidMarks } from "./render/skid-marks.ts";
@@ -2264,6 +2265,7 @@ physics.knocks.onHit((root, speed) => {
 const drawDamage = createDamageHud($("damage") as HTMLCanvasElement);
 const drawInstruments = createInstruments($("speed"));
 stage("Waking the commuters");
+const announceRide = createVehicleName($("ride"));
 const fort = {
   coach,
   height: groundHeight,
@@ -4121,6 +4123,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   // Warn once when the player's engine starts to burn.
   const fire = active?.userData.fire;
   if (fire && !fire.warned) {
+  announceRide(active);
     fire.warned = true;
     alertBanner("Engine fire: get out", "fire");
   }
