@@ -11,7 +11,8 @@
 // Vehicles keep left. Each one steers toward a point a little way ahead on
 // its lane, which rounds the corners where one street leads into the next.
 // They wait at red lights, and behind whoever is waiting there.
-import { FILL, localStreet } from "../world/open/streets.ts";
+import { FILL, PARAPET, localStreet } from "../world/open/streets.ts";
+import { DROP, PLINTH } from "../world/open/decks.ts";
 import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
 import type { Heading, MakeVehicle, StreetCar } from "../types/traffic.ts";
@@ -182,7 +183,7 @@ export function createStreetTraffic(
   function retire(car: StreetCar) {
     car.live = car.knocked = car.rejoin = car.wreck = false;
     car.v = car.lastSpeed = car.blocked = 0;
-    car.next = car.from = null;
+    car.next = car.from = car.was = null;
     delete car.root.userData.waiting;
     car.root.visible = false;
     car.root.position.y = -1000;
@@ -261,6 +262,7 @@ export function createStreetTraffic(
         wreck: false,
         next: null,
         from: null,
+        was: null,
       });
       car.root.position.set(sx, p.y, sz);
       car.root.rotation.set(0, Math.atan2(-p.dx * dir, -p.dz * dir), 0);
@@ -313,18 +315,73 @@ export function createStreetTraffic(
     return Math.max(0, room);
   }
 
-  /** Keeps a car that cut in too close off the side of a ramp. */
-  function skirt({ root, street, s }: StreetCar, move: number) {
+  /**
+   * Keeps a car that cuts a corner near a flyover clear of its concrete: out
+   * from the ramps and piers, or in from the parapets if it is up there.
+   */
+  function skirt(car: StreetCar, move: number) {
+    const { root, street, next } = car;
     const at = root.position;
-    streets.along(street, s, q);
-    const ramp = streets.deckAt(q.x, q.z);
-    if (!ramp || ramp.y - q.y < 0.1 || ramp.y - q.y > FILL) return;
-    const off = (at.z - q.z) * q.dx - (at.x - q.x) * q.dz,
-      short = street.core + 1.15 - Math.abs(off);
-    if (short <= 0) return;
-    const by = Math.min(short, move * 0.5) * Math.sign(off);
-    at.x -= q.dz * by;
-    at.z += q.dx * by;
+    let deck = null as Street | null,
+      best = Infinity,
+      s = 0;
+    for (const seg of streets.deckNear(at.x, at.z, 3)) {
+      const { street: d, k } = seg,
+        dx = d.x[k + 1] - d.x[k],
+        dz = d.z[k + 1] - d.z[k],
+        t = Math.max(
+          0,
+          Math.min(
+            1,
+            ((at.x - d.x[k]) * dx + (at.z - d.z[k]) * dz) / (dx * dx + dz * dz),
+          ),
+        ),
+        gap = Math.hypot(at.x - d.x[k] - dx * t, at.z - d.z[k] - dz * t);
+      if (gap < best) {
+        best = gap;
+        deck = d;
+        s = d.s[k] + (d.s[k + 1] - d.s[k]) * t;
+      }
+    }
+    if (!deck) return;
+    streets.along(deck, s, q);
+    const { x, z, dx, dz } = q,
+      off = (at.z - z) * dx - (at.x - x) * dz,
+      way = off < 0 ? -1 : 1,
+      // How far it reaches along the flyover and across it, at its angle.
+      fx = -Math.sin(root.rotation.y),
+      fz = -Math.cos(root.rotation.y),
+      cos = Math.abs(fx * dx + fz * dz),
+      sin = Math.abs(fx * dz - fz * dx),
+      long = root.userData.half ?? 2,
+      wide = root.userData.halfWidth ?? 0.85,
+      along = long * cos + wide * sin,
+      across = long * sin + wide * cos,
+      // On it, about to be, or just off it. Not some other one near by.
+      up =
+        street === deck ||
+        (!street.core && (next?.street === deck || car.was === deck));
+    let low = false,
+      high = true;
+    for (const d of [-along - 1.5, 0, along + 1.5]) {
+      streets.along(deck, s + d, q);
+      const rise = q.y - (streets.surfaceAt(q.x, q.z)?.y ?? q.y);
+      low ||= rise > DROP;
+      high &&= rise > FILL;
+    }
+    let by = 0;
+    if (up) {
+      // Those still out to the side are only turning in.
+      if (low && Math.abs(off) < deck.half + PARAPET)
+        by = Math.min(0, deck.half - across - Math.abs(off));
+    } else if (low && !high)
+      by = deck.half + PARAPET + 0.1 + across - Math.abs(off);
+    else if (deck.piers.some((p) => Math.abs(p - s) < PLINTH.along / 2 + along))
+      by = PLINTH.across / 2 + 0.1 + across - Math.abs(off);
+    if (!up && by <= 0) return;
+    by = Math.max(-move, Math.min(move, by)) * 0.6 * way;
+    at.x -= dz * by;
+    at.z += dx * by;
   }
 
   function step(
@@ -403,7 +460,22 @@ export function createStreetTraffic(
           : giveWay && !localStreet(onto)
             ? asideOffset(onto)
             : laneOffset(onto, !giveWay && car.fast)) * way,
-      tx = p.x - p.dz * off,
+      short =
+        reach * (onto.deck ? 0.25 : 0.6) -
+        ((p.x - p.dz * off - root.position.x) * p.dx +
+          (p.z + p.dx * off - root.position.z) * p.dz) *
+          way;
+    // The near lane of a wide street crosses this one well before the middle of
+    // the junction. Always steer for a point farther along it, not back to it.
+    // Past the end of a short one it carries straight on.
+    if (short > 0) {
+      const far = at + way * short,
+        over = far - Math.max(0, Math.min(onto.length, far));
+      streets.along(onto, far, p);
+      p.x += p.dx * over;
+      p.z += p.dz * over;
+    }
+    const tx = p.x - p.dz * off,
       tz = p.z + p.dx * off,
       want = Math.atan2(root.position.x - tx, root.position.z - tz),
       turn = wrap(want - root.rotation.y);
@@ -423,15 +495,22 @@ export function createStreetTraffic(
     const move = car.v * dt;
     root.position.x -= Math.sin(root.rotation.y) * move;
     root.position.z -= Math.cos(root.rotation.y) * move;
-    if (street.core) skirt(car, move);
-    car.s += dir * move;
+    // It may be turning in from a side street, or not quite past a ramp.
+    if (split(street) || car.was || (car.next && split(car.next.street)))
+      skirt(car, move);
+    // The inside of a bend is shorter than its middle and the outside longer.
+    // Left to add up, the point to steer for would fall behind the car.
+    streets.along(street, car.s + dir * move, q);
+    const adrift =
+      ((root.position.x - q.x) * q.dx + (root.position.z - q.z) * q.dz) * dir;
+    car.s += dir * (move + Math.max(0, Math.min(0.5 * move, adrift * 0.2)));
     if (car.s < 0 || car.s > street.length) {
       const over = car.s < 0 ? -car.s : car.s - street.length,
         next = car.next;
       car.next = null;
       if (!next) return retire(car);
-      car.from =
-        next.lane && split(street) ? laneOffset(street, car.fast) : null;
+      car.was = split(street) ? street : null;
+      car.from = car.was && next.lane ? laneOffset(street, car.fast) : null;
       car.street = next.street;
       car.dir = next.dir;
       car.s = next.dir > 0 ? over : next.street.length - over;
@@ -469,7 +548,7 @@ export function createStreetTraffic(
     car.street = found.street;
     car.s = found.s;
     car.dir = facing >= 0 ? 1 : -1;
-    car.next = car.from = null;
+    car.next = car.from = car.was = null;
   }
 
   for (const car of traffic) car.root.userData.streetMover = true;

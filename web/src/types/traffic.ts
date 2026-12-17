@@ -96,4 +96,6 @@ export interface StreetCar extends TrafficEntry, Partial<Knocked> {
   next?: Heading | null;
   /** The lane it came from, if that ran beside or up a ramp. */
   from?: number | null;
+  /** The last street, if a ramp runs up it or beside it. */
+  was?: Street | null;
 }

@@ -208,7 +208,7 @@ test("traffic uses both levels and keeps to its lanes on each", () => {
   assert.ok(off < (over + under) / 100, `${off} at neither level`);
 });
 
-test("no car drives through a ramp, a parapet or a pier", () => {
+test("no car drives through a ramp or a parapet, or circles at a junction", () => {
   const open = {
     streets,
     covers: () => true,
@@ -222,19 +222,36 @@ test("no car drives through a ramp, a parapet or a pier", () => {
     visible: true,
   });
   let seen = 0,
-    through = 0;
+    through = 0,
+    circles = 0;
   for (const deck of decks)
     for (const s of [25, deck.length - 25]) {
       const t = createStreetTraffic(open, make, { count: 26 }),
         c = streets.along(deck, s, {}),
         first = streets.along(deck, 0, {}),
         last = streets.along(deck, deck.length, {}),
-        pos = new T.Vector3(c.x, c.y, c.z);
+        pos = new T.Vector3(c.x, c.y, c.z),
+        turns = new Map(); // by car, over the last 5 s
       for (let k = 0; k < 1200; k++) {
         t.update(1 / 30, pos, [], { x: 0, z: -1 });
         if (k % 10) continue;
         for (const { live, root } of t.traffic) {
-          const { x, y, z } = root.position;
+          const { x, y, z } = root.position,
+            was = turns.get(root),
+            yaw = root.rotation.y;
+          // One that moved further than it could was put there anew.
+          if (!live || !was || Math.hypot(x - was.x, z - was.z) > 15)
+            turns.set(root, { x, z, yaw, by: [] });
+          else {
+            const by = yaw - was.yaw;
+            was.by.push(Math.atan2(Math.sin(by), Math.cos(by)));
+            if (was.by.length > 15) was.by.shift();
+            Object.assign(was, { x, z, yaw });
+            if (Math.abs(was.by.reduce((a, b) => a + b, 0)) > 6) {
+              circles++;
+              was.by = [];
+            }
+          }
           if (!live || Math.hypot(x - pos.x, z - pos.z) > 120) continue;
           seen++;
           const fx = -Math.sin(root.rotation.y),
@@ -256,15 +273,17 @@ test("no car drives through a ramp, a parapet or a pier", () => {
                 );
               } else
                 out ||=
-                  (px - first.x) * first.dx + (pz - first.z) * first.dz > 0 &&
-                  (px - last.x) * last.dx + (pz - last.z) * last.dz < 0;
+                  (px - first.x) * first.dx + (pz - first.z) * first.dz >
+                    0.05 &&
+                  (px - last.x) * last.dx + (pz - last.z) * last.dz < -0.05;
             }
           if (over > 0.6 ? high < FILL : high > 0.2 && out) through++;
         }
       }
     }
   assert.ok(seen > 50000, `${seen} looks`);
-  assert.ok(through / seen < 0.0005, `${through} of ${seen} in the concrete`);
+  assert.equal(through, 0, `${through} of ${seen} in the concrete`);
+  assert.equal(circles, 0, `${circles} went round in circles`);
 });
 
 test("a flyover is closed all round, ends included", () => {
