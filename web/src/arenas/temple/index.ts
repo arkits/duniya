@@ -230,12 +230,12 @@ export default {
     const glow = new T.Vector4(BOSS.x, BOSS.z, 3.2, 0.5);
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || ctx.paused()) return;
       if (e.code === "KeyO" || e.code === "KeyQ") pressed.dodge = true;
       if (e.code === "KeyJ") pressed.attack = true;
     };
     const onPointer = (e: PointerEvent) => {
-      if (e.button === 0 && e.target === renderer.domElement)
+      if (e.button === 0 && e.target === renderer.domElement && !ctx.paused())
         pressed.attack = true;
     };
     const onResize = () => water.resize();
@@ -350,6 +350,7 @@ export default {
         addEventListener("keydown", onKey);
         addEventListener("pointerdown", onPointer);
         addEventListener("resize", onResize);
+        onResize(); // the window may have changed since the last visit
         hud.mount();
         resetFight();
         pressed = { dodge: false, attack: false };

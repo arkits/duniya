@@ -50,6 +50,8 @@ interface FareOptions {
   hud?: HTMLElement;
   /** Where the F key is listened for. */
   target?: Pick<Window, "addEventListener" | "removeEventListener">;
+  /** True while the key belongs to something else: a menu, the map. */
+  blocked?: () => boolean;
 }
 
 const CROSS = STREETS;
@@ -518,7 +520,7 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
   function cancel(message?: string) {
     if (!job) return;
     job = null;
-    path = null;
+    path = planned = null;
     marker.hide();
     if (message) say("<span>" + message + "</span>", 2);
   }
@@ -601,12 +603,13 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
       3.2,
     );
     job = null;
-    path = null;
+    path = planned = null;
     marker.hide();
   }
 
   function onKey(e: KeyboardEvent) {
     if (e.code !== "KeyF" || e.repeat || !vehicle) return;
+    if (options.blocked?.()) return;
     if (job) cancel("Fare cancelled");
     else request();
   }
@@ -733,7 +736,7 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
     },
     reset() {
       job = null;
-      path = null;
+      path = planned = null;
       note = null;
       marker.hide();
       ui?.card("");

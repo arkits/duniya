@@ -176,7 +176,10 @@ export function createPauseMenu({
   onSettings,
   graphics,
   onReload,
+  logo = "/loading/duniya.svg",
 }: {
+  /** Where the build serves it from. */
+  logo?: string;
   hud: HTMLElement;
   where?: () => string | null | undefined;
   canRestart: () => boolean;
@@ -211,7 +214,7 @@ export function createPauseMenu({
       </nav>
       <p class="hint"><kbd>Esc</kbd>Resume<kbd>↑↓</kbd>Choose<kbd>Enter</kbd>Select</p>
     </section>
-    <img class="logo" src="/loading/duniya.svg" alt="Duniya Mumbai" />
+    <img class="logo" src="${logo}" alt="Duniya Mumbai" />
     <a class="repo" href="https://${REPO}" target="_blank" rel="noopener">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
@@ -274,7 +277,8 @@ export function createPauseMenu({
     Array.from(root.querySelectorAll(`[name="${key}"]`));
   let open = false,
     panel: string | null = null,
-    armed = 0; // restart confirmation deadline (ms)
+    armed = 0, // restart confirmation deadline (ms)
+    lapse: ReturnType<typeof setTimeout> | undefined; // takes the question back
 
   function syncInputs() {
     slider.value = String(settings.sensitivity);
@@ -332,6 +336,7 @@ export function createPauseMenu({
 
   function disarm() {
     armed = 0;
+    clearTimeout(lapse);
     restartLabel.textContent = "Restart at Fort";
     root.querySelector('[data-id="restart"]')!.classList.remove("armed");
   }
@@ -361,6 +366,7 @@ export function createPauseMenu({
         onRestart();
       } else {
         armed = performance.now() + 3000;
+        lapse = setTimeout(disarm, 3000);
         restartLabel.textContent = "Press again to restart";
         root.querySelector('[data-id="restart"]')!.classList.add("armed");
       }
@@ -389,6 +395,7 @@ export function createPauseMenu({
   function hide(resume: boolean) {
     if (!open) return;
     open = false;
+    disarm();
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
     (document.activeElement as HTMLElement)?.blur?.();

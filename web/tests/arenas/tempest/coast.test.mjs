@@ -8,6 +8,7 @@ import {
   toPolar,
   skyline,
 } from "../../../src/arenas/tempest/layout.ts";
+import { fbm } from "../../../src/arenas/tempest/noise.ts";
 import { sprayTexture } from "../../../src/arenas/tempest/textures.ts";
 
 test("the spawn looks through a break in the seawall towards Vritra", () => {
@@ -55,4 +56,12 @@ test("spray carries sparse drops separately from its soft mist envelope", () => 
   }
   assert.ok(drops > 0 && mist > 4 * drops);
   assert.deepEqual(data, sprayTexture().image.data);
+});
+
+test("the streaks in the sea wall meet at the edges of the tile", () => {
+  for (const t of [0.013, 0.37, 0.81]) {
+    const at = (u, v) => fbm(u, v, 2, 3, 7, 16);
+    assert.ok(Math.abs(at(0, t) - at(1 - 1e-9, t)) < 1e-6);
+    assert.ok(Math.abs(at(t, 0) - at(t, 1 - 1e-9)) < 1e-6);
+  }
 });

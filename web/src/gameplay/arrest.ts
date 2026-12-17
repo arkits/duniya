@@ -34,7 +34,7 @@ interface Orders {
   /** What to face once there. */
   look?: XZ | null;
   /** The officer's own seat in the SUV. */
-  door: XZ;
+  door: XZ | null; // none: nowhere to go back to
   /** Run back to the SUV instead. */
   recall?: boolean;
   clear?: Clear;
@@ -261,7 +261,7 @@ export function separate(
  *   goal    {x, z} to run at: the player, or the player's door
  *   stop    how close to the goal is close enough, m
  *   look    {x, z} to face once there, instead of the way they came
- *   door    {x, z} of the officer's own seat in the SUV
+ *   door    {x, z} of the officer's own seat in the SUV, null without one
  *   recall  run back to the SUV instead
  *   clear   (x, z) => walkable
  *   run     their top speed, m/s
@@ -285,10 +285,10 @@ export function stepOfficer(
     o.state = "chase";
     o.t = 0;
   }
-  if (o.state === "chase" && recall) o.state = "return";
-  else if (o.state === "return" && !recall) o.state = "chase";
+  if (o.state === "chase" && recall && door) o.state = "return";
+  else if (o.state === "return" && !(recall && door)) o.state = "chase";
   const back = o.state === "return";
-  const to = back ? door : goal;
+  const to = back ? door! : goal;
   const dx = to.x - o.x,
     dz = to.z - o.z,
     d = Math.hypot(dx, dz);

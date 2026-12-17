@@ -80,6 +80,8 @@ export function reflectionParallax() {
 // parallax. Both are measured in reflection texels, and age caps how stale
 // moving traffic may become. A view offset (the aiming shoulder shift)
 // slides the frustum like a turn, exposing the clamped rim by its full shift.
+// Where frames are slow the limit stretches to skip two of three: a fixed one
+// had the machines that can least afford it draw the street twice most often.
 export function reflectionCache({
   height,
   maxAge = 66,
@@ -96,6 +98,7 @@ export function reflectionCache({
   const position = [0, 0, 0],
     orientation = [0, 0, 0, 1];
   let time = -Infinity,
+    asked = -Infinity,
     fov = 0,
     aspect = 0,
     offsetX = 0,
@@ -141,8 +144,11 @@ export function reflectionCache({
       );
     },
     stale(cam: PerspectiveCamera, now: number) {
+      const frame = now - asked;
+      asked = now;
+      const patience = Math.max(maxAge, Math.min(2.5 * frame, 2 * maxAge));
       return (
-        now - time >= maxAge ||
+        now - time >= patience ||
         cam.aspect !== aspect ||
         this.error(cam) > budget
       );

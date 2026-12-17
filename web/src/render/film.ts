@@ -9,6 +9,9 @@ import { createLens } from "./post/lens.ts";
 import { createSunShadows } from "./post/shadows.ts";
 import { resolveQuality } from "./post/pass.ts";
 import { createCulling } from "./culling.ts";
+import { holdPoses } from "./bones.ts";
+import { drawByProgram } from "./draw-order.ts";
+import { patchIdleLights } from "./idle-lights.ts";
 import { precompile } from "./precompile.ts";
 import { createGpuTimer } from "./post/gpu-timer.ts";
 import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.ts";
@@ -61,6 +64,8 @@ export function createFilm(
       render: (input: T.Texture, width: number, height: number) => void;
     } | null = null,
     graded: T.WebGLRenderTarget | null = null;
+  patchIdleLights();
+  drawByProgram(renderer);
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
   const composite = createComposite(renderer);
@@ -196,6 +201,11 @@ export function createFilm(
     const { matrixWorldAutoUpdate } = scene;
     scene.matrixWorldAutoUpdate = false;
     try {
+      holdPoses(passes);
+    } finally {
+      scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+    }
+    function passes() {
       if (reflect) {
         timer.begin("mirror");
         culling.drawMirror(() => mirror!.reflect(renderer, scene, camera, now));
@@ -209,8 +219,6 @@ export function createFilm(
       } finally {
         taa!.end(camera);
       }
-    } finally {
-      scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
     }
   }
 

@@ -65,16 +65,19 @@ export default {
     const pressed = { attack: false, evade: false };
     let down: { x: number; y: number; t: number } | null = null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || ctx.paused()) return;
       if (e.code === "KeyJ") pressed.attack = true;
       if (e.code === "KeyO" || e.code === "KeyQ") pressed.evade = true;
     };
-    const onDown = (e: PointerEvent) =>
-      (down = { x: e.clientX, y: e.clientY, t: performance.now() });
+    const onDown = (e: PointerEvent) => {
+      if (e.button === 0 && !ctx.paused())
+        down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    };
     const onUp = (e: PointerEvent) => {
       // a click, not a camera drag
       if (
         down &&
+        e.button === 0 &&
         Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 &&
         performance.now() - down.t < 350
       )
@@ -95,27 +98,27 @@ export default {
 
     // camera shake without touching main.ts: nudge the camera for this
     // render only and put it back afterwards
-    const prevBefore = ctx.scene.onBeforeRender;
-    ctx.scene.onBeforeRender = (
-      r: Three.WebGLRenderer,
-      s: Three.Scene,
+    const { onBeforeRender, onAfterRender } = ctx.scene;
+    const shakeBefore = (
+      _r: Three.WebGLRenderer,
+      _s: Three.Scene,
       cam: Three.Camera,
-      ...rest
     ) => {
-      prevBefore?.call(s, r, s, cam, ...rest);
-      if (!lighting.active || shake <= 0 || !cam.isPerspectiveCamera) return;
+      if (shake <= 0 || !cam.isPerspectiveCamera) return;
       camOffset
         .set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0)
         .applyQuaternion(cam.quaternion);
       cam.position.add(camOffset);
       cam.updateMatrixWorld();
     };
-    const prevAfter = ctx.scene.onAfterRender;
-    ctx.scene.onAfterRender = (...args) => {
-      prevAfter?.call(args[1], ...args);
+    const shakeAfter = (
+      _r: Three.WebGLRenderer,
+      _s: Three.Scene,
+      cam: Three.Camera,
+    ) => {
       if (camOffset.lengthSq()) {
-        args[2].position.sub(camOffset);
-        args[2].updateMatrixWorld();
+        cam.position.sub(camOffset);
+        cam.updateMatrixWorld();
         camOffset.set(0, 0, 0);
       }
     };
@@ -234,6 +237,8 @@ export default {
       evening: MILL_LIGHT.evening,
       enter() {
         lighting.enter(ORIGIN);
+        ctx.scene.onBeforeRender = shakeBefore;
+        ctx.scene.onAfterRender = shakeAfter;
         hud.mount();
         addEventListener("keydown", onKey);
         addEventListener("pointerdown", onDown);
@@ -243,6 +248,7 @@ export default {
       },
       exit() {
         lighting.exit();
+        Object.assign(ctx.scene, { onBeforeRender, onAfterRender });
         hud.unmount();
         wielder.detach();
         removeEventListener("keydown", onKey);
@@ -264,13 +270,6 @@ export default {
         if (import.meta.env?.DEV)
           window.__mill = { player, sword, T, fight, boss };
         const lp = local(pos);
-        // re-travel to the arena (teleport) restarts a finished fight
-        if (
-          lastPos &&
-          Math.hypot(lp.x - lastPos.x, lp.z - lastPos.z) > 15 &&
-          fight.outcome
-        )
-          restart();
         // move input relative to the camera, as main.ts does
         const ax = Number(keys.has("KeyA")) - Number(keys.has("KeyD")),
           az = Number(keys.has("KeyW")) - Number(keys.has("KeyS"));

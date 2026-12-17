@@ -11,10 +11,12 @@
 //                                      crack or open the pane at a point in
 //                                      the mesh's own space; returns
 //                                      "crack" | "break"
-//   restoreGlass(root)                 undo all of it
+//   restoreGlass(root)                 forget the holes; the whole panes come
+//                                      back with the coats (coats.ts)
 
 import { Vector3, Vector4 } from "three";
 import { patchShader } from "../render/patch-shader.ts";
+import { keepCoat } from "./coats.ts";
 import type {
   WebGLProgramParametersWithUniforms,
   MeshStandardMaterial,
@@ -53,10 +55,7 @@ interface Cracks {
   normals: Vector3[];
   count: { value: number };
 }
-const broken = new WeakMap<
-  Vehicle,
-  Map<Object3D, { original: Material | Material[]; state: Cracks }>
->();
+const broken = new WeakMap<Vehicle, Map<Object3D, Cracks>>();
 
 function crackedCopy(material: Material) {
   const holes = Array.from({ length: HOLES }, () => new Vector4());
@@ -134,24 +133,27 @@ float glassHash(float n){return fract(sin(n)*43758.5453);}
 function stateOf(root: Vehicle, mesh: Object3D, index: number) {
   let meshes = broken.get(root);
   if (!meshes) broken.set(root, (meshes = new Map()));
-  let entry = meshes.get(mesh);
-  if (!entry) {
-    const original = mesh.material;
-    const material = Array.isArray(original) ? original[index ?? 0] : original;
-    const { copy, state } = crackedCopy(material);
-    if (Array.isArray(original)) {
-      const list = original.slice();
-      list[index ?? 0] = copy;
+  let state = meshes.get(mesh);
+  if (!state) {
+    const first = keepCoat(root, mesh);
+    const whole = mesh.material;
+    const material = Array.isArray(whole) ? whole[index ?? 0] : whole;
+    const cracked = crackedCopy(material);
+    // Fire had its own copy of the pane, which this one takes over from.
+    if (!first) material.dispose();
+    if (Array.isArray(whole)) {
+      const list = whole.slice();
+      list[index ?? 0] = cracked.copy;
       mesh.material = list;
-    } else mesh.material = copy;
-    entry = { original, state };
-    meshes.set(mesh, entry);
+    } else mesh.material = cracked.copy;
+    state = cracked.state;
+    meshes.set(mesh, state);
   }
-  return entry.state;
+  return state;
 }
 
 export function holeAt(root: Vehicle, mesh: Object3D, local: Vector3) {
-  const state = broken.get(root)?.get(mesh)?.state;
+  const state = broken.get(root)?.get(mesh);
   if (!state) return false;
   for (let i = 0; i < state.count.value; i++) {
     const h = state.holes[i];
@@ -188,12 +190,5 @@ export function shatter(
 }
 
 export function restoreGlass(root: Vehicle) {
-  const meshes = broken.get(root);
-  if (!meshes) return;
-  for (const [mesh, { original }] of meshes) {
-    const kept = new Set([original].flat());
-    for (const m of [mesh.material].flat()) if (!kept.has(m)) m.dispose();
-    mesh.material = original;
-  }
   broken.delete(root);
 }

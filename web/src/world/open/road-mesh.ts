@@ -24,27 +24,42 @@ type Vertex = number[];
 /** One value per cut: the vertex is kept where they are all positive. */
 type Keep = number[];
 
+interface Corner {
+  v: Vertex;
+  keep: Keep;
+  at?: number; // its place in the mesh, once it has one
+}
+
 /** Collects triangles, trimmed by the values given at their corners. */
 function cutter() {
-  const data: number[] = [],
-    index: number[] = [],
-    placed = new Map<Vertex, number>();
-  const place = (v: Vertex) => {
-    let i = placed.get(v);
-    if (i === undefined) {
-      placed.set(v, (i = data.length / STRIDE));
-      data.push(...v);
+  let data = new Float32Array(STRIDE * 4096),
+    count = 0;
+  const index: number[] = [];
+  const place = (c: Corner) => {
+    if (c.at === undefined) {
+      c.at = count++;
+      if (count * STRIDE > data.length) {
+        const grown = new Float32Array(data.length * 2);
+        grown.set(data);
+        data = grown;
+      }
+      data.set(c.v, c.at * STRIDE);
     }
-    return i;
+    return c.at;
   };
-  type Corner = { v: Vertex; keep: Keep };
   const between = (a: Corner, b: Corner, t: number): Corner => ({
     v: a.v.map((n, i) => n + (b.v[i] - n) * t),
     keep: a.keep.map((n, i) => n + (b.keep[i] - n) * t),
   });
   return {
-    data,
     index,
+    /** One attribute of all vertices: `size` numbers from place `from`. */
+    slice(from: number, size: number) {
+      const list = new Float32Array(count * size);
+      for (let i = 0, k = from; i < list.length; k += STRIDE)
+        for (let j = 0; j < size; j++) list[i++] = data[k + j];
+      return list;
+    },
     tri(...corners: [Corner, Corner, Corner]) {
       let ring: Corner[] = corners;
       for (let k = 0; k < corners[0].keep.length; k++) {
@@ -61,7 +76,7 @@ function cutter() {
         if (ring.length < 3) return;
       }
       for (let i = 2; i < ring.length; i++)
-        index.push(place(ring[0].v), place(ring[i - 1].v), place(ring[i].v));
+        index.push(place(ring[0]), place(ring[i - 1]), place(ring[i]));
     },
   };
 }
@@ -192,14 +207,14 @@ export function paveStreets(
         mark: half + c.mark,
         skirt: c.skirt ? 1 : 0,
       });
-    let before: { v: Vertex; keep: Keep }[] | null = null;
+    let before: Corner[] | null = null;
     for (let r = 0; r <= rows; r++) {
       const p = point(r / rows);
       let last = NaN,
         y = p.y,
         cut = SIGHT,
         keep = [1];
-      const row = columns.map((c) => {
+      const row = columns.map((c): Corner => {
         const x = p.x + p.nx * c.off,
           z = p.z + p.nz * c.off;
         if (near && c.off !== last) {
@@ -255,12 +270,12 @@ export function paveStreets(
         { off: -half / 2, lift: 0, mark: -half / 2 },
         ...bank.toReversed(),
       ];
-    let before: { v: Vertex; keep: Keep }[] | null = null;
+    let before: Corner[] | null = null;
     for (let q = 0; q <= AROUND; q++) {
       const angle = (q / AROUND) * Math.PI * 2,
         u = Math.cos(angle),
         w = Math.sin(angle);
-      const row = rings.map((c) => {
+      const row = rings.map((c): Corner => {
         const r = half + c.off,
           at = survey(x + u * r, z + w * r, null, c.off, y),
           skirt = "skirt" in c ? 1 : 0;
@@ -295,14 +310,8 @@ export function paveStreets(
       before = row;
     }
   }
-  const { data, index } = out;
+  const { index, slice } = out;
   if (!index.length) return null;
-  const slice = (from: number, size: number) => {
-    const list = new Float32Array((data.length / STRIDE) * size);
-    for (let i = 0, k = from; k < data.length; k += STRIDE)
-      for (let j = 0; j < size; j++) list[i++] = data[k + j];
-    return list;
-  };
   return {
     position: slice(0, 3),
     normal: slice(3, 3),

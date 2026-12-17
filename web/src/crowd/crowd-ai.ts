@@ -174,7 +174,8 @@ export function createSim({ rnd = Math.random } = {}) {
     // the player first.
     blows: Agent[] = [],
     fighters: Agent[] = [],
-    grid = new Map<number, Agent[]>();
+    grid = new Map<number, Agent[]>(),
+    spare: Agent[][] = []; // cells of the last step, to use again
   const player: XZ & {
     y?: number;
     vx: number;
@@ -580,11 +581,16 @@ export function createSim({ rnd = Math.random } = {}) {
     return ix * 65536 + iz;
   }
   function rebuild() {
-    for (const list of grid.values()) list.length = 0;
+    // Emptied, not kept: the streamed map has no end of cells to walk through.
+    for (const list of grid.values()) {
+      list.length = 0;
+      spare.push(list);
+    }
+    grid.clear();
     for (const a of active) {
       const k = cellKey(Math.floor(a.x / CELL), Math.floor(a.z / CELL));
       let list = grid.get(k);
-      if (!list) grid.set(k, (list = []));
+      if (!list) grid.set(k, (list = spare.pop() ?? []));
       list.push(a);
     }
   }

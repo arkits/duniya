@@ -1,5 +1,5 @@
 import * as T from "three";
-import { ownInstances, unbreakable } from "../physics/props.ts";
+import { ownInstances, ownersOf, unbreakable } from "../physics/props.ts";
 import { signalAspect } from "./signal-cycle.ts";
 import { AVENUES, STREETS } from "./fort-plan.ts";
 import { drawSignal, lampColors, signalShapes } from "./signal-post.ts";
@@ -38,6 +38,8 @@ function castKerbs(scene: T.Scene) {
     )
       return;
     let keep = 0;
+    const owners = ownersOf(o),
+      kept: (Prop | null)[] = [];
     for (let k = 0; k < o.count!; k++) {
       (o as T.InstancedMesh).getMatrixAt(k, frame);
       (o as T.InstancedMesh).getColorAt(k, color);
@@ -58,10 +60,12 @@ function castKerbs(scene: T.Scene) {
           (o as T.InstancedMesh).setMatrixAt(keep, frame);
           (o as T.InstancedMesh).setColorAt(keep, color);
         }
+        kept.push(owners?.[k] ?? null);
         keep++;
       }
     }
     o.count = keep;
+    ownInstances(o, kept);
     if (keep === 0) o.visible = false;
   });
   const kerb = new T.InstancedMesh(

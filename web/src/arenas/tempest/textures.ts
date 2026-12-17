@@ -140,7 +140,7 @@ export function concreteMaps(size = 512, seed = 2) {
         k = i * 4;
       const n = fbm(u, v, 5, 5, seed);
       const pits = fbm(u, v, 48, 2, seed + 3);
-      const streak = fbm(u * 0.25, v * 4, 8, 3, seed + 5);
+      const streak = fbm(u, v, 2, 3, seed + 5, 16);
       const g = 88 + n * 70 - streak * 40 - (pits > 0.7 ? 40 : 0);
       albedo[k] = g * 0.95;
       albedo[k + 1] = g * 0.97;

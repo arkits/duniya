@@ -153,6 +153,7 @@ test("the ragdoll starts out in the baked riding pose", async () => {
     { start },
   );
   fall.update(1e-4, 9);
+  fall.pose();
   const drawn = fall.batch.mesh.geometry.attributes.position,
     baked = model.frames[POSE.ride].attributes.position;
   const p = new T.Vector3(),

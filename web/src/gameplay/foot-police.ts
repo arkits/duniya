@@ -297,7 +297,7 @@ export function createFootPolice({
   function step(
     m: Constable,
     dt: number,
-    { recall, door }: { recall: boolean; door: XZ },
+    { recall, door }: { recall: boolean; door: XZ | null },
   ) {
     const o = m.o!,
       { root } = m.h;
@@ -468,6 +468,7 @@ export function createFootPolice({
         if (!m.agent && away(m, pos) > FAR) stow(m);
       } else if (out(m) && knocks.dead(m.h.root)) {
         m.duty = "dead";
+        m.burst = 0;
         m.brawl.cancel();
         m.o = null;
         if (m.rifle) dropRifle(m.rifle);

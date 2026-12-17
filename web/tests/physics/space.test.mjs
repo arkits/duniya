@@ -80,3 +80,32 @@ test("ground nobody needs any more is given back", () => {
   assert.equal(space.terrain.size, 0);
   assert.equal(space.world.bodies.len(), 0);
 });
+
+test("things that break together rebuild the walls around them once", () => {
+  let asked = 0,
+    broken = false;
+  const space = createSpace({
+    ground: () => 0,
+    clear: (x, z, r) => {
+      asked++;
+      return broken || Math.hypot(x - 3, z - 3) > 0.3 + r;
+    },
+  });
+  const body = crate(space, [1, 0.3, 3], [0, 0, 0]);
+  space.step(DT);
+  const { x } = body.translation();
+  broken = true;
+  asked = 0;
+  space.terrain.drop(3, 3, 0.5);
+  space.step(DT);
+  const once = asked;
+  for (let k = 0; k < 5; k++) space.terrain.drop(3, 3, 0.5);
+  asked = 0;
+  space.step(DT);
+  assert.ok(once > 0 && asked === once, `${asked} against ${once}`);
+  // And what broke is out of the way from the very next step.
+  body.setLinvel({ x: 8, y: 0, z: 0 }, true);
+  for (let k = 0; k < 60; k++) space.step(DT);
+  assert.ok(body.translation().x - x > 6);
+  space.free();
+});

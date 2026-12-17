@@ -27,6 +27,7 @@ interface StreamerOptions {
   /** Decoded tiles kept after they leave the range. */
   cache?: number;
   now?: () => number;
+  pause?: (ms: number) => Promise<unknown>;
 }
 
 /** Distance from a point to a tile's square. */
@@ -48,6 +49,7 @@ export function wantedLevel(
 
 const LOOKAHEAD = 5; // s of travel that count toward a tile's priority
 const RETRY = 2000; // ms before a failed fetch is tried again, doubling
+const TRIES = 3; // at a tile somebody is waiting for
 
 export function createStreamer({
   keys,
@@ -60,6 +62,7 @@ export function createStreamer({
   parallel = 6,
   cache = 24, // decoded tiles kept after they leave the range
   now = () => performance.now(),
+  pause = (ms) => new Promise((done) => setTimeout(done, ms)),
 }: StreamerOptions) {
   const known = new Set(keys);
   // key -> { key, tx, tz, tile, handle, level, abort, failed, retryAt }
@@ -85,13 +88,21 @@ export function createStreamer({
       .catch(() => {
         if (abort.signal.aborted) return;
         entry.failed = (entry.failed ?? 0) + 1;
-        entry.retryAt = now() + RETRY * 2 ** Math.min(5, entry.failed - 1);
+        // Up to 8 s: nobody can move where a tile is missing, so it has to
+        // come soon after the connection does.
+        entry.retryAt = now() + RETRY * 2 ** Math.min(2, entry.failed - 1);
       })
       .finally(() => {
         loading--;
         entry.abort = entry.pending = null;
       });
     return entry.pending;
+  }
+  async function insist(entry: Held) {
+    for (let k = 0; k < TRIES && !entry.tile; k++) {
+      if (k) await pause(400 * k);
+      await (entry.pending ?? load(entry));
+    }
   }
   function release(entry: Held) {
     entry.abort?.abort();
@@ -163,7 +174,8 @@ export function createStreamer({
     update,
     /**
      * Fetch everything within `radius` before the player arrives. Updates from
-     * where the player still is leave these tiles alone until all are here.
+     * where the player still is leave these tiles alone until all are here, or
+     * would not come: ask tileAt().
      */
     async prime(x: number, z: number, radius = 420) {
       const list: Held[] = [];
@@ -177,7 +189,7 @@ export function createStreamer({
           if (entry) list.push(entry);
         }
       for (const entry of list) entry.primed = (entry.primed ?? 0) + 1;
-      await Promise.all(list.map((e) => e.tile ?? e.pending ?? load(e)));
+      await Promise.all(list.map(insist));
       for (const entry of list) entry.primed!--;
     },
     /** The decoded tile under a point, or null while it is not loaded. */

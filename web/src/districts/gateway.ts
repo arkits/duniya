@@ -2097,6 +2097,14 @@ function buildWaterfront(
     ],
     10,
   );
+  // The trim's material reads the shelter baked into its vertices.
+  bal.setAttribute(
+    "color",
+    new T.Float32BufferAttribute(
+      new Float32Array(bal.attributes.position.count * 3).fill(1),
+      3,
+    ),
+  );
   inst("trim", bal, balusters, { shadow: false });
 
   // Landing steps down to the jetty.
@@ -3353,6 +3361,8 @@ export async function createGateway(scene: T.Scene) {
   wings.name = "Pigeon wings";
   wings.castShadow = wings.receiveShadow = true;
   overPlaza(wings);
+  // Coloured from the start, or the first take-off compiles another shader.
+  wings.setColorAt(0, new T.Color(0xffffff));
   root.add(wings);
   const base = new T.Matrix4(),
     bm = new T.Matrix4(),

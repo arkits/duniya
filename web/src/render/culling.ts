@@ -15,6 +15,7 @@
 // so hundreds of parked bikes cost one sphere test each.
 import * as T from "three";
 import { ownInstances, ownersOf } from "../physics/props.ts";
+import { skipBones } from "./bones.ts";
 import { createOcclusion, hideBehind } from "./occlusion.ts";
 import { drawReduced, reduceIndex } from "./reduced.ts";
 
@@ -233,6 +234,7 @@ export function cullGroup(root: T.Group, radius: number, height = 1) {
   root.updateMatrixWorld = function (force) {
     if (force || !group.asleep) update.call(this, force);
   };
+  skipBones(root);
   groups.add(group);
   return group;
 }

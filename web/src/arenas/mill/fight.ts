@@ -268,8 +268,11 @@ export function step(
     b = fight.boss,
     p = fight.player;
   fight.time += dt;
+  const decay = Math.exp(-6 * dt);
+  p.push = { x: p.push.x * decay, z: p.push.z * decay };
 
   if (fight.outcome === "defeat") {
+    p.evadeVel = { x: 0, z: 0 };
     fight.downTimer -= dt;
     if (fight.downTimer <= 0) {
       reset(fight);
@@ -285,8 +288,6 @@ export function step(
   p.attackCooldown = Math.max(0, p.attackCooldown - dt);
   p.evading = Math.max(0, p.evading - dt);
   if (!p.evading) p.evadeVel = { x: 0, z: 0 };
-  const decay = Math.exp(-6 * dt);
-  p.push = { x: p.push.x * decay, z: p.push.z * decay };
   if (p.sinceStamina > r.player.regenDelay)
     p.stamina = Math.min(r.player.stamina, p.stamina + r.player.regen * dt);
   if (p.sinceCombo > r.player.comboWindow) p.combo = 0;

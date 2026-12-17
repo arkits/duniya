@@ -411,6 +411,9 @@ function buildLayout() {
   return L;
 }
 
+// Out here rather than in clearWith(): V8 kept throwing its optimised code away
+// over the destructuring, and the crowd asks dozens of times a frame.
+const { x0, z0, z1 } = BOUNDS;
 // Collision against the boundary, water, kerb drops and layout obstacles.
 function clearWith(
   L: ReturnType<typeof buildLayout>,
@@ -418,7 +421,6 @@ function clearWith(
   z: number,
   r: number,
 ) {
-  const { x0, z0, z1 } = BOUNDS;
   if (z - r < z0 || z + r > z1 || x - r < x0) return false;
   const inGap = GAPS.some(([a, b]) => z - r >= a && z + r <= b);
   if (x - r > WALL_INSIDE) return true; // on the promenade
@@ -2151,7 +2153,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
   {
     const { x, z, r: R } = L.wheel;
     const gy = sandY(x, z);
-    const hub = new V(x, gy + R + 1.6, z);
+    const hub = new V(x, gy + R + 2.3, z); // the lowest cabin clears the deck
     const yaw = 0.45; // axle direction tilt from Z towards X so the face catches the camera
     const axis = new V(Math.sin(yaw), 0, Math.cos(yaw));
     const side = new V(Math.cos(yaw), 0, -Math.sin(yaw)); // in the wheel plane, horizontal
@@ -2196,23 +2198,13 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     );
     // base platform, boarding deck with stairs, ticket booth, fence
     const base = new V(x, gy, z);
-    box(x, gy + 0.2, z, 9.5, 0.4, 4.6, 0x7a7065, M.stone, -yaw + pi / 2);
+    box(x, gy + 0.2, z, 9, 0.4, 4.5, 0x7a7065, M.stone, yaw);
     const deck = base
       .clone()
       .addScaledVector(axis, 0)
       .addScaledVector(side, 0)
       .add(new V(0, 0.6, 0));
-    box(
-      deck.x,
-      gy + 0.62,
-      deck.z,
-      3.2,
-      0.12,
-      2.4,
-      0x6a4a2a,
-      M.wood,
-      -yaw + pi / 2,
-    );
+    box(deck.x, gy + 0.62, deck.z, 3.2, 0.12, 2.4, 0x6a4a2a, M.wood, yaw);
     const booth = new V(-30.3, sandY(-30.3, 35.2), 35.2);
     box(
       booth.x,
@@ -3231,12 +3223,14 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
   root.add(skyGrade);
 
   // A handful of real lights follow the camera to the nearest stalls/rides so
-  // nearby carts, people and tarps get genuine local lighting.
+  // nearby carts, people and tarps get genuine local lighting. They belong to
+  // the scene, not to the beach: hiding the beach from afar would change the
+  // number of lights, and with it recompile every material in the city.
   const real: T.PointLight[] = [];
   for (let i = 0; i < 4; i++) {
     const l = new T.PointLight(0xffb56b, 0, 13, 1.6);
-    l.position.set(-16, -50, 0);
-    root.add(l);
+    l.name = "Chowpatty light";
+    scene.add(l);
     real.push(l);
   }
   const cam = new V(SPAWN.x, 2, SPAWN.z);
@@ -3338,7 +3332,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     const cutoff = lightSpots[real.length].distanceTo(cam);
     real.forEach((l, i) => {
       const s = lightSpots[i];
-      l.position.copy(s);
+      root.localToWorld(l.position.copy(s));
       l.intensity =
         7.1 * k * T.MathUtils.smoothstep(cutoff - s.distanceTo(cam), 0, 2.5);
     });

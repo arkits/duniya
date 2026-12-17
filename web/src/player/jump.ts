@@ -594,6 +594,10 @@ export function createJump(root: Group) {
       lead =
         L.shin && R.shin && inBody(R.shin).z > inBody(L.shin).z + 0.03 ? R : L;
     },
+    /** Knocked off a vault: from here the body just falls. */
+    cancel() {
+      vaultPlan = null;
+    },
     get vaulting() {
       return !!vaultPlan;
     },

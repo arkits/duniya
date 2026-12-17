@@ -38,8 +38,14 @@ interface Baked {
   shape: Shape;
 }
 
-/** Positions alone, without the copies that only normals and UVs need. */
-async function shapeOf(geometry: T.BufferGeometry): Promise<Shape> {
+/**
+ * Positions alone, without the copies that only normals and UVs need.
+ * @param scale of the largest instance
+ */
+async function shapeOf(
+  geometry: T.BufferGeometry,
+  scale: number,
+): Promise<Shape> {
   const { index } = geometry,
     position = geometry.attributes.position as T.BufferAttribute;
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
@@ -54,8 +60,9 @@ async function shapeOf(geometry: T.BufferGeometry): Promise<Shape> {
     points[i * 3 + 2] = position.getZ(i);
   }
   // The simplification reduceScenery (culling.ts) gives the batches' shadows.
-  const error = 0.03 * radius;
-  if (indices.length >= 240 && error < 0.03) {
+  // Façades and the like may shift by about a texel of the near map.
+  const error = 0.03 * (radius < 1 ? radius : 1 / Math.max(1, scale));
+  if (indices.length >= 240) {
     const low = await simplify(indices, points, { ratio: 0.25, error }).catch(
       () => null, // no WebAssembly under a strict content security policy
     );
@@ -102,9 +109,24 @@ export async function mergeCasters(root: T.Object3D): Promise<number> {
     for (const mesh of top.userData.split ? top.children : [top])
       if (bakes(mesh as T.InstancedMesh)) batches.push(mesh as T.InstancedMesh);
 
+  const matrix = new T.Matrix4(),
+    column = new T.Vector3();
+  const largest = () => {
+    let scale = 0;
+    for (let k = 0; k < 3; k++)
+      scale = Math.max(scale, column.setFromMatrixColumn(matrix, k).length());
+    return scale;
+  };
+  const scales = new Map<T.BufferGeometry, number>();
+  for (const mesh of batches)
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      const scale = Math.max(scales.get(mesh.geometry) ?? 0, largest());
+      scales.set(mesh.geometry, scale);
+    }
   const shapes = new Map<T.BufferGeometry, Shape>();
-  for (const { geometry } of batches)
-    if (!shapes.has(geometry)) shapes.set(geometry, await shapeOf(geometry));
+  for (const [geometry, scale] of scales)
+    shapes.set(geometry, await shapeOf(geometry, scale));
 
   // Sort the instances into blocks, then fill each block in one go.
   interface Item {
@@ -117,19 +139,14 @@ export async function mergeCasters(root: T.Object3D): Promise<number> {
     string,
     { side: T.Side; fine: boolean; items: Item[] }
   >();
-  const column = new T.Vector3();
   root.updateWorldMatrix(true, true);
   for (const mesh of batches) {
     const shape = shapes.get(mesh.geometry)!,
       { side } = mesh.material as T.Material;
     for (let i = 0; i < mesh.count; i++) {
-      const matrix = new T.Matrix4();
       mesh.getMatrixAt(i, matrix);
       matrix.premultiply(mesh.matrixWorld);
-      let scale = 0;
-      for (let k = 0; k < 3; k++)
-        scale = Math.max(scale, column.setFromMatrixColumn(matrix, k).length());
-      const size = shape.radius * scale;
+      const size = shape.radius * largest();
       if (size < LOST) continue;
       const fine = size < FINE,
         e = matrix.elements,
@@ -140,7 +157,7 @@ export async function mergeCasters(root: T.Object3D): Promise<number> {
           fine,
         ].join();
       if (!blocks.has(key)) blocks.set(key, { side, fine, items: [] });
-      blocks.get(key)!.items.push({ mesh, i, shape, matrix });
+      blocks.get(key)!.items.push({ mesh, i, shape, matrix: matrix.clone() });
     }
   }
 

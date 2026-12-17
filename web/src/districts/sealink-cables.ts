@@ -82,7 +82,9 @@ export function createCableMesh(
 ) {
   const res = { value: new T.Vector2(1920, 1080) };
   const prev = material.onBeforeCompile,
-    prevKey = material.customProgramCacheKey.bind(material);
+    // Asked for now: by default it is the text of onBeforeCompile, which is
+    // about to be the same for every cable.
+    prevKey = material.customProgramCacheKey();
   material.transparent = true;
   material.onBeforeCompile = (sh, r) => {
     prev?.(sh, r);
@@ -134,7 +136,7 @@ void main() {`,
   };
   // Keep the chained shader's key so differently patched materials (the Sea
   // Link's hazy stays, Fort's street wires) never share a program.
-  material.customProgramCacheKey = () => "cable|" + prevKey();
+  material.customProgramCacheKey = () => "cable|" + prevKey;
   const mesh = new T.Mesh(cableGeometry(cables), material);
   mesh.frustumCulled = false;
   // Shadows: same ribbon, at least 6 cm wide, facing the light.

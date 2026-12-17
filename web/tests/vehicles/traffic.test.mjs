@@ -233,3 +233,24 @@ test("far cars are recycled near the player", () => {
   for (const t of sim.traffic)
     if (!t.live) assert.ok(!t.root.visible && t.root.position.y < -100);
 });
+
+test("a car on fire gives up the junction it had reserved", () => {
+  const sim = createTraffic(vehicle, {
+    count: 30,
+    seed: 1,
+    nearSpawn: [10, 60],
+    nearCount: 30,
+  });
+  const pos = new T.Vector3(70, 0, 0);
+  let held = null;
+  for (let i = 0; i < 60 * 120 && !held; i++) {
+    sim.update(DT, pos, [], null);
+    held = sim.traffic.find((c) => c.live && c.turn && c.seg !== c.turn);
+  }
+  assert.ok(held, "someone is about to turn");
+  const { node } = held.turn;
+  held.root.userData.fire = { char: 0 };
+  sim.update(DT, pos, [], null);
+  assert.equal(held.turn, null);
+  assert.ok(!sim.occupants.get(node)?.has(held));
+});

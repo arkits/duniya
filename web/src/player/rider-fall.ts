@@ -19,11 +19,19 @@ const pitch = (angle: number) => new Q().setFromAxisAngle(x, angle);
 // joint is at the jaw, so put the centre of its collider above that pivot.
 export function riderJoints(body: Object3D) {
   const joint = (name: string) => at(body.getObjectByName(name));
+  // In first person the head is scaled away to nothing, so its own scale must
+  // not count.
+  const skull = body.getObjectByName("Head")!;
+  skull.updateWorldMatrix(true, false);
+  const head = new V(0, 0.075, 0)
+    .applyQuaternion(skull.quaternion)
+    .add(skull.position)
+    .applyMatrix4(skull.parent!.matrixWorld);
   const points: Joints = {
     hips: joint("Hips"),
     waist: joint("Spine1"),
     neck: joint("Neck"),
-    head: body.getObjectByName("Head")!.localToWorld(new V(0, 0.075, 0)),
+    head,
   };
   for (const [s, prefix] of sides) {
     points[s + "Shoulder"] = joint(prefix + "Arm");

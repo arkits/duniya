@@ -2319,14 +2319,14 @@ export async function populate(
       cloth.customDepthMaterial = gDepth;
       cloth.castShadow = cloth.receiveShadow = true;
       // Instances are culled one by one below. The detailed batch holds only
-      // people within 22 m, whose shadows all land in the near cascade.
+      // people within 16 m, whose shadows all land in the near cascade.
       for (const m of [mesh, cloth]) {
         m.userData.always = true;
         m.userData.nearOnly = !distantBatch && !!farFrames;
       }
       if (!distantBatch && farFrames)
         reduceDetail(mesh, { distance: Infinity, ratio: 0.2, error: 0.01 });
-      // From 18 m the garments' folds are well under a pixel.
+      // From 13 m the garments' folds are well under a pixel.
       if (farFrames)
         reduceDetail(cloth, {
           distance: distantBatch ? -1 : Infinity,
@@ -2978,6 +2978,7 @@ export async function populate(
         if (!frustum.intersectsSphere(bounds)) continue;
         if (wasHidden(bounds, sight)) continue;
       }
+      fall?.pose();
       const lens = (camera.x - x) ** 2 + (camera.z - z) ** 2;
       a.look3.b[3] = Math.max(
         T.MathUtils.smoothstep(d, 78 ** 2, 104 ** 2),

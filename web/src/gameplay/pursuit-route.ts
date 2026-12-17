@@ -85,17 +85,16 @@ export function createPursuitRoute({
   function follow(car: Cop, target: XZ, dt: number): Aim {
     const q = car.root.position;
     let r = car.route;
-    if (!r || (r.age += dt) > REPLAN || dist(r.target, target) > 60) {
-      const fresh = plan(q, target);
-      // Spread the vans' searches over different frames.
-      r = car.route = fresh && {
-        ...fresh,
+    if (!r || (r.age += dt) > REPLAN || dist(r.target, target) > 60)
+      // Spread the vans' searches over different frames. No way there is an
+      // answer too: the search that finds none is the longest of all.
+      r = car.route = {
+        ...(plan(q, target) ?? { points: [], at: 0 }),
         age: Math.random() * 0.1,
         target: { x: target.x, z: target.z },
       };
-    }
-    if (!r) return { x: target.x, z: target.z, final: true };
     const { points } = r;
+    if (!points.length) return { x: target.x, z: target.z, final: true };
     while (
       r.at + 1 < points.length &&
       dist(q, points[r.at + 1]) <= dist(q, points[r.at])

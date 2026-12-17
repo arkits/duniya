@@ -9,6 +9,7 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.ts";
 import { coverAt, groundAt, heightAt } from "./tile.ts";
+import { KERB } from "./streets.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { hideBehind } from "../../render/occlusion.ts";
@@ -1259,11 +1260,28 @@ export function createKit({
         street.z[at] - tile.oz,
         ...across(street, at),
       ]);
-      const gap = (e: number[]) =>
-        e[1] - groundAt(tile, e[0] + tile.ox, e[2] + tile.oz);
-      if (Math.max(gap(a), gap(b)) < 1.6) continue;
+      const gap = (e: number[], off = 0) =>
+        e[1] -
+        groundAt(
+          tile,
+          e[0] + tile.ox + e[3] * off,
+          e[2] + tile.oz + e[4] * off,
+        );
+      const long = street.s[k + 1] - street.s[k],
+        pieces = Math.ceil(long / 0.5),
+        along = (t: number) => a.map((n, i) => n + (b[i] - n) * t);
+      // clear() (index.ts) stops people by the drop under their feet when they
+      // come up against the edge, so that is where a parapet has to be.
+      const sheer = [-1, 1].map((side) =>
+        Array.from(
+          { length: pieces },
+          (_, i) =>
+            gap(along((i + 0.5) / pieces), (edge - 0.55) * side) + KERB > 1.5,
+        ),
+      );
+      const raised = Math.max(gap(a), gap(b)) >= 1.6;
+      if (!raised && !sheer.flat().includes(true)) continue;
       // On a deck: parapets, fascia, soffit and a pier at every other point.
-      const long = street.s[k + 1] - street.s[k];
       for (const side of [-1, 1]) {
         const at = (e: number[], off: number, lift: number) => [
           e[0] + e[3] * off * side,
@@ -1279,13 +1297,14 @@ export function createKit({
             FOOTPATH,
           );
         // Its parapet takes over from this one there, so stop right at it.
-        const pieces = open(a) || open(b) ? Math.ceil(long / 0.5) : 1,
-          along = (t: number) => a.map((n, i) => n + (b[i] - n) * t);
+        const meets = open(a) || open(b),
+          drops = sheer[(side + 1) / 2],
+          walled = (piece: number) =>
+            drops[piece] && !(meets && open(along((piece + 0.5) / pieces)));
         let from = 0,
-          shut = !open(along(0.5 / pieces));
+          shut = walled(0);
         for (let piece = 1; piece <= pieces; piece++) {
-          const next =
-            piece < pieces ? !open(along((piece + 0.5) / pieces)) : !shut;
+          const next = piece < pieces ? walled(piece) : !shut;
           if (next === shut) continue;
           const p = along(from / pieces),
             q = along(piece / pieces),
@@ -1347,7 +1366,7 @@ export function createKit({
           0,
         );
       }
-      if (k % 2 === 0) {
+      if (raised && k % 2 === 0) {
         const foot = Math.min(
             -3,
             groundAt(tile, a[0] + tile.ox, a[2] + tile.oz) - 1,
@@ -1524,6 +1543,7 @@ export function createKit({
         leafy(m, k, t);
       },
       false,
+      list,
     );
   function trees(
     tile: Tile,
@@ -1552,6 +1572,7 @@ export function createKit({
             tile,
             list.filter((t) => !t.palm),
           )!;
+          clump.userData.standIn = true;
           clump.visible = false;
           const { x, z } = list[0];
           woods.set(leaves, {

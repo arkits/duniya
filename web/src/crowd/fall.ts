@@ -91,7 +91,20 @@ export function createFall(
   const batch = makeBatch(body.clone(), garment.clone());
   const p = new Vector3(),
     q = new Vector3(),
-    r = new Vector3();
+    r = new Vector3(),
+    n = new Vector3(),
+    m = new Vector3(),
+    l = new Vector3();
+  // The links only turn and move, so the normals turn with them: working them
+  // out again from the triangles took ten times as long.
+  const turn = (v: Vector3, { elements: e }: Matrix4) => {
+    const { x, y, z } = v;
+    return v.set(
+      e[0] * x + e[4] * y + e[8] * z,
+      e[1] * x + e[5] * y + e[9] * z,
+      e[2] * x + e[6] * y + e[10] * z,
+    );
+  };
   function deform(
     src: BufferGeometry,
     dst: BufferGeometry,
@@ -101,22 +114,31 @@ export function createFall(
   ) {
     const pos = src.attributes.position,
       zone = src.attributes.zone;
-    const out = dst.attributes.position;
+    const out = dst.attributes.position,
+      facing = src.attributes.normal,
+      turned = dst.attributes.normal;
     const prop = src.userData.handProp;
     const carry = prop && handTransform(prop, limbs[0][1]);
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i);
+      l.fromBufferAttribute(facing, i);
       if (carry && i >= prop.start) {
         p.applyMatrix4(carry);
         out.setXYZ(i, p.x, p.y, p.z);
+        turn(l, carry);
+        turned.setXYZ(i, l.x, l.y, l.z);
         continue;
       }
       const h = p.y / height,
         x = Math.abs(p.x) / height;
       const [arm, fore, thigh, shin] = limbs[+(p.x > 0)];
       q.copy(p).applyMatrix4(torso);
-      if (h > 0.8) q.lerp(r.copy(p).applyMatrix4(head), ramp(h, 0.81, 0.88));
-      else {
+      turn(n.copy(l), torso);
+      if (h > 0.8) {
+        const up = ramp(h, 0.81, 0.88);
+        q.lerp(r.copy(p).applyMatrix4(head), up);
+        n.lerp(turn(l, head), up);
+      } else {
         const hand = zone
           ? ramp(x, 0.082, 0.112) *
             ramp(h, 0.37, 0.44) *
@@ -130,15 +152,21 @@ export function createFall(
           const mix = hand > leg ? ramp(h, 0.6, 0.69) : ramp(h, 0.23, 0.34);
           r.copy(p).applyMatrix4(upper);
           p.applyMatrix4(lower).lerp(r, mix);
-          q.lerp(p, Math.min(1, Math.max(hand, leg)));
+          const limb = Math.min(1, Math.max(hand, leg));
+          q.lerp(p, limb);
+          turn(m.copy(l), upper);
+          n.lerp(turn(l, lower).lerp(m, mix), limb);
         }
       }
       out.setXYZ(i, q.x, Math.max(0, q.y), q.z);
+      n.normalize();
+      turned.setXYZ(i, n.x, n.y, n.z);
     }
-    out.needsUpdate = true;
-    dst.computeVertexNormals();
+    out.needsUpdate = turned.needsUpdate = true;
   }
-  let time = 0;
+  let time = 0,
+    weight = 1,
+    stale = true; // moved since it was last drawn
   const skull = new Matrix4();
   return {
     batch,
@@ -154,7 +182,13 @@ export function createFall(
       if (time > 2.6 && remaining > 0.85) return;
       time += dt;
       doll.step(dt);
-      const weight = ramp(remaining, 0, 0.85);
+      weight = ramp(remaining, 0, 0.85);
+      stale = true;
+    },
+    /** Bends the meshes to where the fall has got to, if they will be seen. */
+    pose() {
+      if (!stale) return;
+      stale = false;
       const matrix = (a: string, b: string) => segment(doll, a, b, weight);
       const torso = matrix("hips", "neck"),
         head = matrix("neck", "head");

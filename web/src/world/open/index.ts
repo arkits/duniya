@@ -68,6 +68,7 @@ const bucket = (x: number, z: number) =>
   (Math.floor(x / HASH) + 4096) * 8192 + Math.floor(z / HASH) + 4096;
 const SEABED = -8;
 const WADE = -1.15; // lowest ground a person or car may stand on
+const PATIENCE = 20e3; // ms a tile may take to arrive
 const CLIMB = { foot: 1.1, drive: 0.62 }; // steepest rise per metre
 
 export const RANGES = Object.freeze({
@@ -328,7 +329,8 @@ export async function createOpenWorld(
       const parts: Part[] = [];
       instancesOf(prop, (mesh, i) => {
         const part = lift(mesh, i);
-        if (part) parts.push(part);
+        // What stands in for a tree from afar is no piece of it.
+        if (part && !mesh.userData.standIn) parts.push(part);
       });
       return parts;
     },
@@ -338,12 +340,22 @@ export async function createOpenWorld(
     solid(x, z, r, (s) => s.style != null);
 
   async function fetchTile(key: string, signal?: AbortSignal) {
-    const data = await (
-      await get("tiles/" + key + ".bin", signal)
-    ).arrayBuffer();
-    return prepareLandmarks(
-      decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
-    );
+    // One that hangs has to fail before it can be tried again.
+    const late = new AbortController(),
+      give = () => late.abort(signal?.reason),
+      timer = setTimeout(give, PATIENCE);
+    signal?.addEventListener("abort", give);
+    try {
+      const data = await (
+        await get("tiles/" + key + ".bin", late.signal)
+      ).arrayBuffer();
+      return prepareLandmarks(
+        decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+      );
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", give);
+    }
   }
   const streamer = createStreamer({
     keys: map.tiles,

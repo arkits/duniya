@@ -40,6 +40,7 @@ import {
 } from "../../src/vehicles/street-parking.ts";
 import { laneOffset } from "../../src/vehicles/street-traffic.ts";
 import { FACADE, createFacades } from "../../src/world/open/facades.ts";
+import { ownersOf } from "../../src/physics/props.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
@@ -622,6 +623,64 @@ test("street vendors serve customers on the pavement and stop when their stall b
   assert.notEqual(seller.pose, POSE.vend);
   crowd.reset();
   assert.ok(crowd.parties.every((p) => !p.stall && p.out));
+});
+
+test("parapets stand where the edge of a deck stops people, and nowhere else", () => {
+  const kit = createKit({
+      textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+      streets,
+      seaMaterial: new T.MeshBasicMaterial(),
+    }),
+    ray = new T.Raycaster(),
+    down = new T.Vector3(0, -1, 0);
+  let agreed = 0,
+    wrong = 0;
+  // Ramps and embankments: the Coastal Road, Lal Bahadur Shastri Marg and
+  // Swami Vivekanand Road.
+  for (const [cx, cz] of [
+    [-448, -2107],
+    [1920, -5286],
+    [701, -7928],
+  ]) {
+    const key = tileKey(Math.floor(cx / TILE), Math.floor(cz / TILE)),
+      tile = readTile(key);
+    Object.assign(tile, scatter(tile, streets, key, free));
+    const group = kit.build(tile, 2, key),
+      walls = group.children.filter(
+        (m) => m.material === kit.materials.concrete,
+      );
+    group.updateMatrixWorld(true);
+    for (const { street, k } of streets.inTile(key)) {
+      if (street.span) continue;
+      for (let s = street.s[k] + 0.25; s < street.s[k + 1]; s += 0.5) {
+        const p = streets.along(street, s);
+        for (const side of [-1, 1]) {
+          const at = (inside) => {
+            const off = (street.half + FOOTPATH - inside) * side;
+            return [p.x - p.dz * off, p.z + p.dx * off];
+          };
+          const [wx, wz] = at(0.15),
+            [x, z] = at(0.55);
+          if (
+            Math.floor(x / TILE) !== tile.tx ||
+            Math.floor(z / TILE) !== tile.tz ||
+            streets.paved(wx, wz, street, FOOTPATH + 0.8)
+          )
+            continue;
+          ray.set(new T.Vector3(wx, p.y + 3, wz), down);
+          ray.far = 2.5;
+          const wall = ray.intersectObjects(walls, false).length > 0,
+            on = streets.surfaceAt(x, z),
+            // The rule clear() goes by.
+            stops = on.y - groundAt(tile, x, z) > 1.5 && on.edge < 0.6;
+          if (wall !== stops) wrong++;
+          else if (wall) agreed++;
+        }
+      }
+    }
+    kit.retire(group);
+  }
+  assert.ok(agreed > 300 && wrong < 0.03 * agreed, `${agreed}, ${wrong}`);
 });
 
 test("furniture blocks movement while all ten map arrivals stay clear", async (t) => {
@@ -1432,6 +1491,38 @@ test("furniture on the streamed map breaks, and its tile remembers", async (t) =
   lamp.broken = false;
   assert.equal(open.yard.take(lamp).length, parts.length);
   open.yard.mend(lamp);
+});
+
+test("a tree felled in the woods takes its distant stand-in along", () => {
+  const tile = readTile(
+    map.tiles.find((key) => {
+      const t = readTile(key);
+      Object.assign(t, scatter(t, streets, key, free));
+      return t.trees.length > 500;
+    }),
+  );
+  const key = tileKey(tile.tx, tile.tz);
+  Object.assign(tile, scatter(tile, streets, key, free));
+  const felled = tile.trees.find((t) => !t.palm);
+  felled.broken = true;
+  const kit = createKit({
+    textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
+    streets,
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const group = kit.build(tile, 2, key),
+    clumps = group.children.filter((m) => m.userData.standIn),
+    m = new T.Matrix4();
+  assert.ok(clumps.length);
+  let gone = 0;
+  for (const mesh of clumps)
+    ownersOf(mesh).forEach((owner, i) => {
+      mesh.getMatrixAt(i, m);
+      assert.equal(m.determinant() === 0, owner === felled);
+      if (owner === felled) gone++;
+    });
+  assert.equal(gone, 1);
+  kit.retire(group);
 });
 
 test("footpaths drop their kerbs to let the railway across", () => {

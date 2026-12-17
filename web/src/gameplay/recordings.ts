@@ -64,6 +64,7 @@ export type Loop = keyof typeof LOOPS;
 // Both ends of a loop's file repeat this much of it, s. Browsers disagree
 // about the silence an MP3 starts with, so play a window inside the file.
 const MARGIN = 0.1;
+const RETRY = 15e3; // ms before a loop that failed to load is tried again
 
 // Some browsers keep the silence MP3 encoders add in front. Skip it.
 function onset(buffer: AudioBuffer) {
@@ -106,14 +107,25 @@ export function createRecordings(ctx: AudioContext) {
       source.buffer = ready[i].buffer;
       return { source, offset: ready[i].start };
     },
-    /** The loop, already running from a random point; null until loaded. */
-    loop(name: Loop) {
+    /** Whether loop() has something to play. Asking fetches it. */
+    ready(name: Loop) {
       const buffer = loops.get(name);
       if (buffer === undefined) {
         loops.set(name, null);
-        fetched(name).then((b) => void loops.set(name, b), missing(name));
+        fetched(name).then(
+          (b) => void loops.set(name, b),
+          (error) => {
+            missing(name)(error);
+            setTimeout(() => loops.delete(name), RETRY);
+          },
+        );
       }
-      if (!buffer) return null;
+      return !!buffer;
+    },
+    /** The loop, already running from a random point; null until loaded. */
+    loop(name: Loop) {
+      if (!this.ready(name)) return null;
+      const buffer = loops.get(name)!;
       const source = ctx.createBufferSource(),
         period = LOOPS[name];
       source.buffer = buffer;

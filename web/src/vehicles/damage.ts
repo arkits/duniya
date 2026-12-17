@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 } from "three";
 import { unroll } from "../physics/rollover.ts";
 import { righten } from "../physics/tipping.ts";
+import { restoreCoats } from "./coats.ts";
 import { restoreGlass } from "./glass.ts";
 import { blowPanels, clearPanels, shedWheel, wearPanels } from "./panels.ts";
 import { checkIgnition, clearFire } from "./fire.ts";
@@ -76,6 +77,7 @@ export function repair(root: Vehicle) {
   unroll(root);
   if (root.userData.tip) righten(root);
   restoreGlass(root);
+  restoreCoats(root);
   delete root.userData.flood;
   delete root.userData.soaked;
   delete root.userData.afloat;

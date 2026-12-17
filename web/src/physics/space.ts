@@ -156,6 +156,7 @@ export function createSpace({
         if (space.soak)
           for (const thing of loose)
             if (thing.seen!.moving) space.soak(thing, h);
+        terrain.settle();
         world.step();
         after?.(h);
       }

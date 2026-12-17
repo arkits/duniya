@@ -579,16 +579,23 @@ function resetMotion() {
 }
 let alternate: Human | undefined;
 async function changePlayer() {
-  if (active || jump.airborne || swimmer().on || physics.busy(player.root))
-    return;
+  const engaged = () =>
+    active ||
+    arrest ||
+    dying ||
+    jump.airborne ||
+    jump.vaulting ||
+    swimmer().on ||
+    physics.busy(player.root);
+  if (engaged()) return;
   if (!alternate) {
-    const model = await loader.loadAsync("/mira.glb");
+    const model = await loader.loadAsync("/mira.glb").catch(() => null);
+    if (!model) return alertBanner("Could not load the character", "failed");
     keepFullSize(model.scene);
     alternate = human(0, 0, model);
     alternate.root.visible = false;
   }
-  if (active || jump.airborne || swimmer().on || physics.busy(player.root))
-    return;
+  if (engaged()) return;
   resetMotion();
   alternate.root.position.copy(p);
   alternate.root.rotation.copy(player.root.rotation);
@@ -1416,7 +1423,10 @@ const fareMap = createFareMap({
     !open.streamer.tileAt(x, z)?.ready || open.clear({ x, z }, 1.1, true),
   dry: open.dry,
 });
-const fares = createFares(scene, { city: fareMap });
+const fares = createFares(scene, {
+  city: fareMap,
+  blocked: () => paused() || !!arrest || !!dying,
+});
 // The autos outside Bandra station share one coat of paint.
 let green: T.Material | null = null;
 function paintGreen(car: Vehicle) {
@@ -1683,6 +1693,7 @@ function scrap(car: Vehicle) {
   cars.splice(cars.indexOf(car), 1);
   scene.remove(car);
   visuals.delete(car);
+  repair(car); // frees the copies that damage made
 }
 // Stolen cars, vans and tempos are not taxis: only taxis and autos take fares.
 function forHire() {
@@ -2190,7 +2201,7 @@ const force: ReturnType<typeof createPoliceForce> = createPoliceForce({
     knocks: { ...physics.knocks, busy: physics.busy },
     struck: (from, power) => struck(from, power, LATHI),
     hurt,
-    fire: (from, to, met) => sidearms.incoming(from, to, met),
+    fire: (from, to, met) => sidearms.incoming(from, to, met, active),
     arrest: startArrest,
   }),
   drive,
@@ -2336,6 +2347,7 @@ const cityMap = createCityMap({
   },
 });
 const pause = createPauseMenu({
+  logo: assets["/loading/duniya.svg"],
   hud: $("hud"),
   graphics,
   onReload() {
@@ -2368,7 +2380,15 @@ function openPause() {
   pause.show();
 }
 const loaded = () => !$("load") || $("load").classList.contains("done");
-const arenaContext = { scene, renderer, camera, sun, loader, THREE: T };
+const arenaContext = {
+  scene,
+  renderer,
+  camera,
+  sun,
+  loader,
+  THREE: T,
+  paused: () => paused() || preparing,
+};
 /** Where a trip to a place ends, facing `yaw`. */
 const arrival = (
   place: Place,
@@ -2380,6 +2400,20 @@ const arrival = (
       ? bikeStart
       : sites[place.key as keyof typeof sites]?.spawn);
 let trips = 0; // a later choice overrules one still loading
+/** Fetch the ground and buildings there. False when they would not come. */
+async function reach(at: XZ, trip: number) {
+  await open.prime(at.x, at.z);
+  if (trip !== trips) return false;
+  const { streamer } = open;
+  if (
+    !open.covers(at.x, at.z) ||
+    !streamer.has(at.x, at.z) ||
+    streamer.tileAt(at.x, at.z)
+  )
+    return true;
+  alertBanner("Could not load the map there", "failed");
+  return false;
+}
 async function travel(code: string) {
   const trip = ++trips;
   const arena = places[code].arena;
@@ -2388,11 +2422,18 @@ async function travel(code: string) {
       await fitImages(scene);
       arena.instance = i;
     });
-    await arena.loading;
+    try {
+      await arena.loading;
+    } catch (error) {
+      console.error(error);
+      arena.loading = undefined; // the next try starts afresh
+      if (trip === trips) alertBanner("Could not load " + arena.name, "failed");
+      return;
+    }
   }
   // The ground and buildings must be there before the player is.
   const spot = arena ? null : arrival(places[code]);
-  if (spot) await open.prime(spot.x, spot.z);
+  if (spot && !(await reach(spot, trip))) return;
   if (trip !== trips) return;
   teleport(code);
   noteStage(places[code].key ?? code);
@@ -2409,8 +2450,7 @@ function afloatAt(x: number, z: number) {
 // building or anywhere else out of reach gives the nearest place that is not.
 async function visit(at: XZ) {
   const trip = ++trips;
-  await open.prime(at.x, at.z);
-  if (trip !== trips) return;
+  if (!(await reach(at, trip))) return;
   // Stands the buildings of the tile underneath up, so they can be avoided.
   open.update(at.x, at.z, 0, 0);
   const stands = (x: number, z: number) =>
@@ -2454,6 +2494,11 @@ function teleport(code: string) {
     s = arrival(place);
   if (!s) return;
   setOut();
+  // Already there: the fight starts over. Otherwise followPlayer() enters.
+  if (place.arena && place.arena === currentArena) {
+    currentArena.instance!.exit?.();
+    currentArena.instance!.enter?.();
+  }
   yaw = s.yaw - (place.key === "gateway" ? 0.08 : 0);
   pitch =
     s.pitch ??
@@ -3181,6 +3226,19 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
     v.multiplyScalar(1 - 0.58 * T.MathUtils.smoothstep(deep, 0.2, 1.25));
   const from = { x: p.x, y: p.y, z: p.z };
   let distance = 0;
+  if (jump.vaulting && physics.busy(player.root)) {
+    const { dx, dz } = jump.lastVault!;
+    jump.cancel();
+    // Hit right over the wall: come down on the nearer side, not inside it.
+    for (let d = 0.1; d < 2 && !clearForPlayer(p); d += 0.1)
+      for (const s of [-d, d]) {
+        const at = { x: from.x + dx * s, y: p.y, z: from.z + dz * s };
+        if (!clearForPlayer(at)) continue;
+        p.x = at.x;
+        p.z = at.z;
+        break;
+      }
+  }
   const vault = jump.vaulting ? jump.lastVault : null;
   if (physics.busy(player.root) || arrest) locomotion.reset();
   // The vault plan moves the body (in jump.update) until it lands.
@@ -3459,7 +3517,7 @@ function elbowRoom(h: Commuter) {
     others = walkers
       .filter((o) => o !== h && o.root.visible)
       .map((o): XZ => o.root.position)
-      .concat(updateCrowd.agents)
+      .concat(updateCrowd.sim.active)
       .filter((o) => Math.abs(o.x - q.x) < 1.5 && Math.abs(o.z - q.z) < 1.5);
   return (x: number, z: number) =>
     clearFootpath(x, z) &&
@@ -3497,7 +3555,7 @@ function stepWalkers(dt: number, pos: T.Vector3) {
       !quarrel &&
       !h.left &&
       !physics.busy(h.root) &&
-      stepCommute(h, dt, pos, walkers, updateCrowd.agents, clearFootpath);
+      stepCommute(h, dt, pos, walkers, updateCrowd.sim.active, clearFootpath);
     q.y = groundHeight(q.x, q.z) + 0.02 * h.root.scale.y;
     const posed = !physics.knocks.state(h.root)?.rig;
     if (h.shopping) h.shopping.bag.visible = posed && !h.left;
@@ -3530,7 +3588,7 @@ const wading = createWading((x, z) => !!open.streets.surfaceAt(x, z));
 function partFerns(pos: T.Vector3) {
   const { person, car } = BERTH;
   wading.begin(pos, active ? car : person);
-  for (const a of updateCrowd.agents) wading.add(a, person);
+  for (const a of updateCrowd.sim.active) wading.add(a, person);
   for (const m of force.foot.members)
     if (force.foot.out(m)) wading.add(m.h.root.position, person);
   for (const f of fugitives)
@@ -3556,7 +3614,10 @@ function followPlayer(pos: T.Vector3) {
   puddles.visible =
     graphics.values.puddles && !arena && pos.x > -62 && out < 60;
   open.root.visible = !arena;
-  if (!arena) {
+  if (arena) {
+    for (const o of cityMeshes) o.visible = false;
+    for (const l of landmarks) (l.group ?? l.root)!.visible = false;
+  } else {
     const pace = active ? speed : 0,
       course = active?.rotation.y ?? 0;
     open.update(

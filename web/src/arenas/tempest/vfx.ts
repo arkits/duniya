@@ -220,32 +220,39 @@ void main(){float e=1.-abs(vUv.y-.5)*2.;gl_FragColor=vec4(vC.rgb*vC.a*e*e,1.);}`
       }
       const a = pts[i - 1],
         b = point;
-      this.pos.set(
-        [
-          a.x - pair.x,
-          a.y - pair.y,
-          a.z - pair.z,
-          a.x + pair.x,
-          a.y + pair.y,
-          a.z + pair.z,
-          b.x + side.x,
-          b.y + side.y,
-          b.z + side.z,
-          b.x - side.x,
-          b.y - side.y,
-          b.z - side.z,
-        ],
-        k,
-      );
+      // Written one by one: an array for each made 50 MB of garbage a second.
+      const { pos, col } = this;
+      pos[k] = a.x - pair.x;
+      pos[k + 1] = a.y - pair.y;
+      pos[k + 2] = a.z - pair.z;
+      pos[k + 3] = a.x + pair.x;
+      pos[k + 4] = a.y + pair.y;
+      pos[k + 5] = a.z + pair.z;
+      pos[k + 6] = b.x + side.x;
+      pos[k + 7] = b.y + side.y;
+      pos[k + 8] = b.z + side.z;
+      pos[k + 9] = b.x - side.x;
+      pos[k + 10] = b.y - side.y;
+      pos[k + 11] = b.z - side.z;
       pair.copy(side);
-      for (let v = 0; v < 4; v++)
-        this.col.set([color.r, color.g, color.b, alpha], this.n * 16 + v * 4);
+      for (let v = this.n * 16; v < this.n * 16 + 16; v += 4) {
+        col[v] = color.r;
+        col[v + 1] = color.g;
+        col[v + 2] = color.b;
+        col[v + 3] = alpha;
+      }
       this.n++;
     }
   }
   end() {
-    this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.attributes.color.needsUpdate = true;
+    const { position, color } = this.geometry.attributes;
+    for (const list of [position, color] as T.BufferAttribute[]) {
+      // Only what is drawn has to go to the card.
+      list.clearUpdateRanges();
+      if (!this.n) continue;
+      list.addUpdateRange(0, this.n * 4 * list.itemSize);
+      list.needsUpdate = true;
+    }
     this.geometry.setDrawRange(0, this.n * 6);
   }
 }

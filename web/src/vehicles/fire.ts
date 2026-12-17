@@ -22,6 +22,7 @@
 //   onExplosion(fn)        fn(root) when a tank goes up
 
 import * as T from "three";
+import { keepCoat } from "./coats.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
 // A dead engine has to keep being hit to catch: this much wear past
@@ -80,10 +81,16 @@ function heatAt(t: number) {
   return Math.max(0.12, 1 - (s - GROW - BLAZE) / DIE);
 }
 
-const paints = new WeakMap<
-  Vehicle,
-  Map<T.Object3D, T.Material | T.Material[]>
->(); // root -> Map(mesh -> original material)
+/** The paint of a mesh as it was before the fire reached it. */
+interface Paint {
+  color: T.Color;
+  roughness: number;
+  metalness: number;
+  emissive: number;
+}
+// By mesh rather than on the material: a pane shot while it burns gets another
+// copy, and a material's userData only clones what JSON can hold.
+const paints = new WeakMap<Vehicle, Map<T.Object3D, Paint>>();
 
 function scorch(root: Vehicle, char: number) {
   let saved = paints.get(root);
@@ -95,25 +102,33 @@ function scorch(root: Vehicle, char: number) {
     if (!o.isMesh || o.userData.groundShadow) return;
     const m = o.material;
     if (!m?.isMeshStandardMaterial || Array.isArray(m)) return;
-    if (!saved.has(o)) {
-      saved.set(o, m);
-      o.material = m.clone();
-      o.material.userData.base = {
+    let base = saved.get(o);
+    if (!base) {
+      base = {
         color: m.color.clone(),
         roughness: m.roughness,
         metalness: m.metalness,
         emissive: m.emissiveIntensity ?? 1,
       };
+      saved.set(o, base);
+      if (keepCoat(root, o)) {
+        // clone() leaves the shader edits behind.
+        const copy = m.clone();
+        copy.onBeforeCompile = m.onBeforeCompile;
+        copy.customProgramCacheKey = m.customProgramCacheKey;
+        o.material = copy;
+      }
     }
-    const base = o.material.userData.base;
-    if (!base) return;
-    o.material.color.copy(base.color).lerp(CHARRED, char);
-    o.material.roughness = base.roughness + (1 - base.roughness) * char;
-    o.material.metalness = base.metalness * (1 - char);
-    // Glass and lamps stop shining.
-    if (o.material.emissive)
-      o.material.emissiveIntensity = base.emissive * (1 - 0.5 * char);
+    blacken(o.material, base, char);
   })(root);
+}
+
+function blacken(m: T.MeshStandardMaterial, base: Paint, char: number) {
+  m.color.copy(base.color).lerp(CHARRED, char);
+  m.roughness = base.roughness + (1 - base.roughness) * char;
+  m.metalness = base.metalness * (1 - char);
+  // Glass and lamps stop shining.
+  m.emissiveIntensity = base.emissive * (1 - 0.5 * char);
 }
 
 export function stepFire(root: Vehicle, dt: number) {
@@ -137,12 +152,8 @@ export function stepFire(root: Vehicle, dt: number) {
 }
 
 export function clearFire(root: Vehicle) {
-  const saved = paints.get(root);
-  if (saved)
-    for (const [mesh, material] of saved) {
-      mesh.material.dispose();
-      mesh.material = material;
-    }
+  for (const [mesh, base] of paints.get(root) ?? [])
+    blacken(mesh.material, base, 0);
   paints.delete(root);
   if (root.userData) delete root.userData.fire;
 }

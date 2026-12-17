@@ -82,6 +82,8 @@ export function stepFight(
 
   if (s.phase === "down") {
     s.downT -= dt;
+    for (const w of s.waves) w.r += R.waveSpeed * dt; // rolls on over the fallen
+    s.waves = s.waves.filter((w) => w.r < R.waveMax);
     if (s.downT <= 0) {
       Object.assign(s, createFight(R));
       ev.push({ type: "reset" });
@@ -157,9 +159,9 @@ export function stepFight(
       if (w.delay <= 0) ev.push({ type: "impact", echo: true });
       continue;
     }
-    const before = w.r;
     w.r += R.waveSpeed * dt;
-    if (!w.hit && before < dist && w.r >= dist) {
+    // Walking out through the front does not outrun it.
+    if (!w.hit && w.r >= dist) {
       w.hit = true;
       if (s.dodgeT > 0) ev.push({ type: "dodged" });
       else if (s.phase !== "down") {

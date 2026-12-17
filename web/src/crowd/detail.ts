@@ -4,11 +4,14 @@ import { POSE } from "./crowd-ai.ts";
 import { reduceDetail } from "../render/culling.ts";
 import type { Commuter } from "../types/people.ts";
 
-// Keep the previous choice in a four-metre band. A shoulder camera can
-// cross the switch distance several times while orbiting a still player.
+// Keep the previous choice in a three-metre band. A shoulder camera can
+// cross the switch distance several times while orbiting a still player. Out
+// there the simplified scans are within a pixel or so of the full ones.
 export function distant(squared: number, wasDistant: boolean) {
-  return squared > (wasDistant ? 18 : 22) ** 2;
+  return squared > (wasDistant ? 13 : 16) ** 2;
 }
+// Curls are 22,000 triangles a head, more than everything else they wear.
+const HAIR = 8; // m
 
 // A single collapse order for every pose. Feed a seated pose as a second
 // metric to retain bends at the knees and elbows of the standing scan.
@@ -101,10 +104,11 @@ function commuterDetail(commuters: Commuter[]) {
       if (!low) return;
       parts.push({ mesh, full, low });
       // Up close the shadow map and the puddles still take the short list.
+      const hair = mesh.name === "Curls";
       reduceDetail(mesh, {
-        distance: Infinity,
-        ratio: mesh.name === "Curls" ? 0.09 : 0.26,
-        error: mesh.name === "Curls" ? 0.02 : 0.007,
+        distance: hair ? HAIR : Infinity,
+        ratio: hair ? 0.09 : 0.26,
+        error: hair ? 0.02 : 0.007,
       });
     });
     return { root, parts, far: false };

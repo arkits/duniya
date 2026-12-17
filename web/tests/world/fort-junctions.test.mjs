@@ -6,6 +6,7 @@ import {
   greenLight,
   signalAspect,
 } from "../../src/world/fort-junctions.ts";
+import { ownInstances, ownersOf } from "../../src/physics/props.ts";
 import { createTraffic } from "../../src/vehicles/traffic.ts";
 
 test("all forty approaches have paired heads in step with traffic permissions", () => {
@@ -81,4 +82,42 @@ test("an older red queue does not block green traffic, and both approaches advan
     entered.every((n) => n > 0),
     String(entered),
   );
+});
+
+test("taking the kerbs out of a batch leaves the other boxes to their owners", () => {
+  const scene = new T.Scene(),
+    batch = new T.InstancedMesh(
+      new T.BoxGeometry(),
+      new T.MeshStandardMaterial({ roughness: 0.93 }),
+      5,
+    ),
+    cart = { kind: "cart" },
+    lamp = { kind: "fortLamp" },
+    m = new T.Matrix4();
+  const kerb = (x) => m.makeScale(1, 0.2, 0.29).setPosition(x, 0.1, 0),
+    part = (x) => m.makeScale(1, 2, 1).setPosition(x, 1, 0);
+  for (const [i, place] of [
+    () => kerb(0),
+    () => part(10),
+    () => kerb(1),
+    () => part(20),
+    () => part(30),
+  ].entries()) {
+    batch.setMatrixAt(i, place());
+    batch.setColorAt(i, new T.Color());
+  }
+  ownInstances(batch, [null, cart, null, null, lamp]);
+  scene.add(batch);
+  fitJunctions(
+    scene,
+    [],
+    () => ({
+      getContext: () => ({ fillRect() {}, strokeRect() {}, fillText() {} }),
+    }),
+    true,
+  );
+  assert.equal(batch.count, 3);
+  assert.deepEqual(ownersOf(batch), [cart, null, lamp]);
+  batch.getMatrixAt(2, m);
+  assert.equal(m.elements[12], 30);
 });

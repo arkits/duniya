@@ -9,7 +9,12 @@ import {
   Scene,
 } from "three";
 import { damageVehicle, repair } from "../../src/vehicles/damage.ts";
-import { _state, clearDebris, stepPanels } from "../../src/vehicles/panels.ts";
+import {
+  _state,
+  clearDebris,
+  shedWheel,
+  stepPanels,
+} from "../../src/vehicles/panels.ts";
 import { createPhysics } from "../../src/physics/solver.ts";
 import { createSpace } from "../../src/physics/space.ts";
 
@@ -137,4 +142,33 @@ test("clearDebris() takes fallen parts out of the scene and the physics", () => 
   assert.equal(_state.debris.length, 0);
   assert.equal(d.group.parent, null);
   assert.equal(space.loose.size, 0);
+});
+
+test("a wheel built of nested groups comes off and rolls in the world", () => {
+  const { car } = sedan();
+  const hub = new Group();
+  hub.name = "WheelFL";
+  hub.position.set(-0.8, 0.3, -1.2);
+  const inner = new Group();
+  inner.add(
+    new Mesh(new BoxGeometry(0.2, 0.6, 0.6), new MeshStandardMaterial()),
+  );
+  hub.add(inner);
+  car.add(hub);
+  assert.ok(shedWheel(car, { key: "fl", x: -0.8, z: -1.2, damage: 0 }));
+  const wheel = _state.debris.at(-1);
+  settle(wheel, createSpace());
+  assert.ok(wheel.body, "entered the physics world");
+  clearDebris();
+});
+
+test("repair frees the geometry carved for a panel", () => {
+  const { car } = sedan();
+  damageVehicle(car, 10, 0, 1);
+  const { piece, recess } = car.userData.panels.bumperF;
+  let freed = 0;
+  const cut = [...piece.children, ...recess.children];
+  for (const m of cut) m.geometry.addEventListener("dispose", () => freed++);
+  repair(car);
+  assert.equal(freed, cut.length);
 });

@@ -602,10 +602,17 @@ export function clearPanels(root: Vehicle) {
   if (!panels) return;
   for (const p of Object.values(panels)) {
     hanging.delete(p);
-    p.piece?.removeFromParent();
-    p.recess?.removeFromParent();
+    for (const cut of [p.piece, p.recess]) {
+      cut?.removeFromParent();
+      if (cut) freeCut(cut);
+    }
   }
   delete root.userData.panels;
+}
+
+// A carved piece owns its geometry. Its materials are the car's.
+function freeCut(cut: T.Object3D) {
+  for (const m of cut.children) if (m.isMesh) m.geometry.dispose();
 }
 
 const box = new T.Box3(),
@@ -618,7 +625,8 @@ const box = new T.Box3(),
 function enter(d: Debris, space: Space) {
   const g = d.group;
   box.makeEmpty();
-  for (const m of g.children) {
+  // A shed wheel's parts may be groups, and its size is known already.
+  for (const m of d.wheel ? [] : g.children) {
     m.geometry.boundingBox ?? m.geometry.computeBoundingBox();
     m.updateMatrix();
     box.union(box2.copy(m.geometry.boundingBox).applyMatrix4(m.matrix));
@@ -665,6 +673,7 @@ function enter(d: Debris, space: Space) {
 }
 function drop(d: Debris) {
   d.group.removeFromParent();
+  if (!d.wheel) freeCut(d.group);
   d.space?.remove(d);
 }
 

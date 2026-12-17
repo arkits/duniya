@@ -121,12 +121,12 @@ export function createStreets(map: MapData) {
     const list = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!list) return;
     let street = null,
-      best = Infinity,
+      best = Infinity, // squared
       y = 0,
       s = 0;
     for (const seg of list) {
       if (seg.street !== street) {
-        if (street) fn(street, best, y, s);
+        if (street) fn(street, Math.sqrt(best), y, s);
         street = seg.street;
         best = Infinity;
       }
@@ -137,14 +137,14 @@ export function createStreets(map: MapData) {
         dz = street.z[k + 1] - az,
         l2 = dx * dx + dz * dz || 1,
         t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)),
-        d = Math.hypot(x - ax - t * dx, z - az - t * dz);
+        d = (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2;
       if (d < best) {
         best = d;
         y = street.y[k] + (street.y[k + 1] - street.y[k]) * t;
         s = street.s[k] + (street.s[k + 1] - street.s[k]) * t;
       }
     }
-    if (street) fn(street, best, y, s);
+    if (street) fn(street, Math.sqrt(best), y, s);
   }
 
   /** True when a point lies on the asphalt of any street but `except`. */

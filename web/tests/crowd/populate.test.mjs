@@ -175,6 +175,7 @@ test("the wooden lathi follows the palm through gestures, strides and falls", as
   }));
   for (let step = 0; step < 24; step++) {
     fall.update(1 / 30, 1);
+    fall.pose();
     check(fall.batch.mesh.geometry, fall.batch.cloth.geometry);
   }
 });

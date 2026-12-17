@@ -140,7 +140,7 @@ export default {
     let dashed = false;
     // key edges come from events so taps shorter than a frame still count
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || ctx.paused()) return;
       if (e.code === "KeyJ") clicked = true;
       else if (e.code === "KeyO" || e.code === "KeyQ") dashed = true;
     };
@@ -154,7 +154,7 @@ export default {
     };
 
     const onDown = (e: PointerEvent) => {
-      if (e.button === 0)
+      if (e.button === 0 && !ctx.paused())
         downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
     };
     const onUp = (e: PointerEvent) => {
@@ -323,10 +323,12 @@ export default {
         sun.intensity = 1.58;
         sun.userData.offset.set(49, 38, 18);
         env.group.visible = true;
-        if (fight.phase === "down" || fight.phase === "lost") {
-          fight = createFight();
-          boss.reset();
-        }
+        // Every visit is a fresh fight.
+        fight = createFight();
+        boss.reset();
+        vfx.marker.visible = vfx.surge.visible = false;
+        U.surge.value = hurt = 0;
+        storm = 1;
         banner = "";
         hud.mount();
         if (location.search.includes("tempest-calm")) fight.rest = 1e9;

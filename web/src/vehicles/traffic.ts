@@ -439,10 +439,11 @@ export function createTraffic(
         near.push(o);
     }
     if (!near.length) return look;
+    const own = radius(car.root);
     for (let d = 0; d <= look; d += 0.75) {
       pathPoint(car, car.half + d, tmp);
       for (const o of near) {
-        const r = radius(car.root) + o.r;
+        const r = own + o.r;
         if (segDist2(tmp.x, tmp.z, o) < r * r) return d;
       }
     }
@@ -649,8 +650,12 @@ export function createTraffic(
   }
 
   function drive(car: GridCar, dt: number) {
-    // A burning car is abandoned where it stands.
-    if (car.root.userData.fire && !car.knocked) car.wreck = true;
+    // A burning car is abandoned where it stands, and gives up its turn at
+    // the junction ahead.
+    if (car.root.userData.fire && !car.knocked && !car.wreck) {
+      car.wreck = true;
+      release(car);
+    }
     if (car.knocked || car.wreck) {
       // The contact solver owns the body; a wreck just sits there.
       car.v = 0;

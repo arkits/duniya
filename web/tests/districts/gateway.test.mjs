@@ -238,3 +238,10 @@ test("only disturbed pigeons spread wings and all wing transforms settle", () =>
   assert.equal(wings.count, 0);
   assert.equal(wings.visible, false);
 });
+
+test("whatever reads colours from its vertices has some there, or it is black", () => {
+  g.root.traverse((o) => {
+    if (o.isMesh && [o.material].flat().some((m) => m.vertexColors))
+      assert.ok(o.geometry.attributes.color, o.name || o.material.name);
+  });
+});

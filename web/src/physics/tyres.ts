@@ -97,3 +97,9 @@ export function tyres(
   }
   return down;
 }
+
+/** Corners whose wheel has come off (damage.ts) no longer hold the car up. */
+export function bare(corners: Hull["wheels"], wheels: Hull["wheels"]) {
+  for (const c of corners)
+    c.lost = wheels.some((w) => w.lost && w.x * c.x > 0 && w.z * c.z > 0);
+}

@@ -294,6 +294,7 @@ function rig(options = {}) {
     },
     drop: (handle) => assert.ok(live.delete(handle), "dropped twice"),
     now: () => time,
+    pause: async () => {},
     ...options,
   });
   const run = async (x, z, frames = 200, vx = 0) => {
@@ -368,6 +369,33 @@ test("prime loads the ground at a destination before it resolves", async () => {
   await streamer.prime(5000, 300);
   assert.ok(streamer.tileAt(5000, 300));
   assert.equal(streamer.tileAt(BOUNDS.x0 * 9, 0), null);
+});
+
+test("prime asks again for a tile that failed, and gives up in the end", async () => {
+  let faults = 2;
+  const { streamer, asked } = rig({
+    fail: (key) => key === "9_0" && faults-- > 0,
+  });
+  await streamer.prime(5000, 300);
+  assert.ok(streamer.tileAt(5000, 300));
+  assert.equal(asked.filter((k) => k === "9_0").length, 3);
+  const cut = rig({ fail: () => true });
+  await cut.streamer.prime(5000, 300);
+  assert.equal(cut.streamer.tileAt(5000, 300), null);
+});
+
+test("however long the connection was gone, tiles come within seconds of it", async () => {
+  let down = true;
+  const { streamer, run, wait } = rig({ fail: () => down });
+  for (let k = 0; k < 20; k++) {
+    await run(256, 256, 3);
+    wait(10000);
+  }
+  await run(256, 256, 3);
+  down = false;
+  wait(8000);
+  await run(256, 256, 10);
+  assert.ok(streamer.tileAt(256, 256));
 });
 
 test("priming survives updates from where the player still is", async () => {

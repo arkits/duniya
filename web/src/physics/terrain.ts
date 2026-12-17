@@ -6,6 +6,7 @@
 //   terrain.hold(x, z, reach)    keep those there already, if any
 //   terrain.drop(x, z, reach)    something there broke or was put back:
 //                                build them afresh
+//   terrain.settle()             ...now: before every step of the world
 //   terrain.expire(dt)           forget patches nobody covered lately
 //   terrain.clear()              drop them all (the origin moved)
 //
@@ -284,7 +285,8 @@ export function createTerrain(
     origin: XZ;
   },
 ) {
-  const patches = new Map<number, Patch>(); // key -> { body, idle }
+  const patches = new Map<number, Patch>(), // key -> { body, idle }
+    stale = new Map<number, [i: number, j: number]>();
 
   function build(i: number, j: number): Patch {
     const x0 = i * PATCH,
@@ -414,13 +416,20 @@ export function createTerrain(
       });
     },
     drop(x: number, z: number, reach: number) {
+      // Not built yet: a blast breaks half a dozen things on one patch.
       over(x, z, reach, (key, i, j) => {
+        if (patches.has(key)) stale.set(key, [i, j]);
+      });
+    },
+    settle() {
+      for (const [key, [i, j]] of stale) {
         const patch = patches.get(key);
-        if (!patch) return;
+        if (!patch) continue;
         // Swap it in place: whatever rests there must not fall through.
         patches.set(key, build(i, j));
         world.removeRigidBody(patch.body);
-      });
+      }
+      stale.clear();
     },
     expire(dt: number) {
       for (const [key, patch] of patches)
@@ -432,6 +441,7 @@ export function createTerrain(
     clear() {
       for (const { body } of patches.values()) world.removeRigidBody(body);
       patches.clear();
+      stale.clear();
     },
     get size() {
       return patches.size;

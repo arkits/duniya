@@ -331,11 +331,13 @@ export function createPoliceForce({
     if (!short) return;
     call = GAP[level] * (0.8 + 0.5 * Math.random());
     // One on its way home turns round.
-    const back = cops.find((c) => c.kind === short && c.leaving && !c.parked);
+    const back = cops.find(
+      (c) => c.kind === short && c.leaving && !c.parked && !c.lost,
+    );
     if (back) report(back, back.speed);
     else send(cops.find((c) => c.kind === short && c.ready && !c.live)!);
   }
-  const spare = (c: Cop) => !c.live || (!!c.leaving && !c.parked);
+  const spare = (c: Cop) => !c.live || (!!c.leaving && !c.parked && !c.lost);
   const inView = (q: XZ, d = distance(q, s.pos)) =>
     (q.x - s.pos.x) * s.view.x + (q.z - s.pos.z) * s.view.z > 0.45 * d &&
     sight(eye.set(q.x, 2, q.z), mark.set(s.pos.x, s.pos.y + 2.2, s.pos.z));
@@ -568,7 +570,7 @@ export function createPoliceForce({
     if (c.lost) {
       // A wreck, or one whose crew is not coming back.
       for (const m of c.crew)
-        if (foot.out(m)) foot.step(m, dt, { recall: false, door: s.pos });
+        if (foot.out(m)) foot.step(m, dt, { recall: false, door: null });
       if (d > 130) hide(c);
       return;
     }

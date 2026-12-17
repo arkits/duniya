@@ -238,16 +238,14 @@ export function cityAudio<S extends Synth>(synth: S) {
 
   // Ticking over and pulling, mixed and pitched by the revs.
   function engineVoice(engine: Engine, spec: Spec) {
+    // Both, or no nodes at all: this is asked every frame while they load.
+    const loops = [`${engine}-idle`, `${engine}-drive`] as const;
+    if (!loops.map(recordings.ready).every(Boolean)) return null;
     const filter = ctx!.createBiquadFilter(),
       pan = ctx!.createStereoPanner();
     filter.type = "lowpass";
-    const idle = strand(`${engine}-idle`, filter),
-      pull = strand(`${engine}-drive`, filter);
-    if (!idle || !pull) {
-      idle?.stop();
-      pull?.stop();
-      return null;
-    }
+    const idle = strand(loops[0], filter)!,
+      pull = strand(loops[1], filter)!;
     filter.connect(pan).connect(running);
     let gear = 0,
       rev = 0,

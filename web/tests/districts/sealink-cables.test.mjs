@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as T from "three";
 import {
   cablePoint,
   cableGeometry,
+  createCableMesh,
 } from "../../src/districts/sealink-cables.ts";
 import { TOWERS, CABLES, DECK } from "../../src/districts/sealink.ts";
 
@@ -28,4 +30,16 @@ test("cable fans stay on the main span and between the bridge ends", () => {
   for (const t of TOWERS)
     for (const x of [t - reach, t + reach])
       assert.ok(x < DECK.x1 && x > DECK.x0);
+});
+
+test("cables whose materials were patched differently do not share a shader", () => {
+  const cable = [{ a: [0, 0, 0], b: [0, 10, 0], r: 0.05, sag: 0 }],
+    plain = () => new T.MeshStandardMaterial(),
+    hazy = plain();
+  hazy.onBeforeCompile = (shader) => {
+    shader.uniforms.haze = { value: 0.3 };
+  };
+  const key = (m) => createCableMesh(cable, m).material.customProgramCacheKey();
+  assert.notEqual(key(plain()), key(hazy));
+  assert.equal(key(plain()), key(plain()));
 });

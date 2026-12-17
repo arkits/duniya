@@ -26,7 +26,6 @@ import { powai } from "./pier.ts";
 import { BALLAST, railway } from "./railway.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Tile } from "../../types/open-world.ts";
 
 type Workshop = ReturnType<typeof workshop>;
@@ -242,39 +241,76 @@ export const monumentShader = {
     totalEmissiveRadiance+=glow;`,
 };
 
+// A unit box, to place without making a geometry for each: the sites have
+// thousands of them, and they are built while the game runs.
+const CUBE = new T.BoxGeometry().toNonIndexed().attributes;
+
 function workshop(fine: boolean) {
-  const parts: T.BufferGeometry[] = [];
+  // One list of loose triangles that grows as it needs to.
+  let count = 0,
+    room = 4096,
+    position = new Float32Array(room * 3),
+    normal = new Float32Array(room * 3),
+    uv = new Float32Array(room * 2),
+    color = new Float32Array(room * 3);
+  const tone = new T.Color();
+  function reserve(more: number) {
+    if (count + more <= room) return;
+    while (count + more > room) room *= 2;
+    const grown = (from: Float32Array, size: number) => {
+      const to = new Float32Array(room * size);
+      to.set(from);
+      return to;
+    };
+    position = grown(position, 3);
+    normal = grown(normal, 3);
+    uv = grown(uv, 2);
+    color = grown(color, 3);
+  }
   // IDs 10–25 address the 4 × 4 bilingual sign sheet. Pack U into
   // the fractional part of the finish to keep the shared vertex format.
+  const packed = (finish: number) =>
+    (finish >= 10 && finish < 26) ||
+    finish === 28 ||
+    finish === 31 ||
+    (finish >= 40 && finish < 44);
+  function paint(from: number, finish: number, u: (i: number) => number) {
+    const pack = packed(finish);
+    for (let i = from; i < count; i++) {
+      tone.toArray(color, i * 3);
+      uv[i * 2] = pack ? finish + u(i - from) * 0.5 : finish;
+    }
+  }
   function put(
-    geometry: T.BufferGeometry,
+    { index, attributes: a }: T.BufferGeometry,
     x: number,
     y: number,
     z: number,
     colour: number,
     finish = 0,
   ) {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry;
-    g.translate(x, y, z);
-    const { position, uv } = g.attributes;
-    const rgb = new Float32Array(position.count * 3),
-      tone = new T.Color(colour);
-    for (let i = 0; i < position.count; i++) {
-      tone.toArray(rgb, i * 3);
-      uv.setX(
-        i,
-        (finish >= 10 && finish < 26) ||
-          finish === 28 ||
-          finish === 31 ||
-          (finish >= 40 && finish < 44)
-          ? finish + uv.getX(i) * 0.5
-          : finish,
-      );
+    const n = index ? index.count : a.position.count,
+      from = count,
+      at = (i: number) => (index ? index.getX(i) : i);
+    reserve(n);
+    for (let i = 0; i < n; i++, count++) {
+      const k = at(i);
+      position[count * 3] = a.position.getX(k) + x;
+      position[count * 3 + 1] = a.position.getY(k) + y;
+      position[count * 3 + 2] = a.position.getZ(k) + z;
+      const nx = a.normal.getX(k),
+        ny = a.normal.getY(k),
+        nz = a.normal.getZ(k),
+        long = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      normal[count * 3] = nx / long;
+      normal[count * 3 + 1] = ny / long;
+      normal[count * 3 + 2] = nz / long;
+      uv[count * 2 + 1] = a.uv.getY(k);
     }
-    g.setAttribute("color", new T.BufferAttribute(rgb, 3));
-    parts.push(g);
+    tone.set(colour);
+    paint(from, finish, (i) => a.uv.getX(at(i)));
   }
-  const box = (
+  function box(
     x: number,
     y: number,
     z: number,
@@ -282,9 +318,32 @@ function workshop(fine: boolean) {
     h: number,
     d: number,
     colour: number,
-    finish?: number,
+    finish = 0,
     angle = 0,
-  ) => put(new T.BoxGeometry(w, h, d).rotateY(angle), x, y, z, colour, finish);
+  ) {
+    const from = count,
+      { array: p } = CUBE.position,
+      { array: n } = CUBE.normal,
+      { array: t } = CUBE.uv,
+      c = Math.cos(angle),
+      s = Math.sin(angle);
+    reserve(CUBE.position.count);
+    for (let i = 0; i < CUBE.position.count; i++, count++) {
+      const k = i * 3,
+        to = count * 3,
+        u = p[k] * w,
+        v = p[k + 2] * d;
+      position[to] = c * u + s * v + x;
+      position[to + 1] = p[k + 1] * h + y;
+      position[to + 2] = c * v - s * u + z;
+      normal[to] = c * n[k] + s * n[k + 2];
+      normal[to + 1] = n[k + 1];
+      normal[to + 2] = c * n[k + 2] - s * n[k];
+      uv[count * 2 + 1] = t[i * 2 + 1];
+    }
+    tone.set(colour);
+    paint(from, finish, (i) => t[i * 2]);
+  }
   // Rings are specified bottom first, optionally tapering to another radius.
   const ring = (
     x: number,
@@ -338,7 +397,20 @@ function workshop(fine: boolean) {
     ring,
     panel,
     orbit,
-    geometry: () => mergeGeometries(parts),
+    geometry() {
+      const g = new T.BufferGeometry();
+      for (const [name, list, size] of [
+        ["position", position, 3],
+        ["normal", normal, 3],
+        ["uv", uv, 2],
+        ["color", color, 3],
+      ] as const)
+        g.setAttribute(
+          name,
+          new T.BufferAttribute(list.slice(0, count * size), size),
+        );
+      return g;
+    },
   };
 }
 

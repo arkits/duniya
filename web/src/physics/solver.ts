@@ -61,7 +61,7 @@ import { createGrid } from "./grid.ts";
 import { createKnockdown } from "./knockdown.ts";
 import { createSpace } from "./space.ts";
 import { stalled } from "./flotation.ts";
-import { tyres } from "./tyres.ts";
+import { bare, tyres } from "./tyres.ts";
 import { IDLE, THROWN, UPRIGHT, rollShape, vehicleBody } from "./hull.ts";
 import { damageVehicle, emitImpact, scuff } from "../vehicles/damage.ts";
 import {
@@ -1017,8 +1017,8 @@ export function createPhysics({
     if (driver && on.length) on.push(driver as Placed);
     else if (driver?.hull) driver.hull.rb.setEnabled(false);
     for (const [root, b] of bodies)
-      if (b.seen !== frame && b.hull?.rb.isEnabled()) {
-        b.hull.rb.setEnabled(false);
+      if (b.seen !== frame) {
+        if (b.hull?.rb.isEnabled()) b.hull.rb.setEnabled(false);
         if (!root.parent && b.seen < frame - 600) forget(b);
       }
     if (!on.length && !space.restless) return;
@@ -1041,7 +1041,8 @@ export function createPhysics({
           if (b.mode === THROWN) {
             if (!b.free) continue;
             flotation?.hold(b.root, b.hull, b, h, space.origin);
-            const { afloat, tip } = b.root.userData;
+            const { afloat, tip, parts } = b.root.userData;
+            if (parts) bare(b.hull.wheels, parts.wheels);
             b.wheels = tyres(
               b.hull,
               b.mass,
@@ -1115,9 +1116,11 @@ export function createPhysics({
 
   // The vehicle is gone for good: give its bodies back.
   function forget(b: Body) {
-    owners.delete(b.hull!.driven.handle);
-    owners.delete(b.hull!.thrown.handle);
-    space.world.removeRigidBody(b.hull!.rb);
+    if (b.hull) {
+      owners.delete(b.hull.driven.handle);
+      owners.delete(b.hull.thrown.handle);
+      space.world.removeRigidBody(b.hull.rb);
+    }
     bodies.delete(b.root);
   }
 

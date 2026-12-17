@@ -159,7 +159,12 @@ export function createCityMap({
     h = 0,
     dpr = 1,
     hover: Pin | null = null,
-    drag: { x: number; y: number; moved: number } | null = null,
+    drag: {
+      id: number;
+      x: number;
+      y: number;
+      moved: number;
+    } | null = null,
     last = 0;
   // `view` eases toward `goal`, which input moves directly.
   const goal = { cx: 0, cz: 0, zoom: 1.4 },
@@ -401,12 +406,14 @@ export function createCityMap({
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
+    // A second finger is a gesture, never a click, and the first keeps the
+    // map.
+    if (drag && drag.id !== e.pointerId) return void (drag.moved = Infinity);
     canvas.setPointerCapture(e.pointerId);
-    // A second finger is a gesture, never a click.
-    const moved = e.isPrimary ? 0 : Infinity;
-    drag = { x: e.clientX, y: e.clientY, moved };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (drag && drag.id !== e.pointerId) return;
     if (drag) {
       const dx = e.clientX - drag.x,
         dy = e.clientY - drag.y;
@@ -424,6 +431,7 @@ export function createCityMap({
     root.classList.toggle("dragging", drag?.moved! > 4);
   });
   canvas.addEventListener("pointerup", (e) => {
+    if (drag && drag.id !== e.pointerId) return;
     const click = drag && drag.moved <= 4;
     drag = null;
     root.classList.remove("dragging");
@@ -435,7 +443,9 @@ export function createCityMap({
     if (pin) onTravel(pin.code);
     else onVisit(at);
   });
-  canvas.addEventListener("pointercancel", () => (drag = null));
+  canvas.addEventListener("pointercancel", (e) => {
+    if (drag?.id === e.pointerId) drag = null;
+  });
   canvas.addEventListener(
     "wheel",
     (e) => {

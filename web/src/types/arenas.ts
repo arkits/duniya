@@ -11,6 +11,8 @@ export interface ArenaContext {
   sun: T.DirectionalLight;
   loader: GLTFLoader;
   THREE: typeof T;
+  /** The game is stopped: keys and clicks are not for the fight. */
+  paused(): boolean;
   [service: string]: any;
 }
 

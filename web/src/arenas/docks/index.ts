@@ -15,7 +15,7 @@ export default {
   name: "Mumbai Port · Shadow Basin",
   origin,
   radius: 180,
-  async create({ scene, renderer, camera, sun }: ArenaContext) {
+  async create({ scene, renderer, camera, sun, paused }: ArenaContext) {
     const group = new T.Group();
     group.name = "arena-docks";
     group.position.copy(origin);
@@ -43,12 +43,12 @@ export default {
       tmp = new T.Vector3();
     const input = { attack: false, dodge: false };
     const key = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || paused()) return;
       if (e.code === "KeyJ") input.attack = true;
       if (e.code === "KeyQ" || e.code === "KeyO") input.dodge = true;
     };
     const pointer = (e: PointerEvent) => {
-      if (e.button === 0 && e.target === renderer.domElement)
+      if (e.button === 0 && e.target === renderer.domElement && !paused())
         input.attack = true;
     };
     const instance = {

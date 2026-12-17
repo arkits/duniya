@@ -55,6 +55,8 @@ interface FoeShot {
   met:
     | ((point: T.Vector3, dir: T.Vector3) => "flesh" | "metal" | "miss")
     | null;
+  /** The player's own car, whose bodywork it may have to go through. */
+  shell: Object3D | null;
 }
 
 export function createSidearms({
@@ -476,16 +478,17 @@ export function createSidearms({
       if (!shot.life) shots.splice(i, 1);
     }
     for (let i = foes.length - 1; i >= 0; i--) {
-      const { shot, reach, from, met } = foes[i],
+      const { shot, reach, from, met, shell } = foes[i],
         start = shot.position.clone();
       const hit = advance(shot, dt, foeCast);
       fx.trace(start, shot.position, loadout[shot.slot].color);
       // It comes to the player before whatever is behind them.
       const gone = from.distanceTo(hit?.point ?? shot.position),
+        car = !!hit && /vehicle|glass/.test(hit.kind),
         // At the wheel, the bodywork is in the way.
-        car = !!hit && /vehicle|glass/.test(hit.kind);
+        own = car && hit!.ref === shell;
       if (car) impact(hit, shot, false);
-      if (met && gone > reach - (car ? 3 : 0.6)) {
+      if (met && gone > reach - (own ? 3 : 0.6)) {
         const dir = shot.velocity.clone().normalize(),
           at = from.clone().addScaledVector(dir, reach);
         if (met(at, dir) === "flesh") bleed(at, dir, false);
@@ -498,14 +501,20 @@ export function createSidearms({
   /**
    * One round at the player from somebody else's rifle: it leaves `from` for
    * `to`. `met` is told once it gets that far and nothing solid was in the
-   * way; null for a miss.
+   * way; null for a miss. `shell` is the vehicle the player is in.
    */
-  function incoming(from: T.Vector3, to: T.Vector3, met: FoeShot["met"]) {
+  function incoming(
+    from: T.Vector3,
+    to: T.Vector3,
+    met: FoeShot["met"],
+    shell: FoeShot["shell"] = null,
+  ) {
     foes.push({
       shot: launch("smg", from, to, 0),
       from: from.clone(),
       reach: from.distanceTo(to),
       met,
+      shell,
     });
     fx.burst(from, loadout.smg.color, true);
     const [pan, gain] = heard(from);

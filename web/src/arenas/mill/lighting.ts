@@ -86,6 +86,9 @@ export function createLighting(
     for (const [o] of others) o.visible = false;
     hemi.visible = true;
     arenaGroup.visible = true;
+    // The main loop moves the sun along later, but the probe is taken now.
+    sun.position.set(origin.x, 0, origin.z).add(sun.userData.offset);
+    sun.target.position.set(origin.x, 0, origin.z);
     if (!env) bakeEnvironment(origin);
     scene.environment = env;
     scene.environmentIntensity = cfg.environmentIntensity;
