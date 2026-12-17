@@ -63,6 +63,7 @@ export function createSkidMarks(
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4,
       side: T.DoubleSide,
+      forceSinglePass: true, // flat, so there is no far side to draw first
     }),
   );
   mesh.name = "Skid marks";

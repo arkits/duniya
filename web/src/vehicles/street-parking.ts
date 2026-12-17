@@ -1,5 +1,8 @@
 // Parked cars live in the same list as the ones in Fort, so they can be
-// bumped, entered and driven away. Only nearby bays need a physical car.
+// bumped, entered and driven away. Only nearby bays need a physical car. Which
+// model stands in a bay is fixed, so those further off are drawn as one batch
+// per model, and the real ones take their places unnoticed.
+import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { distanceOut, FOOTPATH, isOpen } from "../world/open/geo.ts";
 import { inGrounds } from "../world/open/landmarks.ts";
 import { hash } from "../world/open/scatter.ts";
@@ -27,9 +30,19 @@ export interface RankBay extends XZ {
   green?: boolean;
 }
 type Place = Omit<Bay, "y" | "pitch"> &
-  Omit<RankBay, "x" | "z" | "yaw"> & { rank?: boolean };
+  Omit<RankBay, "x" | "z" | "yaw"> & {
+    rank?: boolean;
+    kind: number;
+    /** Where the car goes. Null if nothing fits there after all. */
+    stand?: Matrix4 | null;
+  };
 
-const span = 128;
+const span = 128; // m a side of the cells that bays are looked up in
+const STEP = 16; // m the player moves before anything changes
+const JUMP = 100; // m: the player did not drive there
+const AT_ONCE = 45; // m within which a car can't wait for its turn
+const LOOKS = 40; // bays to check for room in one frame
+const ONE: [number] = [1];
 const distance = (a: XZ, b: XZ) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
 /** Where an auto's three tyres rest on sloping ground. */
@@ -114,34 +127,87 @@ export function parkingBays(streets: Streets, stops: FareStop[]): Bay[] {
   return bays;
 }
 
+/** Pure: one of `shares` by its share of the whole; `roll` is from 0 to 1. */
+export function pickKind(shares: readonly number[], roll: number) {
+  let left = roll * shares.reduce((a, b) => a + b, 0);
+  const at = shares.findIndex((share) => (left -= share) < 0);
+  return at < 0 ? shares.length - 1 : at;
+}
+
+/** Pure: those of `places` that a car fits in next to the ones before it. */
+function apart(places: Place[]) {
+  const size = 6,
+    taken: Map<string, Place[]> = new Map();
+  return places.filter((b) => {
+    const cx = Math.floor(b.x / size),
+      cz = Math.floor(b.z / size);
+    for (let i = cx - 1; i <= cx + 1; i++)
+      for (let j = cz - 1; j <= cz + 1; j++)
+        for (const o of taken.get(i + "_" + j) ?? [])
+          if (distance(o, b) < (b.rank && o.rank ? 3 : size) ** 2) return false;
+    const key = cx + "_" + cz;
+    if (!taken.has(key)) taken.set(key, []);
+    taken.get(key)!.push(b);
+    return true;
+  });
+}
+
+/**
+ * @param make a car of one kind: an index into `shares`, or past its end a
+ *   black auto and then a green one, for the ranks
+ */
 export function createStreetParking(
   open: Pick<OpenWorld, "streets" | "covers" | "streamer" | "clear">,
   stops: FareStop[],
   cars: Vehicle[],
-  make: (i: number, rank: RankBay | null) => Vehicle,
-  low = false,
-  ranks: RankBay[] = [],
+  make: (kind: number, rank: boolean) => Vehicle,
+  {
+    low = false,
+    ranks = [],
+    shares = ONE,
+    far,
+  }: {
+    low?: boolean;
+    ranks?: RankBay[];
+    /** How common each kind of car is at the kerb. */
+    shares?: readonly number[];
+    /** Draw cars of a kind at these places, until called again. */
+    far?: (kind: number, places: Matrix4[]) => void;
+  } = {},
 ) {
-  const cells: Map<string, Place[]> = new Map(),
+  const kinds = shares.length + 2,
+    cells: Map<string, Place[]> = new Map(),
     occupied: Map<Place, Vehicle> = new Map(),
-    spare: Vehicle[] = [],
-    // Autos kept for the next rank, by colour.
-    black: Vehicle[] = [],
-    green: Vehicle[] = [];
-  const pool = (b: Place) => (!b.rank ? spare : b.green ? green : black);
+    spare: Vehicle[][] = Array.from({ length: kinds }, () => []);
   const range = low ? 88 : 118,
-    limit = low ? 12 : 24;
-  const places: Place[] = [
-    ...parkingBays(open.streets, stops),
-    ...ranks.map((r) => ({ ...r, rank: true })),
-  ];
+    limit = low ? 12 : 24,
+    sight = far ? (low ? 260 : 420) : range;
+  const places = apart([
+    // Autos first: their ranks are laid out by hand.
+    ...ranks.map((r) => ({
+      ...r,
+      rank: true,
+      kind: shares.length + (r.green ? 1 : 0),
+    })),
+    ...parkingBays(open.streets, stops).map((b) => ({
+      ...b,
+      kind: pickKind(
+        shares,
+        hash(Math.round(b.x * 10), Math.round(b.z * 10), 4813),
+      ),
+    })),
+  ]);
   for (const b of places) {
     const key = Math.floor(b.x / span) + "_" + Math.floor(b.z / span);
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key)!.push(b);
   }
-  let last: (XZ & { loading: boolean }) | null = null,
-    created = 0;
+  let last: XZ | null = null,
+    wait = Infinity; // frames until it is worth another look
+  const where = new Vector3(),
+    turn = new Quaternion(),
+    angles = new Euler(),
+    size = new Vector3(1, 1, 1);
   function retire(bay: Place) {
     const car = occupied.get(bay)!;
     occupied.delete(bay);
@@ -150,11 +216,41 @@ export function createStreetParking(
     car.position.y = -1000;
     repair(car);
     delete car.userData.physics;
-    pool(bay).push(car);
+    spare[bay.kind].push(car);
+  }
+  /** Whether there is room in a bay, for good. The map has to be there. */
+  function standIn(b: Place, tile: Parameters<typeof groundAt>[0]) {
+    if (
+      (b.y !== undefined && Math.abs(groundAt(tile, b.x, b.z) - b.y) > 0.35) ||
+      !open.clear(b, 1, true)
+    )
+      return null;
+    const {
+      y,
+      pitch = 0,
+      roll,
+    } = b.y === undefined ? settle(tile, b) : { ...b, y: b.y, roll: 0 };
+    return new Matrix4().compose(
+      where.set(b.x, y + 0.015, b.z),
+      turn.setFromEuler(angles.set(pitch, b.yaw, roll, "YXZ")),
+      size,
+    );
+  }
+  function park(b: Place) {
+    const car = spare[b.kind].pop() ?? make(b.kind, !!b.rank);
+    car.position.setFromMatrixPosition(b.stand!);
+    car.rotation.setFromRotationMatrix(b.stand!, "YXZ");
+    car.visible = true;
+    cars.push(car);
+    occupied.set(b, car);
   }
   function update(p: XZ, active: Vehicle | null, movers: TrafficEntry[]) {
-    if (last && distance(last, p) < 16 && !last.loading) return;
-    last = { x: p.x, z: p.z, loading: false };
+    const moved = last ? distance(last, p) : Infinity;
+    if (moved < STEP ** 2 && --wait > 0) return;
+    // Nobody sees cars arrive where the player has only just appeared.
+    const jump = moved > JUMP ** 2;
+    if (moved >= STEP ** 2) last = { x: p.x, z: p.z };
+    wait = Infinity;
     // Hold a car the player took, even if it is miles from its original bay.
     // When the pool fills up, prefer a nearby gap over a distant parked car.
     const distant: { bay: Place; d: number }[] = [];
@@ -164,54 +260,68 @@ export function createStreetParking(
       if (d > (range + 30) ** 2) retire(bay);
       else if (d > (range * 0.8) ** 2) distant.push({ bay, d });
     }
-    if (!open.covers(p.x, p.z)) return;
     distant.sort((a, b) => a.d - b.d);
-    const candidates: Place[] = [];
-    const cx = Math.floor(p.x / span),
+    const inSight: Place[] = [],
+      candidates: { b: Place; d: number }[] = [];
+    const reach = Math.ceil(sight / span),
+      cx = Math.floor(p.x / span),
       cz = Math.floor(p.z / span);
-    for (let i = cx - 1; i <= cx + 1; i++)
-      for (let j = cz - 1; j <= cz + 1; j++) {
+    let looks = jump ? Infinity : LOOKS;
+    for (let i = cx - reach; i <= cx + reach; i++)
+      for (let j = cz - reach; j <= cz + reach; j++)
         for (const b of cells.get(i + "_" + j) ?? []) {
           const d = distance(b, p);
-          if (d < range ** 2 && d > 5 ** 2 && !occupied.has(b))
-            candidates.push(b);
+          if (d > sight ** 2 || occupied.has(b)) continue;
+          if (b.stand === undefined) {
+            const tile = open.streamer.tileAt(b.x, b.z);
+            if (!tile?.ready) {
+              if (open.streamer.has(b.x, b.z)) wait = Math.min(wait, 10);
+              continue;
+            }
+            if (looks-- <= 0) {
+              wait = 1;
+              continue;
+            }
+            b.stand = standIn(b, tile);
+          }
+          if (!b.stand) continue;
+          // Somebody else's car, left in this one's place.
+          if (cars.some((c) => distance(c.position, b) < (b.rank ? 4 : 25)))
+            continue;
+          inSight.push(b);
+          if (d < range ** 2 && d > 5 ** 2) candidates.push({ b, d });
         }
-      }
-    candidates.sort((a, b) => distance(a, p) - distance(b, p));
-    for (const b of candidates) {
-      if (
-        occupied.size >= limit &&
-        (!distant.length || distance(b, p) > (range * 0.55) ** 2)
-      )
-        break;
-      const tile = open.streamer.tileAt(b.x, b.z);
-      if (!tile?.ready) {
-        if (open.streamer.has(b.x, b.z)) last.loading = true;
-        continue;
-      }
-      if (
-        (b.y !== undefined &&
-          Math.abs(groundAt(tile, b.x, b.z) - b.y) > 0.35) ||
-        !open.clear(b, 1, true) ||
-        cars.some((c) => distance(c.position, b) < (b.rank ? 9 : 36)) ||
-        movers.some(
-          (m) => m.live !== false && distance(m.root.position, b) < 25,
+    if (open.covers(p.x, p.z)) {
+      candidates.sort((a, b) => a.d - b.d);
+      let made = 0;
+      for (const { b, d } of candidates) {
+        if (
+          occupied.size >= limit &&
+          (!distant.length || d > (range * 0.55) ** 2)
         )
-      )
-        continue;
-      if (occupied.size >= limit) retire(distant.pop()!.bay);
-      const car = pool(b).pop() ?? make(created++, b.rank ? b : null);
-      const {
-        y,
-        pitch = 0,
-        roll,
-      } = b.y === undefined ? settle(tile, b) : { ...b, y: b.y, roll: 0 };
-      car.position.set(b.x, y + 0.015, b.z);
-      car.rotation.set(pitch, b.yaw, roll, "YXZ");
-      car.visible = true;
-      cars.push(car);
-      occupied.set(b, car);
+          break;
+        if (
+          movers.some(
+            (m) => m.live !== false && distance(m.root.position, b) < 25,
+          )
+        ) {
+          wait = Math.min(wait, 20);
+          continue;
+        }
+        // A new car takes a moment to put together. Where a batch shows one
+        // already, it can wait for the next frame.
+        if (!jump && far && d > AT_ONCE ** 2 && made++) {
+          wait = 1;
+          break;
+        }
+        if (occupied.size >= limit) retire(distant.pop()!.bay);
+        park(b);
+      }
     }
+    if (!far) return;
+    const shown: Matrix4[][] = Array.from({ length: kinds }, () => []);
+    for (const b of inSight) if (!occupied.has(b)) shown[b.kind].push(b.stand!);
+    shown.forEach((list, kind) => far(kind, list));
   }
   /** Every bay empty; the next update parks cars around the player again. */
   function reset() {

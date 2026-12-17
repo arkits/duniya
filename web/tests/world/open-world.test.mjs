@@ -334,6 +334,42 @@ test("a long drive keeps the ground loaded and holds a bounded set", async () =>
   assert.ok(most < 40, `${most} tiles held`);
 });
 
+test("a tile is built over several frames, and replaced once it can be drawn", async () => {
+  let time = 0,
+    open = false;
+  const steps = [],
+    shown = [],
+    { streamer, live, run } = rig({
+      now: () => time,
+      budget: 3,
+      build: function* (tile, level) {
+        for (let i = 0; i < 8; i++) {
+          time += 1;
+          steps.push(tile.key);
+          yield;
+        }
+        const handle = { key: tile.key, level };
+        live.add(handle);
+        return handle;
+      },
+      ready: () => open,
+      show: (handle) => shown.push(handle),
+    });
+  await streamer.prime(256, 256);
+  // Nobody stands on nothing: what is underfoot comes at once.
+  streamer.update(256, 256);
+  assert.ok(steps.filter((k) => k === "0_0").length === 8);
+  await run(256, 256, 5);
+  const before = steps.length;
+  streamer.update(256, 256);
+  assert.ok(steps.length - before <= 4, "no more than fits in the budget");
+  assert.equal(shown.length, 0);
+  open = true;
+  await run(256, 256, 400);
+  assert.ok(shown.length >= live.size);
+  assert.equal(streamer.held.get("0_0").level, 2);
+});
+
 test("moving to and fro across a limit does not reload tiles", async () => {
   const { asked, live, run } = rig();
   await run(256, 256);

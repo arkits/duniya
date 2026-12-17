@@ -36,6 +36,7 @@ import {
 import { createFareMap } from "../../src/gameplay/fare-map.ts";
 import {
   parkingBays,
+  pickKind,
   createStreetParking,
 } from "../../src/vehicles/street-parking.ts";
 import { laneOffset } from "../../src/vehicles/street-traffic.ts";
@@ -388,9 +389,15 @@ test("fine blocks build once on approach, hide at distance and retire with the t
   checkRoad(group);
   assert.equal(details(group).length, 0);
   const { x, z } = tile.buildings[0];
+  // One block at a time, so that no frame has to build them all.
+  const arrive = () => {
+    for (let frame = 0; frame < 60; frame++) kit.focus(x, z);
+  };
   kit.focus(x, z);
+  const some = details(group).length;
+  arrive();
   const first = details(group);
-  assert.ok(first.length > 0);
+  assert.ok(first.length > some);
   const shapes = new Set();
   for (const m of first) {
     assert.ok(m.isInstancedMesh && m.visible);
@@ -561,7 +568,7 @@ test("skyline structures stream together and unfinished sites have no shop", asy
   assertNoFlicker(near);
   let disposed = false;
   near.addEventListener("dispose", () => (disposed = true));
-  open.update(x + 600, z, 0, 0);
+  open.update(x + 600, z, 0, 0, Infinity);
   assert.ok(disposed);
   const far = entry.handle.getObjectByName("skyline");
   assertNoFlicker(far);
@@ -1181,7 +1188,7 @@ test("drivable parked vehicles follow the player across districts within a fixed
       created++;
       return new T.Group();
     },
-    true,
+    { low: true },
   );
   for (const sight of SIGHTS) {
     // Parking is tested on the road network. The Trombay overlook is
@@ -1215,6 +1222,60 @@ test("drivable parked vehicles follow the player across districts within a fixed
   }
   parking.update({ x: 76, z: 31 }, null, []);
   assert.equal(cars.length, 0);
+});
+
+test("cars down the street are drawn where the real ones will stand", async (t) => {
+  const open = await loadMap(t),
+    cars = [],
+    far = [],
+    shares = [1, 1, 0.2];
+  const parking = createStreetParking(
+    open,
+    [],
+    cars,
+    (kind) => Object.assign(new T.Group(), { kind }),
+    { shares, far: (kind, places) => (far[kind] = places) },
+  );
+  const p = open.arrival(SIGHTS.find((s) => s.name === "Dadar") ?? SIGHTS[0]),
+    at = (m) => new T.Vector3().setFromMatrixPosition(m);
+  await open.prime(p.x, p.z);
+  for (let k = 0; k < 6; k++) open.update(p.x, p.z, 0, 0, Infinity);
+  let swaps = 0,
+    was = null;
+  for (let x = 0; x <= 160; x += 4) {
+    const spot = { x: p.x + x, z: p.z };
+    parking.update(spot, null, []);
+    assert.equal(far.length, shares.length + 2);
+    const places = far.flatMap((list, kind) =>
+      list.map((m) => ({ kind, at: at(m) })),
+    );
+    if (was)
+      for (const car of cars)
+        if (!was.cars.includes(car)) {
+          // It takes the place of one like it, so nobody sees it arrive.
+          assert.ok(
+            was.places.some(
+              (o) =>
+                o.kind === car.kind && o.at.distanceTo(car.position) < 0.01,
+            ),
+          );
+          swaps++;
+        }
+    for (const o of places)
+      assert.ok(cars.every((c) => c.position.distanceTo(o.at) > 4));
+    was = { places, cars: [...cars] };
+  }
+  assert.ok(swaps > 0);
+  assert.ok(
+    was.places.some((o) => Math.hypot(o.at.x - p.x - 160, o.at.z - p.z) > 200),
+  );
+});
+
+test("kinds of cars are as common as their shares", () => {
+  const seen = [0, 0, 0];
+  for (let i = 0; i < 1000; i++) seen[pickKind([1, 3, 1], i / 1000)]++;
+  assert.deepEqual(seen, [200, 600, 200]);
+  assert.equal(pickKind([1, 1], 1), 1);
 });
 
 test("Powai Lake opens on the bank with a continuous walk to the pavilion", async (t) => {

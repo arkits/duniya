@@ -7,6 +7,7 @@ import { coverAt, groundAt } from "./tile.ts";
 import { gardenTrees, inGrounds } from "./landmarks.ts";
 import { onLanding } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
+import { finish } from "./steps.ts";
 import { KERB, atCrossing, localStreet } from "./streets.ts";
 import type {
   Furniture,
@@ -166,16 +167,24 @@ function furnitureAt(
  * @returns trees have { x, y, z, size,
  *   tone, wild }; posts have { x, y, z, yaw }, facing the carriageway
  */
-export function scatter(
+export function scatter(...args: Parameters<typeof scattering>) {
+  return finish(scattering(...args));
+}
+/** The same in steps of a millisecond or so. */
+export function* scattering(
   tile: Tile,
   streets: Streets,
   key: string,
   blocked: (x: number, z: number, margin: number) => boolean,
-): { trees: Tree[]; posts: LampPost[]; furniture: Furniture[] } {
+): Generator<
+  void,
+  { trees: Tree[]; posts: LampPost[]; furniture: Furniture[] }
+> {
   const trees = gardenTrees(tile).filter((t) => !streets.surfaceAt(t.x, t.z)),
     posts: LampPost[] = [],
     furniture: Furniture[] = [];
-  for (let j = 0; j < CELLS; j++)
+  for (let j = 0; j < CELLS; j++) {
+    if (j % 8 === 7) yield;
     for (let i = 0; i < CELLS; i++) {
       const cover = tile.cover[coverAt(i, j)],
         gi = tile.tx * CELLS + i,
@@ -216,9 +225,11 @@ export function scatter(
         mangrove: cover === COVER.mangrove,
       });
     }
+  }
   const p = {} as StreetPoint;
   for (const { street, k } of streets.inTile(key)) {
     if (street.span) continue;
+    yield;
     const from = street.s[k],
       to = street.s[k + 1];
     const local = localStreet(street);

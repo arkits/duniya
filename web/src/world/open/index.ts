@@ -51,12 +51,12 @@ import { LAST } from "./rail-track.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
-import { LAMPS, scatter } from "./scatter.ts";
+import { LAMPS, scattering } from "./scatter.ts";
 import { shopDisplays } from "../shop-displays.ts";
 import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
-import { lift, lower } from "../../render/owned.ts";
+import { hideBroken, lift, lower } from "../../render/owned.ts";
 import type {
   Box,
   Furniture,
@@ -193,7 +193,7 @@ export async function createOpenWorld(
       for (let j = Math.floor(z0 / HASH); j <= Math.floor(z1 / HASH); j++)
         fn(bucket(i * HASH, j * HASH));
   };
-  function register(tile: Tile) {
+  function* register(tile: Tile) {
     tile.buckets = new Set();
     const add = (item: Solid, x0: number, x1: number, z0: number, z1: number) =>
       spread(x0, x1, z0, z1, (k) => {
@@ -209,6 +209,7 @@ export async function createOpenWorld(
       add(b, b.x - ex, b.x + ex, b.z - ez, b.z + ez);
     };
     tile.skyline ??= skyline(tile, streets);
+    yield;
     tile.skyline.solids.forEach(addBox);
     tile.buildings.forEach(addBox);
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
@@ -216,10 +217,12 @@ export async function createOpenWorld(
     const key = tileKey(tile.tx, tile.tz);
     deckBoxes(streets, key).forEach(addBox);
     tile.deckPosts = deckLamps(streets, key);
+    yield;
     Object.assign(
       tile,
-      scatter(tile, streets, key, (x, z, r) => !!building(x, z, r)),
+      yield* scattering(tile, streets, key, (x, z, r) => !!building(x, z, r)),
     );
+    yield;
     // Copies, which stay broken for as long as the tile does.
     const lights = signals.inTile(key).map((s) => ({ ...s }));
     tile.signals = lights;
@@ -364,18 +367,24 @@ export async function createOpenWorld(
       signal?.removeEventListener("abort", give);
     }
   }
+  /** Whether something new can be drawn without a stall. */
+  let admit = (_root: T.Object3D) => true;
   const streamer = createStreamer({
     keys: map.tiles,
     ...(RANGES[quality as keyof typeof RANGES] ?? RANGES.high),
     fetchTile,
-    build(tile: Tile, level: number) {
-      if (!tile.ready) register(tile);
-      const key = tileKey(tile.tx, tile.tz),
-        group = kit.build(tile, level, key);
+    *build(tile: Tile, level: number) {
+      if (!tile.ready) yield* register(tile);
+      return yield* kit.steps(tile, level, tileKey(tile.tx, tile.tz));
+    },
+    ready: (group: T.Group) => admit(group),
+    show(group: T.Group, tile: Tile) {
+      // What has been broken since it was built.
+      for (const o of group.children)
+        if (o.isInstancedMesh) hideBroken(o as T.InstancedMesh);
       root.add(group);
       drawn.set(tile, group);
-      far.show(key, false);
-      return group;
+      far.show(tileKey(tile.tx, tile.tz), false);
     },
     drop(group: T.Group, tile: Tile, replaced: boolean) {
       kit.retire(group);
@@ -821,11 +830,18 @@ export async function createOpenWorld(
     blocks: (x: number, z: number, size: number) =>
       deckBlocks(streets, x, z, size),
     paint,
-    update(x: number, z: number, vx: number, vz: number) {
-      const jobs = streamer.update(x, z, vx, vz);
-      kit.focus(x, z);
+    /** @param patience ms for building tiles, if not the usual few */
+    update(x: number, z: number, vx: number, vz: number, patience?: number) {
+      const jobs = streamer.update(x, z, vx, vz, patience);
+      kit.focus(x, z, admit);
       return jobs;
     },
+    /** From now on nothing new shows before `ask` says it may. */
+    admitBy(ask: (root: T.Object3D) => boolean) {
+      admit = ask;
+    },
+    /** Everything the map is painted with. */
+    textures: kit.textures,
     prime: (x: number, z: number) => streamer.prime(x, z),
     arrival({ name, x, z }: XZ & { name: string }): Viewpoint | null {
       if (name === pier.name)

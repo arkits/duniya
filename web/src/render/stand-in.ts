@@ -34,7 +34,7 @@ interface Paint {
 
 type Attribute = T.BufferAttribute | T.InterleavedBufferAttribute;
 
-const TINTS = 24; // paints one mesh can tell apart
+export const TINTS = 24; // paints one mesh can tell apart
 const SAMPLE = 128; // pixels a side a texture is read at
 
 // ---- Colours ---------------------------------------------------------------
@@ -223,11 +223,16 @@ export interface StandIn {
  * geometry. Comes to null where nothing can be simplified.
  * @param triangles how many to aim for
  * @param size of the smallest detail to keep, m
+ * @param own a paint for every part, even if some share theirs just now
  */
 export async function bakeStandIn(
   key: string,
   parts: Part[],
-  { triangles, size }: { triangles: number; size: number },
+  {
+    triangles,
+    size,
+    own = false,
+  }: { triangles: number; size: number; own?: boolean },
   make: (geometry: T.BufferGeometry, material: T.Material) => T.Mesh = (
     geometry,
     material,
@@ -237,7 +242,7 @@ export async function bakeStandIn(
   const worn: (() => Paint)[] = [],
     known: Paint[] = [],
     slot = (paint: Paint, wearer: () => Paint) => {
-      const at = known.indexOf(paint);
+      const at = own ? -1 : known.indexOf(paint);
       if (at >= 0) return at;
       worn.push(wearer);
       return known.push(paint) - 1;

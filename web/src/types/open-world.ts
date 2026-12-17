@@ -106,6 +106,8 @@ export interface Held {
   tile: Tile | null;
   handle?: Group;
   level: number;
+  /** A mesh for another level that can't be drawn yet. */
+  next?: { handle: Group; level: number } | null;
   want?: number;
   distance?: number;
   abort?: AbortController | null;

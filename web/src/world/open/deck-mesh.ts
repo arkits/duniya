@@ -1,6 +1,7 @@
 // The flyovers of a tile, drawn. What of them is solid is in decks.ts, and the
 // paint, joints and weathering are in the `flyover` shader of mesh.ts, which
 // tells the parts apart by their CAST.
+import { finish } from "./steps.ts";
 import { PARAPET } from "./streets.ts";
 import {
   DROP,
@@ -250,7 +251,11 @@ function* stretches(streets: Streets, key: string, fine: boolean) {
 }
 
 /** The mesh of the flyovers in a tile, without their roads, or null. */
-export function mouldDecks(
+export function mouldDecks(...args: Parameters<typeof moulding>) {
+  return finish(moulding(...args));
+}
+/** The same in steps of a millisecond or so. */
+export function* moulding(
   streets: Streets,
   key: string,
   ox: number,
@@ -330,6 +335,7 @@ export function mouldDecks(
     fine,
   ))
     for (let i = 1; i < cuts.length; i++) {
+      if (i % 12 === 0) yield;
       const a = cuts[i - 1],
         b = cuts[i];
       if (!walled) {
@@ -371,6 +377,7 @@ export function mouldDecks(
 
   /** Both the ends of a flyover that are in this tile, or neither. */
   for (const street of new Set(streets.decksIn(key).map((d) => d.street))) {
+    yield;
     const span = wallSpan(streets, street),
       mine = streets.decksIn(key).filter((d) => d.street === street),
       here = (s: number) =>
@@ -521,6 +528,7 @@ export function mouldDecks(
     for (let n = Math.ceil(span.rise / RIBS); n * RIBS < span.fall; n++) {
       const s = (n + 0.5) * RIBS;
       if (!here(s) || s > span.fall - 0.3) continue;
+      if (n % 12 === 0) yield;
       const c = cutAt(streets, street, s),
         { points } = section(street, c, false, false),
         // Under the edge beam, the root of the wing and down the web.
@@ -563,6 +571,7 @@ export function mouldDecks(
   }
 
   for (const pier of piersIn(streets, key)) {
+    yield;
     const under = pier.y - depthAt(pier),
       half = pier.street.half * 0.6 * 0.87, // of the underside
       seat = 0.2, // m that the bearings hold the girder up

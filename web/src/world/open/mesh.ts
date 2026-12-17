@@ -27,8 +27,9 @@ import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
 import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
-import { across, paveStreets } from "./road-mesh.ts";
-import { CAST, mouldDecks } from "./deck-mesh.ts";
+import { across, paving } from "./road-mesh.ts";
+import { CAST, moulding } from "./deck-mesh.ts";
+import { finish } from "./steps.ts";
 import { whiten } from "../../render/shared-shaders.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
@@ -1372,7 +1373,7 @@ export function createKit({
   }
 
   /** Streets of a tile: the surface, then bridge sides and piers. */
-  function roads(tile: Tile, key: string, fine: boolean) {
+  function* roads(tile: Tile, key: string, fine: boolean) {
     const stone = soup();
     const quad = (
       a: number[],
@@ -1391,6 +1392,7 @@ export function createKit({
     };
     for (const { street, k } of streets.inTile(key)) {
       if (street.span) continue;
+      if (k % 8 === 7) yield;
       // The fascia stands proud of the footpath, whose own skirt hangs from
       // `edge`. In one plane the paving would show through the concrete.
       const edge = street.half + FOOTPATH,
@@ -1540,7 +1542,7 @@ export function createKit({
     const meshes: T.Mesh<T.BufferGeometry, any>[] = [];
     const g = new T.BufferGeometry(),
       // Suppress zebras where the terrain drops away below a road deck.
-      skin = paveStreets(
+      skin = yield* paving(
         streets,
         key,
         tile,
@@ -1565,7 +1567,7 @@ export function createKit({
       mesh.castShadow = fine;
       meshes.push(mesh);
     }
-    const flyovers = mouldDecks(streets, key, tile.ox, tile.oz, fine);
+    const flyovers = yield* moulding(streets, key, tile.ox, tile.oz, fine);
     if (flyovers) {
       const shape = new T.BufferGeometry();
       for (const name of ["position", "normal", "mould"] as const)
@@ -1881,9 +1883,15 @@ export function createKit({
 
   return {
     materials: mats,
+    textures: Object.values(textures).filter((t) => !!t),
     shelves,
-    focus(x: number, z: number) {
-      details.update(x, z);
+    /** @param admit whether something new can be drawn without a stall */
+    focus(
+      x: number,
+      z: number,
+      admit: (root: T.Object3D) => boolean = () => true,
+    ) {
+      details.update(x, z, admit);
       for (const [leaves, { clump, ...at }] of woods) {
         const near = Math.hypot(at.x - x, at.z - z) < (low ? 80 : 105);
         leaves.visible = near;
@@ -1892,30 +1900,35 @@ export function createKit({
     },
     /** @returns level 2 in full detail, level 1 for the distance */
     build(tile: Tile, level: number, key: string): T.Group {
+      return finish(this.steps(tile, level, key));
+    },
+    /** The same in steps that take a few ms each at most. */
+    *steps(tile: Tile, level: number, key: string): Generator<void, T.Group> {
       const fine = level === 2,
         group = new T.Group();
       group.name = "map " + key;
       group.position.set(tile.ox, 0, tile.oz);
-      const parts = [
-        terrain(tile, fine ? 1 : 2),
-        ...roads(tile, key, fine),
-        houses(tile, fine),
-        skyline(tile, fine),
-        ...monuments(tile, fine),
-        ...trees(tile, fine),
-      ];
+      const parts: (T.Object3D | null)[] = [terrain(tile, fine ? 1 : 2)];
+      yield;
+      parts.push(...(yield* roads(tile, key, fine)));
+      yield;
+      parts.push(houses(tile, fine), skyline(tile, fine));
+      yield;
+      parts.push(...monuments(tile, fine));
+      yield;
+      parts.push(...trees(tile, fine));
+      yield;
       // Culled by a close-fitting box (render/culling.ts). Their spheres are as
       // tall as the tile is wide, which puts every street in every puddle.
       for (const p of parts) if (p) p.userData.still = true;
       parts.push(...plumes(tile, fine));
       if (fine) {
         details.add(group, tile);
-        parts.push(
-          ...moorings(tile),
-          ...flora(tile),
-          ...fauna(tile),
-          ...gulls(tile),
-        );
+        yield;
+        parts.push(...moorings(tile), ...flora(tile));
+        yield;
+        parts.push(...fauna(tile), ...gulls(tile));
+        yield;
         for (const site of tile.landmarks ?? [])
           if (site.wetland) parts.push(...flock(tile, site));
         const lamps = instances(
@@ -1988,7 +2001,10 @@ export function createKit({
         o.matrixAutoUpdate = false;
       });
       for (const p of parts)
-        if (p?.isInstancedMesh && p.userData.still) reduceScenery(p);
+        if (p?.isInstancedMesh && p.userData.still) {
+          reduceScenery(p);
+          yield;
+        }
       return group;
     },
     retire(group: T.Group) {

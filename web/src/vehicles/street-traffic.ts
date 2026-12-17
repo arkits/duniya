@@ -24,9 +24,11 @@ import type { Object3D, Vector3 } from "three";
 /** Something to stop for: a vehicle, or the player on foot. */
 type Obstacle = Pick<Vehicle, "position"> & Partial<Pick<Vehicle, "userData">>;
 
-const SPAWN = [85, 230]; // m from the player that vehicles appear at
-const GONE = 290; // m at which they are recycled
-const AHEAD = 70; // m nearest spawn in the direction the player looks
+const SPAWN = [85, 290]; // m from the player that vehicles appear at
+const GONE = 330; // m at which they are recycled
+const UNSEEN = 240; // m from which nobody notices one appear in plain view
+const VIEW = 0.5; // cosine of the angle to the side that counts as in view
+const TRIES = 10; // places to consider for one vehicle
 const PATIENCE = 5; // s blocked by another mover before easing past it
 const LINE = 2.6; // m from a car's middle to the stop line, at rest
 const BRAKING = 3.2; // m/s², for a light that changes
@@ -138,12 +140,15 @@ export function createStreetTraffic(
     seed = 11,
     patrols = 0,
     patrol,
+    hidden = () => false,
   }: {
     count?: number;
     seed?: number;
     /** How many of them are the police, on their rounds. */
     patrols?: number;
     patrol?: () => Vehicle;
+    /** Whether buildings hide a vehicle that stands there. */
+    hidden?: (x: number, y: number, z: number) => boolean;
   } = {},
 ) {
   let s = seed;
@@ -205,7 +210,7 @@ export function createStreetTraffic(
 
   function spawn(car: StreetCar, pos: XZ, look: XZ, near: boolean) {
     // Try a few points on the streets around the player.
-    for (let tries = 0; tries < 6; tries++) {
+    for (let tries = 0; tries < TRIES; tries++) {
       const angle = rand() * Math.PI * 2,
         reach = near
           ? 25 + rand() * 200
@@ -237,10 +242,16 @@ export function createStreetTraffic(
       const off = laneOffset(street, car.fast) * dir,
         sx = p.x - p.dz * off,
         sz = p.z + p.dx * off;
-      const ahead = (sx - pos.x) * look.x + (sz - pos.z) * look.z;
+      const away = Math.hypot(sx - pos.x, sz - pos.z);
       if (!open.covers(sx, sz) || !open.streamer.tileAt(sx, sz)?.ready)
         continue;
-      if (!near && ahead > AHEAD && Math.hypot(sx - pos.x, sz - pos.z) < 170)
+      if (
+        !near &&
+        (away < SPAWN[0] * 0.8 ||
+          (away < UNSEEN &&
+            (sx - pos.x) * look.x + (sz - pos.z) * look.z > away * VIEW &&
+            !hidden(sx, p.y, sz)))
+      )
         continue;
       if (
         traffic.some(

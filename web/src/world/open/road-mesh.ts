@@ -4,6 +4,7 @@
 // so every bit of ground is drawn by one street, the same one that streets.ts
 // says is there.
 import { FOOTPATH, TILE } from "./geo.ts";
+import { finish } from "./steps.ts";
 import { kerbLeft } from "./rail-track.ts";
 import { KERB, PARAPET, SIGHT } from "./streets.ts";
 import type { Streets } from "../../types/open-world.ts";
@@ -138,7 +139,11 @@ function paveDeck(
  * a zebra must not be painted. The
  * road is laid over the ground() wherever that bulges through it.
  */
-export function paveStreets(
+export function paveStreets(...args: Parameters<typeof paving>) {
+  return finish(paving(...args));
+}
+/** The same in steps of a millisecond or so. */
+export function* paving(
   streets: Streets,
   key: string,
   { ox, oz, tx, tz }: { ox: number; oz: number; tx: number; tz: number },
@@ -183,6 +188,7 @@ export function paveStreets(
   for (const { street, k } of streets.decksIn(key))
     paveDeck(out, street, k, ox, oz);
   for (const { street, k } of streets.inTile(key)) {
+    yield;
     if (street.span) continue;
     // Both ends of the range must be the same all along a street, to
     // interpolate across its segments.
@@ -253,6 +259,7 @@ export function paveStreets(
       });
     let before: Corner[] | null = null;
     for (let r = 0; r <= rows; r++) {
+      if (r % 8 === 7) yield;
       const p = point(r / rows);
       let last = NaN,
         y = p.y,
@@ -305,6 +312,7 @@ export function paveStreets(
     if (Math.floor(x / TILE) !== tx || Math.floor(z / TILE) !== tz) continue;
     const arms = streets.at(node);
     if (arms.length < 2) continue;
+    yield;
     const half = Math.max(...arms.map((m) => m.half)),
       ways = arms
         .filter((m) => m.half === half && m.a !== m.b)
@@ -356,6 +364,7 @@ export function paveStreets(
   }
   const { index, slice } = out;
   if (!index.length) return null;
+  yield;
   return {
     position: slice(0, 3),
     normal: slice(3, 3),

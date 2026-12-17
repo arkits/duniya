@@ -74,6 +74,20 @@ interface Group {
 
 const shadowViews = new WeakMap<object, any>(); // a shadow camera's frustum -> its view
 const groups = new Set<Group>();
+
+/** Many of one stand-in that never move: parked cars, down the street. */
+export interface Row {
+  mesh: T.InstancedMesh;
+  /** Where they stand. Replace the list to change it. */
+  places: T.Matrix4[];
+  radius: number;
+  height: number;
+  contact?: T.Matrix4;
+  /** How many are in view, and with those that only throw a shadow. */
+  seen: number;
+  casting: number;
+}
+const rows = new Set<Row>();
 let open: View | null = null; // the view of the colour pass being drawn
 let last: View | null = null; // the latest main view
 
@@ -409,10 +423,46 @@ export function standInFor(
   });
 }
 
+const ROW = 192; // more than that of one model are never in view
+
+/**
+ * Draw `standIn`, baked from `root`, at any number of places with one call.
+ * Each is culled by itself.
+ */
+export function cullRow(
+  root: T.Object3D,
+  standIn: StandIn,
+  radius: number,
+  height: number,
+): Row {
+  const { geometry, material } = standIn.mesh,
+    mesh = new T.InstancedMesh(geometry, material, ROW);
+  mesh.name = "Stand-ins";
+  mesh.count = 0;
+  mesh.visible = mesh.frustumCulled = mesh.matrixAutoUpdate = false;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.userData.standIn = mesh.userData.always = true;
+  const row: Row = {
+    mesh,
+    places: [],
+    radius,
+    height,
+    contact: contactOf(root),
+    seen: 0,
+    casting: 0,
+  };
+  mesh.onBeforeRender = () => void (mesh.count = row.seen);
+  mesh.onBeforeShadow = () => void (mesh.count = row.casting);
+  root.parent!.add(mesh);
+  rows.add(row);
+  return row;
+}
+
 // The soft shadows under everyone who is far away, in one draw.
 let blobs: T.InstancedMesh | null = null;
-const BLOBS = 256;
-function contactOf(root: T.Group) {
+const BLOBS = 640;
+function contactOf(root: T.Object3D) {
   const decal = root.children.find(
     (o) => o.userData.groundShadow && !o.userData.shadowOnly,
   );
@@ -624,10 +674,17 @@ export function createCulling(
   readShadows();
   const frustum = new T.Frustum(),
     projection = new T.Matrix4(),
-    at = new T.Vector3();
+    at = new T.Vector3(),
+    spot = new T.Vector3();
 
-  function seen({ root, radius, height }: Group, flip?: number) {
-    const p = root.position;
+  const seen = ({ root, radius, height }: Group, flip?: number) =>
+    inView(root.position, radius, height, flip);
+  function inView(
+    p: { x: number; y: number; z: number },
+    radius: number,
+    height: number,
+    flip?: number,
+  ) {
     sphere.center.set(p.x, p.y + height, p.z);
     sphere.radius = radius;
     if (flip !== undefined) {
@@ -682,7 +739,37 @@ export function createCulling(
       if (g.far) place(g);
       settle(g);
     }
+    for (const row of rows) fill(row);
     if (blobs) blobs.instanceMatrix.needsUpdate = true;
+  }
+  const out: T.Matrix4[] = []; // of view, though the shadow may not be
+  function fill(row: Row) {
+    const { mesh, places, radius, height, contact } = row;
+    let n = 0;
+    out.length = 0;
+    for (const place of places) {
+      spot.setFromMatrixPosition(place);
+      if (!inView(spot, radius, height)) {
+        spot.y += height;
+        if (mesh.castShadow && shadows?.casts(spot, radius)) out.push(place);
+        continue;
+      }
+      if (n === ROW) break;
+      mesh.setMatrixAt(n++, place);
+      if (contact && blobs && blobs.count < BLOBS)
+        blobs.setMatrixAt(
+          blobs.count++,
+          matrix.multiplyMatrices(place, contact),
+        );
+    }
+    row.seen = n;
+    for (const place of out) if (n < ROW) mesh.setMatrixAt(n++, place);
+    row.casting = mesh.count = n;
+    const { instanceMatrix } = mesh;
+    instanceMatrix.clearUpdateRanges();
+    if (!n) return;
+    instanceMatrix.addUpdateRange(0, n * 16);
+    instanceMatrix.needsUpdate = true;
   }
   function small({ root, fine, far }: Group) {
     const pixels = main.scale / root.position.distanceTo(main.eye);
@@ -726,12 +813,15 @@ export function createCulling(
       if (g.standIn) g.standIn.mesh.visible = g[key]! && !!baked;
     }
     if (blobs) blobs.visible = key === "drawn" && blobs.count > 0;
+    for (const { mesh, casting } of rows)
+      mesh.visible = key === "drawn" && casting > 0;
     open = view;
     try {
       draw();
     } finally {
       open = null;
       if (blobs) blobs.visible = false;
+      for (const { mesh } of rows) mesh.visible = false;
       for (const { root, shown, standIn } of groups) {
         root.visible = shown;
         if (standIn) standIn.mesh.visible = false;

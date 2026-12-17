@@ -43,8 +43,11 @@ import {
   setDetail,
   splitBatches,
   standInFor,
+  cullRow,
+  wasHidden,
 } from "./render/culling.ts";
 import { forgetPixels } from "./render/stand-in.ts";
+import type { Row } from "./render/culling.ts";
 import type { StandIn } from "./render/stand-in.ts";
 import { mergeCasters } from "./render/static-casters.ts";
 import { setAerialCity } from "./render/aerial.ts";
@@ -510,8 +513,10 @@ function fineDetail(mesh: T.Object3D) {
 // Everyone and everything that is drawn as one light mesh from afar
 // (render/stand-in.ts). Baked once they are painted and dressed.
 const bakes: (() => Promise<unknown>)[] = [];
-let baking = false,
-  baked = false;
+const standIns: T.Object3D[] = [];
+let baking = false, // the first ones are on their way
+  posed = false, // they are there
+  baked = false; // and can be drawn
 function bakeFor(
   group: ReturnType<typeof cullGroup>,
   bake: () => Promise<StandIn | null>,
@@ -520,11 +525,12 @@ function bakeFor(
   const run = async () => {
     const standIn = await bake();
     const { whole = () => true } = options;
-    if (standIn)
-      standInFor(group, standIn, {
-        ...options,
-        whole: () => baked && whole(),
-      });
+    if (!standIn) return;
+    standInFor(group, standIn, {
+      ...options,
+      whole: () => baked && whole(),
+    });
+    if (!baked) standIns.push(standIn.mesh);
   };
   if (baking) void run();
   else bakes.push(run);
@@ -730,6 +736,7 @@ const bikeStart = {
   z: toMapZ(SEA_LINK, -170, 4.48),
   yaw: pi / 2 + SEA_LINK.yaw,
 };
+const BIKE_COATS = [0x77302d, 0x234a67, 0x29292c, 0xc7c0a8, 0x355650];
 let fleetIndex = 0,
   smallIndex = 0,
   bikeIndex = 0;
@@ -740,6 +747,7 @@ function vehicle(
   small = false,
   override?: Model,
   isPlayerBike = false,
+  coat?: number,
 ): Vehicle {
   const motorcycle = override === bike;
   const source =
@@ -753,7 +761,7 @@ function vehicle(
     paint.material.color.set(
       isPlayerBike
         ? 0x495961
-        : [0x77302d, 0x234a67, 0x29292c, 0xc7c0a8, 0x355650][bikeIndex++ % 5],
+        : BIKE_COATS[(coat ?? bikeIndex++) % BIKE_COATS.length],
     );
   }
   if (source === taxi && ((x === 0 && z === 0) || x < -7)) {
@@ -1169,10 +1177,15 @@ const {
   patrols: [14, 26],
   patrol: patrolCar,
 });
+const unseen = new T.Sphere(new T.Vector3(), 4);
 const streetTraffic = createStreetTraffic(open, throughVehicle, {
   count: resolveQuality() === "low" ? 12 : 26,
   patrols: resolveQuality() === "low" ? 1 : 2,
   patrol: patrolCar,
+  hidden(x, y, z) {
+    unseen.center.set(x, y + 1, z);
+    return wasHidden(unseen, camera.position);
+  },
 });
 // Everything that drives itself: the Fort grid and the streets of the streamed
 // map.
@@ -1545,7 +1558,7 @@ function paintGreen(car: Vehicle) {
     o.material = green;
   });
 }
-const parkedModels = [
+const parkedModels: { model: Model; share?: number; coat?: number }[] = [
   regional.parked.Swift,
   regional.parked.WagonR,
   premier,
@@ -1561,27 +1574,72 @@ const parkedModels = [
   regional.parked.MarutiOmni,
   regional.parked.Padmini,
   regional.parked.Avenger,
-  bike,
   taxi,
-];
+].map((model) => ({ model }));
+BIKE_COATS.forEach((_, coat) =>
+  parkedModels.push({ model: bike, share: 1 / BIKE_COATS.length, coat }),
+);
+const shares = parkedModels.map(({ share = 1 }) => share);
+// The queues outside the stations: black, and green.
+parkedModels.push({ model: auto }, { model: auto });
+function makeParked(kind: number) {
+  const { model, coat } = parkedModels[kind];
+  const car = vehicle(
+    0,
+    0,
+    0,
+    model === auto || model === bike || model === regional.parked.Avenger,
+    model,
+    false,
+    coat,
+  );
+  if (kind === parkedModels.length - 1) paintGreen(car);
+  return car;
+}
+// One of each from the start. With them everything that cars at the kerb are
+// drawn with is loaded, and the ones down the street are copies of these.
+const samples: (Vehicle | null)[] = parkedModels.map((_, kind) => {
+  const car = makeParked(kind);
+  car.visible = false;
+  car.position.y = -1000;
+  return car;
+});
+const parkedRows: (Row | undefined)[] = [];
+const parkedPlaces: T.Matrix4[][] = [];
+samples.forEach((car, kind) =>
+  bakes.push(async () => {
+    const standIn = await farVehicle(car!, parkedModels[kind].model);
+    if (!standIn) return;
+    const { half, halfWidth, height } = car!.userData,
+      row = cullRow(
+        car!,
+        standIn,
+        half! + (halfWidth ?? 1) + 2.2,
+        (height ?? 1.8) / 2,
+      );
+    parkedRows[kind] = row;
+    standIns.push(row.mesh);
+  }),
+);
 const parking = createStreetParking(
   open,
   fareMap.stops,
   cars,
-  (i, rank) => {
-    const model = rank ? auto : parkedModels[i % parkedModels.length];
-    const car = vehicle(
-      0,
-      0,
-      0,
-      model === auto || model === bike || model === regional.parked.Avenger,
-      model,
-    );
-    if (rank?.green) paintGreen(car);
+  (kind) => {
+    const car = samples[kind] ?? makeParked(kind);
+    samples[kind] = null;
     return car;
   },
-  resolveQuality() === "low",
-  [...autoRank, ...bandraRank],
+  {
+    low: resolveQuality() === "low",
+    ranks: [...autoRank, ...bandraRank],
+    shares,
+    far(kind, places) {
+      parkedPlaces[kind] = places;
+      const row = parkedRows[kind];
+      if (row && baked) row.places = places;
+    },
+  },
 );
 const chase = createChaseCamera(camera, {
   blocks: blocks.concat(
@@ -3233,14 +3291,27 @@ if (!isHandheld()) await mergeCasters(scene);
 await fitImages(scene);
 baking = true;
 // They take over a few seconds into the game, once their shaders are ready.
-void Promise.all(bakes.splice(0).map((bake) => bake()))
-  .then(() => render.prepare((o) => !!o.userData.standIn))
-  .then(() => {
-    baked = true;
-    forgetPixels();
+void Promise.all(bakes.splice(0).map((bake) => bake())).then(
+  () => (posed = true),
+);
+function dressFar() {
+  if (baked || !posed || !render.admit(...standIns)) return;
+  baked = true;
+  parkedRows.forEach((row, kind) => {
+    if (row) row.places = parkedPlaces[kind] ?? [];
   });
+  standIns.length = 0;
+  forgetPixels();
+}
 upgradeGroundFiltering(renderer, scene);
-await render.prepare();
+// The map around the start, for as long as that doesn't keep anyone waiting.
+for (const end = performance.now() + 2500; performance.now() < end;) {
+  if (!open.update(p.x, p.z, 0, 0, 40)) break;
+  // oxlint-disable-next-line no-await-in-loop
+  await new Promise((resolve) => setTimeout(resolve));
+}
+await render.rehearse(open.textures);
+open.admitBy(render.admit);
 // One at a time, and those elsewhere once the player has been there.
 if (smallTextures) setInterval(() => void releaseCanvas(renderer), 2000);
 const countFrame = frameRate($("fps"));
@@ -4188,6 +4259,7 @@ function frame(now: number) {
   const input = dying ? { x: 0, y: 0 } : readInput(),
     from = active?.position ?? p;
   stepWalkers(dt, from);
+  dressFar();
   followPlayer(from);
   const steps = stepsFor(dt);
   let impact = 0;

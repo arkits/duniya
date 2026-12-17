@@ -251,13 +251,12 @@ test("autos wait in their rank without parking on one another", async (t) => {
     open,
     [],
     cars,
-    (i, rank) => {
+    (kind, rank) => {
       const car = new T.Group();
       if (rank) autos.push(car);
       return car;
     },
-    false,
-    autoRank,
+    { ranks: autoRank },
   );
   parking.update({ x: station.x - 20, z: station.z }, null, []);
   assert.equal(autos.length, autoRank.length);
@@ -518,17 +517,17 @@ test("Bandra's waiting autos are real ones, on the sloping forecourt off the str
     open,
     [],
     cars,
-    (i, rank) => {
+    (kind, rank) => {
       const car = new T.Group();
-      if (rank) made.push(rank);
+      if (rank) made.push(kind);
       return car;
     },
-    false,
-    [...autoRank, ...bandraRank],
+    { ranks: [...autoRank, ...bandraRank] },
   );
   parking.update(bandra, null, []);
   assert.equal(made.length, bandraRank.length);
-  assert.ok(made.every((b) => b.green));
+  // The kind after those at the kerb and the black autos.
+  assert.ok(made.every((kind) => kind === 2));
   for (const b of bandraRank) {
     const car = cars.find((c) => c.position.x === b.x && c.position.z === b.z);
     car.updateMatrixWorld(true);

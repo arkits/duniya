@@ -14,6 +14,8 @@ import { drawByProgram } from "./draw-order.ts";
 import { shareShaders } from "./shared-shaders.ts";
 import { patchIdleLights } from "./idle-lights.ts";
 import { precompile } from "./precompile.ts";
+import { LOADING, PLAYING, createWarmUp } from "./warm-up.ts";
+import { isHandheld } from "./device.ts";
 import { createGpuTimer } from "./post/gpu-timer.ts";
 import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.ts";
 import type { wetAsphalt } from "./monsoon.ts";
@@ -73,6 +75,9 @@ export function createFilm(
   const composite = createComposite(renderer);
   const lens = createLens(renderer, { quality, lens: LENS });
   const timer = createGpuTimer(renderer);
+  const frugal = isHandheld(),
+    warmUp = createWarmUp(renderer, scene, camera, frame, { frugal });
+  let budget = PLAYING;
   if (/[?&]debug=ao/.test(globalThis.location?.search ?? ""))
     composite.uniforms.debugView.value = 1;
 
@@ -193,6 +198,7 @@ export function createFilm(
     if (w !== width || h !== height) resize(w, h);
     if (!off.has("fit")) shadows?.update();
     grade(dusk);
+    warmUp.begin(budget);
     culling.begin(height);
     const now = performance.now();
     const wet = mirror?.inView(camera);
@@ -284,9 +290,35 @@ export function createFilm(
     bustedPass ??= createBustedPass(renderer);
     bustedPass(resolved, seconds);
   };
-  // Resolves when everything within `reach` metres can draw without stalling.
-  render.prepare = (only?: (o: T.Object3D) => boolean) =>
-    precompile(renderer, scene, camera, frame, 2000, only);
+  /**
+   * For another set of lights. Resolves when everything around can draw without
+   * stalling.
+   */
+  render.prepare = () => {
+    warmUp.reset();
+    return precompile(renderer, scene, camera, frame, 2000);
+  };
+  /**
+   * Behind the loading screen: the same for the whole scene, what is hidden or
+   * far off included, and then draw a bit of all of it (warm-up.ts).
+   */
+  render.rehearse = async (textures: Iterable<T.Texture>) => {
+    const reach = frugal ? 2000 : Infinity;
+    await precompile(renderer, scene, camera, frame, reach);
+    if (frugal) return;
+    warmUp.admit(...scene.children);
+    warmUp.upload(textures);
+    budget = LOADING;
+    const end = performance.now() + 20000; // a lost context never gets ready
+    while (warmUp.busy && performance.now() < end) {
+      render();
+      // oxlint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    budget = PLAYING;
+  };
+  /** Whether all of these can be drawn without stalling (warm-up.ts). */
+  render.admit = warmUp.admit;
   /** 0..1, how fast the player feels they are going. */
   render.setRush = (amount: number) => (lens.rush = amount);
   render.setScale = (share: number) => (scale = share);

@@ -2,12 +2,15 @@
 // (render/stand-in.ts). Wheels stand still in it, at a distance where a spoke
 // is thinner than a pixel.
 import type * as T from "three";
-import { bakeStandIn } from "../render/stand-in.ts";
+import { TINTS, bakeStandIn } from "../render/stand-in.ts";
 import type { Part, StandIn } from "../render/stand-in.ts";
 import type { Model } from "../types/people.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
 const SHAPE = { triangles: 1200, size: 0.05 };
+
+// Needles in the dials. They come and go with whoever looks at them.
+const tiny = (o: T.Object3D) => o.userData.fine || o.name.endsWith("Needle");
 
 const templates = new Map<Model, number>(); // template -> number, for the key
 
@@ -26,10 +29,16 @@ export async function farVehicle(
   root.updateWorldMatrix(true, true);
   const inverse = root.matrixWorld.clone().invert();
   (function walk(o: T.Object3D) {
-    if (!o.visible || o.name === "Rider" || o.userData.groundShadow) return;
+    // Whoever waits for its turn on the road is hidden as a whole.
+    if (
+      (!o.visible && o !== root) ||
+      o.name === "Rider" ||
+      o.userData.groundShadow
+    )
+      return;
     if (o.userData.bullock || o.isSkinnedMesh || o.isInstancedMesh)
       plain = false;
-    if (o.isMesh && !o.userData.fine) {
+    if (o.isMesh && !tiny(o)) {
       if (Array.isArray(o.material)) plain = false;
       parts.push({ mesh: o, matrix: inverse.clone().multiply(o.matrixWorld) });
     }
@@ -37,12 +46,16 @@ export async function farVehicle(
   })(root);
   if (!plain) return null;
   if (!templates.has(template)) templates.set(template, templates.size);
-  // The paints two of them share may differ in number, and so in order.
-  const paints = [...new Set(parts.map(({ mesh }) => mesh.material))],
-    order = parts.map(({ mesh }) => paints.indexOf(mesh.material));
+  // Two parts may share a paint on one of them and not on another, so each
+  // part gets its own where there is room. Otherwise it tells them apart.
+  const own = parts.length <= TINTS,
+    paints = [...new Set(parts.map(({ mesh }) => mesh.material))],
+    looks = own
+      ? parts.map(({ mesh }) => mesh.name)
+      : parts.map(({ mesh }) => paints.indexOf(mesh.material));
   return bakeStandIn(
-    ["vehicle", templates.get(template), ...order].join(),
+    ["vehicle", templates.get(template), own, ...looks].join(),
     parts,
-    SHAPE,
+    { ...SHAPE, own },
   );
 }

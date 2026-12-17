@@ -9,7 +9,13 @@
 //   0  not held (the overview mesh stands in for it)
 // Tiles are fetched nearest first, weighted toward where the player is going.
 // A tile is dropped or coarsened only once it is `slack` beyond its limit, so
-// walking along a boundary never thrashes. One mesh is built per update.
+// walking along a boundary never thrashes.
+//
+// A mesh takes 10 to 40 ms to build, which nobody has in the middle of a drive.
+// So build() may come back with a generator that does it in steps, as many an
+// update as fit in `budget`. What was there before stays until ready() says
+// that the new mesh can be drawn. Only where the player is about to stand on
+// nothing does everything else wait for it.
 
 import { TILE, tileKey } from "./geo.ts";
 import type { Group } from "three";
@@ -18,7 +24,13 @@ import type { Held, Tile } from "../../types/open-world.ts";
 interface StreamerOptions {
   keys: string[];
   fetchTile(key: string, signal: AbortSignal): Promise<Tile>;
-  build(tile: Tile, level: number): Group;
+  build(tile: Tile, level: number): Group | Generator<unknown, Group>;
+  /** Asked every update until it is so. The mesh is hidden until then. */
+  ready?(handle: Group): boolean;
+  /** It takes over now. Anything it replaces is dropped right after. */
+  show?(handle: Group, tile: Tile): void;
+  /** ms an update may spend on building. */
+  budget?: number;
   drop(handle: Group, tile: Tile, replaced?: boolean): void;
   near?: number;
   far?: number;
@@ -47,6 +59,7 @@ export function wantedLevel(
   return distance <= far + (level >= 1 ? slack : 0) ? 1 : 0;
 }
 
+const URGENT = 60; // m from a tile without a mesh at which it can't wait
 const LOOKAHEAD = 5; // s of travel that count toward a tile's priority
 const RETRY = 2000; // ms before a failed fetch is tried again, doubling
 const TRIES = 3; // at a tile somebody is waiting for
@@ -54,13 +67,16 @@ const TRIES = 3; // at a tile somebody is waiting for
 export function createStreamer({
   keys,
   fetchTile, // (key, signal) => Promise<decoded tile>
-  build, // (tile, level) => mesh handle
+  build, // (tile, level) => mesh handle, or the steps to it
+  ready = () => true,
+  show = () => {},
   drop, // (handle, tile)
   near = 260,
   far = 1800,
   slack = 120,
   parallel = 6,
   cache = 24, // decoded tiles kept after they leave the range
+  budget = 3,
   now = () => performance.now(),
   pause = (ms) => new Promise((done) => setTimeout(done, ms)),
 }: StreamerOptions) {
@@ -69,7 +85,14 @@ export function createStreamer({
   const held: Map<string, Held> = new Map();
   const spare: Map<string, Tile> = new Map(); // least recently used first
   const limits = { near, far, slack };
+  const at = { x: 0, z: 0 }; // the player, at the last update
   let loading = 0;
+  /** The one mesh being built. */
+  let job: {
+    entry: Held;
+    level: number;
+    steps: Generator<unknown, Group>;
+  } | null = null;
 
   function load(entry: Held) {
     const { key } = entry;
@@ -106,7 +129,9 @@ export function createStreamer({
   }
   function release(entry: Held) {
     entry.abort?.abort();
-    if (entry.handle) drop(entry.handle, entry.tile!);
+    const { next, handle, tile } = entry;
+    if (next) drop(next.handle, tile!, !!handle);
+    if (handle) drop(handle, tile!);
     if (entry.tile) {
       spare.set(entry.key, entry.tile);
       if (spare.size > cache) spare.delete(spare.keys().next().value!);
@@ -121,16 +146,51 @@ export function createStreamer({
     return entry;
   }
 
-  function update(x: number, z: number, vx = 0, vz = 0) {
+  /** Whether the player would step onto nothing. */
+  const stranded = ({ handle, next, tx, tz }: Held) =>
+    !handle && !next && tileDistance(tx, tz, at.x, at.z) < URGENT;
+  /** Let a finished mesh take over once it can be drawn. */
+  function present(entry: Held) {
+    const { next, handle, tile } = entry;
+    if (!next || !ready(next.handle)) return;
+    entry.next = null;
+    entry.handle = next.handle;
+    entry.level = next.level;
+    show(next.handle, tile!);
+    if (handle) drop(handle, tile!, true);
+  }
+  function finish(entry: Held, level: number, handle: Group) {
+    if (entry.next) drop(entry.next.handle, entry.tile!, !!entry.handle);
+    entry.next = { handle, level };
+    present(entry);
+  }
+  /** Go on with the job until it is done or it is `until`. */
+  function work(until: number) {
+    const { entry, level, steps } = job!;
+    do {
+      const { done, value } = steps.next();
+      if (!done) continue;
+      job = null;
+      return finish(entry, level, value);
+    } while (now() < until);
+  }
+
+  /** `patience` is the ms that may go into building, for a loading screen. */
+  function update(x: number, z: number, vx = 0, vz = 0, patience = budget) {
+    at.x = x;
+    at.z = z;
     const reach = Math.ceil((far + slack) / TILE),
       cx = Math.floor(x / TILE),
       cz = Math.floor(z / TILE);
     for (const entry of held.values()) {
       entry.distance = tileDistance(entry.tx, entry.tz, x, z);
-      if (entry.primed) continue;
+      if (entry.next) present(entry);
+      if (entry.primed || job?.entry === entry) continue;
       if (!wantedLevel(entry.distance, Math.max(1, entry.level), limits))
         release(entry);
     }
+    const until = now() + patience;
+    if (job) work(stranded(job.entry) ? Infinity : until);
     const jobs: [number, Held][] = [];
     for (let tz = cz - reach; tz <= cz + reach; tz++)
       for (let tx = cx - reach; tx <= cx + reach; tx++) {
@@ -141,7 +201,7 @@ export function createStreamer({
         const entry = entryFor(tx, tz);
         if (!entry) continue;
         entry.want = level;
-        if (entry.tile && entry.level === level) continue;
+        if (entry.tile && (entry.next ?? entry).level === level) continue;
         const ahead = tileDistance(
           tx,
           tz,
@@ -151,15 +211,18 @@ export function createStreamer({
         jobs.push([Math.min(distance, ahead) + distance * 0.01, entry]);
       }
     jobs.sort((a, b) => a[0] - b[0]);
-    let built = false;
     for (const [, entry] of jobs) {
       if (entry.tile) {
-        if (built) continue;
-        const old = entry.handle;
-        entry.handle = build(entry.tile, entry.want!);
-        entry.level = entry.want!;
-        if (old) drop(old, entry.tile, true);
-        built = true;
+        const urgent = stranded(entry);
+        if (job && urgent) work(Infinity);
+        if (job || (!urgent && now() >= until)) continue;
+        const level = entry.want!,
+          made = build(entry.tile, level);
+        if (!("next" in made)) finish(entry, level, made);
+        else {
+          job = { entry, level, steps: made };
+          work(urgent ? Infinity : until);
+        }
       } else if (
         !entry.abort &&
         loading < parallel &&

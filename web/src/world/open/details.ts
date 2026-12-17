@@ -978,28 +978,51 @@ export function createDetails(
     remove(group: T.Group) {
       blocks.delete(group);
     },
-    update(x: number, z: number) {
+    /** @param admit whether something new can be drawn without a stall */
+    update(
+      x: number,
+      z: number,
+      admit: (root: T.Object3D) => boolean = () => true,
+    ) {
+      const missing: { d2: number; make: () => void }[] = [];
+      const show = (meshes: T.Object3D[] | undefined, on: boolean) => {
+        if (meshes) for (const mesh of meshes) mesh.visible = on && admit(mesh);
+      };
       for (const [group, cells] of blocks) {
         for (const cell of cells.values()) {
           const dx = Math.max(cell.x - x, 0, x - cell.x - span);
           const dz = Math.max(cell.z - z, 0, z - cell.z - span);
           const d2 = dx * dx + dz * dz;
           const close = d2 < plantRange * plantRange;
-          if (close && !cell.plants) {
-            cell.plants = groundCover(cell.tile, cell.x, cell.z, span);
-            if (cell.plants.length) group.add(...cell.plants);
-          }
-          if (cell.plants) for (const mesh of cell.plants) mesh.visible = close;
+          if (close && !cell.plants)
+            missing.push({
+              d2,
+              make() {
+                cell.plants = groundCover(cell.tile, cell.x, cell.z, span);
+                if (cell.plants.length) group.add(...cell.plants);
+                show(cell.plants, true);
+              },
+            });
+          show(cell.plants, close);
           const near = d2 < range * range;
-          if (near && cell.hosts.length && !cell.meshes) {
-            const { meshes, stalls } = build(cell.tile, cell.hosts);
-            cell.meshes = meshes;
-            group.add(...meshes);
-            for (const shelf of stalls) shelves.add(shelf);
-          }
-          if (cell.meshes) for (const mesh of cell.meshes) mesh.visible = near;
+          if (near && cell.hosts.length && !cell.meshes)
+            missing.push({
+              d2,
+              make() {
+                const { meshes, stalls } = build(cell.tile, cell.hosts);
+                cell.meshes = meshes;
+                group.add(...meshes);
+                for (const shelf of stalls) shelves.add(shelf);
+                show(meshes, true);
+              },
+            });
+          show(cell.meshes, near);
         }
       }
+      // A few ms each. Only those around the player can't wait their turn.
+      missing.sort((a, b) => a.d2 - b.d2);
+      for (const [i, { d2, make }] of missing.entries())
+        if (i === 0 || d2 < 30 * 30) make();
     },
   };
 }

@@ -31,9 +31,31 @@ test("a fast game stays at full resolution", () => {
 test("a slow picture gets just small enough, then holds still", () => {
   const scaler = createAdaptiveResolution(),
     state = start();
-  play(scaler, state, 10, gpu(4, 25));
-  assert.equal(state.scale, 0.85);
-  assert.deepEqual(play(scaler, state, 60, gpu(4, 25)), [0.85]);
+  play(scaler, state, 10, gpu(5, 25));
+  assert.equal(state.scale, 0.7);
+  assert.deepEqual(play(scaler, state, 60, gpu(5, 25)), [0.7]);
+});
+
+test("a few late frames a second are worth a little sharpness", () => {
+  const scaler = createAdaptiveResolution(),
+    state = start();
+  play(scaler, state, 10, gpu(5, 12.8)); // 56 FPS
+  assert.equal(state.scale, 0.92);
+});
+
+test("the picture only gets coarse to stay above 45 FPS", () => {
+  const scaler = createAdaptiveResolution(),
+    state = start();
+  play(scaler, state, 60, gpu(10, 20)); // 50 FPS at 0.7
+  assert.equal(state.scale, 0.7);
+});
+
+test("nor does it stay coarse if that hardly helps", () => {
+  const scaler = createAdaptiveResolution(),
+    state = start();
+  const seen = play(scaler, state, 20, () => 19);
+  assert.equal(Math.min(...seen), 0.7);
+  assert.equal(state.scale, 1);
 });
 
 test("sharpness comes back once the scene is light", () => {
@@ -79,8 +101,8 @@ test("hitches and pauses are not a slow frame rate", () => {
 });
 
 test("small screens keep enough lines to read the picture", () => {
-  assert.deepEqual(stepsFor(3840, 2160), [1, 0.85, 0.7, 0.6, 0.5]);
-  assert.deepEqual(stepsFor(1280, 720), [1, 0.85, 480 / 720]);
+  assert.deepEqual(stepsFor(3840, 2160), [1, 0.92, 0.85, 0.7, 0.6, 0.5]);
+  assert.deepEqual(stepsFor(1280, 720), [1, 0.92, 0.85, 480 / 720]);
   assert.deepEqual(stepsFor(900, 500), [1]);
   assert.deepEqual(stepsFor(800, 400), [1]);
 });
@@ -104,7 +126,7 @@ test("a phone gives up sharpness for 60 FPS, and no more than it needs", () => {
     return scale;
   };
   // 50 FPS: fine for a large screen, not for a small one.
-  assert.equal(play874(gpu(4, 16), 10), 0.85);
+  assert.equal(play874(gpu(4, 16), 10), 0.92);
   assert.equal(play874(gpu(4, 8), 60), 1);
   // Low Power Mode caps the page at 30 FPS, whatever it draws.
   assert.equal(

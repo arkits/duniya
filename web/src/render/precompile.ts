@@ -18,7 +18,10 @@ import type { InstancedMesh } from "three";
 const sphere = new Sphere(),
   eye = new Vector3();
 
-/** Pure-ish: the drawables of `scene` that may show up around `camera`. */
+/**
+ * Pure-ish: the drawables of `scene` that may show up around `camera`. Within
+ * an infinite reach those count that are put away for now.
+ */
 export function drawablesAround(
   scene: Scene,
   camera: PerspectiveCamera,
@@ -27,7 +30,7 @@ export function drawablesAround(
   const list: Object3D[] = [];
   eye.setFromMatrixPosition(camera.matrixWorld);
   for (const top of scene.children) {
-    if (!top.visible && !top.userData.standIn) continue;
+    if (!top.visible && !top.userData.standIn && reach < Infinity) continue;
     // Hidden parts count: effects flash up in the middle of a fight.
     top.traverse((o) => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
@@ -49,21 +52,14 @@ export function drawablesAround(
   return list;
 }
 
-/**
- * Compile what `scene` needs with its current lights, for drawing to `target`.
- * @returns settles once drawing no longer has to wait
- */
-export async function precompile(
+/** Start compiling what `list` needs with the lights of `scene`. */
+export function compileFor(
   renderer: WebGLRenderer,
   scene: Scene,
   camera: PerspectiveCamera,
   target: WebGLRenderTarget,
-  reach: number,
-  only: (o: Object3D) => boolean = () => true,
-): Promise<void> {
-  scene.updateMatrixWorld();
-  camera.updateMatrixWorld();
-  const list = drawablesAround(scene, camera, reach).filter(only);
+  list: Object3D[],
+) {
   const before = renderer.getRenderTarget();
   renderer.setRenderTarget(target); // the target's format is part of the key
   // compile() walks one object for materials and another for lights.
@@ -78,6 +74,23 @@ export async function precompile(
     ),
   );
   renderer.setRenderTarget(before);
+}
+
+/**
+ * Compile what `scene` needs with its current lights, for drawing to `target`.
+ * @returns settles once drawing no longer has to wait
+ */
+export async function precompile(
+  renderer: WebGLRenderer,
+  scene: Scene,
+  camera: PerspectiveCamera,
+  target: WebGLRenderTarget,
+  reach: number,
+): Promise<void> {
+  scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const list = drawablesAround(scene, camera, reach);
+  compileFor(renderer, scene, camera, target, list);
   const end = performance.now() + 20000; // a lost context never gets ready
   while (
     performance.now() < end &&
