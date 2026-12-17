@@ -474,9 +474,9 @@ const arenas = await track(loadArenas());
 // Past this the haze hides Fort, and its scenery is not drawn.
 const CITY_SIGHT = 2200;
 let currentArena: Arena | null = null;
-const groundAt = (x: number, z: number, r?: number) => {
+const groundAt = (x: number, z: number, feet?: number) => {
   const a = arenaAt(arenas, x, z);
-  return a ? a.instance!.height(x, z) : coast.height(x, z, r);
+  return a ? a.instance!.height(x, z) : coast.height(x, z, undefined, feet);
 };
 const clips = commuterClips(person.scene, motions);
 // Trimmings of the commuter too small to throw a shadow or to see from
@@ -998,7 +998,7 @@ function crashBike(impact: number, shove: XZ | null = null) {
   bike!.rotation.z = bike!.userData.tip
     ? -bike!.userData.tip.side * bike!.userData.tip.angle
     : lean;
-  p.set(spot.x, coast.height(spot.x, spot.z), spot.z);
+  p.set(spot.x, groundAt(spot.x, spot.z, bike!.position.y), spot.z);
   resetMotion();
   player.root.visible = true;
   player.root.rotation.y = y + pi;
@@ -1031,7 +1031,7 @@ function blownClear() {
   dismount();
   active = null;
   speed = 0;
-  p.set(spot.x, coast.height(spot.x, spot.z), spot.z);
+  p.set(spot.x, groundAt(spot.x, spot.z, car!.position.y), spot.z);
   resetMotion();
   player.root.visible = true;
   // The blast does the rest (physics.blast).
@@ -1574,11 +1574,14 @@ const roadClear = makeRoadClear({
   smash: (car, next, v) => breakables.strike(car, next, v),
 });
 // The player alone may drive into the water, or be pushed there. Bullocks won't.
+/** A place, with its height only if that puts it on a flyover. */
+const aloft = ({ x, y, z }: XZ & { y?: number }) =>
+  y !== undefined && open.streets.deckAt(x, z, y) ? { x, y, z } : { x, z };
 const carClear = makeRoadClear({
   cars,
   traffic: movers,
   canMove: (q, r) =>
-    coast.clear({ x: q.x, z: q.z }, r, true) ||
+    coast.clear(aloft(q), r, true) ||
     (active?.userData.riderPose !== "cart" && coast.ford(q, r)),
   canStand: (q, r) => coast.clear(q, r) || coast.swim(q, r),
   smash: roadClear.smash,
@@ -1632,7 +1635,7 @@ function interact() {
         .add(active.position);
       // Out of one's depth: through the window, at the depth the car is at.
       const top = water.height(dest.x, dest.z),
-        bed = coast.footing(dest.x, dest.z),
+        bed = coast.footing(dest.x, dest.z, undefined, dest.y),
         deep = top !== null && top - bed > OUT_OF_DEPTH - 0.1;
       if (top !== null) dest.y = bed;
       if (deep)
@@ -1653,7 +1656,7 @@ function interact() {
       const air = swimmer().breath;
       p.set(
         dest.x,
-        top === null ? coast.height(dest.x, dest.z) : dest.y,
+        top === null ? groundAt(dest.x, dest.z, dest.y) : dest.y,
         dest.z,
       );
       resetMotion();
@@ -1727,7 +1730,7 @@ function carjack(entry: TrafficEntry): Vehicle {
   delete stolen.userData.physics;
   cars.push(stolen);
   const standing = (x: number, z: number) =>
-    clearOnFoot({ x, y: coast.height(x, z), z });
+    clearOnFoot({ x, y: groundAt(x, z, stolen.position.y), z });
   spawnFugitive(doorSpot(stolen, standing) ?? local(stolen, 1.6, 0), stolen);
   // Clear away the oldest abandoned ones, but never in view.
   const abandoned = cars.filter(
@@ -1765,6 +1768,7 @@ function spawnFugitive(at: XZ, from: Vehicle) {
   f ??= fugitives.reduce((a, b) => (a.state.t > b.state.t ? a : b));
   f.state = createFugitive(at.x, at.z, from.position, fugitiveSeed++);
   f.from = from;
+  f.root.position.y = from.position.y;
   f.root.visible = true;
 }
 const fugitivePeople: (XZ & { r: number })[] = [];
@@ -1775,14 +1779,14 @@ function stepFugitives(dt: number, pos: XZ) {
     const s = stepFugitive(
       f.state,
       dt,
-      (x, z) => clearOnFoot({ x, y: coast.height(x, z), z }),
+      (x, z) => clearOnFoot({ x, y: groundAt(x, z, f.root.position.y), z }),
       f.from.position,
     );
     if (s.done || (s.x - pos.x) ** 2 + (s.z - pos.z) ** 2 > 110 ** 2) {
       f.root.visible = false;
       continue;
     }
-    f.root.position.set(s.x, groundAt(s.x, s.z), s.z);
+    f.root.position.set(s.x, groundAt(s.x, s.z, f.root.position.y), s.z);
     f.root.rotation.y = s.yaw;
     f.update(dt, s.gait, s.speed);
     fugitivePeople.push({ x: s.x, z: s.z, r: 0.3 });
@@ -1796,8 +1800,8 @@ function clearWanted() {
   force.reset();
   for (const m of force.foot.members) showLathi(m, true);
 }
-const onFootAt = (x: number, z: number) =>
-  clearOnFoot({ x, y: groundAt(x, z), z });
+const onFootAt = (x: number, z: number, feet?: number) =>
+  clearOnFoot({ x, y: groundAt(x, z, feet), z });
 // Half width at the driver's side, and where a constable stands to open
 // the door (or take hold of a rider).
 const doorSide = (u: VehicleData) =>
@@ -1851,7 +1855,7 @@ function startArrest(m: Constable) {
     const car = active,
       out = pullSpot(car, 0.36),
       back = pullSpot(car, 1.05);
-    p.set(out.x, groundAt(out.x, out.z), out.z);
+    p.set(out.x, groundAt(out.x, out.z, car.position.y), out.z);
     m.o!.x = back.x;
     m.o!.z = back.z;
     player.root.visible = true;
@@ -1897,7 +1901,7 @@ function arrestStep(dt: number) {
   o.x += (bx - o.x) * k;
   o.z += (bz - o.z) * k;
   o.yaw = facing;
-  root.position.set(o.x, groundAt(o.x, o.z), o.z);
+  root.position.set(o.x, groundAt(o.x, o.z, p.y), o.z);
   root.rotation.set(0, facing, 0);
   m.h.update(dt, Math.hypot(bx - o.x, bz - o.z) > 0.08 ? 1 : 0, 1.2);
   cuffPose(rigFor(player.root), rigFor(root), player.root, t);
@@ -1958,13 +1962,13 @@ function alertBanner(text: string, kind: string) {
 // Follow ramps, the bridge deck and kerbs a car was knocked over: height from
 // the waterfront, pitch from the slope.
 function settle(car: Vehicle) {
-  const { x, z } = car.position;
+  const { x, y, z } = car.position;
   car.rotation.order = "YXZ";
   const wheelbase = car.userData.wheelbase ?? 2.6;
   const dx = (-Math.sin(car.rotation.y) * wheelbase) / 2,
     dz = (-Math.cos(car.rotation.y) * wheelbase) / 2,
-    front = coast.footing(x + dx, z + dz, 0),
-    back = coast.footing(x - dx, z - dz, 0);
+    front = coast.footing(x + dx, z + dz, 0, y),
+    back = coast.footing(x - dx, z - dz, 0, y);
   car.position.y = (front + back) / 2 + 0.015;
   car.rotation.x = Math.atan2(front - back, wheelbase);
 }
@@ -1982,18 +1986,22 @@ const physics = createPhysics({
   roadClear: carClear,
   clear: roadClear.point,
   settle,
-  ground: (x: number, z: number) => coast.footing(x, z, 0),
+  ground: (x: number, z: number, feet?: number) => coast.footing(x, z, 0, feet),
+  blocks: open.blocks,
   wet: (x: number, z: number, r: number) => coast.swim({ x, z }, r),
   crowd: () => updateCrowd, // .agents / .impact from crowd.ts populate()
   walkers: () => people,
-  pedClear: (x: number, z: number) => coast.clear({ x, z }, 0.25),
+  pedClear: (x: number, z: number, root) =>
+    coast.clear(aloft({ x, y: root?.position.y, z }), 0.25),
   footClear: clearOnFoot,
   struck: (at, speed) => audio.struck(speed, earshot(at, 12)),
 });
 // Sparks, debris, body jolts and engine smoke; the damage diagram.
 // Fallen bumpers and doors tumble in the same world as the cars.
 const crashFx = createImpactFx(scene, physics.space);
-const skidMarks = createSkidMarks(scene, (x, z) => coast.footing(x, z, 0));
+const skidMarks = createSkidMarks(scene, (x, z) =>
+  coast.footing(x, z, 0, (active ?? player.root).position.y),
+);
 const stillness = matchMedia("(prefers-reduced-motion: reduce)");
 let rush = 0; // 0..1, how fast it feels
 // Where a sound is relative to the camera: [pan, gain], with the gain halved
@@ -2948,7 +2956,8 @@ function hud(pos: XZ) {
     }[locationAt(pos.x, pos.z)!] ??
     currentArena?.name ??
     (open.covers(pos.x, pos.z)
-      ? open.street(pos.x, pos.z) || open.place(pos.x, pos.z)
+      ? open.street(pos.x, pos.z, (active?.position ?? p).y) ||
+        open.place(pos.x, pos.z)
       : district(pos.x));
   if ($("street").textContent !== streetLabel)
     $("street").textContent = streetLabel;
@@ -3158,7 +3167,8 @@ function readInput() {
     ? { x: -stick.x, y: stick.y }
     : { x: axis("A", "D"), y: axis("W", "S") };
 }
-const bedAt = (x: number, z: number) => coast.footing(x, z, 0);
+const bedAt = (x: number, z: number) =>
+  coast.footing(x, z, 0, active?.position.y);
 // Water over the roof of the player's car.
 function carUnder() {
   if (!active) return false;
@@ -3401,7 +3411,7 @@ function meetWater(dt: number, from: { x: number; y: number; z: number }) {
     water.enter(p.x, p.z, PLAYER_MASS, -vy, 0.5);
   wasWet = depth > 0;
   if (depth <= 0 || physics.busy(player.root) || jump.vaulting) return;
-  const bed = footingAt(p.x, p.z);
+  const bed = footingAt(p.x, p.z, undefined, p.y);
   if (depth > OUT_OF_DEPTH - 0.1 && top! - bed > OUT_OF_DEPTH) {
     const { x, z } = locomotion.velocity;
     resetMotion();

@@ -124,7 +124,7 @@ export interface Cop extends TrafficEntry {
   /** On the player's case, or on the way home. */
   leaving?: boolean;
   /** Where it is headed while nobody sees the player. */
-  beat?: XZ | null;
+  beat?: (XZ & { y?: number }) | null;
   /** The line it keeps to on its way round a queue, for `t` s more. */
   pass?: (XZ & { fx: number; fz: number; t: number }) | null;
   away?: number; // s since it set out for the beat, or for home
@@ -180,4 +180,5 @@ export interface Target extends XZ {
 /** Where somebody stands and which way they face. */
 export interface Stance extends XZ {
   yaw: number;
+  y?: number; // up on a flyover
 }

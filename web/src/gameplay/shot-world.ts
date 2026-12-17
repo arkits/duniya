@@ -22,7 +22,7 @@ type HitOn<K> = Extract<Hit, { kind: K }>;
 /** Everything a shot can meet in the city. */
 interface CastOptions {
   objects: Object3D[];
-  ground(x: number, z: number, r?: number): number;
+  ground(x: number, z: number, r?: number, feet?: number): number;
   cars: Vehicle[];
   movers: TrafficEntry[];
   walkers: Pick<Human, "root">[];
@@ -289,7 +289,7 @@ export function createCityCast({
     let wet = false;
     const above = (t: number) => {
       ray.at(t, point);
-      const land = ground(point.x, point.z, 0),
+      const land = ground(point.x, point.z, 0, point.y),
         sea = water ? water(point.x, point.z) : SEA_LEVEL;
       wet = !!water && sea !== null && sea > land;
       return point.y - (sea === null ? land : Math.max(sea, land));

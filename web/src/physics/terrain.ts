@@ -22,6 +22,8 @@
 //     cell, and is pulled back onto them afterwards.
 //   * wet(x, z, r, y), where given, says where a thing may lie in the water.
 //     Nothing stands along the bank, so whatever slides that far falls in.
+//   * blocks(x, z, size), where given, has the convex blocks of what is over
+//     the ground of a patch: the flyovers.
 
 import RAPIER, { GROUND, WALL, groups } from "./rapier.ts";
 import type { RigidBody, World } from "@dimforge/rapier3d-compat";
@@ -30,6 +32,8 @@ import type { RoadClear, XZ } from "../types/vehicles.ts";
 /** [x, z] corners of a wall, with the solid on the left. */
 type Outline = number[][];
 type Clear = NonNullable<RoadClear["point"]>;
+/** The corners of convex blocks, x y z, near a square of ground. */
+export type Blocks = (x: number, z: number, size: number) => Float32Array[];
 interface Patch {
   body: RigidBody;
   idle: number;
@@ -277,11 +281,13 @@ export function createTerrain(
     ground,
     clear,
     wet = null,
+    blocks = null,
     origin,
   }: {
     ground: (x: number, z: number) => number;
     clear?: Clear | null;
     wet?: Clear | null;
+    blocks?: Blocks | null;
     origin: XZ;
   },
 ) {
@@ -341,6 +347,18 @@ export function createTerrain(
         z0,
         low,
       );
+    }
+    for (const corners of blocks?.(x0, z0, PATCH) ?? []) {
+      for (let k = 0; k < corners.length; k += 3) {
+        corners[k] -= x0;
+        corners[k + 2] -= z0;
+      }
+      const shape = RAPIER.ColliderDesc.convexHull(corners);
+      if (shape)
+        world.createCollider(
+          shape.setFriction(0.6).setCollisionGroups(groups(GROUND, 0xffff)),
+          body,
+        );
     }
     return { body, idle: 0 };
   }

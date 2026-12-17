@@ -38,7 +38,7 @@ function paveCity(fine) {
           y: position[v * 3 + 1],
           z: position[v * 3 + 2] + at.oz,
           lane: lane[v * 4],
-          half: lane[v * 4 + 2],
+          half: lane[v * 4 + 2] % 100, // the rest is for a flyover above
         };
       });
       const reach = (axis, pick) =>
@@ -95,7 +95,11 @@ for (const fine of [true, false])
         });
         const on = streets.surfaceAt(px, pz);
         if (!on || margin < 0.2 || !isOpen(px, pz)) continue;
-        const drawn = drawnAt(px, pz);
+        // Not the flyover over it.
+        const up = streets.deckAt(px, pz)?.y,
+          drawn = drawnAt(px, pz).filter(
+            (d) => up === undefined || Math.abs(d.y - up) > 0.05,
+          );
         points++;
         if (!drawn.length) holes++;
         for (const d of drawn) {

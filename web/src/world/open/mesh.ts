@@ -27,6 +27,7 @@ import { LANDMARKS } from "./landmarks.ts";
 import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paveStreets } from "./road-mesh.ts";
+import { buildDecks } from "./decks.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
 import { hideBroken } from "../../render/owned.ts";
@@ -464,7 +465,9 @@ function materials(
         float oLine(float x,float w){float a=fwidth(x)+.012;
           return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}`,
       color: `
-        float a=abs(vLane.x),half_=vLane.z,s=vLane.y,fp=fwidth(s)+fwidth(vLane.x);
+        // Under a flyover the width carries how much of the middle is its own.
+        float core=floor(vLane.z/100.+.001)/10.,half_=vLane.z-1000.*core;
+        float a=abs(vLane.x),side_=a-core,s=vLane.y,fp=fwidth(s)+fwidth(vLane.x);
         // How far off the mouth of a side street is. Nothing that follows the
         // lanes may reach it: past there the ground is another street's.
         float open_=vLane.w;
@@ -480,11 +483,11 @@ function materials(
           blot=oNoise(at*.63+3.);
         // Sun-bleached bitumen, a little different from one stretch to the next.
         vec3 base=vec3(.102,.098,.092)*grain*(.7+.42*worn+.2*blot)*(.5+2.5*fine);
-        float lanes=half_>10.?3.:2.,width=(half_-1.)/lanes;
+        float lanes=half_<5.9?1.:half_>10.&&core<.1?3.:2.,width=(half_-core-1.)/lanes;
         // Tyres polish two dark bands into each lane, and engines drip between
         // them. Both are lost where traffic turns.
-        float within=(fract((a-.35)/width)-.5)*width;
-        float follow=smoothstep(.4,4.5,open_)*step(a,half_-.7)*smoothstep(.1,.5,a);
+        float within=(fract((side_-.35)/width)-.5)*width;
+        float follow=smoothstep(.4,4.5,open_)*step(a,half_-.7)*smoothstep(.1,.5,side_);
         float track=smoothstep(.42,.05,abs(abs(within)-.78));
         base*=1.-.27*track*follow*(.45+.75*streak);
         base*=1.-.17*smoothstep(.36,.0,abs(within))*follow*smoothstep(.35,.8,streak);
@@ -514,8 +517,8 @@ function materials(
         // Paint wears off the crown of the stones first.
         float paint=oLine(a-half_+.55,.13);
         float dash=smoothstep(0.,.25,abs(fract(s/9.)-.5)-.16)*step(fp,2.5)*step(4.2,open_);
-        for(float k=1.;k<3.;k++)if(k<lanes)paint=max(paint,oLine(a-k*width-.35,.12)*dash);
-        float middle=half_>7.?oLine(a-.2,.13):oLine(a,.14)*smoothstep(0.,.25,abs(fract(s/6.)-.5)-.2);
+        for(float k=1.;k<3.;k++)if(k<lanes)paint=max(paint,oLine(side_-k*width-.35,.12)*dash);
+        float middle=half_>7.?oLine(side_-.2,.13):oLine(a,.14)*smoothstep(0.,.25,abs(fract(s/6.)-.5)-.2);
         float chip=smoothstep(.14,.4,worn*.3+blot*.3+streak*.2-fine*.75+.08);
         float keep=step(.6,open_)*(.16+.72*chip);
         // Local metres from the nearer zebra. The sign of the lane flips
@@ -523,6 +526,11 @@ function materials(
         bool start=abs(vCross.x)<abs(vCross.y);
         float approach=start?vCross.x:vCross.y;
         float incoming=(start?1.:-1.)*vLane.x;
+        // Paved between the piers, but for the way across at a junction.
+        float island=step(.1,core)*smoothstep(.05,-.05,side_)*smoothstep(2.5,3.,open_)*smoothstep(3.6,4.,abs(approach));
+        vec2 paver=vec2(a/.42,s/.42+.5*floor(a/.42));
+        float laid=1.-smoothstep(.43,.49,max(abs(fract(paver.x)-.5),abs(fract(paver.y)-.5)))*(1.-smoothstep(.1,.5,fp))*.5;
+        base=mix(base,vec3(.215,.2,.175)*(.6+.35*worn+1.1*fine)*(.85+.3*oHash(floor(paver)))*laid,island);
         float zone=1.-smoothstep(2.5,2.8,abs(approach));
         float stripe=oLine(fract(a)-.5,.52);
         float zebra=stripe*oLine(approach,3.)*step(a,half_-.32);
@@ -544,7 +552,7 @@ function materials(
         // Cast-iron inspection covers with a recessed rim and a hatched lid.
         vec2 lid=vec2(a-half_+1.9,mod(s+step(0.,vLane.x)*21.,43.)-21.5);
         float r=length(lid);
-        if(r<.52 && abs(approach)>3. && open_>2.6){
+        if(half_>5.9 && r<.52 && abs(approach)>3. && open_>2.6){
           float hatch=step(.32,fract((lid.x+lid.y)*12.))*step(.32,fract((lid.x-lid.y)*12.));
           float cap=mix(.047,.092,hatch*step(r,.32))+.07*step(.37,r);
           base=mix(base,vec3(cap)*vec3(1.06,.94,.85),(1.-smoothstep(.4,.44,r))*(1.-smoothstep(.05,.24,fp)));
@@ -804,11 +812,28 @@ function materials(
     },
     {},
   );
-  const concrete = new T.MeshStandardMaterial({
-    color: 0xa9a294,
-    roughness: 0.92,
-    side: T.DoubleSide,
-  });
+  // Bridges and flyovers: cast in lengths, and streaked by the rains.
+  const concrete = shade(
+    new T.MeshStandardMaterial({
+      color: 0xa9a294,
+      roughness: 0.92,
+      side: T.DoubleSide,
+    }),
+    "concrete",
+    {
+      pars: "varying vec3 vAt;",
+      vertex: world,
+      head: `varying vec3 vAt;${NOISE}`,
+      color: `
+        float run=vAt.x*.73+vAt.z*.68,fp=fwidth(run)+fwidth(vAt.y);
+        float stain=oNoise(vec2(run*1.7,vAt.y*.22))*.6+oNoise(vec2(run*5.1,vAt.y*.6)+9.)*.4;
+        float patch_=oNoise(vAt.xz*.31+vAt.y*.4);
+        float pits=oHash(floor(vec2(run,vAt.y+vAt.x*.3)*23.));
+        diffuseColor.rgb*=(.66+.4*patch_+.2*smoothstep(.3,.7,stain))*mix(1.,.95+.1*pits,1.-smoothstep(.02,.09,fp));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.12,.1),.34*smoothstep(.58,.8,stain));`,
+    },
+    {},
+  );
   const monument = shade(
     new T.MeshStandardMaterial({
       vertexColors: true,
@@ -1395,6 +1420,13 @@ export function createKit({
         });
       }
     }
+    buildDecks(streets, key, (a, b, c, d, n) => {
+      const [p, q, r, s] = [a, b, c, d].map(([x, y, z]) =>
+        stone.vertex(x - tile.ox, y, z - tile.oz, ...n),
+      );
+      stone.tri(p, q, r);
+      stone.tri(p, r, s);
+    });
     const meshes: T.Mesh<T.BufferGeometry, any>[] = [];
     const g = new T.BufferGeometry(),
       // Suppress zebras where the terrain drops away below a road deck.
@@ -1778,6 +1810,19 @@ export function createKit({
         );
         if (lamps) lamps.userData.still = true;
         parts.push(lamps);
+        const high = tile.deckPosts ?? [],
+          poles = instances(
+            lamp,
+            mats.metal,
+            high.length,
+            (m, k) => {
+              const p = high[k];
+              put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
+            },
+            true,
+          );
+        if (poles) poles.userData.still = true;
+        parts.push(poles);
         const lights = tile.signals ?? [];
         for (const [geometry, material, lit] of [
           [signal.post, signal.paint, false],

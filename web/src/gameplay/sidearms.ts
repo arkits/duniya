@@ -26,7 +26,7 @@ interface SidearmOptions {
   atlas: T.Texture;
   /** Solid scenery. */
   objects: Object3D[];
-  ground(x: number, z: number, r?: number): number;
+  ground(x: number, z: number, r?: number, feet?: number): number;
   walls?: (from: T.Vector3, dir: T.Vector3, reach: number) => number;
   cars: Vehicle[];
   movers: TrafficEntry[];
@@ -80,7 +80,8 @@ export function createSidearms({
   poseKukri,
   pop = (_balloon) => false,
 }: SidearmOptions) {
-  const surface = (x: number, z: number) => ground(x, z, 0);
+  const surface = (x: number, z: number, feet?: number) =>
+    ground(x, z, 0, feet);
   const matter = createShotMatter(scene, {
     ground: surface,
     water: water?.height,

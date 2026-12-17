@@ -5,6 +5,7 @@ import { inDistrict } from "./district-layout.ts";
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.ts";
 import { coverAt, groundAt } from "./tile.ts";
 import { gardenTrees, inGrounds } from "./landmarks.ts";
+import { onLanding } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
 import { KERB, atCrossing, localStreet } from "./streets.ts";
 import type {
@@ -238,6 +239,7 @@ export function scatter(
         prop &&
         !inGrounds(prop.x, prop.z, prop.w / 2) &&
         !inDistrict(prop.x, prop.z, prop.w / 2) &&
+        !onLanding(prop.x, prop.z, prop.w / 2) &&
         !furniture.some(
           (q) =>
             (q.x - prop.x) ** 2 + (q.z - prop.z) ** 2 <
@@ -272,6 +274,7 @@ export function scatter(
           on.edge > 0.94 ||
           inDistrict(x, z, 1.2) ||
           inGrounds(x, z, 1.2) ||
+          onLanding(x, z, 1.2) ||
           blocked(x, z, 0.5)
         )
           continue;

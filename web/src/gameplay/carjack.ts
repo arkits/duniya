@@ -25,7 +25,7 @@ export const GONE = 26; // s after which a fugitive is put away
 /** The nearest live, slow traffic entry within reach of pos, or null. */
 export function pickJack(
   movers: TrafficEntry[],
-  pos: XZ,
+  pos: XZ & { y?: number },
   reach: number = JACK_REACH,
 ) {
   let best: TrafficEntry | null = null,
@@ -35,6 +35,8 @@ export function pickJack(
     const root = t.root;
     if (!root || root.visible === false) continue;
     if (Math.abs(t.v ?? 0) > JACK_SPEED) continue;
+    // Not one up on a flyover, nor one under it.
+    if (pos.y !== undefined && Math.abs(root.position.y - pos.y) > 3) continue;
     const d = (root.position.x - pos.x) ** 2 + (root.position.z - pos.z) ** 2;
     if (d < bestD) {
       best = t;

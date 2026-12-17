@@ -1,0 +1,202 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import * as T from "three";
+import { createOpenWorld } from "../../src/world/open/index.ts";
+import { deckBlocks, deckBoxes } from "../../src/world/open/decks.ts";
+import {
+  HEADROOM,
+  PARAPET,
+  createStreets,
+} from "../../src/world/open/streets.ts";
+import {
+  createStreetTraffic,
+  laneOffset,
+} from "../../src/vehicles/street-traffic.ts";
+
+const dir = new URL("../../public/mumbai/", import.meta.url);
+const map = JSON.parse(readFileSync(new URL("map.json", dir)));
+const streets = createStreets(map);
+const { decks } = streets;
+/** The highest part of a flyover, and the street there. */
+function top(deck) {
+  const p = streets.along(deck, deck.length / 2);
+  return { ...p, floor: streets.surfaceAt(p.x, p.z).y };
+}
+const named = (name) => decks.find((d) => d.name === name);
+
+test("the city has side streets between its main roads, and flyovers", () => {
+  const all = [...streets.streets, ...decks],
+    km = all.reduce((sum, s) => sum + s.length, 0) / 1000;
+  assert.ok(km > 270, `${km} km`);
+  assert.ok(streets.streets.filter((s) => s.class === 0).length > 700);
+  assert.ok(decks.length >= 45, `${decks.length} flyovers`);
+  for (const name of ["Eastern Freeway", "Lalbaug Flyover"])
+    assert.ok(named(name), name);
+  assert.ok(new Set(decks.map((d) => d.name)).size > 40);
+});
+
+test("no street has a piece of no length, which cannot be drawn", () => {
+  for (const { name, n, s } of [...streets.streets, ...decks])
+    for (let k = 1; k < n; k++) assert.ok(s[k] - s[k - 1] > 0.05, name);
+});
+
+test("a flyover climbs from its street, clears a lorry and comes down again", () => {
+  for (const deck of decks) {
+    const mid = top(deck);
+    assert.ok(mid.y - mid.floor > HEADROOM + 1, deck.name);
+    for (const s of [0.5, deck.length - 0.5]) {
+      const p = streets.along(deck, s),
+        on = streets.surfaceAt(p.x, p.z);
+      assert.ok(on && Math.abs(on.y - p.y) < 0.15, `${deck.name} at ${s}`);
+    }
+    for (let s = 0; s + 10 <= deck.length; s += 5) {
+      const a = streets.along(deck, s),
+        b = streets.along(deck, s + 10),
+        c = streets.along(deck, Math.min(s + 20, deck.length)),
+        turn = Math.abs(
+          Math.atan2(a.dx * c.dz - a.dz * c.dx, a.dx * c.dx + a.dz * c.dz),
+        );
+      assert.ok(Math.abs(b.y - a.y) < 1.05, `${deck.name} is steep at ${s}`);
+      assert.ok(turn < 0.5, `${deck.name} has a kink at ${s}`);
+      assert.ok(b.y > streets.surfaceAt(b.x, b.z).y - 0.1, deck.name);
+    }
+  }
+});
+
+test("every flyover can be driven onto from the rest of the city", () => {
+  const seen = new Set([streets.streets[0].a]);
+  for (const node of seen)
+    for (const { a, b } of streets.at(node)) seen.add(a).add(b);
+  for (const deck of decks)
+    for (const node of [deck.a, deck.b]) {
+      assert.ok(seen.has(node), deck.name);
+      assert.ok(streets.ways(node).includes(deck), deck.name);
+      assert.ok(
+        !streets.at(node).includes(deck),
+        "it is no part of the ground",
+      );
+    }
+});
+
+test("which level a place is on depends on how high the feet are", () => {
+  for (const deck of decks) {
+    const { x, z, y, floor } = top(deck);
+    assert.ok(!streets.surfaceAt(x, z).street.deck, deck.name);
+    assert.equal(streets.surfaceAt(x, z, floor).y, floor, deck.name);
+    const up = streets.surfaceAt(x, z, y + 0.2);
+    assert.equal(up.street, deck);
+    assert.ok(Math.abs(up.y - y) < 0.05, deck.name);
+  }
+});
+
+test("piers hold each flyover up, clear of the lanes, crossings and junctions", () => {
+  for (const deck of decks) {
+    assert.ok(deck.piers.length > 1, deck.name);
+    for (const s of deck.piers) {
+      const p = streets.along(deck, s);
+      let under = 0;
+      streets.query(p.x, p.z, (on, d, y, t) => {
+        if (d > on.half) return;
+        under++;
+        assert.ok(on.core >= 1.2 + d, `${deck.name}: in the lanes`);
+        assert.ok(Math.abs(laneOffset(on, true)) - on.core > 1.7);
+        assert.ok(Math.abs(laneOffset(on, false)) < on.half - 1.5);
+        for (const at of on.crossings)
+          assert.ok(Math.abs(at - t) > 4, `${deck.name}: on a zebra`);
+      });
+      assert.ok(under, `${deck.name}: nothing under a pier`);
+    }
+  }
+});
+
+test("bullets and wrecks meet the deck that is drawn", () => {
+  for (const name of ["Eastern Freeway", "Lalbaug Flyover"]) {
+    const { x, y, z } = top(named(name));
+    const blocks = deckBlocks(streets, x - 4, z - 4, 8);
+    assert.ok(blocks.length >= 3, "a road and two parapets");
+    const road = blocks.find((b) => {
+      const ys = b.filter((_, i) => i % 3 === 1);
+      return Math.max(...ys) - Math.min(...ys) < 1.5 && ys.some((h) => h < y);
+    });
+    assert.ok(road);
+    const key = Math.floor(x / 512) + "_" + Math.floor(z / 512);
+    assert.ok(deckBoxes(streets, key).some((b) => b.overhead));
+  }
+});
+
+test("people and cars pass under a flyover, and stay on when they are over it", async (t) => {
+  t.mock.method(
+    T.TextureLoader.prototype,
+    "loadAsync",
+    async () => new T.Texture(),
+  );
+  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (url) =>
+      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
+  );
+  const open = await createOpenWorld(new T.Scene(), {
+    quality: "low",
+    seaMaterial: new T.MeshBasicMaterial(),
+  });
+  const deck = named("Lalbaug Flyover");
+  // Between two piers.
+  const s = (deck.piers[2] + deck.piers[3]) / 2,
+    p = streets.along(deck, s),
+    floor = streets.surfaceAt(p.x, p.z).y;
+  await open.prime(p.x, p.z);
+  open.update(p.x, p.z, 0, 0);
+  const beside = (off, y) => ({ x: p.x - p.dz * off, y, z: p.z + p.dx * off });
+  assert.ok(open.clear(beside(0, p.y), 0.4));
+  assert.ok(open.clear(beside(0, floor), 0.4));
+  assert.ok(Math.abs(open.height(p.x, p.z, p.y) - p.y) < 0.05);
+  assert.ok(Math.abs(open.height(p.x, p.z, floor) - floor) < 0.05);
+  for (const side of [-1, 1]) {
+    const wall = (deck.half + PARAPET - 0.1) * side;
+    assert.ok(!open.clear(beside(wall, p.y), 0.4), "the parapet stops them");
+    assert.ok(open.clear(beside(wall, floor), 0.4), "but nobody below");
+  }
+  const pier = streets.along(deck, deck.piers[3]);
+  const low = streets.surfaceAt(pier.x, pier.z).y;
+  assert.ok(!open.clear({ x: pier.x, y: low, z: pier.z }, 0.4));
+  assert.ok(open.clear({ x: pier.x, y: pier.y, z: pier.z }, 0.4));
+});
+
+test("traffic uses both levels and keeps to its lanes on each", () => {
+  const open = {
+    streets,
+    covers: () => true,
+    streamer: { tileAt: () => ({ ready: true }) },
+    height: (x, z, feet) => streets.surfaceAt(x, z, feet)?.y ?? 0,
+    clear: () => true,
+  };
+  const make = () => ({
+    position: new T.Vector3(),
+    rotation: new T.Euler(),
+    userData: { half: 2 },
+    visible: true,
+  });
+  const t = createStreetTraffic(open, make, { count: 26 }),
+    { x, y, z } = top(named("Lalbaug Flyover"));
+  let over = 0,
+    under = 0,
+    off = 0;
+  for (let k = 0; k < 3000; k++) {
+    t.update(1 / 30, { x, y, z }, [], { x: 0, z: -1 });
+    if (k % 30) continue;
+    for (const { live, root, street } of t.traffic) {
+      if (!live) continue;
+      const q = root.position,
+        on = streets.surfaceAt(q.x, q.z, q.y + 0.3);
+      if (!on || Math.abs(on.y - q.y) > 0.6) off++;
+      else if (street.deck) over++;
+      else if (street.core) under++;
+    }
+  }
+  assert.ok(over > 50, `${over} on the flyover`);
+  assert.ok(under > 100, `${under} below it`);
+  assert.ok(off < (over + under) / 100, `${off} at neither level`);
+});

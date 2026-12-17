@@ -49,6 +49,11 @@ export function onPier(x: number, z: number, margin = 0) {
   );
 }
 
+/** The way onto the pier from the road. */
+export const onLanding = (x: number, z: number, margin = 0) =>
+  Math.abs(x - pier.x) < pier.half + margin &&
+  Math.abs(z - pier.z - 4) < 4 + margin;
+
 export const posts = [-3.6, 3.6],
   rows = [-29.3, -24.7];
 type Box = (

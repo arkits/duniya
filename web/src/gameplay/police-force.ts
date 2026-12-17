@@ -46,6 +46,8 @@ import type {
 } from "../types/people.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 
+/** With a height, where it may be up on a flyover. */
+type Spot = XZ & { y?: number };
 interface ForceOptions {
   /** Every vehicle of the response, pooled (policeFleet()). */
   cops: Cop[];
@@ -53,7 +55,7 @@ interface ForceOptions {
   drive: Parameters<typeof createPursuit>[1]["drive"];
   roadClear: Parameters<typeof createPursuit>[1]["roadClear"];
   settle(car: Vehicle): void;
-  aim(cop: Cop, target: XZ, dt: number): Aim;
+  aim(cop: Cop, target: Spot, dt: number): Aim;
   /** Where a vehicle may join the road around `pos`, facing it. */
   roads(pos: XZ): Stance[];
   /** Everything else with wheels. */
@@ -63,7 +65,7 @@ interface ForceOptions {
   /** Nothing solid between two points. */
   sight(from: T.Vector3, to: T.Vector3): boolean;
   /** Room for somebody to stand. */
-  clear(x: number, z: number): boolean;
+  clear(x: number, z: number, feet?: number): boolean;
   /** Patrol cars on their rounds in the traffic. */
   patrols: TrafficEntry[];
   /** Takes one out of the traffic, which goes on with `body` instead. */
@@ -150,9 +152,11 @@ export function createPoliceForce({
     looked = 0, // s since the patrols last looked
     alarm = 0, // s in which a crime still turns heads
     seen = false;
-  const seenAt: XZ = { x: 0, z: 0 };
+  const seenAt: Spot = { x: 0, z: 0 };
   const distance = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
-  const away = (c: { root: Vehicle }) => distance(c.root.position, s.pos);
+  // On the street under a flyover they have still to find the way up.
+  const away = ({ root: { position: q } }: { root: Vehicle }) =>
+    distance(q, s.pos) + (Math.abs(q.y - s.pos.y) > 3.5 ? 40 : 0);
   const afoot = () => foot.members.filter((m) => foot.out(m) && !m.cop);
 
   function hide(c: Cop) {
@@ -342,9 +346,22 @@ export function createPoliceForce({
     (q.x - s.pos.x) * s.view.x + (q.z - s.pos.z) * s.view.z > 0.45 * d &&
     sight(eye.set(q.x, 2, q.z), mark.set(s.pos.x, s.pos.y + 2.2, s.pos.z));
 
+  /** The roads around, only those up on the flyover for somebody who is. */
+  function nearBy(pos: T.Vector3) {
+    const all = roads(pos),
+      up = all.filter((q) => q.y !== undefined),
+      aloft = up.some(
+        (q) => Math.abs(q.y! - pos.y) < 3.5 && distance(q, pos) < 12,
+      );
+    const reach = up.some((q) => {
+      const d = distance(q, pos);
+      return d > NEAR && d < FAR;
+    });
+    return aloft && reach ? up : all.filter((q) => q.y === undefined);
+  }
   function send(c: Cop) {
     const at = pickSpawn(
-      roads(s.pos),
+      nearBy(s.pos),
       s.pos,
       s.view,
       (x, z) =>
@@ -363,7 +380,7 @@ export function createPoliceForce({
     if (!at) return;
     repair(c.root);
     delete c.root.userData.physics;
-    c.root.position.set(at.x, 0.015, at.z);
+    c.root.position.set(at.x, at.y ?? 0.015, at.z);
     c.root.rotation.set(0, at.yaw, 0);
     settle(c.root);
     report(c, 8);
@@ -401,24 +418,26 @@ export function createPoliceForce({
     c.held = 0;
   }
   /** The road outside wherever somebody was last seen. */
-  function roadBy(at: XZ): XZ {
+  function roadBy(at: Spot): Spot {
     let best = at,
       least = 45;
     for (const q of roads(at)) {
-      const d = distance(q, at);
+      let d = distance(q, at);
+      // Up on the flyover if that is where they were.
+      if (q.y !== undefined) d += Math.abs(q.y - (at.y ?? 0)) < 3.5 ? -9 : 99;
       if (d < least) [best, least] = [q, d];
     }
-    return { x: best.x, z: best.z };
+    return { x: best.x, y: best.y, z: best.z };
   }
   /** Somewhere on the road between two distances from `from`. */
-  function corner(from: XZ, least: number, most: number): XZ | null {
+  function corner(from: XZ, least: number, most: number): Spot | null {
     const all = roads(from).filter((q) => {
       const d = distance(q, from);
       return d >= least && d <= most;
     });
     return all.length ? all[Math.floor(Math.random() * all.length)] : null;
   }
-  function headFor(c: Cop): XZ {
+  function headFor(c: Cop): Spot {
     const q = c.root.position;
     if (c.leaving) return (c.beat ??= corner(q, 190, 420) ?? seenAt);
     if (wanted.spotted) {
@@ -500,13 +519,14 @@ export function createPoliceForce({
     for (const m of c.crew) {
       // If their side is blocked, the rear door on the other side, clear of
       // their partner; else the tailgate.
+      const { y } = c.root.position;
       let at = doorOf(c, m.seat);
-      if (!clear(at.x, at.z)) at = doorOf(c, (m.seat + 3) % 4);
-      if (!clear(at.x, at.z))
+      if (!clear(at.x, at.z, y)) at = doorOf(c, (m.seat + 3) % 4);
+      if (!clear(at.x, at.z, y))
         at = local(c.root, DOORS[m.seat] * 0.5, half + halfWidth + 0.5);
       foot.post(
         m,
-        at,
+        { x: at.x, y, z: at.z },
         Math.atan2(s.pos.x - at.x, s.pos.z - at.z),
         tempers[m.seat],
       );
@@ -608,12 +628,13 @@ export function createPoliceForce({
     if (!s || s.indoors) return;
     const fresh = !wanted.level;
     wanted.raise(weight);
-    if (fresh || !wanted.spotted) Object.assign(seenAt, at(s.pos));
+    if (fresh || !wanted.spotted) Object.assign(seenAt, spot(s.pos));
     // Whoever is close enough to have seen it looks up at once.
     looked = TICK;
     alarm = 1.5;
   }
   const at = ({ x, z }: XZ) => ({ x, z });
+  const spot = ({ x, y, z }: Spot) => ({ x, y, z });
 
   function standDown() {
     planned = 0;
@@ -645,7 +666,7 @@ export function createPoliceForce({
     alarm = Math.max(0, alarm - dt);
     if (wanted.level) {
       lookAround(dt);
-      if (wanted.spotted) Object.assign(seenAt, at(s.pos));
+      if (wanted.spotted) Object.assign(seenAt, spot(s.pos));
       dispatch(dt);
     } else seen = false;
     const known = wanted.spotted;

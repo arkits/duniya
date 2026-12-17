@@ -1,6 +1,10 @@
 // The baked street network: what road is under a point, how high it is, and
 // where each street leads. No three.js, so physics, traffic, the maps and the
 // tests share it.
+//
+// Flyovers are a second level, kept apart from the streets on the ground: they
+// are in `decks`, not in `streets`, and only those who say how high their feet
+// are find themselves on one.
 import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.ts";
 import { kerbLeft } from "./rail-track.ts";
 import type {
@@ -17,11 +21,20 @@ export const KERB = 0.15; // footpath above the asphalt
 const raised =
   /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway|sea link/i;
 /** On the ground, where people cross and side streets join. */
-export const atGrade = (s: Pick<Street, "name">) => !raised.test(s.name);
-export const localStreet = (s: Pick<Street, "class" | "name">) =>
-  s.class < 2 && atGrade(s);
+export const atGrade = (s: Pick<Street, "name"> & { deck?: boolean }) =>
+  !s.deck && !raised.test(s.name);
+export const localStreet = (
+  s: Pick<Street, "class" | "name"> & { deck?: boolean },
+) => s.class < 2 && atGrade(s);
 export const atCrossing = (street: Street, s: number, margin: number) =>
   street.crossings.some((c) => Math.abs(c - s) < margin);
+/** Of a flyover: from the edge of its carriageway to the outside of its parapet. */
+export const PARAPET = 0.6;
+/** The highest edge that someone can get onto a flyover over. */
+export const STEP_UP = 0.5;
+/** Headroom under a flyover. Where there is less, its ramp is solid. */
+export const HEADROOM = 4.2;
+const PIERS = 24; // m between them
 const CELL = 32;
 // Where streets overlap their levels are blended over this many metres, unless
 // one passes over the other.
@@ -38,8 +51,11 @@ const key = (i: number, j: number) => (i + 4096) * 8192 + j + 4096;
 export function createStreets(map: MapData) {
   const cells: Map<number, Segment[]> = new Map(); // cell -> segments
   const byTile: Map<string, Segment[]> = new Map(); // tile -> streets with a piece in it
-  const at: Street[][] = map.nodes.map(() => []);
-  const streets = map.roads.map((r, id) => {
+  const deckCells: typeof cells = new Map(),
+    decksByTile: typeof byTile = new Map();
+  const at: Street[][] = map.nodes.map(() => []), // on the ground
+    ways: Street[][] = map.nodes.map(() => []); // with the flyovers
+  const all = map.roads.map((r, id) => {
     const n = r.p.length / 3,
       street = {
         id,
@@ -48,6 +64,9 @@ export function createStreets(map: MapData) {
         class: r.c,
         half: r.half ?? ROAD_HALF[r.c],
         span: !!r.span,
+        deck: !!r.deck,
+        core: r.core ?? 0,
+        piers: [],
         name: map.names[r.n] ?? "",
         n,
         x: new Float32Array(n),
@@ -70,8 +89,12 @@ export function createStreets(map: MapData) {
           );
     }
     street.length = street.s[n - 1];
-    at[r.a].push(street);
-    if (r.b !== r.a) at[r.b].push(street);
+    for (const list of street.deck ? [ways] : [at, ways]) {
+      list[r.a].push(street);
+      if (r.b !== r.a) list[r.b].push(street);
+    }
+    const here = street.deck ? deckCells : cells,
+      tiles = street.deck ? decksByTile : byTile;
     for (let k = 0; k < n - 1; k++) {
       const seg = { street, k };
       street.segments.push(seg);
@@ -83,28 +106,30 @@ export function createStreets(map: MapData) {
       for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
         for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
           const c = key(i, j);
-          if (!cells.has(c)) cells.set(c, []);
-          cells.get(c)!.push(seg);
+          if (!here.has(c)) here.set(c, []);
+          here.get(c)!.push(seg);
         }
       const t = tileKey(
         Math.floor((street.x[k] + street.x[k + 1]) / 2 / TILE),
         Math.floor((street.z[k] + street.z[k + 1]) / 2 / TILE),
       );
-      if (!byTile.has(t)) byTile.set(t, []);
-      byTile.get(t)!.push(seg);
+      if (!tiles.has(t)) tiles.set(t, []);
+      tiles.get(t)!.push(seg);
     }
     return street;
   });
+  const streets = all.filter((street) => !street.deck),
+    decks = all.filter((street) => street.deck);
 
   // Streets meet on one level, and their meshes run on a little into each other.
   // A layer that no street nearby shares keeps two of them out of one plane.
-  const near: Set<Street>[] = streets.map(() => new Set());
+  const near: Set<Street>[] = all.map(() => new Set());
   for (const list of cells.values()) {
     const here = new Set(list.map((seg) => seg.street));
     for (const street of here)
       for (const other of here) near[street.id].add(other);
   }
-  for (const street of streets) {
+  for (const street of all) {
     const taken = new Set<number>();
     for (const other of near[street.id])
       if (other.id < street.id) taken.add(other.layer);
@@ -115,10 +140,11 @@ export function createStreets(map: MapData) {
   /**
    * Visit the streets whose carriageway or footpath may cover a point:
    * fn(street, distance from its centre line, height there, distance along).
-   * Only the nearest point of each street counts.
+   * Only the nearest point of each street counts. Flyovers are in a net of
+   * their own.
    */
-  function query(x: number, z: number, fn: Visit) {
-    const list = cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+  function query(x: number, z: number, fn: Visit, net = cells) {
+    const list = net.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!list) return;
     let street = null,
       best = Infinity, // squared
@@ -193,6 +219,43 @@ export function createStreets(map: MapData) {
     return total ? sum / total : y;
   }
 
+  const deck = { street: null as Street | null, y: 0, d: 0, s: 0 };
+  let feet = 0;
+  const board: Visit = (street, d, y, s) => {
+    // Past its end it is the street again.
+    if (d > street.half + PARAPET || s <= 0.01 || s >= street.length - 0.01)
+      return;
+    if (y > feet + STEP_UP || (deck.street && y < deck.y)) return;
+    deck.street = street;
+    deck.y = y;
+    deck.d = d;
+    deck.s = s;
+  };
+  /** The flyover that someone with their feet there is on. Shared object. */
+  function deckAt(x: number, z: number, y = Infinity) {
+    deck.street = null;
+    feet = y;
+    query(x, z, board, deckCells);
+    return deck.street ? (deck as typeof deck & { street: Street }) : null;
+  }
+
+  /** The pieces of flyovers within reach of a point. */
+  function deckNear(x: number, z: number, reach: number) {
+    const found = new Set<Segment>();
+    for (let i = Math.floor((x - reach) / CELL); i * CELL <= x + reach; i++)
+      for (let j = Math.floor((z - reach) / CELL); j * CELL <= z + reach; j++)
+        for (const seg of deckCells.get(key(i, j)) ?? []) found.add(seg);
+    return [...found].filter(({ street, k }) => {
+      const pad = reach + street.half + PARAPET;
+      return (
+        Math.min(street.x[k], street.x[k + 1]) < x + pad &&
+        Math.max(street.x[k], street.x[k + 1]) > x - pad &&
+        Math.min(street.z[k], street.z[k + 1]) < z + pad &&
+        Math.max(street.z[k], street.z[k + 1]) > z - pad
+      );
+    });
+  }
+
   const surface: {
     y: number;
     street: Street | null;
@@ -201,9 +264,18 @@ export function createStreets(map: MapData) {
   } = { y: 0, street: null, kerb: false, edge: 0 };
   /**
    * The street surface at a point, or null off the streets. `edge` is how far
-   * inside the outer edge of the footpath the point is. Shared object.
+   * inside the outer edge of the footpath the point is. Without `feet` it is
+   * the street on the ground, with them it may be a flyover. Shared object.
    */
-  function surfaceAt(x: number, z: number) {
+  function surfaceAt(x: number, z: number, feet?: number) {
+    const up = feet === undefined ? null : deckAt(x, z, feet);
+    if (up) {
+      surface.street = up.street;
+      surface.y = up.y;
+      surface.kerb = false;
+      surface.edge = up.street.half + PARAPET - up.d;
+      return surface;
+    }
     surface.street = null;
     surface.y = -Infinity;
     surface.edge = 0;
@@ -326,6 +398,12 @@ export function createStreets(map: MapData) {
     return best;
   }
 
+  /** Room for a lorry between the ground and the flyover over it, if any. */
+  function passable(x: number, z: number, y: number) {
+    const up = deckAt(x, z);
+    return !up || up.y - y > HEADROOM + 1;
+  }
+
   // Search back from each junction until both pavements are continuous.
   // The road material, kerbside parking and taxi stops use the same positions.
   function crossing(street: Street, node: number, dir: number) {
@@ -347,6 +425,9 @@ export function createStreets(map: MapData) {
         continue;
       const a = along(street, s - 3),
         b = along(street, s + 3);
+      // Nor into the side of a ramp.
+      if (street.core && [a, p, b].some((q) => !passable(q.x, q.z, q.y)))
+        continue;
       if (a.dx * b.dx + a.dz * b.dz < 0.985 || Math.abs(a.y - b.y) > 0.38)
         continue;
       if (
@@ -380,6 +461,31 @@ export function createStreets(map: MapData) {
     if (!atGrade(street) || street.length < 44) continue;
     crossing(street, street.a, 1);
     crossing(street, street.b, -1);
+  }
+
+  // Piers stand wherever there is room beneath a flyover, but not in a street
+  // that crosses or on a zebra.
+  for (const street of decks) {
+    const bar = (s: number) => {
+      const p = along(street, s);
+      let shut = surfaceAt(p.x, p.z)?.kerb !== false;
+      query(p.x, p.z, (on, d, y, t) => {
+        if (shut || d > on.half) return;
+        if (!on.core || p.y - y < HEADROOM + 1 || atCrossing(on, t, 4.5))
+          shut = true;
+        // Clear of the corners of a junction, not of a joint in the street.
+        for (const [node, gap] of [
+          [on.a, t],
+          [on.b, on.length - t],
+        ])
+          if (at[node].length > 2 && gap < 14) shut = true;
+      });
+      return shut;
+    };
+    for (let s = PIERS; s < street.length - PIERS / 2; s += PIERS) {
+      const free = [0, 3, -3, 6, -6, 9, -9].find((d) => !bar(s + d));
+      if (free !== undefined) street.piers.push(s + free);
+    }
   }
 
   /** Unit direction a street sets off in from one of its ends. */
@@ -427,11 +533,19 @@ export function createStreets(map: MapData) {
 
   return {
     streets,
+    /** The flyovers. */
+    decks,
+    deckAt,
+    deckNear,
     district,
     places: map.places,
     nodes: map.nodes,
+    /** The streets on the ground that meet at a node. */
     at: (node: number) => at[node],
+    /** The same with the flyovers that land there. */
+    ways: (node: number) => ways[node],
     inTile: (k: string) => byTile.get(k) ?? [],
+    decksIn: (k: string) => decksByTile.get(k) ?? [],
     query,
     paved,
     surfaceAt,

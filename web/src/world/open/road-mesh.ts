@@ -5,7 +5,7 @@
 // says is there.
 import { FOOTPATH, TILE } from "./geo.ts";
 import { kerbLeft } from "./rail-track.ts";
-import { KERB, SIGHT } from "./streets.ts";
+import { KERB, PARAPET, SIGHT } from "./streets.ts";
 import type { Streets } from "../../types/open-world.ts";
 import type { Street } from "../../types/streets.ts";
 
@@ -91,6 +91,48 @@ export function across(street: Street, k: number) {
   return [-dz / l, dx / l];
 }
 
+/** Half the width, with the part taken by a flyover for the shader to split off. */
+const withCore = ({ half, core }: Street) => half + 100 * Math.round(core * 10);
+
+/** The asphalt between the parapets of a flyover. */
+function paveDeck(
+  out: ReturnType<typeof cutter>,
+  street: Street,
+  k: number,
+  ox: number,
+  oz: number,
+) {
+  const { half } = street,
+    wide = half + PARAPET - 0.25;
+  const row = (at: number) => {
+    const [nx, nz] = across(street, at);
+    return [-wide, -half, 0, half, wide].map((off): Corner => ({
+      v: [
+        street.x[at] + nx * off - ox,
+        street.y[at],
+        street.z[at] + nz * off - oz,
+        0,
+        1,
+        0,
+        // The gutter goes on up to the parapet.
+        Math.max(-half, Math.min(half, off)),
+        street.s[at],
+        half,
+        SIGHT,
+        -100,
+        street.length + 100,
+      ],
+      keep: [1],
+    }));
+  };
+  const a = row(k),
+    b = row(k + 1);
+  for (let c = 0; c + 1 < a.length; c++) {
+    out.tri(a[c], a[c + 1], b[c]);
+    out.tri(a[c + 1], b[c + 1], b[c]);
+  }
+}
+
 /**
  * The streets of a tile, relative to (ox, oz). `bare(street, s)` is true where
  * a zebra must not be painted. The
@@ -138,6 +180,8 @@ export function paveStreets(
 
   let previous: Street | null = null,
     range = [0, 0];
+  for (const { street, k } of streets.decksIn(key))
+    paveDeck(out, street, k, ox, oz);
   for (const { street, k } of streets.inTile(key)) {
     if (street.span) continue;
     // Both ends of the range must be the same all along a street, to
@@ -237,7 +281,7 @@ export function paveStreets(
             p.nz * c.skirt,
             c.mark,
             p.s,
-            half,
+            withCore(street),
             cut,
             range[0],
             range[1],

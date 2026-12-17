@@ -34,12 +34,13 @@ import type {
 } from "../types/people.ts";
 import type { XZ } from "../types/vehicles.ts";
 
-type Clear = (x: number, z: number) => boolean;
+type Clear = (x: number, z: number, feet?: number) => boolean;
 interface FootOptions {
   /** A new figure of that force, hidden, or null until its model is here. */
   figure(kind: Force): { h: Human; rifle: RifleInHand | null } | null;
   rigFor(root: T.Object3D): ReturnType<typeof createArmRig>;
-  ground(x: number, z: number): number;
+  /** `feet` tell a flyover from the street under it. */
+  ground(x: number, z: number, feet?: number): number;
   clear: Clear;
   /** Nothing solid between two points. */
   sight(from: T.Vector3, to: T.Vector3): boolean;
@@ -170,7 +171,12 @@ export function createFootPolice({
     root.visible = false;
     root.position.set(0, -1000, 0);
   }
-  function post(m: Constable, { x, z }: XZ, yaw: number, temper = 0.5) {
+  function post(
+    m: Constable,
+    { x, y, z }: XZ & { y?: number },
+    yaw: number,
+    temper = 0.5,
+  ) {
     const { root } = m.h;
     m.zeal = createZeal(temper, Math.random());
     m.started = false;
@@ -178,7 +184,7 @@ export function createFootPolice({
     m.search = 0;
     m.trigger = 0.5 + Math.random();
     knocks.reset(root);
-    root.position.set(x, ground(x, z), z);
+    root.position.set(x, ground(x, z, y), z);
     root.rotation.set(0, yaw, 0);
     root.visible = true;
   }
@@ -198,7 +204,9 @@ export function createFootPolice({
       (m) => m.kind === "police" && out(m) && /exit|chase/.test(m.o!.state),
     );
     let centre: XZ = s.pos;
-    const options: Parameters<typeof surround>[2] = { clear };
+    const options: Parameters<typeof surround>[2] = {
+      clear: (x, z) => clear(x, z, s.pos.y),
+    };
     if (s.cuffed) {
       // The one with the cuffs stands behind the player.
       options.radius = CORDON;
@@ -351,11 +359,11 @@ export function createFootPolice({
       ...orders,
       door,
       recall: recall || m.search > SEARCH,
-      clear,
+      clear: (x, z) => clear(x, z, root.position.y),
       run: gun ? 4.4 : m.zeal.run,
     });
     if ((o.state as string) === "aboard") return true;
-    root.position.set(o.x, ground(o.x, o.z), o.z);
+    root.position.set(o.x, ground(o.x, o.z, root.position.y), o.z);
     root.rotation.y = o.yaw;
     m.h.update(dt, o.gait, Math.max(1, o.speed) / root.scale.y);
     m.gait = damp(m.gait, o.gait, 9, dt);
@@ -395,7 +403,10 @@ export function createFootPolice({
     const o = m.o!,
       { root } = m.h,
       target = s.car ? s.door : s.pos,
-      distance = Math.hypot(o.x - target.x, o.z - target.z),
+      distance =
+        Math.hypot(o.x - target.x, o.z - target.z) +
+        // Not from under a flyover.
+        (Math.abs(root.position.y - s.pos.y) > 2.2 ? 99 : 0),
       free = !s.cuffed && !s.down && spotted;
     // Struck, or faced with a raised guard: trade blows before the cuffs.
     m.anger = Math.max(0, m.anger - dt);
@@ -454,10 +465,12 @@ export function createFootPolice({
     separate(
       all.map((m) => m.o!),
       dt,
-      clear,
+      (x, z) => clear(x, z, s?.pos.y),
     );
-    for (const { o, h } of all)
-      if (!o!.fixed) h.root.position.set(o!.x, ground(o!.x, o!.z), o!.z);
+    for (const { o, h } of all) {
+      const at = h.root.position;
+      if (!o!.fixed) at.set(o!.x, ground(o!.x, o!.z, at.y), o!.z);
+    }
   }
 
   /** Whoever has been killed since the last look. */

@@ -16,6 +16,7 @@
 
 import RAPIER from "./rapier.ts";
 import { createTerrain } from "./terrain.ts";
+import type { Blocks } from "./terrain.ts";
 import type { Point, RoadClear } from "../types/vehicles.ts";
 import type { RigidBody, RigidBodyDesc } from "@dimforge/rapier3d-compat";
 
@@ -39,15 +40,18 @@ export function createSpace({
   ground = () => 0,
   clear = null,
   wet = null,
+  blocks = null,
 }: {
-  ground?: (x: number, z: number) => number;
+  ground?: (x: number, z: number, feet?: number) => number;
   clear?: RoadClear["point"] | null;
   /** Where loose things may lie in the water (physics/terrain.ts). */
   wet?: RoadClear["point"] | null;
+  /** Roads over roads (physics/terrain.ts). */
+  blocks?: Blocks | null;
 } = {}) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const origin = { x: 0, z: 0 };
-  const terrain = createTerrain(world, { ground, clear, wet, origin });
+  const terrain = createTerrain(world, { ground, clear, wet, blocks, origin });
   const loose = new Set<Loose>();
   const p = { x: 0, y: 0, z: 0 };
   let steps = 0;

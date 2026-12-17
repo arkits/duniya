@@ -25,7 +25,7 @@ interface ChaseOptions {
   traffic?: TrafficEntry[];
   posts?: Post[];
   walking?: typeof ON_FOOT;
-  ground?: (x: number, z: number, y: number) => number;
+  ground?: (x: number, z: number, r: number, feet: number) => number;
   walls?: Walls | null;
 }
 
@@ -130,7 +130,7 @@ export function createChaseCamera(
     traffic = [],
     posts = [],
     walking = ON_FOOT,
-    ground = (_x, _z, _y) => 0,
+    ground = () => 0,
     // (origin, direction, reach, padding) => distance to a streamed building
     walls = null,
   }: ChaseOptions = {},
@@ -189,7 +189,7 @@ export function createChaseCamera(
       if (h && h[0] > 0) car = Math.min(car, h[0]);
     }
     if (d.y < -1e-6)
-      wall = Math.min(wall, (o.y - ground(o.x, o.z, 0) - NEAR_R) / -d.y);
+      wall = Math.min(wall, (o.y - ground(o.x, o.z, 0, o.y) - NEAR_R) / -d.y);
     return { wall, car, free: Math.min(wall, car), exit };
   }
 
@@ -397,7 +397,7 @@ export function createChaseCamera(
         cz = o.z + d.z * back;
       }
     }
-    cy = Math.max(cy, ground(cx, cz, 0) + NEAR_R + 0.05);
+    cy = Math.max(cy, ground(cx, cz, 0, o.y) + NEAR_R + 0.05);
 
     camera.position.set(cx, cy, cz);
     camera.lookAt(o.x, o.y, o.z);

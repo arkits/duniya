@@ -19,6 +19,10 @@ export interface MapData {
     half?: number;
     /** Part of a hand-built bridge. */
     span?: boolean;
+    /** A flyover, which runs over the streets that have a `core`. */
+    deck?: boolean;
+    /** m each side of the middle that a flyover's ramps and piers take up. */
+    core?: number;
   }[];
   [layer: string]: any;
 }
@@ -37,6 +41,12 @@ export interface Street {
   half: number; // m, half the carriageway
   /** The hand-built deck of the sea link, which districts/sealink.ts draws. */
   span: boolean;
+  /** A flyover: a road over other streets, with no footpaths. */
+  deck: boolean;
+  /** Of a street below one: m each side of its middle that ramps and piers take. */
+  core: number;
+  /** m along a flyover that its piers stand at. */
+  piers: number[];
   name: string;
   n: number; // vertices
   x: Float32Array;

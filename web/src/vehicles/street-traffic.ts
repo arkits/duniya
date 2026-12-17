@@ -34,6 +34,10 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Lane offset from the centre line, positive to the right of travel. */
 export function laneOffset(street: Street, fast: boolean) {
+  // One lane each way over a flyover, two on either side of one.
+  if (street.deck) return -street.half * 0.5;
+  if (street.core)
+    return -(fast ? street.core + 1.8 : Math.max(street.half - 2, street.core));
   if (localStreet(street))
     return -(fast && street.half > 7 ? 1.85 : street.half - 3.65);
   return -(fast && street.half > 7 ? street.half * 0.3 : street.half * 0.68);
@@ -41,7 +45,7 @@ export function laneOffset(street: Street, fast: boolean) {
 
 /** Whether a street stops at its far end, as the ones into Fort do. */
 function blind(streets: Streets, street: Street, dir: number) {
-  return streets.at(dir > 0 ? street.b : street.a).length < 2;
+  return streets.ways(dir > 0 ? street.b : street.a).length < 2;
 }
 
 /**
@@ -57,7 +61,7 @@ export function chooseExit(
 ): Heading | null {
   const options: [number, Heading][] = [];
   let total = 0;
-  for (const next of streets.at(node)) {
+  for (const next of streets.ways(node)) {
     if (next === street) continue;
     for (const dir of next.a === next.b
       ? [1, -1]
@@ -66,7 +70,9 @@ export function chooseExit(
       const p = streets.along(next, dir > 0 ? 4 : next.length - 4),
         dot = dir * (p.dx * heading.x + p.dz * heading.z);
       if (dot < -0.8) continue;
-      const weight = (1.15 + dot) ** 2 * (1 + next.class);
+      // Most of those going on take the flyover.
+      const weight =
+        (1.15 + dot) ** 2 * (1 + next.class) * (next.deck ? 1.6 : 1);
       total += weight;
       options.push([weight, { street: next, dir }]);
     }
@@ -143,9 +149,9 @@ export function createStreetTraffic(
       base = root.userData.wheelbase ?? 2.6,
       dx = (-Math.sin(yaw) * base) / 2,
       dz = (-Math.cos(yaw) * base) / 2,
-      { x, z } = root.position,
-      front = open.height(x + dx, z + dz),
-      back = open.height(x - dx, z - dz);
+      { x, y, z } = root.position,
+      front = open.height(x + dx, z + dz, y),
+      back = open.height(x - dx, z - dz, y);
     root.position.y = (front + back) / 2 + 0.015;
     root.rotation.order = "YXZ";
     root.rotation.x = Math.atan2(front - back, base);
@@ -164,6 +170,10 @@ export function createStreetTraffic(
       streets.query(x, z, (street, _d, _y, at) => {
         if (street.length > 40) found = { street, s: at };
       });
+      // A flyover carries about as much as the street it is over.
+      const [up] = streets.deckNear(x, z, 12);
+      if (up && rand() < 0.5)
+        found = { street: up.street, s: up.street.s[up.k] };
       if (!found) continue;
       const { street } = found,
         way = rand() < 0.5 ? 1 : -1,
@@ -182,6 +192,7 @@ export function createStreetTraffic(
         traffic.some(
           (o) =>
             o.live &&
+            Math.abs(o.root.position.y - p.y) < 4 &&
             Math.hypot(o.root.position.x - sx, o.root.position.z - sz) < 16,
         )
       )
@@ -196,7 +207,7 @@ export function createStreetTraffic(
         blocked: 0,
         wreck: false,
       });
-      car.root.position.set(sx, 0, sz);
+      car.root.position.set(sx, p.y, sz);
       car.root.rotation.set(0, Math.atan2(-p.dx * dir, -p.dz * dir), 0);
       car.v = CRUISE[street.class] * 0.7;
       car.root.visible = true;
@@ -342,9 +353,13 @@ export function createStreetTraffic(
     car.rejoin = false;
     const { root } = car;
     let found = null as { street: Street; d: number; s: number } | null;
-    streets.query(root.position.x, root.position.z, (street, d, _y, at) => {
-      if (!found || d < found.d) found = { street, d, s: at };
-    });
+    const { x, y, z } = root.position,
+      up = streets.deckAt(x, z, y);
+    if (up) found = { street: up.street, d: up.d, s: up.s };
+    else
+      streets.query(x, z, (street, d, _y, at) => {
+        if (!found || d < found.d) found = { street, d, s: at };
+      });
     if (
       !found ||
       found.d > found.street.half ||

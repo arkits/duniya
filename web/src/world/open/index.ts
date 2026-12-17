@@ -19,7 +19,8 @@ import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
 import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
-import { createStreets } from "./streets.ts";
+import { createStreets, PARAPET } from "./streets.ts";
+import { WALL, deckBoxes, deckLamps, deckBlocks } from "./decks.ts";
 import { createStreamer } from "./streamer.ts";
 import { STREET_INK, streetWidth } from "./inks.ts";
 import { createPlans } from "./plans.ts";
@@ -209,6 +210,8 @@ export async function createOpenWorld(
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
     sceneryWalls(tile).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
+    deckBoxes(streets, key).forEach(addBox);
+    tile.deckPosts = deckLamps(streets, key);
     Object.assign(
       tile,
       scatter(tile, streets, key, (x, z, r) => !!building(x, z, r)),
@@ -407,7 +410,7 @@ export async function createOpenWorld(
   }
   // `boot` asks for the tread of a stair rather than the grade through them.
   function height(x: number, z: number, feet?: number, boot = false) {
-    const on = streets.surfaceAt(x, z),
+    const on = streets.surfaceAt(x, z, feet),
       tile = streamer.tileAt(x, z);
     if (feet !== undefined) {
       const floor = footbridgeUnder(tile, x, z, feet, boot);
@@ -465,8 +468,18 @@ export async function createOpenWorld(
       below = (floor: number) => wet && (y ?? floor) < floor - 0.9;
     if (!footbridgeClear(tile, x, z, r, drive ? null : (y ?? null)))
       return false;
-    const on = streets.surfaceAt(x, z);
-    if (y !== undefined && footbridgeUnder(tile, x, z, y) !== null) {
+    const on = streets.surfaceAt(x, z, y),
+      up = !!on?.street!.deck;
+    if (up) {
+      // Between the parapets, which begin where the ramp is a step high.
+      const { y: road, edge } = on!;
+      if (
+        edge < r + PARAPET / 2 &&
+        (y ?? road) < road + WALL - 0.05 &&
+        road - (streets.surfaceAt(x, z)?.y ?? -Infinity) > 0.35
+      )
+        return false;
+    } else if (y !== undefined && footbridgeUnder(tile, x, z, y) !== null) {
       // Up on a footbridge the ground below does not matter.
     } else if (on) {
       if (below(on.y)) return false;
@@ -522,7 +535,8 @@ export async function createOpenWorld(
           return false;
       }
     }
-    const feet = y ?? -Infinity;
+    // Cars are kept off whatever stands on the ground, however low.
+    const feet = drive && !wet && !up ? -Infinity : (y ?? -Infinity);
     if (
       y !== undefined &&
       !drive &&
@@ -537,6 +551,7 @@ export async function createOpenWorld(
       (s) =>
         s.style != null ||
         (!s.overhead &&
+          !(up && s.deck) &&
           feet < s.y + s.h &&
           // Those who keep to the ground have to get back to their chairs.
           !(s.seat && y === undefined && !drive)),
@@ -634,6 +649,12 @@ export async function createOpenWorld(
       set[street.class].moveTo(street.x[k], street.z[k]);
       set[street.class].lineTo(street.x[k + 1], street.z[k + 1]);
     }
+    const over = new Path2D();
+    for (const { street, k } of streets.decksIn(key)) {
+      over.moveTo(street.x[k], street.z[k]);
+      over.lineTo(street.x[k + 1], street.z[k + 1]);
+    }
+    set.push(over);
     strokes.set(key, set);
     return set;
   };
@@ -690,6 +711,18 @@ export async function createOpenWorld(
       for (let tz = Math.floor(e / TILE); tz * TILE < f; tz++)
         for (let tx = Math.floor(a / TILE); tx * TILE < b; tx++)
           c.stroke(trail(tileKey(tx, tz))[level]);
+    }
+    // The flyovers over them, between dark edges.
+    c.lineCap = "butt";
+    for (const [ink, wide] of [
+      ["#20272b", 1],
+      [STREET_INK[2], 0.62],
+    ] as const) {
+      c.strokeStyle = ink;
+      c.lineWidth = streetWidth(1, unit) * wide;
+      for (let tz = Math.floor(e / TILE); tz * TILE < f; tz++)
+        for (let tx = Math.floor(a / TILE); tx * TILE < b; tx++)
+          c.stroke(trail(tileKey(tx, tz))[STREET_INK.length]);
     }
     c.save();
     c.fillStyle = "#cdbfa4";
@@ -749,8 +782,11 @@ export async function createOpenWorld(
           ]
         : null;
     },
-    street: (x: number, z: number) =>
-      streets.surfaceAt(x, z)?.street?.name ?? "",
+    street: (x: number, z: number, feet?: number) =>
+      streets.surfaceAt(x, z, feet)?.street?.name ?? "",
+    /** The flyovers over a square of ground, for the physics. */
+    blocks: (x: number, z: number, size: number) =>
+      deckBlocks(streets, x, z, size),
     paint,
     update(x: number, z: number, vx: number, vz: number) {
       const jobs = streamer.update(x, z, vx, vz);

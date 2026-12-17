@@ -32,7 +32,7 @@ export function tyres(
   h: number,
   roll: number,
   slide: number,
-  ground: (x: number, z: number) => number,
+  ground: (x: number, z: number, feet: number) => number,
   origin: XZ,
 ) {
   if (!wheels.length) return 0;
@@ -63,7 +63,8 @@ export function tyres(
     at.x += 2 * (q.x * q.z + q.w * q.y) * p.z;
     at.y += 2 * (q.y * q.z - q.w * q.x) * p.z;
     at.z += (1 - 2 * (q.x * q.x + q.y * q.y)) * p.z;
-    const give = SAG + RIDE + ground(at.x + origin.x, at.z + origin.z) - at.y;
+    const road = ground(at.x + origin.x, at.z + origin.z, at.y),
+      give = SAG + RIDE + road - at.y;
     if (!(give > 0)) continue;
     const rx = at.x - c.x,
       ry = at.y - c.y,

@@ -14,7 +14,7 @@
 //   matter.clear()
 //   matter.onLand = (kind, point, speed) => {}   for sounds (cases, glass)
 //
-// ground(x, z) gives the surface height under a point (road, kerb, beach).
+// ground(x, z, feet) gives the surface height under a point (road, kerb, beach).
 
 import * as T from "three";
 
@@ -224,10 +224,10 @@ interface Spreading {
 export function createShotMatter(
   scene: T.Scene,
   {
-    ground = (_x, _z) => 0,
+    ground = () => 0,
     water = null,
   }: {
-    ground?: (x: number, z: number) => number;
+    ground?: (x: number, z: number, feet: number) => number;
     /** Height of the water, or null where there is none. */
     water?: ((x: number, z: number) => number | null) | null;
   } = {},
@@ -404,7 +404,7 @@ export function createShotMatter(
     pool(point: T.Vector3, radius: number, delay = 0.6) {
       const normal = up;
       const at = point.clone();
-      at.y = ground(at.x, at.z);
+      at.y = ground(at.x, at.z, at.y);
       color.copy(DARK);
       const index = pools.add(
         orient(at, normal, 0.001, Math.random() * 6.28, 0.006),
@@ -438,7 +438,7 @@ export function createShotMatter(
           drops.splice(i, 1);
           continue;
         }
-        const floor = ground(d.x, d.z);
+        const floor = ground(d.x, d.z, d.y);
         if (d.y <= floor || d.life <= 0) {
           if (d.y <= floor + 0.02 && d.kind !== "mist") {
             p.set(d.x, floor, d.z);
@@ -497,7 +497,7 @@ export function createShotMatter(
             bits.splice(i, 1);
             continue;
           }
-          const floor = ground(b.x, b.z) + b.size * 0.5;
+          const floor = ground(b.x, b.z, b.y) + b.size * 0.5;
           if (b.y <= floor) {
             b.y = floor;
             const impact = -b.vy;

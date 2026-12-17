@@ -22,6 +22,7 @@ export interface Box extends Point {
   tint?: number;
   landmark?: boolean;
   overhead?: boolean; // can be walked under
+  deck?: boolean; // a flyover, which is no obstacle to those up on it
   seat?: boolean; // a chair, which residents may walk up to and sit on
   kind?: string; // of furniture
   broken?: boolean; // furniture that no longer stands
@@ -36,6 +37,7 @@ export interface Pole extends Point {
   style?: undefined;
   landmark?: undefined;
   overhead?: undefined;
+  deck?: undefined;
   seat?: undefined;
   kind?: string; // in physics/props.ts
   broken?: boolean;
@@ -86,6 +88,8 @@ export interface Tile extends ReturnType<typeof decodeTile> {
   // Added by scatter() while the tile is built.
   trees: Tree[];
   posts: LampPost[];
+  /** Up on the flyovers, out of reach. */
+  deckPosts?: LampPost[];
   furniture: Furniture[];
   /** Its traffic lights (signals.ts). */
   signals?: Signal[];

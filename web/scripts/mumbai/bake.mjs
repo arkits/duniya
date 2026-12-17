@@ -50,8 +50,13 @@ import {
   deckHeight,
 } from "../../src/districts/sealink.ts";
 import { corridors } from "../../src/world/open/transmission.ts";
+import { inDistrict } from "../../src/world/open/district-layout.ts";
+import { inGrounds } from "../../src/world/open/landmarks.ts";
 import { ACCESS } from "./access-roads.mjs";
+import { FLYOVERS } from "./flyovers.mjs";
+import { deckLevels, layFlyover } from "./overpass.mjs";
 import { length, smooth, thin, tidy, trace } from "./graph.mjs";
+import { sideStreets } from "./side-streets.mjs";
 
 const args = process.argv.slice(2);
 const source = args.find((a) => !a.startsWith("--")) ?? "scripts/source/mumbai";
@@ -62,6 +67,7 @@ const redone = (x, z) =>
   !only.length ||
   only.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 const out = "public/mumbai";
+const REACH = 130; // m a street may be carried on to meet the next one
 const ROAD_LIFT = 0.07; // asphalt above the ground it is laid on
 const read = (name) =>
   JSON.parse(fs.readFileSync(path.join(source, name + ".json"))).elements;
@@ -505,6 +511,44 @@ timer(`shore, ${water.length} lakes`);
 const names = [],
   nodes = [], // [x, y, z]
   roads = []; // { a, b, c: class, n: name, p: [[x, y, z]...] }
+const bilinear = (data, x, z) => {
+  const u = clamp(iOf(x), 0, NX - 1.001),
+    v = clamp(jOf(z), 0, NZ - 1.001),
+    i = Math.floor(u),
+    j = Math.floor(v),
+    s = u - i,
+    t = v - j,
+    at = j * NX + i;
+  return (
+    (data[at] * (1 - s) + data[at + 1] * s) * (1 - t) +
+    (data[at + NX] * (1 - s) + data[at + NX + 1] * s) * t
+  );
+};
+// The junction nearest a point, cutting the street there in two if need be.
+const meet = (x, z, among) => {
+  let best = null,
+    nearest = Infinity;
+  for (const r of among)
+    r.p.forEach((q, k) => {
+      const d = Math.hypot(q[0] - x, q[2] - z);
+      // Join a junction rather than make another one beside it.
+      const end = k === 0 || k === r.p.length - 1;
+      if (d - (end ? 18 : 0) < nearest)
+        [nearest, best] = [d - (end ? 18 : 0), [r, k]];
+    });
+  const [r, k] = best;
+  let joint = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
+  if (joint < 0) {
+    joint = nodes.push(r.p[k].slice()) - 1;
+    const rest = { ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) };
+    roads.push(rest);
+    if (among !== roads) among.push(rest);
+    r.b = joint;
+    r.p = r.p.slice(0, k + 1);
+    r.level = undefined; // that of the far end
+  }
+  return { r, joint };
+};
 {
   const CLASS = {
     tertiary: 1,
@@ -539,8 +583,32 @@ const names = [],
       }
     });
   };
-  for (const e of [...read("tertiary"), ...read("roads")]) {
-    if (e.tags.tunnel || e.tags.area) continue;
+  // The old city round the Fort has too few larger streets to read as one, so
+  // all of its lesser ones are drawn.
+  const inOldCity = ({ lat, lon }) =>
+      lat > 18.895 && lat < 18.958 && lon > 72.805 && lon < 72.86,
+    lesser = read("tertiary"),
+    old = lesser.filter((e) => e.geometry.some(inOldCity)),
+    roadway = (e) => !e.tags.tunnel && !e.tags.area;
+  for (const { p, name } of sideStreets(
+    lesser
+      .filter((e) => roadway(e) && !old.includes(e) && !e.tags.access)
+      .map((e) => ({ p: points(e.geometry), name: tidyName(e.tags) })),
+    [
+      ...[...old, ...read("roads")]
+        .filter(roadway)
+        .map((e) => points(e.geometry)),
+      ...ACCESS.map((r) => r.p),
+    ],
+    (x, z, dx, dz) =>
+      Math.abs(
+        bilinear(height, x + 12 * dx, z + 12 * dz) -
+          bilinear(height, x - 12 * dx, z - 12 * dz),
+      ) / 24,
+  ))
+    draw(p, 1, name);
+  for (const e of [...old, ...read("roads")]) {
+    if (!roadway(e)) continue;
     // Its southern end is a ramp beside Marine Drive.
     const ramp = /coastal road/i.test(e.tags["name:en"] ?? e.tags.name ?? "");
     const c = CLASS[e.tags.highway],
@@ -665,31 +733,81 @@ const names = [],
     link.b = from;
     link.p = [...link.p.slice(0, start), spans[0].slice()];
   }
-  // The junction nearest a point, cutting the street there in two if need be.
-  const meet = (x, z, among) => {
-    let best = null,
-      nearest = Infinity;
-    for (const r of among)
-      r.p.forEach((q, k) => {
-        const d = Math.hypot(q[0] - x, q[2] - z);
-        // Join a junction rather than make another one beside it.
-        const end = k === 0 || k === r.p.length - 1;
-        if (d - (end ? 18 : 0) < nearest)
-          [nearest, best] = [d - (end ? 18 : 0), [r, k]];
-      });
-    const [r, k] = best;
-    let joint = k === 0 ? r.a : k === r.p.length - 1 ? r.b : -1;
-    if (joint < 0) {
-      joint = nodes.push(r.p[k].slice()) - 1;
-      const rest = { ...r, a: joint, p: r.p.slice(k).map((q) => q.slice()) };
-      roads.push(rest);
-      if (among !== roads) among.push(rest);
-      r.b = joint;
-      r.p = r.p.slice(0, k + 1);
-      r.level = undefined; // that of the far end
+  // Carry the streets that stop short of another one through to it.
+  {
+    const count = nodes.map(() => 0);
+    for (const r of roads) (count[r.a]++, count[r.b]++);
+    const firm = (x, z) => {
+      const at = Math.round(jOf(z)) * NX + Math.round(iOf(x));
+      return (
+        isOpen(x, z) &&
+        land[at] &&
+        cover[at] !== COVER.lake &&
+        cover[at] !== COVER.runway &&
+        !overFort(x, z) &&
+        !inGrounds(x, z, 12) &&
+        !inDistrict(x, z, 14)
+      );
+    };
+    let joined = 0;
+    for (const r of roads.slice()) {
+      if (r.c || r.span) continue;
+      for (const first of [true, false]) {
+        const node = first ? r.a : r.b;
+        if (count[node] !== 1) continue;
+        // `meet` may have cut the street meanwhile: look it up again.
+        const own = roads.find((q) => q.a === node || q.b === node),
+          line = own.a === node ? own.p.slice().reverse() : own.p,
+          [x, , z] = line.at(-1),
+          [bx, , bz] = line.at(-Math.min(3, line.length)),
+          l = Math.hypot(x - bx, z - bz) || 1;
+        let best = null,
+          least = REACH;
+        for (const q of roads) {
+          if (q === own || q.span) continue;
+          for (const [qx, , qz] of q.p) {
+            const d = Math.hypot(qx - x, qz - z),
+              dot = ((qx - x) * (x - bx) + (qz - z) * (z - bz)) / (d * l || 1);
+            if (d > REACH || dot < 0.35) continue;
+            const cost = d * (1.6 - 0.6 * dot);
+            if (cost < least) [least, best] = [cost, [qx, qz]];
+          }
+        }
+        if (!best) continue;
+        const [qx, qz] = best,
+          n = Math.ceil(Math.hypot(qx - x, qz - z) / 6);
+        if (
+          !Array.from({ length: n + 1 }, (_, k) =>
+            firm(x + ((qx - x) * k) / n, z + ((qz - z) * k) / n),
+          ).every(Boolean)
+        )
+          continue;
+        const { joint } = meet(qx, qz, roads);
+        count[joint] = (count[joint] ?? 0) + 2;
+        if (joint === own.a || joint === own.b) continue;
+        const [tx, , tz] = nodes[joint],
+          p = smooth(
+            smooth(
+              [line.at(-Math.min(3, line.length)), [x, 0, z], [tx, 0, tz]].map(
+                ([u, , v]) => [u, v],
+              ),
+              4,
+              0,
+            ),
+            7,
+            8,
+          );
+        // The end of the street becomes the bend into the last stretch.
+        const kept = line.slice(0, line.length - Math.min(3, line.length) + 1);
+        own.p = [...kept, ...p.slice(1).map(([u, v]) => [u, 0, v])];
+        if (own.a === node) own.a = own.b;
+        own.b = joint;
+        count[node] = 0;
+        joined++;
+      }
     }
-    return { r, joint };
-  };
+    console.log(`${joined} loose ends joined up`);
+  }
   for (const { name, c, p, through, level, deck } of ACCESS) {
     const end = p.at(-1),
       a = meet(...p[0], roads).joint,
@@ -773,19 +891,34 @@ const names = [],
   console.log(`dropped ${lost.length} unreachable streets`);
   for (const r of lost) roads.splice(roads.indexOf(r), 1);
 }
-const bilinear = (data, x, z) => {
-  const u = clamp(iOf(x), 0, NX - 1.001),
-    v = clamp(jOf(z), 0, NZ - 1.001),
-    i = Math.floor(u),
-    j = Math.floor(v),
-    s = u - i,
-    t = v - j,
-    at = j * NX + i;
-  return (
-    (data[at] * (1 - s) + data[at + 1] * s) * (1 - t) +
-    (data[at + NX] * (1 - s) + data[at + NX + 1] * s) * t
-  );
-};
+// The flyovers, kept apart from the streets until the ground is graded.
+const nameIndex = (name) =>
+  names.includes(name) ? names.indexOf(name) : names.push(name) - 1;
+const flyovers = FLYOVERS.map((plan) => {
+  const deck = layFlyover(plan, roads, nodes, meet);
+  deck.n = nameIndex(deck.name);
+  for (const r of deck.below) r.n = nameIndex(r.under);
+  return deck;
+});
+// Cutting a street where it was already cut leaves a piece of no length.
+for (const r of roads.slice())
+  if (length(r.p.map((q) => [q[0], q[2]])) < 0.5) {
+    if (r.a !== r.b) throw Error(`${names[r.n]} has a piece of no length`);
+    roads.splice(roads.indexOf(r), 1);
+  }
+// What is left on the ground of the names of the others goes by the street
+// that it belongs to.
+const flying = (r) => / flyover\b/i.test(names[r.n] ?? "");
+for (let pass = 0; pass < 3; pass++)
+  for (const r of roads)
+    if (flying(r)) {
+      const next = roads
+        .filter(
+          (q) => !flying(q) && [q.a, q.b].some((k) => k === r.a || k === r.b),
+        )
+        .sort((p, q) => q.c - p.c || q.p.length - p.p.length)[0];
+      if (next) r.n = next.n;
+    }
 const isLand = (x, z) =>
   land[Math.round(jOf(z)) * NX + Math.round(iOf(x))] === 1;
 // Street levels: follow the ground, cross water on a deck, and ease the grade.
@@ -866,6 +999,36 @@ const isLand = (x, z) =>
     delete r.i;
   }
   nodes.forEach((n, k) => list[k] && (n[1] = list[k].y));
+  for (const deck of flyovers) {
+    // The level of the highest street that a car down there could be on.
+    const room = deckLevels(deck, (x, z) => {
+      let top = -Infinity,
+        near = Infinity,
+        own = 0;
+      for (const r of roads)
+        for (let k = 1; k < r.p.length; k++) {
+          const [ax, ay, az] = r.p[k - 1],
+            [bx, by, bz] = r.p[k],
+            dx = bx - ax,
+            dz = bz - az,
+            t = clamp(
+              ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1),
+              0,
+              1,
+            ),
+            d = Math.hypot(x - ax - dx * t, z - az - dz * t),
+            y = ay + (by - ay) * t;
+          if (deck.below.includes(r) && d < near) [near, own] = [d, y];
+          if (d < (r.half ?? ROAD_HALF[r.c]) && !deck.below.includes(r))
+            top = Math.max(top, y);
+        }
+      return top > own + 0.5 ? top : own;
+    });
+    const l = length(deck.p.map(([x, , z]) => [x, z]));
+    console.log(
+      `${deck.name}, ${l | 0} m, ${room.toFixed(1)} m over ${names[deck.below[0].n]}, ${deck.tight} side streets at the ramps`,
+    );
+  }
   let steep = 0;
   for (const [a, b, l] of links)
     steep = Math.max(steep, Math.abs(list[a].y - list[b].y) / l);
@@ -933,6 +1096,8 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
 }
 timer("streets");
 
+roads.push(...flyovers);
+
 // --- Buildings ------------------------------------------------------------
 // Measure setbacks against the same rounded streets as the game.
 const deci = (v) => Math.round(v * 10) / 10,
@@ -948,6 +1113,8 @@ const network = {
     n: usedNames.indexOf(r.n),
     ...(r.half && { half: r.half }),
     ...(r.span && { span: true }),
+    ...(r.fly && { deck: true }),
+    ...(r.core && { core: r.core }),
     p: r.p.flatMap(([x, y, z]) => [deci(x), centi(y), deci(z)]),
   })),
 };
@@ -1077,6 +1244,16 @@ const buildings = [];
     b.yaw = (Math.round((b.yaw * 128) / Math.PI) * Math.PI) / 128;
     b.cos = Math.cos(b.yaw);
     b.sin = Math.sin(b.yaw);
+    // A wall may not stand in the plane of a tile's edge.
+    if (Math.abs(Math.sin(2 * b.yaw)) < 1e-6) {
+      const turned = Math.abs(b.sin) > 0.5,
+        seam = (at, size) =>
+          [-1, 1].some(
+            (s) => Math.abs((at + (s * size) / 2) % (CELL * CELLS)) < 0.02,
+          );
+      if (seam(b.x, turned ? b.d : b.w) || seam(b.z, turned ? b.w : b.d))
+        return false;
+    }
     const i = Math.floor(b.x / P),
       j = Math.floor(b.z / P);
     for (let dj = -1; dj <= 1; dj++)

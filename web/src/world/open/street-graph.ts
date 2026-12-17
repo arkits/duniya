@@ -11,14 +11,19 @@ import type { Streets } from "../../types/open-world.ts";
 export function createStreetGraph(streets: Streets) {
   const size = streets.nodes.length;
   const links = streets.nodes.map((_, node) =>
-    streets.at(node).map((street) => ({
+    streets.ways(node).map((street) => ({
       street,
       to: street.a === node ? street.b : street.a,
     })),
   );
 
-  /** The place on a street nearest to a point, or null far from any. */
-  function locate(q: XZ, reach = 600): StreetPlace | null {
+  /**
+   * The place on a street nearest to a point, or null far from any. With a
+   * height it may be up on a flyover.
+   */
+  function locate(q: XZ & { y?: number }, reach = 600): StreetPlace | null {
+    const up = q.y === undefined ? null : streets.deckAt(q.x, q.z, q.y);
+    if (up) return { street: up.street, s: up.s, d: up.d };
     let best: { street: Street; s: number; d: number } | null = null;
     streets.query(q.x, q.z, (street, d, _y, s) => {
       if (!best || d - street.half < best.d - best.street.half)

@@ -62,7 +62,7 @@ export function parkingBays(streets: Streets, stops: FareStop[]): Bay[] {
   }
   const bays: Bay[] = [];
   for (const street of streets.streets) {
-    if (!localStreet(street)) continue;
+    if (!localStreet(street) || street.core) continue;
     const keep = reserved.get(street) ?? [];
     for (let k = 0, s = 18; s < street.length - 16; k++, s += 9) {
       if (atCrossing(street, s, 6)) continue;

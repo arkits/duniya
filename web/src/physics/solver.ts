@@ -60,6 +60,7 @@ import {
 import { createGrid } from "./grid.ts";
 import { createKnockdown } from "./knockdown.ts";
 import { createSpace } from "./space.ts";
+import type { Blocks } from "./terrain.ts";
 import { stalled } from "./flotation.ts";
 import { bare, tyres } from "./tyres.ts";
 import { IDLE, THROWN, UPRIGHT, rollShape, vehicleBody } from "./hull.ts";
@@ -127,7 +128,10 @@ export interface PhysicsOptions {
   movers?: TrafficEntry[];
   roadClear?: RoadClear;
   settle?: (root: Vehicle) => void;
-  ground?: (x: number, z: number) => number;
+  /** `feet` tell a road from the one under it. */
+  ground?: (x: number, z: number, feet?: number) => number;
+  /** Roads over roads (physics/terrain.ts). */
+  blocks?: Blocks | null;
   clear?: RoadClear["point"] | null;
   /** Where loose things may lie in the water (physics/terrain.ts). */
   wet?: RoadClear["point"] | null;
@@ -231,6 +235,7 @@ export function createPhysics({
   settle = () => {},
   ground = () => 0,
   clear = roadClear.point ?? null,
+  blocks = null,
   wet = null,
   crowd = () => null,
   walkers = () => [],
@@ -238,7 +243,7 @@ export function createPhysics({
   footClear = null,
   struck = () => {},
 }: PhysicsOptions = {}) {
-  const space = createSpace({ ground, clear, wet });
+  const space = createSpace({ ground, clear, wet, blocks });
   const bodies = new Map<Vehicle, Body>(); // root -> body
   const owners = new Map<number, Placed>(); // collider handle -> body
   const knocks = createKnockdown();
@@ -1525,7 +1530,7 @@ export function createPhysics({
         if (root.userData.afloat) {
           delete root.userData.afloat;
           root.userData.flood = 1;
-          if (p.y > -100) p.y = ground(p.x, p.z) + 0.015;
+          if (p.y > -100) p.y = ground(p.x, p.z, p.y) + 0.015;
         }
         // Left behind mid-slide: hand it back to its AI as it lies.
         if (entry?.knocked) {
