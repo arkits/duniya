@@ -121,6 +121,25 @@ try {
     await travel("1", "Fort District");
     await p.waitForSelector("#enter:not(:empty)");
   }
+  // A photo is kept, shows up in the gallery and can be deleted.
+  await p.keyboard.press("p");
+  await p.locator("#photo .on", { hasText: "Photo saved" }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.click('#pause [data-id="photos"]');
+  const tile = p.locator("#gallery .grid button");
+  await tile.waitFor();
+  await p.waitForTimeout(300);
+  await snap("gallery");
+  await tile.click();
+  await p.waitForFunction(
+    () => document.querySelector("#gallery .picture img").naturalWidth === 1200,
+  );
+  await p.keyboard.press("Delete");
+  await p.keyboard.press("Delete");
+  await p.locator("#gallery .empty").waitFor();
+  assert.equal(await tile.count(), 0);
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#pause.open");
   if (built) {
     const origin = new URL(p.url()).origin;
     const assets = requests.filter(

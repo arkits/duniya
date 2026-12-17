@@ -212,6 +212,7 @@ export const BUTTONS: TouchButton[] = [
     code: "KeyC",
     show: (s) => !s.driving && !s.armed && !s.swimming,
   },
+  { id: "photo", label: "Photo", at: "row", code: "KeyP", show: () => true },
   {
     id: "leave",
     label: "Leave",

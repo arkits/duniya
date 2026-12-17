@@ -34,6 +34,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or pull the handbrake while driving                                         |
 | X and Space in the water   | Dive and come back up. WASD and Shift swim, and under water you go where you look                                                               |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                              |
+| P                          | Take a [photo](#photos)                                                                                                                         |
 | R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                 |
 
 ### Phones and tablets
@@ -47,6 +48,12 @@ The counter beside your earnings displays rendered frames per second. It samples
 Select the kukri at the bottom of the weapon wheel. Chain three presses for a sweep, return swing and overhead finish. A pause resets the combo.
 
 Each firearm keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. All three models share a [generated texture atlas](docs/arcade-finishes.md).
+
+### Photos
+
+Press P, or tap Photo on a phone, to keep the current picture without the HUD. Photos in the pause menu shows every picture you have taken, where you can save, copy, share or delete it. Each one also records the position, heading, vehicle, graphics settings, frame rate and GPU. Copy details puts those on the clipboard for a bug report.
+
+Photos are full-resolution JPEGs in this browser's storage (`src/gameplay/photos.ts`). They are never uploaded, and clearing the site's data deletes them.
 
 ### Install and play offline
 
@@ -120,7 +127,7 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 | `src/world/open/` | The streamed map of Mumbai                                                               |
 | `src/districts/`  | Chowpatty, Gateway of India and the Sea Link                                             |
 | `src/physics/`    | Rapier rigid bodies for crashes and debris, ragdolls, pedestrian impacts and recovery    |
-| `src/vehicles/`   | Driving, road clearance, city traffic, coachwork and vehicle visuals          |
+| `src/vehicles/`   | Driving, road clearance, city traffic, coachwork and vehicle visuals                     |
 | `src/player/`     | Camera, jump, motorcycle rider, clothing and animation retargeting                       |
 | `src/crowd/`      | Pedestrian decisions, group activities, commuter routes, instancing and outfits          |
 | `src/render/`     | Atmosphere, monsoon reflections, the frame pipeline and the post stack in `render/post/` |

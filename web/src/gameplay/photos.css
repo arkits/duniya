@@ -1,0 +1,307 @@
+/* Taking a photo (P): a flash and a small print in the corner. */
+#photo .flash {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: #fff;
+  opacity: 0;
+}
+#photo figure {
+  position: absolute;
+  z-index: 4;
+  top: 17%;
+  right: 2.6%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 7px 18px 7px 7px;
+  background: #12100ee6;
+  border-left: 2px solid #e9b44c;
+  opacity: 0;
+  translate: 24px 0;
+  transition:
+    opacity 0.2s,
+    translate 0.25s ease-in;
+}
+#photo figure.on {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 0.2s,
+    translate 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#photo img {
+  display: block;
+  width: 112px;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+#photo img[hidden] {
+  display: none;
+}
+#photo b {
+  display: block;
+  font-size: 16px;
+}
+#photo span {
+  font-size: 14px;
+  color: #fbf3e1b3;
+}
+
+/* The gallery (Photos in the pause menu). */
+#gallery {
+  --gold: #ffd23f;
+  --ink: #0b1012;
+  --paper: #fbf3e1;
+  --edge: clamp(20px, 5vw, 72px);
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  background: #0b1012;
+  color: var(--paper);
+  font-family: var(--ui-font);
+  text-shadow: none;
+  transition:
+    opacity 0.16s ease-in,
+    visibility 0s 0.16s;
+}
+#gallery.open {
+  pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.2s ease-out;
+}
+#gallery [hidden] {
+  display: none;
+}
+#gallery .all {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+#gallery header {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: clamp(14px, 4vh, 36px) var(--edge) clamp(10px, 2.4vh, 22px);
+}
+#gallery h2 {
+  margin: 0;
+  font:
+    400 clamp(34px, 5vw, 60px) / 1 "Rozha One",
+    Georgia,
+    serif;
+}
+#gallery small {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: 0;
+  color: #fbf3e199;
+}
+#gallery button {
+  border: 0;
+  color: inherit;
+  font: 700 16px/1 var(--ui-font);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#gallery button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+#gallery .close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  background: none;
+  font: 400 34px/1 var(--ui-font);
+}
+#gallery .close:hover {
+  color: var(--gold);
+}
+#gallery .empty {
+  margin: 8px var(--edge);
+  font-size: 19px;
+  color: #fbf3e1cc;
+}
+#gallery .grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  align-content: start;
+  gap: 14px;
+  padding: 6px var(--edge) 36px;
+}
+#gallery .grid button {
+  position: relative;
+  padding: 0;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #1a2225;
+  touch-action: pan-y;
+}
+#gallery .grid img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#gallery .grid span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 26px 11px 9px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: linear-gradient(transparent, #0b1012d9);
+}
+
+/* One photo, with what can be done with it beside it. */
+#gallery .one:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(230px, 25vw, 330px);
+  background: #0b1012;
+}
+#gallery .picture {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #050808;
+}
+#gallery .picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: auto;
+  -webkit-touch-callout: default;
+}
+#gallery .picture button {
+  position: absolute;
+  top: 50%;
+  width: 48px;
+  height: 64px;
+  margin-top: -32px;
+  background: #0b1012a6;
+  font: 400 40px/1 var(--ui-font);
+}
+#gallery .picture button:hover {
+  background: #0b1012;
+  color: var(--gold);
+}
+#gallery .picture button:disabled {
+  display: none;
+}
+#gallery [data-do="newer"] {
+  left: 0;
+}
+#gallery [data-do="older"] {
+  right: 0;
+}
+#gallery aside {
+  overflow: auto;
+  touch-action: pan-y;
+  padding: 22px 24px 28px;
+}
+#gallery aside .close {
+  float: right;
+  margin: -10px -12px 0 8px;
+}
+#gallery h3 {
+  margin: 0 0 6px;
+  font: 700 23px/1.15 var(--ui-font);
+}
+#gallery nav {
+  clear: both;
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 24px;
+}
+#gallery nav button {
+  min-height: 42px;
+  padding: 0 14px;
+  background: #ffffff17;
+  text-align: left;
+}
+#gallery nav button:hover {
+  background: #ffffff2b;
+}
+#gallery nav [data-do="save"] {
+  background: var(--gold);
+  color: var(--ink);
+}
+#gallery nav [data-do="save"]:hover {
+  background: var(--paper);
+}
+#gallery nav button.armed {
+  background: #ff6b45;
+  color: var(--ink);
+}
+#gallery dl {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  user-select: text;
+}
+#gallery dl div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 0;
+}
+#gallery dt {
+  color: #fbf3e199;
+}
+#gallery dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+/* The model credits sit above the HUD, in this corner. */
+body:has(#gallery.open) #credits {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  #gallery .one:not([hidden]) {
+    grid-template-columns: none;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+body.touch #gallery {
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+body.touch #gallery :is(.all, .one) {
+  left: env(safe-area-inset-left);
+  right: env(safe-area-inset-right);
+}
+body.touch #gallery .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+}
+/* Between the buttons and the stick. */
+body.touch #photo figure {
+  top: 118px;
+  right: var(--right);
+}
+body.touch #photo img {
+  width: 76px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #photo figure {
+    translate: none;
+  }
+}

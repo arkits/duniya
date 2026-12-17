@@ -14,6 +14,13 @@ import { cityPainter } from "./gameplay/city-ground.ts";
 import { pinPrompt } from "./gameplay/prompt-chip.ts";
 import { cuffPose, fightPose } from "./player/fight-pose.ts";
 import { createPauseMenu } from "./gameplay/pause-menu.ts";
+import { createGallery } from "./gameplay/gallery.ts";
+import {
+  createPhotoNotice,
+  createPhotoStore,
+  takePhoto,
+} from "./gameplay/photos.ts";
+import type { PhotoDetails } from "./gameplay/photos.ts";
 import { createTouchControls } from "./gameplay/touch.ts";
 import { createFilm } from "./render/film.ts";
 import {
@@ -2434,6 +2441,13 @@ const cityMap = createCityMap({
     if (mapHadMouse || travelling) captureMouse();
   },
 });
+const photos = createPhotoStore();
+const photoNotice = createPhotoNotice($("hud"));
+const gallery = createGallery({
+  hud: $("hud"),
+  store: photos,
+  onClose: () => pause.show(),
+});
 const pause = createPauseMenu({
   logo: assets["/loading/duniya.svg"],
   hud: $("hud"),
@@ -2453,14 +2467,20 @@ const pause = createPauseMenu({
     mapFromPause = true;
     cityMap.show();
   },
+  onPhotos: () => void gallery.show(),
   onRestart: restart,
   onSettings: (s) => ($("fps").hidden = !s.showFps),
 });
 // Under arrest or on the way to hospital: there is no getting out of that.
 const seized = () => !!(arrest || dying || bust);
-// The arrest freeze, the map, the pause menu and a phone held upright.
+// The arrest freeze, the map, the pause menu, the gallery and a phone held
+// upright.
 const paused = () =>
-  !!bust || cityMap.open || pause.open || !!(touch?.waiting && loaded());
+  !!bust ||
+  cityMap.open ||
+  pause.open ||
+  gallery.open ||
+  !!(touch?.waiting && loaded());
 function openPause() {
   if (paused() || !loaded()) return;
   wheel.hide(false);
@@ -2629,10 +2649,16 @@ onkeydown = (e) => {
     return;
   }
   if (pause.open) return pause.key(e);
+  if (gallery.open) return gallery.key(e);
   if (e.code === "Escape") {
     e.preventDefault();
     if (wheel.open) wheel.hide(false);
     else openPause();
+    return;
+  }
+  // Ctrl+P and Cmd+P print.
+  if (e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
+    if (!e.repeat && loaded()) photoDue = true;
     return;
   }
   if (e.code === "KeyM" && !e.repeat && !currentArena) {
@@ -2882,7 +2908,7 @@ const touch = isHandheld()
   : null;
 const touchState = () => ({
   map: cityMap.open,
-  paused: pause.open,
+  paused: pause.open || gallery.open,
   wheel: wheel.open,
   driving: !!active,
   arena: !!currentArena,
@@ -4001,6 +4027,87 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     }
   } else render(evening);
 }
+// ---- Photos (P, gameplay/photos.ts) ----
+let photoDue = false,
+  sharpness = 1; // share of full resolution drawn when it is on auto
+/** What it takes to find this spot again and to explain the picture. */
+function photoDetails(): PhotoDetails {
+  const at = active?.position ?? p,
+    degrees = (a: number) => Math.round((a * 180) / pi) + "°",
+    v = graphics.values,
+    gl = renderer.getContext(),
+    info = gl.getExtension("WEBGL_debug_renderer_info"),
+    view = firstPerson.inCabin(active)
+      ? "Driver’s seat"
+      : firstPerson.on
+        ? active
+          ? "Hood"
+          : "First person"
+        : "Third person";
+  const rows: PhotoDetails = [
+    ["Position", [at.x, at.y, at.z].map((n) => n.toFixed(1)).join(", ")],
+    // The same 0 to 359 whichever way and however often the player has turned.
+    ["Heading", degrees(((yaw % (2 * pi)) + 2 * pi) % (2 * pi))],
+    ["Pitch", degrees(pitch)],
+    ["View", view],
+    ["Player", player.root.name],
+  ];
+  if (active) {
+    const u = active.userData,
+      kind =
+        u.model ??
+        (u.bicycle
+          ? "Bicycle"
+          : u.scooter
+            ? "Scooter"
+            : u.auto
+              ? "Auto-rickshaw"
+              : (u.riderPose ?? (u.bike ? "Motorcycle" : (u.cabin ?? "Car"))));
+    rows.push([
+      "Vehicle",
+      kind + ", " + Math.round(Math.abs(speed) * 3.6) + " km/h",
+    ]);
+  }
+  rows.push(
+    [
+      "Graphics",
+      [
+        v.detail + " detail",
+        Math.round((v.scale === "auto" ? sharpness : v.scale) * 100) +
+          "%" +
+          (v.scale === "auto" ? " (auto)" : ""),
+        v.aa === "off" ? "no AA" : v.aa.toUpperCase(),
+        v.shadows === "off" ? "no shadows" : v.shadows + " shadows",
+        ...(["ao", "bloom", "puddles", "blur"] as const)
+          .filter((key) => !v[key])
+          .map((key) => "no " + key),
+      ].join(", "),
+    ],
+    ["Frame rate", $("fps").textContent || "not measured"],
+    ["GPU", gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)],
+  );
+  if (location.search) rows.push(["Address", location.search]);
+  if (__RELEASE__) rows.push(["Build", __RELEASE__.slice(0, 7)]);
+  return rows;
+}
+/** Only right after a frame was drawn: see takePhoto(). */
+async function photograph() {
+  const place = $("place").querySelector("strong")?.textContent || "Mumbai";
+  try {
+    const shot = takePhoto(renderer.domElement, place, photoDetails());
+    photoNotice.flash();
+    const photo = await shot;
+    await photos.add(photo);
+    photoNotice.show("Photo saved", place, photo.thumb);
+  } catch (e) {
+    console.warn("No photo", e);
+    const full = (e as Error | null)?.name === "QuotaExceededError";
+    photoNotice.show(
+      "Photo not saved",
+      full ? "Storage is full. Delete some photos." : "Something went wrong.",
+    );
+  }
+}
 function frame(now: number) {
   // Shaders are compiling, "Busted" is up, or the city holds still under the
   // map and the pause menu.
@@ -4049,7 +4156,13 @@ function frame(now: number) {
   const { scale } = graphics.values;
   if (scale === "auto") {
     const { width, height } = renderer.domElement;
-    render.setScale(adapt(now, width, height));
+    render.setScale((sharpness = adapt(now, width, height)));
+  }
+  // Not while `preparing`: this frame kept the last picture and drew nothing.
+  if (photoDue && !preparing) {
+    photoDue = false;
+    void photograph();
+    adapt(null); // copying the picture says nothing about the pace
   }
   finishLoading();
   void keepOffline();

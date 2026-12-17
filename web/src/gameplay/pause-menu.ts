@@ -1,5 +1,6 @@
 // Pause menu (Esc). The city freezes behind a dimmed, blurred veil. Items:
-// resume, the city map, a controls card, settings, and a guarded restart.
+// resume, the city map, photos, a controls card, settings, and a guarded
+// restart.
 // Arrow keys or W/S move, Enter picks, Esc steps back out.
 
 /** Setting, label, its choices (a switch without) and a note. */
@@ -84,6 +85,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
       ["M", "Map"],
       ["1", "Back to the Fort taxi"],
       ["2–4", "Travel"],
+      ["P", "Take a photo"],
       ["Esc", "Pause"],
     ],
   ],
@@ -161,6 +163,7 @@ const graphicsRow = ([key, label, choices, note]: GraphicsRow) =>
 const ITEMS = [
   ["resume", "Resume"],
   ["map", "City map"],
+  ["photos", "Photos"],
   ["controls", "Controls"],
   ["settings", "Settings"],
   ["restart", "Restart at Fort"],
@@ -173,6 +176,7 @@ export function createPauseMenu({
   canTravel,
   onResume,
   onMap,
+  onPhotos,
   onRestart,
   onSettings,
   graphics,
@@ -187,6 +191,7 @@ export function createPauseMenu({
   canTravel: () => boolean;
   onResume: () => void;
   onMap: () => void;
+  onPhotos: () => void;
   onRestart: () => void;
   onSettings: (s: {
     sensitivity: number;
@@ -360,6 +365,9 @@ export function createPauseMenu({
     else if (id === "map") {
       hide(false);
       onMap();
+    } else if (id === "photos") {
+      hide(false);
+      onPhotos();
     } else if (id === "controls" || id === "settings")
       setPanel(panel === id ? null : id);
     else if (id === "restart") {
@@ -436,6 +444,8 @@ export function createPauseMenu({
         else pick(usable[at].dataset.id);
       } else if (e.code === "KeyM" && canTravel()) {
         pick("map");
+      } else if (e.code === "KeyP") {
+        pick("photos");
       }
     },
   };

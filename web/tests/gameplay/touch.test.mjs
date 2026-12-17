@@ -58,6 +58,11 @@ test("buttons follow the situation", () => {
   assert.deepEqual(buttonsFor({ wheel: true }), []);
 });
 
+test("a photo can be taken anywhere but in the weapon wheel", () => {
+  for (const [name, state] of Object.entries(situations))
+    assert.ok(buttonsFor(state).includes("photo"), name);
+});
+
 test("a swimmer gets dive and rise in place of fists and jumping", () => {
   const ids = buttonsFor({ ...situations.walking, swimming: true });
   for (const id of ["dive", "rise"]) assert.ok(ids.includes(id), id);
