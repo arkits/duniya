@@ -43,7 +43,7 @@ export interface Aim {
   /** Keep just the outside, with one vertex per cell of this many metres. */
   shell?: number;
   /** The part of the model each vertex belongs to, for `shell`. */
-  part?: Uint8Array;
+  part?: ArrayLike<number>;
   /** Collapse across hard edges too; only for shapes a few pixels across. */
   loose?: boolean;
 }

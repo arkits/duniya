@@ -3,6 +3,7 @@ import test from "node:test";
 import * as T from "three";
 import { cluster, outerShell } from "../../src/render/outer-shell.ts";
 import { compactIndex } from "../../src/render/reduced.ts";
+import { islands } from "../../src/render/stand-in.ts";
 import { simplify } from "../../src/render/simplify.ts";
 
 const arrays = ({ index, attributes }) => ({
@@ -99,4 +100,34 @@ test("compacting keeps the triangles and drops the spare vertices", () => {
             b.fromBufferAttribute(small.attributes[name], small.index.getX(i)),
           ),
       );
+});
+
+test("a seam in the texture parts what clustering may weld", () => {
+  // Three squares side by side. The first two run on along the texture; the
+  // third meets the second at the same corners, from elsewhere in it.
+  const corners = [],
+    coords = [];
+  const square = (x, u) => {
+    corners.push(x, 0, 0, x + 1, 0, 0, x + 1, 1, 0, x, 1, 0);
+    coords.push(u, 0, u + 0.25, 0, u + 0.25, 1, u, 1);
+  };
+  square(0, 0);
+  square(1, 0.25);
+  square(2, 0.75);
+  const index = [];
+  for (let q = 0; q < 3; q++)
+    index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
+  const position = new T.BufferAttribute(new Float32Array(corners), 3),
+    uv = new T.BufferAttribute(new Float32Array(coords), 2),
+    own = islands(index, position, uv);
+  assert.equal(own[0], own[4]);
+  assert.notEqual(own[4], own[8]);
+  assert.equal(new Set(own).size, 2);
+  // In pieces, as flat-shaded meshes have it, each stretch is still one.
+  const flat = new T.BufferGeometry();
+  flat.setAttribute("position", position);
+  flat.setAttribute("uv", uv);
+  flat.setIndex(index);
+  const loose = flat.toNonIndexed().attributes;
+  assert.equal(new Set(islands(null, loose.position, loose.uv)).size, 2);
 });
