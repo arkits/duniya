@@ -356,7 +356,7 @@ export function shotAudio() {
     },
     /**
      * A bullet striking something. kind: "flesh" | "glass" | "break" |
-     * "metal" | "wall" | "ground" | "fruit" | "casing".
+     * "metal" | "wall" | "ground" | "pottery" | "fruit" | "casing".
      */
     impact(kind: string, pan = 0, gain = 1) {
       if (!ctx || gain < 0.02) return;
@@ -454,6 +454,28 @@ export function shotAudio() {
           wob.start(t);
           wob.stop(t + 0.42);
           layer(whine, out, t, { gain: 0.09, attack: 0.01, decay: 0.38 });
+        }
+      } else if (kind === "pottery") {
+        // A dry crack, the hollow belly's thump, then sherds on the ground.
+        layer(hiss(0.9), out, now, {
+          gain: 0.75,
+          attack: 0.0004,
+          decay: 0.05,
+          filters: [filter("bandpass", 1500 * p, 1.4)],
+        });
+        layer(tone("sine", 260 * p, 150 * p, now, 0.12), out, now, {
+          gain: 0.4,
+          attack: 0.001,
+          decay: 0.1,
+        });
+        for (let i = 0; i < 14; i++) {
+          const t = now + 0.05 + Math.random() ** 1.4 * 0.5,
+            f = 900 + Math.random() * 2600;
+          layer(tone("triangle", f, f * 0.9, t, 0.04), out, t, {
+            gain: 0.04 + Math.random() * 0.1,
+            attack: 0.0006,
+            decay: 0.015 + Math.random() * 0.035,
+          });
         }
       } else if (kind === "fruit") {
         layer(hiss(0.5), out, now, {

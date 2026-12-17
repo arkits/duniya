@@ -23,6 +23,7 @@ export type Stuff =
   | "metal"
   | "glass"
   | "stone"
+  | "clay"
   | "cloth";
 
 /** A run of triangles in a merged geometry, shared by every copy of it. */

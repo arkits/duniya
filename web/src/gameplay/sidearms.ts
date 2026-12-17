@@ -20,7 +20,7 @@ import type { createPhysics } from "../physics/solver.ts";
 import type { createWanted } from "./police.ts";
 import type { Water } from "./water.ts";
 import type { Shelf } from "../physics/shelves.ts";
-import type { createBreakables } from "../physics/breakables.ts";
+import type { createBreakables, Lump } from "../physics/breakables.ts";
 import { hipsOf } from "../physics/knockdown.ts";
 
 interface SidearmOptions {
@@ -66,6 +66,31 @@ interface FoeShot {
   shell: Object3D | null;
 }
 
+/** The pieces of a clay pot `across` metres wide. */
+function sherds(across: number, color: T.Color): Lump[] {
+  const n = Math.round(6 + 14 * across),
+    hsl = { h: 0, s: 0, l: 0 };
+  color.getHSL(hsl);
+  return Array.from({ length: n }, (_, i) => {
+    // A few big curved pieces of the belly, and a lot of little ones.
+    const big = i < 3,
+      s =
+        across *
+        (big ? 0.35 + 0.15 * Math.random() : 0.1 + 0.15 * Math.random());
+    return {
+      shape: "sherd" as const,
+      size: [s, s * 0.45, s * (0.7 + 0.3 * Math.random())],
+      mass: 1.6 * s * s,
+      tint: new T.Color().setHSL(
+        hsl.h,
+        hsl.s,
+        hsl.l * (0.85 + 0.3 * Math.random()),
+      ),
+      stuff: "stone",
+    };
+  });
+}
+
 export function createSidearms({
   scene,
   camera,
@@ -106,7 +131,32 @@ export function createSidearms({
       });
     },
   });
-  const wares = createWares(scene, { space: physics.space, shelves });
+  const wares = createWares(scene, {
+    space: physics.space,
+    shelves,
+    // A clay pot in pieces: curved sherds, a puff of dust and the crack.
+    onShatter(box, color, push) {
+      const middle = box.getCenter(new T.Vector3()),
+        size = box.getSize(new T.Vector3()),
+        across = Math.max(size.x, size.z),
+        away = push.clone().setY(0);
+      if (away.lengthSq() < 1e-6) away.set(Math.random() - 0.5, 0, 0.5);
+      away.normalize();
+      breakables?.spill(middle, away, 3.5, sherds(across, color), {
+        wide: 0.3 * across,
+        low: -0.35 * size.y,
+        high: 0.3 * size.y,
+      });
+      matter.spray(middle, away.clone().setY(0.6), "chips", {
+        count: Math.round(10 + 20 * across),
+        speed: 2.6,
+        cone: 0.9,
+        color,
+      });
+      const [pan, gain] = heard(middle);
+      audio.impact("pottery", pan, gain);
+    },
+  });
   const cast = createCityCast({
     objects,
     ground,
@@ -321,24 +371,27 @@ export function createSidearms({
       const { stuff, color, burst } = wares.shoot(ref, point, shot.velocity);
       const juicy = stuff === "fruit",
         spray = juicy ? "juice" : burst ? "glass" : "chips";
-      matter.spray(point, travel, spray, {
-        count: burst ? 26 : juicy ? 16 : 7,
-        speed: 2.8,
-        cone: 0.6,
-        color,
-      });
-      matter.spray(point, normal, spray, { count: 5, speed: 1.4, color });
-      audio.impact(
-        juicy || stuff === "cloth"
-          ? "fruit"
-          : burst
-            ? "break"
-            : stuff === "metal"
-              ? "metal"
-              : "wall",
-        pan,
-        gain,
-      );
+      // Clay has its own pieces and sound (onShatter, above).
+      if (stuff !== "clay") {
+        matter.spray(point, travel, spray, {
+          count: burst ? 26 : juicy ? 16 : 7,
+          speed: 2.8,
+          cone: 0.6,
+          color,
+        });
+        matter.spray(point, normal, spray, { count: 5, speed: 1.4, color });
+        audio.impact(
+          juicy || stuff === "cloth"
+            ? "fruit"
+            : burst
+              ? "break"
+              : stuff === "metal"
+                ? "metal"
+                : "wall",
+          pan,
+          gain,
+        );
+      }
     } else if (kind === "vehicle") {
       fx.burst(point, spec.color);
       // A magazine into the player's car leaves it running.

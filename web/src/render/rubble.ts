@@ -3,7 +3,8 @@
 //
 //   const { lumps, stump } = rubble();      { geometry, material }, unit sized
 //   lumps   by shape, 1 m across each way, tinted per instance: a chunk of
-//           wall, a box, a ball, a tin, a shard of glass, a bent slat
+//           wall, a box, a ball, a tin, a shard of glass, a bent slat, a
+//           curved sherd of a clay pot
 //   stump   1 m in radius and 1 m to its highest splinter, foot at y = 0
 
 import * as T from "three";
@@ -110,7 +111,36 @@ function shardGeometry() {
   return g.toNonIndexed();
 }
 
-export type Shape = "chunk" | "box" | "ball" | "tin" | "shard" | "slat";
+/** A piece of a pot's wall: curved, thin and with a broken outline. */
+function sherdGeometry() {
+  const g = new T.BoxGeometry(1, 0.14, 1, 4, 1, 4),
+    { position } = g.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i);
+    // Ragged edges: corners pulled in by different amounts.
+    const k = Math.round(x * 8) * 31 + Math.round(z * 8) * 7;
+    const rim =
+      Math.max(Math.abs(x), Math.abs(z)) > 0.45 ? 0.7 + 0.4 * noise(k) : 1;
+    position.setXYZ(
+      i,
+      x * rim,
+      position.getY(i) - 0.45 * (x * x + z * z),
+      z * rim,
+    );
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export type Shape =
+  | "chunk"
+  | "box"
+  | "ball"
+  | "tin"
+  | "shard"
+  | "slat"
+  | "sherd";
 
 export function rubble(): { lumps: Record<Shape, Stock>; stump: Stock } {
   // Packaging, fruit and crockery can all share one finish.
@@ -140,6 +170,13 @@ export function rubble(): { lumps: Record<Shape, Stock>; stump: Stock } {
         }),
       },
       slat: { geometry: slatGeometry(), material: sheet },
+      sherd: {
+        geometry: sherdGeometry(),
+        material: new T.MeshStandardMaterial({
+          roughness: 0.92,
+          flatShading: true,
+        }),
+      },
     },
     stump: {
       geometry: stumpGeometry(),

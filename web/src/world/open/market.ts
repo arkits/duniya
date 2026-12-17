@@ -111,7 +111,7 @@ export function marketStall(
     // Wide-bellied water pots, each with a painted shoulder and a dark mouth.
     const pot = (x: number, y: number, z: number, r: number, k: number) => {
       const colour = paint(clay, t + k * 0.341);
-      ware("stone", () => {
+      ware("clay", () => {
         oval(x, y + 0.48 * r, z, r, r, 0.98 * r, colour, terracotta);
         drum(x, y + 0.96 * r, z, r * 0.44, r * 0.31, 0.44 * r, colour);
         drum(x, y + 1.12 * r, z, r * 0.61, r * 0.092, 0.61 * r, colour);
@@ -130,7 +130,7 @@ export function marketStall(
       for (let i = 0; i < 3; i++) {
         const y = 2.08 - i * 0.195;
         ware(
-          "stone",
+          "clay",
           () => {
             oval(side * 0.89, y, 0.396, 0.131, 0.168, 0.131, 0xe98539);
             drum(side * 0.89, y - 0.061, 0.396, 0.16, 0.048, 0.16, 0xb95925);

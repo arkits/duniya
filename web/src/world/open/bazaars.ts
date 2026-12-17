@@ -213,7 +213,7 @@ export function dharavi(w: Workshop) {
           for (let n = 0; n < 2; n++) {
             const u = 3.655 * s,
               v = z - 1.52 - 0.74 * n;
-            ware("stone", () => {
+            ware("clay", () => {
               ring(u, -0.035, v, 0.286, 0.33, 0xac603b, 0.342, 0, 10);
               ring(u, 0.295, v, 0.342, 0.24, 0xc17047, 0.173, 0, 10);
               ring(u, 0.535, v, 0.168, 0.065, 0x934022, 0.22, 0, 10);

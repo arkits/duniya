@@ -4,20 +4,22 @@
 // falls, lands on the counter or the road, rolls and gets shoved by cars.
 // What stood on it loses its support and follows.
 //
-//   const wares = createWares(scene, { space, shelves });
+//   const wares = createWares(scene, { space, shelves, onShatter });
 //   wares.cast(ray, far)       nearest ware or part of a stall on a ray:
 //                              { point, normal, kind: "ware" | "wall", ref }
 //   wares.shoot(ref, point, velocity)
-//                              knock it off its shelf; glass shatters.
-//                              Returns { stuff, color, burst } for the sound
-//                              and the spray
+//                              knock it off its shelf; glass and clay
+//                              shatter. Returns { stuff, color, burst } for
+//                              the sound and the spray
 //   wares.spill(prop, push)    the stall breaks under them: wares fly off
 //   wares.restock(prop)        it stands again, fully laden
 //   wares.reset()              everything back on every shelf
 //   wares.update(dt)           draw them where physics.step() moved them
 //
 // `shelves` lists the stalls there are now (physics/shelves.ts). The Fort's
-// handcarts have their own fruit in props.ts.
+// handcarts have their own fruit in props.ts. A clay pot goes to pieces when
+// shot or when it lands hard: onShatter(box, color, push) gets where it was
+// and which way the pieces go, and makes them.
 
 import * as T from "three";
 import RAPIER, {
@@ -68,6 +70,7 @@ interface Stray extends Loose {
   draw: ReturnType<ReturnType<typeof createWreckage>["add"]>;
   own: { mesh: T.Mesh; local: T.Matrix4 }[];
   slip: number; // s it may yet slip past what it was packed among
+  was: T.Vector3; // m/s it went at the step before
   out: boolean; // clear of the walls round its stall
   still: boolean; // drawn where it came to rest
 }
@@ -85,6 +88,7 @@ const SHOCK = 0.07; // m: wares this close to the one hit are jolted
 const JOLTED = 14; // kg: what a bullet next to it can't move
 const ROOM = 0.12; // m a ware needs on one side to be knocked that way
 const SLIP = 0.14; // s: before it would have sunk into the counter
+const BRITTLE = 2.6; // m/s lost at once that breaks a clay pot
 // Stalls stand inside the walls that keep people and cars off them, so a ware
 // meets walls only once it is out in the open.
 const ON_STALL = FRUIT | CART | GROUND | VEHICLE | PARKED | PART,
@@ -98,6 +102,7 @@ const DENSITY: Record<Stuff, number> = {
   metal: 200,
   glass: 800,
   stone: 500,
+  clay: 500,
   cloth: 150,
 };
 const BOUNCE: Partial<Record<Stuff, number>> = {
@@ -120,9 +125,21 @@ function shown(o: T.Object3D | null) {
   return true;
 }
 
+/** Where a clay ware broke, its colour and which way the pieces fly. */
+export type Shatter = (box: T.Box3, color: T.Color, push: T.Vector3) => void;
+const breaks = (stuff: Stuff) => stuff === "glass" || stuff === "clay";
+
 export function createWares(
   scene: T.Object3D,
-  { space, shelves }: { space: Space; shelves: () => Iterable<Shelf> },
+  {
+    space,
+    shelves,
+    onShatter,
+  }: {
+    space: Space;
+    shelves: () => Iterable<Shelf>;
+    onShatter?: Shatter;
+  },
 ) {
   const wreckage = createWreckage(scene),
     displays = new Map<Shelf, Display>(),
@@ -443,6 +460,7 @@ export function createWares(
       draw,
       own,
       slip: 0,
+      was: velocity.clone(),
       out: false,
       still: false,
     };
@@ -562,6 +580,8 @@ export function createWares(
       },
       true,
     );
+    const v = body.linvel();
+    stray.was.set(v.x, v.y, v.z);
     // It turns about its centre by how far off that the bullet struck.
     space.at(body, at);
     const spin = new T.Vector3(point.x - at.x, point.y - at.y, point.z - at.z)
@@ -579,18 +599,20 @@ export function createWares(
       loose = "body" in ref,
       item = loose ? ref.item : ref,
       { stuff } = item.ware,
-      told = { stuff, color: colorOf(item), burst: stuff === "glass" };
+      told = { stuff, color: colorOf(item), burst: breaks(stuff) };
     if (loose) {
       const i = strays.indexOf(ref);
       if (i < 0) return told;
-      if (told.burst) drop(strays.splice(i, 1)[0]);
+      if (told.burst) shatter(strays.splice(i, 1)[0], dir);
       else knock(ref, point, dir);
       return told;
     }
     if (!item.there) return told;
     solidify(item.shelf);
-    if (told.burst) remove(item);
-    else knock(release(item, new T.Vector3())!, point, dir, true);
+    if (told.burst) {
+      remove(item);
+      if (stuff === "clay") onShatter?.(item.box.clone(), told.color, dir);
+    } else knock(release(item, new T.Vector3())!, point, dir, true);
     // The shock shoves what is packed around it.
     _near.copy(item.box).expandByScalar(SHOCK);
     const middle = item.box.getCenter(new T.Vector3());
@@ -608,6 +630,20 @@ export function createWares(
     }
     unsettle(item);
     return told;
+  }
+
+  /** A loose ware goes to pieces where it is. */
+  function shatter(stray: Stray, push: T.Vector3) {
+    const { item } = stray;
+    space.at(stray.body, at);
+    drop(stray);
+    if (item.ware.stuff !== "clay") return;
+    const box = item.box.clone(),
+      middle = box.getCenter(_p);
+    box.translate(
+      middle.set(at.x - middle.x, at.y - middle.y, at.z - middle.z),
+    );
+    onShatter?.(box, colorOf(item), push);
   }
 
   function clear(d: Display) {
@@ -680,7 +716,19 @@ export function createWares(
           displays.delete(shelf);
         }
       if (dt > 0)
-        for (const stray of strays) {
+        for (let i = strays.length - 1; i >= 0; i--) {
+          const stray = strays[i];
+          if (stray.item.ware.stuff === "clay" && !stray.body.isSleeping()) {
+            const v = stray.body.linvel(),
+              lost = _p.set(v.x, v.y, v.z).distanceTo(stray.was);
+            if (lost > BRITTLE) {
+              // Gone to pieces on whatever it came down on.
+              const push = stray.was.clone().setY(0);
+              shatter(strays.splice(i, 1)[0], push);
+              continue;
+            }
+            stray.was.copy(_p);
+          }
           const still = stray.body.isSleeping();
           if (still && stray.still) continue;
           stray.still = still;

@@ -42,6 +42,12 @@ const STEP = 16; // m the player moves before anything changes
 const JUMP = 100; // m: the player did not drive there
 const AT_ONCE = 45; // m within which a car can't wait for its turn
 const LOOKS = 40; // bays to check for room in one frame
+const ROOM = 1.5; // times further off a real car has to be to give up its
+// place in the pool to a nearer bay
+// m round a bay's middle that a car takes, across and along: nobody may stand
+// there when it arrives
+const ACROSS = 1.1,
+  ALONG = 2.5;
 const ONE: [number] = [1];
 const distance = (a: XZ, b: XZ) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
@@ -236,6 +242,19 @@ export function createStreetParking(
       size,
     );
   }
+  /** Whether someone at `p` stands where a car in this bay would go. */
+  function inTheWay(b: Place, p: XZ, driving: boolean) {
+    const dx = p.x - b.x,
+      dz = p.z - b.z,
+      c = Math.cos(b.yaw),
+      s = Math.sin(b.yaw),
+      // A car of their own needs as much room again.
+      margin = driving ? ALONG : 0.5;
+    return (
+      Math.abs(dx * c - dz * s) < ACROSS + margin &&
+      Math.abs(dx * s + dz * c) < ALONG + margin
+    );
+  }
   function park(b: Place) {
     const car = spare[b.kind].pop() ?? make(b.kind, !!b.rank);
     car.position.setFromMatrixPosition(b.stand!);
@@ -253,12 +272,16 @@ export function createStreetParking(
     wait = Infinity;
     // Hold a car the player took, even if it is miles from its original bay.
     // When the pool fills up, prefer a nearby gap over a distant parked car.
-    const distant: { bay: Place; d: number }[] = [];
+    const distant: { bay: Place; d: number }[] = [],
+      freed: Place[] = [];
     for (const [bay, car] of occupied) {
       if (car === active) continue;
       const d = distance(car.position, p);
       if (d > (range + 30) ** 2) retire(bay);
-      else if (d > (range * 0.8) ** 2) distant.push({ bay, d });
+      // One that has been pushed out of its bay stays as it was left, until
+      // it is well down the street.
+      else if (d > (range * 0.8) ** 2 || distance(car.position, bay) < 0.1)
+        distant.push({ bay, d });
     }
     distant.sort((a, b) => a.d - b.d);
     const inSight: Place[] = [],
@@ -289,23 +312,26 @@ export function createStreetParking(
           if (cars.some((c) => distance(c.position, b) < (b.rank ? 4 : 25)))
             continue;
           inSight.push(b);
-          if (d < range ** 2 && d > 5 ** 2) candidates.push({ b, d });
+          if (d < range ** 2) candidates.push({ b, d });
         }
     if (open.covers(p.x, p.z)) {
       candidates.sort((a, b) => a.d - b.d);
       let made = 0;
       for (const { b, d } of candidates) {
+        // A full pool takes a nearer bay over the furthest car in it.
         if (
           occupied.size >= limit &&
-          (!distant.length || d > (range * 0.55) ** 2)
+          (!distant.length || distant.at(-1)!.d < ROOM ** 2 * d)
         )
           break;
+        // Its stand-in shows until whoever is in the way has stepped off.
         if (
+          inTheWay(b, p, !!active) ||
           movers.some(
             (m) => m.live !== false && distance(m.root.position, b) < 25,
           )
         ) {
-          wait = Math.min(wait, 20);
+          wait = Math.min(wait, 10);
           continue;
         }
         // A new car takes a moment to put together. Where a batch shows one
@@ -314,13 +340,20 @@ export function createStreetParking(
           wait = 1;
           break;
         }
-        if (occupied.size >= limit) retire(distant.pop()!.bay);
+        if (occupied.size >= limit) {
+          const { bay } = distant.pop()!;
+          retire(bay);
+          freed.push(bay);
+        }
         park(b);
       }
     }
     if (!far) return;
     const shown: Matrix4[][] = Array.from({ length: kinds }, () => []);
-    for (const b of inSight) if (!occupied.has(b)) shown[b.kind].push(b.stand!);
+    // A car given up for a nearer one is drawn in the batch from now on.
+    for (const b of [...inSight, ...freed])
+      if (!occupied.has(b) && distance(b, p) < sight ** 2)
+        shown[b.kind].push(b.stand!);
     shown.forEach((list, kind) => far(kind, list));
   }
   /** Every bay empty; the next update parks cars around the player again. */

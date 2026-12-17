@@ -478,6 +478,8 @@ test("what is shot leaves its place, however tightly it is packed", async (t) =>
   const { open, scene } = await loadMap(t);
   const seen = new Set(),
     check = (name, went) => {
+      // Pots and bottles break where they stand.
+      if (!went.length) return;
       const stuck = went.filter((d) => d < 0.1).length;
       assert.ok(stuck <= 0.25 * went.length, name + ": " + went);
       assert.ok(went[went.length >> 1] > 0.2, name + ": " + went);
@@ -514,4 +516,66 @@ test("what is shot leaves its place, however tightly it is packed", async (t) =>
       wares = createWares(beach, { space, shelves: () => [shelf] });
     check(kind, scatter(shelf, wares, space, new T.Vector3(0, 0, 1)));
   }
+});
+
+test("a clay pot goes to pieces when shot, and when it comes down hard", async (t) => {
+  const { open, scene } = await loadMap(t);
+  let shelf = null;
+  for (const [x, z] of [
+    [400, -2200],
+    [300, -1000],
+    [500, -3000],
+  ]) {
+    await open.prime(x, z);
+    open.update(x, z);
+    shelf = [...open.shelves].find((s) => s.prop?.kind === "pottery");
+    if (shelf) break;
+  }
+  assert.ok(shelf, "a pottery stall somewhere");
+  const { prop } = shelf;
+  const pots = shelf.wares.filter((w) => w.stuff === "clay");
+  assert.ok(pots.length >= 15, "pots and bells: " + pots.length);
+  const space = createSpace({ ground: () => prop.y }),
+    broke = [];
+  const wares = createWares(scene, {
+    space,
+    shelves: () => open.shelves,
+    onShatter: (box, color, push) => broke.push({ box, color, push }),
+  });
+  const breakables = createBreakables({
+    space,
+    yards: [open.yard],
+    scene,
+    onGive: wares.spill,
+    onMend: wares.restock,
+  });
+  // Shot: nothing is left of it but the pieces.
+  const missed = shootAll(shelf, wares, open.shot);
+  assert.ok(missed.length <= 0.25 * shelf.wares.length, "out of reach");
+  assert.ok(broke.length >= pots.length - missed.length - 2, "" + broke.length);
+  for (const { box, color } of broke) {
+    assert.ok(!box.isEmpty() && box.getSize(new T.Vector3()).y < 1);
+    assert.ok(color.r > color.b, "terracotta, not " + color.getHexString());
+  }
+  // The stall falls apart: what flies off breaks where it lands.
+  broke.length = 0;
+  for (let i = 0; i < 40 && !prop.broken; i++)
+    breakables.hit(
+      new T.Vector3(prop.x, prop.y + 0.76, prop.z),
+      new T.Vector3(1, 0, 0),
+      4.4,
+    );
+  assert.ok(prop.broken);
+  for (let i = 0; i < 60 * 6; i++) {
+    space.step(DT);
+    breakables.update(DT, prop);
+    wares.update(DT);
+  }
+  assert.ok(broke.length > 5, "broke on landing: " + broke.length);
+  for (const { box } of broke) {
+    const y = box.getCenter(new T.Vector3()).y;
+    assert.ok(y > prop.y - 0.1 && y < prop.y + 3, "where it landed: " + y);
+  }
+  breakables.reset();
+  assert.equal(wares.count, 0);
 });
