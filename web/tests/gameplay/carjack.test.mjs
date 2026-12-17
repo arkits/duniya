@@ -41,6 +41,11 @@ test("only nearby, slow, live traffic can be taken", () => {
     nearer,
   );
   assert.equal(pickJack([entry(10, 0)], pos), null);
+  // The police are no safer than anyone else, but a wreck is no use.
+  const jeep = entry(0, 1, 0, { police: true }),
+    onItsRoof = entry(0, 0.5, 0, { police: true });
+  onItsRoof.root.userData.roll = { side: 1, angle: Math.PI, done: true };
+  assert.equal(pickJack([near, jeep, onItsRoof], pos), jeep);
   // A closer parked car limits the reach.
   assert.equal(pickJack([near], pos, 1.5), null);
 });

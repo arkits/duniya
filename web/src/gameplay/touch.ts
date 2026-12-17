@@ -24,6 +24,7 @@ interface TouchState {
   aiming: boolean;
   near: boolean; // a vehicle to get into
   fare: boolean; // one that can take passengers
+  siren?: boolean; // one that has a siren
   swimming?: boolean;
 }
 interface TouchActions {
@@ -196,6 +197,13 @@ export const BUTTONS: TouchButton[] = [
     at: "row",
     code: "KeyF",
     show: (s) => s.driving && s.fare,
+  },
+  {
+    id: "siren",
+    label: "Siren",
+    at: "row",
+    code: "KeyF",
+    show: (s) => s.driving && !!s.siren,
   },
   {
     id: "weapons",

@@ -5,7 +5,8 @@
 // street-traffic.ts entries ({ root, v, live, knocked, wreck }).
 //
 //   pickJack(movers, pos, reach)     nearest entry the player can take, or null
-//                                    (never a pursuing police van: entry.police)
+//                                    (what the police do about theirs is in
+//                                    police-force.ts seize())
 //   doorSpot(root, clear)            where the driver gets out, or null
 //   createFugitive(x, z, from)       driver state; stepFugitive moves it
 //
@@ -31,9 +32,10 @@ export function pickJack(
   let best: TrafficEntry | null = null,
     bestD = reach * reach;
   for (const t of movers) {
-    if (!t || t.live === false || t.knocked || t.wreck || t.police) continue;
+    if (!t || t.live === false || t.knocked || t.wreck) continue;
     const root = t.root;
     if (!root || root.visible === false) continue;
+    if (root.userData?.roll || root.userData?.fire?.blown) continue;
     if (Math.abs(t.v ?? 0) > JACK_SPEED) continue;
     // Not one up on a flyover, nor one under it.
     if (pos.y !== undefined && Math.abs(root.position.y - pos.y) > 3) continue;

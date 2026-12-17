@@ -6,10 +6,15 @@
 //   lights.update(pos, eye)   every frame, after the SUVs have moved
 //
 // cops are { root, live, livery }; livery.levels comes from dressBeacons().
+// The one the player drives is among them while its siren is on.
 // The real lights are a fixed pool given to the SUVs nearest the player,
 // because changing the number of lights recompiles every material.
 import * as T from "three";
 import type { Cop } from "../types/people.ts";
+
+export type Beacon = Pick<Cop, "root" | "live" | "livery"> & {
+  inside?: boolean; // seen from its own driver's seat
+};
 
 const RED = new T.Color(1, 0.04, 0.02),
   BLUE = new T.Color(0.03, 0.14, 1),
@@ -113,7 +118,7 @@ function glowMesh(count: number) {
 
 export function createPatrolLights(
   scene: T.Scene,
-  cops: Cop[],
+  cops: Beacon[],
   { lights = 2 } = {},
 ) {
   const most = cops.length * LAMPS.length,
@@ -127,7 +132,7 @@ export function createPatrolLights(
   });
   const at = new T.Vector3();
 
-  function shine(light: T.PointLight, cop: Cop) {
+  function shine(light: T.PointLight, cop: Beacon) {
     const levels = cop.livery?.levels ?? DARK;
     light.color.setRGB(0, 0, 0);
     for (const [i, c] of COLORS.entries()) {
@@ -138,8 +143,12 @@ export function createPatrolLights(
     }
     const side = levels[1] - levels[0];
     light.intensity = 1;
-    // Above the bar and off to the lit side, clear of the roof.
-    light.position.copy(cop.root.localToWorld(at.set(side * 1.1, 2.9, -0.6)));
+    // Above the bar and off to the lit side, clear of the roof. Nothing casts a
+    // shadow from it, so from inside it goes out ahead: the roof would not keep
+    // it off the dashboard.
+    if (cop.inside) at.set(side * 1.1, 3.5, -9);
+    else at.set(side * 1.1, 2.9, -0.6);
+    light.position.copy(cop.root.localToWorld(at));
   }
 
   return {
@@ -163,7 +172,7 @@ export function createPatrolLights(
       geometry.instanceCount = n;
       mesh.visible = n > 0;
       centre.needsUpdate = glow.needsUpdate = n > 0;
-      const far = (c: Cop) => c.root.position.distanceToSquared(pos);
+      const far = (c: Beacon) => c.root.position.distanceToSquared(pos);
       live.sort((a, b) => far(a) - far(b));
       for (const [i, light] of pool.entries())
         if (live[i]) shine(light, live[i]);

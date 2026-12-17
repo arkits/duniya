@@ -30,6 +30,7 @@ const situations = {
   knife: { armed: true, knife: true },
   driving: { driving: true },
   taxi: { driving: true, fare: true },
+  patrol: { driving: true, siren: true },
   arena: { arena: true },
 };
 
@@ -54,6 +55,8 @@ test("buttons follow the situation", () => {
     assert.ok(!knife.includes(id));
   assert.ok(!buttonsFor(situations.driving).includes("fare"));
   assert.ok(buttonsFor(situations.taxi).includes("fare"));
+  assert.ok(buttonsFor(situations.patrol).includes("siren"));
+  assert.ok(!buttonsFor(situations.taxi).includes("siren"));
   assert.ok(buttonsFor(situations.arena).includes("leave"));
   assert.deepEqual(buttonsFor({ wheel: true }), []);
 });

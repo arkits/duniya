@@ -172,6 +172,7 @@ import {
 } from "./crowd/constable.ts";
 import { holdRifle } from "./player/rifle-pose.ts";
 import { createPatrolLights } from "./vehicles/patrol-lights.ts";
+import type { Beacon } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
@@ -1186,9 +1187,29 @@ const cops = policeFleet(patrolCar);
 for (const { root } of cops)
   if (!visuals.has(root)) visuals.set(root, () => {});
 movers.push(...cops);
-const patrolLights = createPatrolLights(scene, cops, {
+// The police vehicle the player last used the siren of. `live` while it is on.
+// Getting out stops the noise but leaves the lights flashing.
+const cruiser: Beacon = { root: cops[0].root, live: false };
+const patrolLights = createPatrolLights(scene, [...cops, cruiser], {
   lights: resolveQuality() === "low" ? 1 : 2,
 });
+const blaring = () => cruiser.live && cruiser.root === active;
+function toggleSiren(car: Vehicle) {
+  const { livery } = car.userData;
+  if (!livery) return;
+  if (cruiser.root !== car) {
+    cruiser.livery?.update(0, false);
+    Object.assign(cruiser, { root: car, live: false, livery });
+  }
+  cruiser.live = !cruiser.live;
+}
+function flashCruiser(now: number) {
+  const { root, livery } = cruiser,
+    u = root.userData;
+  if (u.fire || stalled(u) || !cars.includes(root)) cruiser.live = false;
+  livery?.update(now, cruiser.live);
+  cruiser.inside = root === active && firstPerson.inCabin(active);
+}
 // How a siren reaches the player. Crews switch it off when they park, or when
 // they no longer know where to hurry to. The army has none.
 function heard(c: Cop) {
@@ -1696,7 +1717,10 @@ function interact() {
       speed = 0;
       break;
     }
-  } else if (nearest && !jump.airborne && !jump.vaulting) {
+  } else if (!jump.airborne && !jump.vaulting) {
+    // Since the last frame a patrol car may have joined the chase.
+    findVehicle();
+    if (!nearest) return;
     if (jack?.root === nearest) {
       nearest = carjack(jack);
       speed = 0;
@@ -1746,20 +1770,27 @@ function tryVault() {
 // the parked list, the pool respawns a fresh one out of sight, and the driver
 // is pulled out and runs off.
 const STOLEN_KEPT = 6; // stolen vehicles left lying around before old ones go
+/** New vehicles for the police, for each force whose model is here. */
+const rides: Partial<Record<Force, () => Vehicle>> = { police: patrolCar };
 function carjack(entry: TrafficEntry): Vehicle {
-  const stolen = (
-    (traffic.includes(entry as GridCar)
-      ? takeoverTraffic
-      : streetTraffic.takeover) as (car: TrafficEntry) => Vehicle
-  )(entry);
+  const { police } = entry;
+  const stolen = police
+    ? force.seize(entry, rides[(entry as Cop).kind ?? "police"]!())
+    : (
+        (traffic.includes(entry as GridCar)
+          ? takeoverTraffic
+          : streetTraffic.takeover) as (car: TrafficEntry) => Vehicle
+      )(entry);
   stolen.userData.stolen = true;
-  force.crime();
+  force.crime(police ? 2 : 1);
   stolen.visible = true;
   delete stolen.userData.physics;
   cars.push(stolen);
   const standing = (x: number, z: number) =>
     clearOnFoot({ x, y: groundAt(x, z, stolen.position.y), z });
-  spawnFugitive(doorSpot(stolen, standing) ?? local(stolen, 1.6, 0), stolen);
+  // The police have come out already, and do not run away.
+  if (!police)
+    spawnFugitive(doorSpot(stolen, standing) ?? local(stolen, 1.6, 0), stolen);
   // Clear away the oldest abandoned ones, but never in view.
   const abandoned = cars.filter(
     (c) => c.userData.stolen && c !== stolen && c !== active,
@@ -2246,12 +2277,17 @@ async function callUp(kind: Force) {
     const body = {
       scene: ride.scene.getObjectByName(cid ? "CIDSUV" : "ArmyALSV"),
     } as Model;
+    const make = (rides[kind] = () => {
+      const root = vehicle(0, 0, 0, false, body);
+      if (cid) root.userData.livery = dressBeacons(root);
+      return root;
+    });
     for (const c of cops) {
       if (c.kind !== kind) continue;
-      const root = vehicle(0, 0, 0, false, body);
+      const root = make();
       root.visible = false;
       root.position.y = -1000;
-      if (cid) c.livery = root.userData.livery = dressBeacons(root);
+      c.livery = root.userData.livery;
       visuals.delete(c.root);
       c.root = root;
       c.half = root.userData.half!;
@@ -2685,7 +2721,8 @@ onkeydown = (e) => {
     const seconds = audio.horn(active, firstPerson.inCabin(active));
     if (seconds) hornPress.press(seconds);
   }
-  // In a taxi F is the fare meter; on foot it kicks.
+  // In a taxi F is the fare meter, in a police car the siren; on foot it kicks.
+  if (e.code === "KeyF" && active) toggleSiren(active);
   if (e.code === "KeyF" && canMelee()) combo.press("kick");
   if (e.code === "KeyC" && !switching) {
     switching = true;
@@ -2917,6 +2954,7 @@ const touchState = () => ({
   aiming: sidearms.focusing,
   near: !active && !!nearest && !jump.airborne && !sidearms.equipped,
   fare: !!forHire(),
+  siren: !!active?.userData.livery,
   swimming: swimmer().on,
 });
 const axis = (a: string, b: string) =>
@@ -2935,11 +2973,17 @@ function drawHealth() {
   ring.ariaValueNow = String(Math.ceil(health.left * 100));
   ring.classList.toggle("low", health.left < LOW);
 }
+const POLICE_RIDES: Record<string, string> = {
+  PatrolSUV: "police jeep",
+  CIDSUV: "CID car",
+  ArmyALSV: "army truck",
+};
 function hud(pos: XZ) {
   drawHealth();
   const nextView = firstPerson.nextView(active);
   const hint =
     (active ? "Exit" : nearest ? "Drive" : "") +
+    (active?.userData.livery ? "siren" : "") +
     nextView +
     (sidearms.slot ?? (currentArena ? "arena" : "")) +
     (swimmer().on ? "swim" : "") +
@@ -2978,6 +3022,7 @@ function hud(pos: XZ) {
               ["WASD", active ? "Drive" : "Move"],
               active ? ["Space", "Brake"] : ["Shift", "Sprint"],
               ...(active ? [["H", "Horn"]] : []),
+              ...(active?.userData.livery ? [["F", "Siren"]] : []),
               ...(!active
                 ? [
                     ["Space", "Jump"],
@@ -3068,13 +3113,14 @@ function hud(pos: XZ) {
     : "";
   if ($("wanted").textContent !== stars) $("wanted").textContent = stars;
   $("wanted").classList.toggle("seen", force.spotted);
+  const policeRide = POLICE_RIDES[nearest?.userData.model ?? ""];
   const prompt =
     !active && nearest && !jump.airborne && !sidearms.equipped
       ? "<kbd>E</kbd> " +
         (jack?.root === nearest
           ? nearest.userData.bike
             ? "Pull off the rider"
-            : "Steal vehicle"
+            : "Steal " + (policeRide ?? "vehicle")
           : nearest.userData.bike
             ? nearest.userData.bicycle
               ? "Ride bicycle"
@@ -3095,7 +3141,9 @@ function hud(pos: XZ) {
                       ? "Drive Premier Padmini"
                       : nearest.userData.model === "Ambulance"
                         ? "Drive ambulance"
-                        : "Enter vehicle")
+                        : policeRide
+                          ? "Drive " + policeRide
+                          : "Enter vehicle")
       : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   if (prompt) pinPrompt($("enter"), nearest!, camera);
@@ -3582,7 +3630,7 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       force.foot.members.filter(force.foot.out).map((m) => m.h.root),
     ),
     { x: -Math.sin(yaw), z: -Math.cos(yaw) },
-    force.sirens.map((c) => c.root),
+    force.sirens.map((c) => c.root).concat(blaring() ? cruiser.root : []),
   );
 }
 // A hard enough hit, shove or long scrape throws the rider off.
@@ -3878,7 +3926,16 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     if ((site.group ?? site.root)!.visible) site.update?.(dt, now / 1000, pos);
   seawall.update(dt, now / 1000, pos);
 
-  audio.sirens(cops.map(heard));
+  flashCruiser(now / 1000);
+  audio.sirens([
+    ...cops.map(heard),
+    // From under its own roof it is as if from further away.
+    {
+      on: blaring(),
+      distance: firstPerson.inCabin(active) ? 45 : 10,
+      pan: 0,
+    },
+  ]);
   listen(dt, input, pos);
   if (alertTimer > 0 && (alertTimer -= dt) <= 0) $("alert").className = "";
   if (active) hornPress.update(dt);

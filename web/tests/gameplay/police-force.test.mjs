@@ -217,6 +217,77 @@ test("the CID comes at three stars and the army at five", () => {
   }
 });
 
+test("taking a patrol car leaves its crew in the road and after the player", () => {
+  const t = { root: suv(), live: true, v: 3, police: true };
+  t.root.position.set(3, 0, 0);
+  const { force, foot, s, run } = scene({ patrols: [t] });
+  const body = t.root,
+    fresh = suv();
+  assert.equal(force.seize(t, fresh), body);
+  force.crime(2);
+  assert.equal(t.root, fresh);
+  const crew = foot.members.filter(foot.out);
+  assert.equal(crew.length, 2);
+  for (const m of crew) {
+    assert.equal(m.cop, null);
+    assert.ok(m.h.root.position.distanceTo(body.position) < 2);
+    m.sees = true;
+  }
+  s.car = body;
+  run(0.5);
+  assert.equal(force.wanted.level, 2);
+  assert.equal(force.spotted, true);
+  // Long gone: nobody is left standing about.
+  s.pos.set(0, 0, 500);
+  run(0.2);
+  assert.equal(foot.members.filter(foot.out).length, 0);
+});
+
+test("a unit of the response can be taken, its crew aboard or not", () => {
+  for (const onFoot of [true, false]) {
+    const { force, foot, s, run } = scene();
+    // Too fast for the crew to get out, or standing there.
+    s.car = suv();
+    s.speed = onFoot ? 0 : 20;
+    force.crime();
+    run(60, () =>
+      onFoot
+        ? force.live.some((c) => c.parked)
+        : force.live.some((c) => c.root.position.length() < 30),
+    );
+    const [c] = force.live,
+      body = c.root,
+      fresh = suv(),
+      { seats } = c;
+    assert.equal(!!c.parked, onFoot);
+    const before = foot.members.filter(foot.out);
+    assert.equal(before.length, onFoot ? seats : 0);
+    assert.equal(force.seize(c, fresh), body);
+    assert.equal(body.visible, true);
+    assert.equal(c.root, fresh);
+    assert.equal(c.live, false);
+    assert.equal(fresh.visible, false);
+    const after = foot.members.filter(foot.out);
+    assert.equal(after.length, seats, "nobody vanishes, nobody is doubled");
+    if (onFoot) assert.deepEqual(after, before);
+    // The place it held is free for the next one.
+    run(60, () => c.live);
+    assert.ok(c.live);
+    assert.equal(c.root, fresh);
+  }
+});
+
+test("a vehicle whose crew is dead gives nobody up", () => {
+  const { force, foot, run } = scene();
+  force.crime();
+  run(60, () => force.live.some((c) => c.parked));
+  const [c] = force.live;
+  for (const m of c.crew.splice(0)) foot.stow(m);
+  c.lost = true;
+  force.seize(c, suv());
+  assert.equal(foot.members.filter(foot.out).length, 0);
+});
+
 test("reset sends everybody away at once", () => {
   const { force, foot, run } = scene();
   force.crime(4);

@@ -75,7 +75,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
       ["WASD", "Drive"],
       ["Space", "Brake"],
       ["H", "Horn"],
-      ["F", "Find a fare"],
+      ["F", "Find a fare / police siren"],
       ["E", "Get out"],
     ],
   ],

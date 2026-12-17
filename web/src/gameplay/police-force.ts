@@ -5,6 +5,7 @@
 //   force.crime(weight)            something the police would want you for
 //   force.watching(pos)            would any of them see a crime at pos?
 //   force.strike(agent)            a resident constable was hit: they fight
+//   force.seize(entry, body)       the player takes one of their vehicles
 //   force.step(dt, suspect, now)   -> "escaped" | null, every physics step
 //   force.reset()                  nobody is after anybody
 //   force.spotted                  they know where the player is
@@ -496,34 +497,33 @@ export function createPoliceForce({
   // ---- The crews ----
   const DOORS = [1, -1, 1, -1];
   /** Beside the door of a seat: the front pair, then the back. */
-  function doorOf(c: Cop, seat: number, out = 0.42) {
-    const { doorZ = 0, halfWidth = 0.9 } = c.root.userData;
+  function doorOf(root: Vehicle, seat: number, out = 0.42) {
+    const { doorZ = 0, halfWidth = 0.9 } = root.userData;
     return local(
-      c.root,
+      root,
       DOORS[seat] * (halfWidth + out),
       doorZ + (seat > 1 ? 1 : 0),
     );
   }
-  function deploy(c: Cop) {
-    const { half = 1.2, halfWidth = 0.9 } = c.root.userData,
-      tempers = [...crewTempers(), ...crewTempers()];
-    while (c.crew.length < c.seats!) {
-      const m = foot.enlist(c.kind, s.pos);
+  function fillSeats(kind: Force, crew: Constable[], seats: number) {
+    while (crew.length < seats) {
+      const m = foot.enlist(kind, s.pos);
       if (!m) break;
-      m.cop = c;
-      m.seat = c.crew.length;
-      c.crew.push(m);
+      m.seat = crew.length;
+      crew.push(m);
     }
-    if (!c.crew.length) return;
-    c.parked = true;
-    for (const m of c.crew) {
+  }
+  function getOut(root: Vehicle, crew: Constable[]) {
+    const { half = 1.2, halfWidth = 0.9 } = root.userData,
+      { y } = root.position,
+      tempers = [...crewTempers(), ...crewTempers()];
+    for (const m of crew) {
       // If their side is blocked, the rear door on the other side, clear of
       // their partner; else the tailgate.
-      const { y } = c.root.position;
-      let at = doorOf(c, m.seat);
-      if (!clear(at.x, at.z, y)) at = doorOf(c, (m.seat + 3) % 4);
+      let at = doorOf(root, m.seat);
+      if (!clear(at.x, at.z, y)) at = doorOf(root, (m.seat + 3) % 4);
       if (!clear(at.x, at.z, y))
-        at = local(c.root, DOORS[m.seat] * 0.5, half + halfWidth + 0.5);
+        at = local(root, DOORS[m.seat] * 0.5, half + halfWidth + 0.5);
       foot.post(
         m,
         { x: at.x, y, z: at.z },
@@ -531,6 +531,41 @@ export function createPoliceForce({
         tempers[m.seat],
       );
     }
+  }
+  function deploy(c: Cop) {
+    fillSeats(c.kind, c.crew, c.seats!);
+    if (!c.crew.length) return;
+    for (const m of c.crew) m.cop = c;
+    c.parked = true;
+    getOut(c.root, c.crew);
+  }
+  /**
+   * The player takes a vehicle of the response, or a patrol car out of the
+   * traffic. Whoever is still inside ends up on the road, and the crew goes
+   * after the player on foot. `fresh` stands in for the body handed over.
+   */
+  function seize(t: TrafficEntry, fresh: Vehicle): Vehicle {
+    const c = cops.find((q) => q === t),
+      crew = c ? c.crew.splice(0) : [],
+      root = c ? c.root : callIn(t, fresh);
+    if (!c?.lost) fillSeats(c?.kind ?? "police", crew, c?.seats ?? 2);
+    getOut(
+      root,
+      crew.filter((m) => !foot.out(m)),
+    );
+    for (const m of crew) {
+      m.cop = null;
+      // Pulled out from behind the wheel, which takes some getting up from.
+      if (!c?.parked && m.seat === 0 && m.o) m.o.t = -1;
+    }
+    if (c) {
+      c.root = fresh;
+      c.half = fresh.userData.half!;
+      c.livery = fresh.userData.livery;
+      hide(c);
+      root.userData.livery?.update(0, false);
+    }
+    return root;
   }
   function crewStep(c: Cop, dt: number) {
     const gun = c.kind !== "police";
@@ -548,7 +583,7 @@ export function createPoliceForce({
         aboard++;
         continue;
       }
-      if (!foot.step(m, dt, { recall, door: doorOf(c, m.seat) })) continue;
+      if (!foot.step(m, dt, { recall, door: doorOf(c.root, m.seat) })) continue;
       const { o } = m;
       foot.climbIn(m);
       m.o = o;
@@ -679,6 +714,12 @@ export function createPoliceForce({
     });
     for (const c of cops) if (c.live) unitStep(c, dt, now);
     for (const m of afoot()) {
+      if (!m.agent) {
+        // Their car was taken, so there is no going back to anything.
+        foot.step(m, dt, { recall: false, door: null });
+        if (distance(m.h.root.position, s.pos) > GONE) foot.stow(m);
+        continue;
+      }
       const left = distance(m.h.root.position, m.post);
       // Back to their beat once there is nobody to run after.
       const recall = !wanted.level || (known && left > 110);
@@ -698,6 +739,7 @@ export function createPoliceForce({
     step,
     reset,
     promote,
+    seize,
     /** A resident constable was hit. Null when there is nobody to take over. */
     strike(a: Agent) {
       const m = promote(a);

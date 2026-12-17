@@ -28,8 +28,8 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Left / right arrows        | Orbit horizontally on foot                                                                                                                      |
 | Mouse wheel                | Zoom on foot or in first person                                                                                                                 |
 | G                          | Wave while standing still and unarmed outside an arena                                                                                          |
-| E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic, or get out |
-| F                          | Kick while unarmed or holding the kukri, or request or cancel a fare in a taxi or auto-rickshaw                                                 |
+| E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic or the police, or get out |
+| F                          | Kick while unarmed or holding the kukri, or request or cancel a fare in a taxi or auto-rickshaw, or switch the siren of a police vehicle                                                 |
 | H while driving            | Sound the horn, or a bicycle's bell. The bullock cart has none                                                                                  |
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or pull the handbrake while driving                                         |
 | X and Space in the water   | Dive and come back up. WASD and Shift swim, and under water you go where you look                                                               |
@@ -106,6 +106,8 @@ Run at a low obstacle and press Space to vault it instead of jumping into it. Th
 ## Stealing a vehicle
 
 Walk up to a car, van, truck, tempo, auto-rickshaw or motorcycle that is stopped or crawling in traffic, on the Fort grid, the Sea Link or any other street, and press E. You pull the driver out, they stumble away from the door and run off, and the vehicle is yours. A stolen taxi or auto can still take fares; other stolen vehicles cannot. Abandoned stolen vehicles stay where you leave them. The oldest are cleared out of sight once there are more than six. Traffic replaces each stolen vehicle out of view. The logic is in `src/gameplay/carjack.ts`.
+
+Police vehicles can be taken the same way: a patrol jeep in the traffic, or anything sent after you, the CID's cars and the army's trucks included, as long as it is stopped or crawling. Its crew ends up in the road and comes after you on foot, so drive off at once. Taking one adds two to your crimes rather than one, which is two stars on a clean record. F switches the lights and siren of a police jeep or CID car on and off, and traffic outside Fort pulls over for it. Get out and the siren stops, but the lights keep flashing.
 
 Every theft adds a wanted star, up to three, and each star puts one patrol SUV on your tail. They follow the streets in Fort and across the Mumbai map, and back out of jams. If a van pulls up beside you while you are stopped or on foot, you are busted. You lose ₹500 of your earnings and start again at the first taxi, in a city reset the same way. Each SUV carries one patient constable and one hard one. The hard one runs faster, goes for the cuffs sooner, fights longer once hit and swings more often; about half of the hard ones throw a few punches before anyone mentions handcuffs, while their partner waits. To escape, stay out of their sight, about 85 m, for 9 to 17 seconds depending on the stars. Fast travel or R also clears the chase. The rules are in `src/gameplay/police.ts`.
 
