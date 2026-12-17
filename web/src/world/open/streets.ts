@@ -34,6 +34,8 @@ export const PARAPET = 0.6;
 export const STEP_UP = 0.5;
 /** Headroom under a flyover. Where there is less, its ramp is solid. */
 export const HEADROOM = 4.2;
+/** m: a flyover lower than this is a ramp, solid to the ground. */
+export const FILL = 3.6;
 const PIERS = 24; // m between them
 const CELL = 32;
 // Where streets overlap their levels are blended over this many metres, unless
@@ -471,7 +473,7 @@ export function createStreets(map: MapData) {
       let shut = surfaceAt(p.x, p.z)?.kerb !== false;
       query(p.x, p.z, (on, d, y, t) => {
         if (shut || d > on.half) return;
-        if (!on.core || p.y - y < HEADROOM + 1 || atCrossing(on, t, 4.5))
+        if (!on.core || p.y - y < HEADROOM + 0.3 || atCrossing(on, t, 4.5))
           shut = true;
         // Clear of the corners of a junction, not of a joint in the street.
         for (const [node, gap] of [
@@ -483,7 +485,7 @@ export function createStreets(map: MapData) {
       return shut;
     };
     for (let s = PIERS; s < street.length - PIERS / 2; s += PIERS) {
-      const free = [0, 3, -3, 6, -6, 9, -9].find((d) => !bar(s + d));
+      const free = [0, 3, -3, 6, -6, 9, -9, 11, -11].find((d) => !bar(s + d));
       if (free !== undefined) street.piers.push(s + free);
     }
   }

@@ -95,10 +95,10 @@ for (const fine of [true, false])
         });
         const on = streets.surfaceAt(px, pz);
         if (!on || margin < 0.2 || !isOpen(px, pz)) continue;
-        // Not the flyover over it.
-        const up = streets.deckAt(px, pz)?.y,
+        // Not the flyover over it, unless that has come down to the street.
+        const up = streets.deckAt(px, pz)?.y ?? on.y,
           drawn = drawnAt(px, pz).filter(
-            (d) => up === undefined || Math.abs(d.y - up) > 0.05,
+            (d) => up < on.y + 0.1 || Math.abs(d.y - up) > 0.05,
           );
         points++;
         if (!drawn.length) holes++;

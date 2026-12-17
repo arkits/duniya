@@ -78,6 +78,8 @@ export interface GridCar extends TrafficEntry, Partial<Knocked> {
 export interface Heading {
   street: Street;
   dir: number;
+  /** It carries on ahead, so that one lane leads into the other. */
+  lane?: boolean;
 }
 export interface StreetCar extends TrafficEntry, Partial<Knocked> {
   small: boolean;
@@ -92,4 +94,6 @@ export interface StreetCar extends TrafficEntry, Partial<Knocked> {
   dir: number;
   s: number; // m along the street
   next?: Heading | null;
+  /** The lane it came from, if that ran beside or up a ramp. */
+  from?: number | null;
 }

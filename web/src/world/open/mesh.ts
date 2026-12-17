@@ -28,7 +28,7 @@ import { LANDMARKS } from "./landmarks.ts";
 import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paveStreets } from "./road-mesh.ts";
-import { buildDecks } from "./decks.ts";
+import { CAST, mouldDecks } from "./deck-mesh.ts";
 import { whiten } from "../../render/shared-shaders.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
@@ -838,6 +838,114 @@ function materials(
     },
     {},
   );
+  // Flyovers. `mould` is how far along and how far up a point is, and which
+  // part of one it belongs to (deck-mesh.ts).
+  const flyover = shade(
+    new T.MeshStandardMaterial({ color: 0xa9a294, roughness: 0.92 }),
+    "flyover",
+    {
+      pars: "attribute vec3 mould;varying vec3 vCast;varying vec3 vAt;",
+      vertex: "vCast=mould;" + world,
+      head: `uniform sampler2D asphaltMap;varying vec3 vCast;varying vec3 vAt;${NOISE}
+        float fSheen=0.;
+        float fLine(float x,float w){float a=fwidth(x)+.004;
+          return clamp((w*.5-abs(x))/a+.5,0.,1.)*min(1.,w/a);}
+        bool is(float part){return abs(vCast.z-part)<.5;}`,
+      color: `
+        float s=vCast.x,h=vCast.y,fp=fwidth(s)+fwidth(h);
+        float near_=1.-smoothstep(.02,.12,fp);
+        vec2 at=vec2(s+vAt.x*.37+vAt.z*.41,vAt.y);
+        float grain=texture2D(asphaltMap,vec2(s,h)*.37+vAt.xz*.11).g;
+        float cloud=oNoise(vec2(s*.21,h*.5)+vAt.xz*.07);
+        // Rain runs down from the top of a wall and leaves streaks.
+        float streak=oNoise(vec2(at.x*3.7,h*.16))*.45+oNoise(vec2(at.x*13.,h*.5)+9.)*.55;
+        vec3 base=diffuseColor.rgb*(.74+.34*cloud)*(.82+.62*grain);
+        base=mix(base,vec3(.13,.118,.098),.34*smoothstep(.56,.86,streak));
+        float chip=oNoise(vec2(s*9.,h*11.)+vAt.xz)*.6+oNoise(vec2(s*27.,h*31.))*.4;
+        vec3 yellow=vec3(.62,.4,.06),black=vec3(.035);
+        if(is(${CAST.girder}.)){
+          // Cast in lengths, against boards.
+          float seam=fLine((fract(s/3.)-.5)*3.,.035);
+          base*=1.-.5*seam;
+          base*=1.-.1*fLine((fract(h/.3)-.5)*.3,.014)*near_;
+          base*=.93+.14*oHash(vec2(floor(s/3.),3.));
+        }else if(is(${CAST.panels}.)){
+          // Precast panels of a retaining wall, each half a course up from
+          // the last, with a raised border.
+          float row=floor(s/1.5);
+          vec2 p=vec2(s/1.5-row,fract((h+.75*mod(row,2.))/1.5));
+          float tall=floor((h+.75*mod(row,2.))/1.5);
+          vec2 d=.5-abs(p-.5);
+          float rim=min(d.x,d.y)*1.5,w=fwidth(s)+fwidth(h);
+          base*=.84+.3*oHash(vec2(row,tall));
+          float groove=1.-smoothstep(.014,.03+w,rim);
+          float bevel=smoothstep(.03,.05,rim)*(1.-smoothstep(.05,.08+w,rim));
+          float lit=p.y>.5?-1.:1.;
+          base*=1.-.72*groove*(1.-smoothstep(.1,.6,w));
+          base*=1.+.16*bevel*lit*near_;
+          // Weep holes, and the damp below them.
+          vec2 hole=vec2((p.x-.5)*1.5,(p.y-.3)*1.5);
+          base*=1.-.8*(1.-smoothstep(.035,.05+w,length(hole)))*near_;
+          base*=1.-.3*smoothstep(.12,.0,abs(hole.x))*step(hole.y,0.)*smoothstep(-.5,0.,hole.y)*near_;
+          // Splashed by the traffic, with tufts of moss at the foot.
+          float splash=1.-smoothstep(.2,1.1+.5*cloud,h);
+          base=mix(base,vec3(.12,.1,.075),.5*splash);
+        }else if(is(${CAST.barrier}.)){
+          base*=1.-.6*fLine((fract(s/4.)-.5)*4.,.025);
+          // Tyres and bumpers rub along it.
+          float rub=oNoise(vec2(s*.5,h*9.)+3.)*.55+oNoise(vec2(s*2.3,h*34.)+7.)*.45;
+          rub=smoothstep(.56,.78,rub)*smoothstep(.35,.65,oNoise(vec2(s*.09,2.)));
+          base=mix(base,vec3(.05),.6*rub*smoothstep(.1,.2,h)*(1.-smoothstep(.4,.6,h)));
+          base*=1.-.35*(1.-smoothstep(0.,.14,abs(h)));
+          // Reflectors.
+          vec2 r=vec2((fract(s/8.+.25)-.5)*8.,h-.6);
+          float stud=step(abs(r.x),.075)*step(abs(r.y),.045);
+          base=mix(base,vec3(.8,.3,.03),stud);
+          fSheen=.5*stud;
+        }else if(is(${CAST.hazard}.)){
+          float w=fp/.9,t=abs(fract((s+h)/.9)-.5);
+          vec3 paint=mix(yellow,black,smoothstep(.25-w,.25+w,t));
+          base=mix(base,paint*(.7+.7*grain),.92*smoothstep(.2,.3,chip+.04));
+          fSheen=.2;
+        }else if(is(${CAST.steel}.)){
+          base=mix(vec3(.3,.32,.33),vec3(.2,.1,.05),.6*smoothstep(.58,.75,chip))*(.75+.5*cloud);
+          fSheen=.45;
+        }else if(is(${CAST.joint}.)){
+          base=vec3(.03)*(.8+.6*grain)+vec3(.09)*fLine(abs(s)-.07,.022);
+          fSheen=.25;
+        }else if(is(${CAST.pier}.)){
+          // Rings of the formwork, the holes of its ties, and a painted band.
+          base*=1.-.34*fLine((fract(h/1.2)-.5)*1.2,.02);
+          vec2 tie=vec2((fract(s/.8)-.5)*.8,(fract(h/1.2+.25)-.5)*1.2);
+          base*=1.-.5*(1.-smoothstep(.02,.035,length(tie)))*near_;
+          float w=fp/.8,t=abs(fract((s+h)/.8)-.5);
+          vec3 paint=mix(yellow,black,smoothstep(.25-w,.25+w,t));
+          float band=smoothstep(.55-fp,.55+fp,h)*(1.-smoothstep(1.45-fp,1.45+fp,h));
+          base=mix(base,paint*(.7+.7*grain),.9*band*smoothstep(.22,.34,chip+.04));
+          base=mix(base,vec3(.12,.1,.075),.45*(1.-smoothstep(.3,1.,h+cloud*.4)));
+        }else if(is(${CAST.chevron}.)){
+          // Pointing up the road, in black on reflective yellow.
+          float v=fract((h*1.35+abs(s)*.9)*1.5),w=fwidth(h)*2.+.01;
+          float arrow=smoothstep(.5-w,.5+w,v)*(1.-smoothstep(1.-w,1.,v));
+          base=mix(vec3(.85,.52,.04),vec3(.02),arrow);
+          float rim=max(abs(s)*2.,abs(h-.5)*2.);
+          base=mix(base,vec3(.02),step(.93,rim));
+          fSheen=.5;
+        }else if(is(${CAST.marker}.)){
+          float band=step(.3,h)*step(h,.42)+step(.52,h)*step(h,.64);
+          base=mix(vec3(.72,.16,.03),vec3(.75),band)*(.8+.4*cloud);
+          fSheen=.4;
+        }else{
+          // A painted kerb.
+          float stone=mix(step(.5,fract(s)),.5,smoothstep(.25,.9,fp));
+          base=mix(base,mix(black,yellow,stone)*(.7+.7*grain),.9*smoothstep(.24,.36,chip+.05));
+          base=mix(base,vec3(.12,.1,.075),.5*(1.-smoothstep(0.,.12,h)));
+        }
+        diffuseColor.rgb=base;`,
+      rough: "roughnessFactor-=fSheen;",
+    },
+    maps,
+  );
   const monument = shade(
     new T.MeshStandardMaterial({
       vertexColors: true,
@@ -879,6 +987,7 @@ function materials(
     metal,
     bark,
     concrete,
+    flyover,
     detail,
     monument,
     palmLeaves,
@@ -1428,13 +1537,6 @@ export function createKit({
         });
       }
     }
-    buildDecks(streets, key, (a, b, c, d, n) => {
-      const [p, q, r, s] = [a, b, c, d].map(([x, y, z]) =>
-        stone.vertex(x - tile.ox, y, z - tile.oz, ...n),
-      );
-      stone.tri(p, q, r);
-      stone.tri(p, r, s);
-    });
     const meshes: T.Mesh<T.BufferGeometry, any>[] = [];
     const g = new T.BufferGeometry(),
       // Suppress zebras where the terrain drops away below a road deck.
@@ -1460,6 +1562,16 @@ export function createKit({
     const deck = stone.geometry();
     if (deck) {
       const mesh = new T.Mesh(deck, mats.concrete);
+      mesh.castShadow = fine;
+      meshes.push(mesh);
+    }
+    const flyovers = mouldDecks(streets, key, tile.ox, tile.oz, fine);
+    if (flyovers) {
+      const shape = new T.BufferGeometry();
+      for (const name of ["position", "normal", "mould"] as const)
+        shape.setAttribute(name, new T.BufferAttribute(flyovers[name], 3));
+      shape.setIndex(flyovers.index);
+      const mesh = new T.Mesh(shape, mats.flyover);
       mesh.castShadow = fine;
       meshes.push(mesh);
     }

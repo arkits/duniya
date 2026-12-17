@@ -6,7 +6,9 @@ export const RISE = 6.5; // m from the street below to the one above
 const GRADE = 0.072; // of the ramps
 const RAMP = RISE / GRADE + 8; // m, with the rounding at the top
 const LOW = 70; // m of ramp that nothing can pass beneath
+const CLEAR = 82; // m from the foot of a ramp to a street that turns in beneath it
 const LEAST = 2 * RAMP + 12; // m, for the shortest
+const LEAD = 20; // m on the level before a ramp, for traffic to take its side
 const EXTRA = 80; // m an end may move out
 const STEP = 6;
 /** By class: half the deck, and half the street that passes on both sides. */
@@ -263,10 +265,24 @@ export function layFlyover(plan, roads, nodes, cut) {
     const d = Math.min(s - best[0], best[1] - s);
     return d > 6 && d < LOW;
   }).length;
+  // As far as the side streets that pass beneath leave room for it.
+  const run = best[1] - best[0],
+    spare = Math.max(0, run - 2 * RAMP - 24),
+    lead = [a, b].map((end, i) => {
+      const from = (s) => (i ? best[1] - s : s - best[0]);
+      const first = Math.min(
+        ...joints.map(from).filter((d) => d > 6 && d < run - 6),
+      );
+      // Where a side street joins at the foot, it matters more up here.
+      const joined = roads.filter((r) => r.a === end || r.b === end).length > 2,
+        need = joined ? Math.min(LEAD - 6, first - LOW + 4) : 0;
+      return Math.max(0, need, Math.min(LEAD, spare / 2, first - CLEAR));
+    });
   return {
     a,
     b,
     c,
+    lead,
     tight,
     half: DECK[c],
     fly: true,
@@ -282,7 +298,7 @@ export function layFlyover(plan, roads, nodes, cut) {
  * Returns the least headroom left over the part that traffic passes beneath.
  */
 export function deckLevels(deck, ground) {
-  const { p } = deck,
+  const { p, lead } = deck,
     n = p.length,
     s = [0];
   for (let k = 1; k < n; k++)
@@ -308,7 +324,8 @@ export function deckLevels(deck, ground) {
     }
     return sum / count;
   });
-  const y = calm.map((g, k) => g + climb(Math.min(s[k], L - s[k])));
+  const up = (k) => Math.max(0, Math.min(s[k] - lead[0], L - s[k] - lead[1]));
+  const y = calm.map((g, k) => g + climb(up(k)));
   // Nothing steeper than a street may be.
   const MOST = 0.088;
   for (let pass = 0; pass < 60; pass++) {
@@ -320,7 +337,7 @@ export function deckLevels(deck, ground) {
   let room = Infinity;
   for (let k = 0; k < n; k++) {
     y[k] = Math.max(y[k], base[k] + 0.03);
-    if (Math.min(s[k], L - s[k]) > RAMP) room = Math.min(room, y[k] - base[k]);
+    if (up(k) > RAMP) room = Math.min(room, y[k] - base[k]);
     p[k][1] = y[k];
   }
   p[0][1] = base[0] + 0.03;

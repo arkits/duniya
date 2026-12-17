@@ -1026,7 +1026,7 @@ const isLand = (x, z) =>
     });
     const l = length(deck.p.map(([x, , z]) => [x, z]));
     console.log(
-      `${deck.name}, ${l | 0} m, ${room.toFixed(1)} m over ${names[deck.below[0].n]}, ${deck.tight} side streets at the ramps`,
+      `${deck.name}, ${l | 0} m, ${room.toFixed(1)} m over ${names[deck.below[0].n]}, ${deck.tight} side streets at the ramps, ${deck.lead.map(Math.round)} m before them`,
     );
   }
   let steep = 0;

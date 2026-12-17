@@ -24,7 +24,7 @@ import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets, PARAPET } from "./streets.ts";
-import { WALL, deckBoxes, deckLamps, deckBlocks } from "./decks.ts";
+import { DROP, WALL, deckBoxes, deckLamps, deckBlocks } from "./decks.ts";
 import { createStreamer } from "./streamer.ts";
 import { STREET_INK, streetWidth } from "./inks.ts";
 import { createPlans } from "./plans.ts";
@@ -480,7 +480,7 @@ export async function createOpenWorld(
       if (
         edge < r + PARAPET / 2 &&
         (y ?? road) < road + WALL - 0.05 &&
-        road - (streets.surfaceAt(x, z)?.y ?? -Infinity) > 0.35
+        road - (streets.surfaceAt(x, z)?.y ?? -Infinity) > DROP
       )
         return false;
     } else if (y !== undefined && footbridgeUnder(tile, x, z, y) !== null) {

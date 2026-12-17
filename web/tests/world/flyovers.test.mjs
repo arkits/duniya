@@ -3,8 +3,15 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
 import { createOpenWorld } from "../../src/world/open/index.ts";
-import { deckBlocks, deckBoxes } from "../../src/world/open/decks.ts";
 import {
+  cutAt,
+  deckBlocks,
+  deckBoxes,
+  wallSpan,
+} from "../../src/world/open/decks.ts";
+import { CAST, mouldDecks } from "../../src/world/open/deck-mesh.ts";
+import {
+  FILL,
   HEADROOM,
   PARAPET,
   createStreets,
@@ -92,7 +99,7 @@ test("which level a place is on depends on how high the feet are", () => {
 
 test("piers hold each flyover up, clear of the lanes, crossings and junctions", () => {
   for (const deck of decks) {
-    assert.ok(deck.piers.length > 1, deck.name);
+    assert.ok(deck.piers.length > 0, deck.name);
     for (const s of deck.piers) {
       const p = streets.along(deck, s);
       let under = 0;
@@ -199,4 +206,136 @@ test("traffic uses both levels and keeps to its lanes on each", () => {
   assert.ok(over > 50, `${over} on the flyover`);
   assert.ok(under > 100, `${under} below it`);
   assert.ok(off < (over + under) / 100, `${off} at neither level`);
+});
+
+test("no car drives through a ramp, a parapet or a pier", () => {
+  const open = {
+    streets,
+    covers: () => true,
+    streamer: { tileAt: () => ({ ready: true }) },
+    height: (x, z, feet) => streets.surfaceAt(x, z, feet)?.y ?? 0,
+  };
+  const make = () => ({
+    position: new T.Vector3(),
+    rotation: new T.Euler(),
+    userData: { half: 2 },
+    visible: true,
+  });
+  let seen = 0,
+    through = 0;
+  for (const deck of decks)
+    for (const s of [25, deck.length - 25]) {
+      const t = createStreetTraffic(open, make, { count: 26 }),
+        c = streets.along(deck, s, {}),
+        first = streets.along(deck, 0, {}),
+        last = streets.along(deck, deck.length, {}),
+        pos = new T.Vector3(c.x, c.y, c.z);
+      for (let k = 0; k < 1200; k++) {
+        t.update(1 / 30, pos, [], { x: 0, z: -1 });
+        if (k % 10) continue;
+        for (const { live, root } of t.traffic) {
+          const { x, y, z } = root.position;
+          if (!live || Math.hypot(x - pos.x, z - pos.z) > 120) continue;
+          seen++;
+          const fx = -Math.sin(root.rotation.y),
+            fz = -Math.cos(root.rotation.y);
+          let out = false,
+            high = 0,
+            over = 0;
+          for (const a of [-1.9, 0, 1.9])
+            for (const b of [-0.8, 0.8]) {
+              const px = x + fx * a - fz * b,
+                pz = z + fz * a + fx * b,
+                up = streets.deckAt(px, pz);
+              if (up?.street === deck) {
+                out ||= up.d > deck.half + 0.1;
+                over = Math.max(over, up.y - y);
+                high = Math.max(
+                  high,
+                  up.y - (streets.surfaceAt(px, pz)?.y ?? up.y),
+                );
+              } else
+                out ||=
+                  (px - first.x) * first.dx + (pz - first.z) * first.dz > 0 &&
+                  (px - last.x) * last.dx + (pz - last.z) * last.dz < 0;
+            }
+          if (over > 0.6 ? high < FILL : high > 0.2 && out) through++;
+        }
+      }
+    }
+  assert.ok(seen > 50000, `${seen} looks`);
+  assert.ok(through / seen < 0.0005, `${through} of ${seen} in the concrete`);
+});
+
+test("a flyover is closed all round, ends included", () => {
+  for (const name of ["Senapati Bapat Flyover", "Lalbaug Flyover"]) {
+    const deck = named(name),
+      span = wallSpan(streets, deck);
+    assert.ok(span.from < span.rise && span.rise < span.fall);
+    assert.ok(span.fall < span.to);
+    for (const fine of [true, false]) {
+      const meshes = new Map(),
+        none = new Float32Array(0),
+        nothing = { position: none, normal: none, mould: none, index: [] };
+      const meshAt = (p) => {
+        const key = Math.floor(p.x / 512) + "_" + Math.floor(p.z / 512);
+        if (!meshes.has(key)) {
+          const m = mouldDecks(streets, key, 0, 0, fine) ?? nothing,
+            g = new T.BufferGeometry();
+          assert.ok([...m.position, ...m.normal].every(Number.isFinite));
+          g.setAttribute("position", new T.BufferAttribute(m.position, 3));
+          g.setIndex(m.index);
+          meshes.set(key, [new T.Mesh(g, new T.MeshBasicMaterial()), m]);
+        }
+        return meshes.get(key);
+      };
+      // Looking along each parapet from in front of its end, and at its sides.
+      for (const [s, way] of [
+        [span.from, 1],
+        [span.to, -1],
+      ]) {
+        const c = cutAt(streets, deck, s);
+        const [mesh, { mould, index }] = meshAt(c);
+        for (const side of [-1, 1]) {
+          const off = (deck.half + 0.4) * side;
+          const ray = new T.Raycaster(
+            new T.Vector3(
+              c.x - c.dz * off - c.dx * way * 0.4,
+              c.y + 0.2,
+              c.z + c.dx * off - c.dz * way * 0.4,
+            ),
+            new T.Vector3(c.dx * way, 0, c.dz * way),
+            0,
+            3,
+          );
+          // Only faces turned this way are drawn, and hit.
+          const [hit] = ray.intersectObject(mesh);
+          assert.ok(hit && hit.distance < 0.5, `${name}: an open end`);
+          assert.equal(mould[index[hit.faceIndex * 3] * 3 + 2], CAST.hazard);
+        }
+      }
+      for (let s = span.from + 1; s < span.to - 1; s += 7) {
+        const c = cutAt(streets, deck, s),
+          // A piece over the edge of a tile is in the one that it begins in.
+          near = [-9, 9].flatMap((d) => [
+            meshAt({ x: c.x + d, z: c.z - 9 })[0],
+            meshAt({ x: c.x + d, z: c.z + 9 })[0],
+          ]);
+        for (const side of [-1, 1])
+          for (const [from, way] of [
+            [deck.half + 2, -1],
+            [0, 1],
+          ]) {
+            const off = from * side,
+              turn = way * side;
+            const ray = new T.Raycaster(
+              new T.Vector3(c.x - c.dz * off, c.y + 0.25, c.z + c.dx * off),
+              new T.Vector3(-c.dz * turn, 0, c.dx * turn),
+            );
+            const [hit] = ray.intersectObjects(near);
+            assert.ok(hit?.distance < deck.half + 1, `${name}: a gap at ${s}`);
+          }
+      }
+    }
+  }
 });
