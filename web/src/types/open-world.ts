@@ -5,6 +5,8 @@ import type { skyline } from "../world/open/skyline.ts";
 import type { createStreets } from "../world/open/streets.ts";
 import type { decodeTile } from "../world/open/tile.ts";
 import type { Signal, Street } from "./streets.ts";
+import type { Wire } from "./dressing.ts";
+import type { UtilityPole } from "../world/open/wires.ts";
 import type { Point, XZ } from "./vehicles.ts";
 
 export type OpenWorld = Awaited<ReturnType<typeof createOpenWorld>>;
@@ -91,6 +93,8 @@ export interface Tile extends ReturnType<typeof decodeTile> {
   /** Up on the flyovers, out of reach. */
   deckPosts?: LampPost[];
   furniture: Furniture[];
+  /** Electricity poles and what hangs from them (wires.ts). */
+  wiring?: { poles: UtilityPole[]; wires: Wire[] };
   /** Its traffic lights (signals.ts). */
   signals?: Signal[];
   /** The hash buckets holding its solids. */

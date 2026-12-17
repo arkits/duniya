@@ -11,6 +11,9 @@ import { createKit } from "../../src/world/open/mesh.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import { skyline } from "../../src/world/open/skyline.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
+import { createSignals } from "../../src/world/open/signals.ts";
+import { finish } from "../../src/world/open/steps.ts";
+import { createWiring } from "../../src/world/open/wires.ts";
 import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
 import { settler } from "../../src/world/settle.ts";
 
@@ -18,6 +21,7 @@ const dir = new URL("../../public/mumbai/", import.meta.url);
 const streets = createStreets(
   JSON.parse(readFileSync(new URL("map.json", dir))),
 );
+const wiring = createWiring(streets, createSignals(streets));
 const worst = (fights) =>
   fights
     .map(({ id, area, at: [a] }) => {
@@ -103,6 +107,8 @@ for (const key of ["0_-6", "-1_-8", "2_-21"])
       tile,
       scatter(tile, streets, key, () => false),
     );
+    tile.wiring = finish(wiring.tile(key, () => null));
+    assert.ok(tile.wiring.poles.length, "poles to test");
     const kit = createKit({
       textures: { sprays: new T.Texture(), groundcover: new T.Texture() },
       streets,

@@ -30,6 +30,13 @@ import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paving } from "./road-mesh.ts";
 import { CAST, moulding } from "./deck-mesh.ts";
 import { finish } from "./steps.ts";
+import { MODELS } from "./wires.ts";
+import { poleModels } from "./pole-mesh.ts";
+import {
+  cableGeometry,
+  cableLook,
+  cableMesh,
+} from "../../districts/sealink-cables.ts";
 import { whiten } from "../../render/shared-shaders.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
@@ -1303,6 +1310,19 @@ export function createKit({
     return g;
   })();
   const signal = signalModel(clock);
+  // Electricity poles, and the wires they carry drawn as Fort's are.
+  const poleShapes = poleModels(),
+    poleMaterial = new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.86,
+    }),
+    wireLook = cableLook(
+      new T.MeshStandardMaterial({
+        color: 0x222120,
+        roughness: 0.6,
+        side: T.DoubleSide,
+      }),
+    );
   const matrix = new T.Matrix4(),
     place = new T.Vector3(),
     turn = new T.Quaternion(),
@@ -1977,6 +1997,33 @@ export function createKit({
           );
           if (mesh) mesh.userData.still = true;
           parts.push(mesh);
+        }
+        const wiring = tile.wiring ?? { poles: [], wires: [] };
+        for (let model = 0; model < MODELS; model++) {
+          const list = wiring.poles.filter((p) => p.model === model),
+            mesh = instances(
+              poleShapes[model],
+              poleMaterial,
+              list.length,
+              (m, k) => {
+                const p = list[k];
+                put(m, k, p.x - tile.ox, p.y, p.z - tile.oz, p.yaw, 1, 1, 1);
+              },
+              true,
+            );
+          if (mesh) mesh.userData.still = true;
+          parts.push(mesh);
+        }
+        if (wiring.wires.length) {
+          const local = (p: number[]) => [p[0] - tile.ox, p[1], p[2] - tile.oz];
+          const wires = cableMesh(
+            cableGeometry(
+              wiring.wires.map((w) => ({ ...w, a: local(w.a), b: local(w.b) })),
+            ),
+            wireLook,
+          );
+          wires.name = "wires";
+          parts.push(wires);
         }
       }
       for (const l of tile.lakes) {

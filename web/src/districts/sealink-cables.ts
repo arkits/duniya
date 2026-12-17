@@ -8,7 +8,11 @@
 //   const mesh = createCableMesh(cables, material)
 //   cables: [{ a: [x, y, z], b: [x, y, z], r, sag }]  (metres, world space)
 //   material: MeshStandardMaterial (onBeforeCompile is chained)
-// Also used for Fort's overhead street wires (world.ts).
+// Also used for Fort's overhead street wires (world.ts). Where many meshes
+// share one material, as the streamed map's street wires do, patch it once:
+//
+//   const look = cableLook(material)
+//   const mesh = cableMesh(cableGeometry(cables), look)
 import { bufferSize } from "../render/buffer-size.ts";
 import * as T from "three";
 import { patchShader } from "../render/patch-shader.ts";
@@ -80,6 +84,11 @@ export function createCableMesh(
   cables: { a: number[]; b: number[]; r: number; sag: number }[],
   material: T.MeshStandardMaterial,
 ) {
+  return cableMesh(cableGeometry(cables), cableLook(material));
+}
+
+/** Patch a material, and make the depth material, for cable meshes to share. */
+export function cableLook(material: T.MeshStandardMaterial) {
   const res = { value: new T.Vector2(1920, 1080) };
   const prev = material.onBeforeCompile,
     // Asked for now: by default it is the text of onBeforeCompile, which is
@@ -137,8 +146,6 @@ void main() {`,
   // Keep the chained shader's key so differently patched materials (the Sea
   // Link's hazy stays, Fort's street wires) never share a program.
   material.customProgramCacheKey = () => "cable|" + prevKey;
-  const mesh = new T.Mesh(cableGeometry(cables), material);
-  mesh.frustumCulled = false;
   // Shadows: same ribbon, at least 6 cm wide, facing the light.
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => {
@@ -159,6 +166,16 @@ void main() {`,
     );
   };
   depth.customProgramCacheKey = () => "sealink-cable-depth";
+  return { material, depth, res };
+}
+export type CableLook = ReturnType<typeof cableLook>;
+
+export function cableMesh(
+  geometry: T.BufferGeometry,
+  { material, depth, res }: CableLook,
+) {
+  const mesh = new T.Mesh(geometry, material);
+  mesh.frustumCulled = false;
   mesh.customDepthMaterial = depth;
   mesh.castShadow = true;
   mesh.receiveShadow = true;

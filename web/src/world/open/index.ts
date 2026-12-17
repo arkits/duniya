@@ -51,6 +51,7 @@ import { LAST } from "./rail-track.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
+import { createWiring, POLE } from "./wires.ts";
 import { LAMPS, scattering } from "./scatter.ts";
 import { shopDisplays } from "../shop-displays.ts";
 import { facadeAtlases } from "../facade-atlas.ts";
@@ -149,7 +150,8 @@ export async function createOpenWorld(
     new T.ImageLoader().loadAsync(base + "chart.webp"),
   ]);
   const streets = createStreets(map),
-    signals = createSignals(streets);
+    signals = createSignals(streets),
+    wiring = createWiring(streets, signals);
   const kit = createKit({
     textures: {
       asphalt,
@@ -253,6 +255,24 @@ export async function createOpenWorld(
       });
       add(item, p.x - 0.2, p.x + 0.2, p.z - 0.2, p.z + 0.2);
     }
+    // Concrete: they stop a car dead and never come down.
+    tile.wiring = yield* wiring.tile(key, (x, z) => {
+      const b = solid(x, z, 0, (s) => s.style != null && s.tile === tile);
+      return b ? b.y + b.h : null;
+    });
+    for (const p of tile.wiring.poles) {
+      const r = p.model === 2 ? 0.12 : 0.15,
+        item: Pole = {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          kind: "utility",
+          r,
+          h: p.model === 2 ? POLE.serviceHeight : POLE.height,
+          tile,
+        };
+      add(item, p.x - r, p.x + r, p.z - r, p.z + r);
+    }
     for (const p of tile.posts) {
       const item: Pole = Object.assign(p, {
         kind: "lamp",
@@ -286,6 +306,7 @@ export async function createOpenWorld(
       else solids.delete(k);
     }
     tile.trees = tile.posts = tile.furniture = tile.buckets = null!;
+    tile.wiring = undefined;
   }
   /** Distance from a point to a rotated footprint; 0 inside. */
   function gap(b: Box, x: number, z: number) {
@@ -295,7 +316,12 @@ export async function createOpenWorld(
       v = Math.abs(dx * b.sin + dz * b.cos) - b.d / 2;
     return Math.hypot(Math.max(0, u), Math.max(0, v));
   }
-  function solid(x: number, z: number, r: number, test: (s: Solid) => boolean) {
+  function solid(
+    x: number,
+    z: number,
+    r: number,
+    test: (s: Solid) => boolean,
+  ): Solid | null {
     let hit: Solid | null = null;
     spread(x - r, x + r, z - r, z + r, (k) => {
       if (hit) return;
