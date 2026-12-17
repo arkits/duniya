@@ -403,10 +403,9 @@ export function createFootPolice({
     const o = m.o!,
       { root } = m.h,
       target = s.car ? s.door : s.pos,
-      distance =
-        Math.hypot(o.x - target.x, o.z - target.z) +
-        // Not from under a flyover.
-        (Math.abs(root.position.y - s.pos.y) > 2.2 ? 99 : 0),
+      // Not from under a flyover or a footbridge, though on a car roof will do.
+      level = Math.abs(root.position.y - s.pos.y) < 2.2,
+      distance = level ? Math.hypot(o.x - target.x, o.z - target.z) : Infinity,
       free = !s.cuffed && !s.down && spotted;
     // Struck, or faced with a raised guard: trade blows before the cuffs.
     m.anger = Math.max(0, m.anger - dt);
@@ -426,7 +425,7 @@ export function createFootPolice({
       willing =
         resisting && o.state === "chase" && distance < LATHI.reach - 0.2;
     // Each clean hit brings them closer to going back to the cuffs.
-    if (m.brawl.step(dt, willing) && struck(o, m.zeal.power))
+    if (m.brawl.step(dt, willing) && level && struck(o, m.zeal.power))
       for (const c of members) c.anger = Math.max(0, c.anger - c.zeal.settle);
     const blow = m.brawl.current;
     m.guard = damp(

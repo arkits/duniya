@@ -225,6 +225,8 @@ function rearView(scene: T.Scene) {
       puddles.visible = false;
       renderer.shadowMap.autoUpdate = false;
       renderer.setRenderTarget(target);
+      // What the player does not see rests where it was (render/culling.ts).
+      scene.updateMatrixWorld(true);
       renderer.render(scene, camera);
     } finally {
       renderer.setRenderTarget(prev);

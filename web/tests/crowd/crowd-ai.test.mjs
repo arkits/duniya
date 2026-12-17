@@ -468,3 +468,74 @@ test("people on a footbridge keep to the deck, and mind only whoever is up there
     assert.ok(["wander", "pause"].includes(victim.mode), victim.mode);
   }
 });
+
+test("somebody knocked off a bench ends up back on it", () => {
+  // Nobody can walk where the bench stands, its sitter included.
+  const site = plaza([[-1, 1, -0.3, 0.3]]);
+  for (let seed = 1; seed < 9; seed++) {
+    const sim = createSim({ rnd: lcg(seed) }),
+      a = sim.add({ x: 0, z: 0, yaw: 0, site, pose: POSE.lounge });
+    run(sim, 1);
+    sim.impact(a, Math.sin(seed), Math.cos(seed), 6);
+    run(sim, 60);
+    assert.ok(Math.hypot(a.x, a.z) < 0.3, `${seed}: ${a.x}, ${a.z}`);
+    assert.equal(a.pose, POSE.lounge);
+  }
+});
+
+test("nobody is knocked or walks off the wall they sit on", () => {
+  // A sea wall 1.2 m wide, with the bed 3 m down on one side of it.
+  const site = {
+    live: true,
+    height: (x) => (x > 0.6 ? -3 : 0.2),
+    clear: (x, _z, r) => x < -0.6 - r,
+  };
+  for (let seed = 1; seed < 20; seed++) {
+    const sim = createSim({ rnd: lcg(seed) }),
+      a = sim.add({ x: 0, z: 0, site, pose: POSE.lounge });
+    run(sim, 0.5);
+    sim.impact(a, 1, Math.sin(seed), 8);
+    run(sim, 30, away, () => assert.ok(a.x < 0.61, `${seed}: ${a.x}`));
+  }
+});
+
+test("a person thrown against a wall walks away from it", () => {
+  const site = {
+    live: true,
+    height: () => 0,
+    clear: (_x, z, r) => z < -r,
+  };
+  for (let seed = 1; seed < 60; seed++) {
+    const sim = createSim({ rnd: lcg(seed) }),
+      a = sim.add({
+        x: 0,
+        z: -0.6 - (seed % 7) / 5,
+        site,
+        mode: "wander",
+        home: { x0: -6, x1: 6, z0: -12, z1: -1 },
+      });
+    run(sim, 0.1);
+    sim.impact(a, 0.2, 1, 5 + (seed % 9) / 2);
+    run(sim, 8);
+    const { x, z } = a;
+    let furthest = 0;
+    run(sim, 30, away, () => {
+      furthest = Math.max(furthest, Math.hypot(a.x - x, a.z - z));
+    });
+    assert.ok(furthest > 1, `${seed}: ${furthest}`);
+  }
+});
+
+test("hitting somebody who is down does not turn them round", () => {
+  const sim = createSim({ rnd: lcg(4) }),
+    a = sim.add({ x: 0, z: 0, site: plaza() });
+  run(sim, 0.1);
+  sim.impact(a, 0, 1, 6);
+  run(sim, 0.5);
+  assert.equal(a.mode, "fallen");
+  const { yaw } = a;
+  sim.impact(a, 1, 0, 6);
+  run(sim, 0.1);
+  assert.equal(a.yaw, yaw);
+  assert.equal(a.mode, "fallen");
+});

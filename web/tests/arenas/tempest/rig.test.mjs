@@ -95,6 +95,14 @@ test("Vritra's support hand stays on the trident throughout the storm cycle", as
   assert.ok(upper.scale.y > 2.8, "support elbow keeps its reach");
   play("slam", 0.4);
   assert.ok(raised.y - b.tridentTip().y > 7);
+  // Staggered halfway through, he comes back to the blow where it has got to.
+  const whole = b.tridentTip();
+  play("idle", 1);
+  play("slam", 0.7);
+  play("stagger", 0.5);
+  b.play("slam", 1.2);
+  play("slam", CONFIG.waveTelegraph + 0.05 - 1.2);
+  assert.ok(b.tridentTip().distanceTo(whole) < 1, "strikes on time");
   play("defeated", 4);
   assert.ok(b.head().y < SEA_LEVEL);
   assert.equal(b.root.visible, false);

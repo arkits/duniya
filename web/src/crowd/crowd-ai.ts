@@ -627,10 +627,12 @@ export function createSim({ rnd = Math.random } = {}) {
     h: number,
     r: number,
     self: Agent | null,
+    far: number,
   ) {
     const s = Math.sin(h),
       c = Math.cos(h);
     for (const L of [0.55, 1.15]) {
+      if (L > far - 0.3) continue;
       const x = a.x + s * L,
         z = a.z + c * L;
       if (!open(a, x, z, r)) return false;
@@ -641,17 +643,19 @@ export function createSim({ rnd = Math.random } = {}) {
   const OFFSETS = [0, 0.35, 0.7, 1.05, 1.4, 1.8, 2.3, 2.8];
   // The clear heading closest to `want`. Once a detour picks a side it keeps
   // to it, following a wall to its end rather than dithering in front of it.
+  // What lies beyond the goal, `far` metres away, is in nobody's way.
   function heading(
     a: Agent | WalkGroup,
     want: number,
     r: number,
     self: Agent | null,
+    far = Infinity,
   ) {
     for (const sg of [a.side, -a.side])
       for (const o of OFFSETS) {
         if (!o && sg !== a.side) continue;
         const h = want + o * sg;
-        if (probe(a, h, r, self)) {
+        if (probe(a, h, r, self, far)) {
           a.side = sg;
           return h;
         }
@@ -690,7 +694,7 @@ export function createSim({ rnd = Math.random } = {}) {
     a.plan -= dt;
     if (a.plan <= 0 || a.stuck > 0.3) {
       a.plan = 0.25 + rnd() * 0.2;
-      const h = heading(a, want, a.radius, a);
+      const h = heading(a, want, a.radius, a, dist(a, x, z));
       if (h == null) {
         a.stuck += 0.3;
         a.detour = Math.PI;
@@ -702,6 +706,12 @@ export function createSim({ rnd = Math.random } = {}) {
     a.dvx = Math.sin(h) * sp;
     a.dvz = Math.cos(h) * sp;
   }
+  /** On the last steps to a goal that nobody could walk to otherwise. */
+  const squeezing = (a: Agent) =>
+    a.mode === "goto" &&
+    !!a.goal &&
+    dist(a, a.goal.x, a.goal.z) < 1.2 &&
+    !open(a, a.goal.x, a.goal.z, a.radius);
   function goto(
     a: Agent,
     x: number,
@@ -888,7 +898,14 @@ export function createSim({ rnd = Math.random } = {}) {
         if (g.yaw != null) a.face = a.yaw = g.yaw;
         return;
       }
-      steer(a, g.x, g.z, g.speed ?? a.speed, dt);
+      const left = dist(a, g.x, g.z),
+        speed = g.speed ?? a.speed;
+      // A bench or a stall is no place to walk through, only to end up in.
+      if (squeezing(a)) {
+        const k = (0.7 * speed) / left;
+        a.dvx = (g.x - a.x) * k;
+        a.dvz = (g.z - a.z) * k;
+      } else steer(a, g.x, g.z, speed, dt);
     },
     yield(a, dt) {
       const g = a.goal!;
@@ -1055,9 +1072,14 @@ export function createSim({ rnd = Math.random } = {}) {
     }
     let moved = 0;
     // Already stuck inside something (placed there by a physics write): let
-    // them walk or slide out.
+    // them walk or slide out, but not off a sea wall or a platform.
     const inside =
-      (walking || a.kx || a.kz) && !open(a, a.x, a.z, a.radius * 0.6);
+      (walking || a.kx || a.kz) &&
+      (squeezing(a) || !open(a, a.x, a.z, a.radius * 0.6));
+    const free = (x: number, z: number, r: number) =>
+      inside
+        ? Math.abs(a.ground(x, z) - a.ground(a.x, a.z)) < 0.5
+        : open(a, x, z, r);
     if (walking && sp > 0.03) {
       const want = Math.atan2(vx, vz),
         diff = wrap(want - a.yaw);
@@ -1068,15 +1090,16 @@ export function createSim({ rnd = Math.random } = {}) {
         sp * (a.mode === "dodge" ? 1 : Math.max(0.17, Math.cos(diff))) * dt;
       const nx = a.x + Math.sin(want) * step,
         nz = a.z + Math.cos(want) * step;
-      const r = a.radius * 0.75;
-      if (inside || open(a, nx, nz, r)) {
+      // Slid up against a wall, they may be closer to it than they would walk.
+      const r = a.radius * (open(a, a.x, a.z, a.radius * 0.75) ? 0.75 : 0.6);
+      if (free(nx, nz, r)) {
         moved = step;
         a.x = nx;
         a.z = nz;
-      } else if (open(a, nx, a.z, r)) {
+      } else if (free(nx, a.z, r)) {
         moved = Math.abs(nx - a.x);
         a.x = nx;
-      } else if (open(a, a.x, nz, r)) {
+      } else if (free(a.x, nz, r)) {
         moved = Math.abs(nz - a.z);
         a.z = nz;
       }
@@ -1105,7 +1128,7 @@ export function createSim({ rnd = Math.random } = {}) {
     if (a.kx || a.kz) {
       const nx = a.x + a.kx * dt,
         nz = a.z + a.kz * dt;
-      if (inside || open(a, nx, nz, a.radius * 0.6)) {
+      if (free(nx, nz, a.radius * 0.6)) {
         a.x = nx;
         a.z = nz;
       } else a.kx = a.kz = 0;
@@ -1257,8 +1280,10 @@ export function createSim({ rnd = Math.random } = {}) {
     nx /= l;
     nz /= l;
     const v = Math.min(speed, 9);
-    if (a.dead || (a.thrown && a.mode === "fallen")) {
-      // A body only slides.
+    if (a.dead || a.mode === "fallen") {
+      // A body only slides, and is slower to get up.
+      if (!a.dead && !a.thrown && a.timer > 0.85)
+        a.timer = Math.max(a.timer, 1.8);
       a.kx += nx * v * 0.4;
       a.kz += nz * v * 0.4;
       return;

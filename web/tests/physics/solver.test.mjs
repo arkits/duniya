@@ -490,3 +490,66 @@ test("traffic ploughing into the player's bike from the side shoves it sideways"
   const sideways = shove.x;
   assert.ok(sideways < -2.2, "sideways " + sideways);
 });
+
+test("running a bicycle down neither stops a car nor hurts like a wall", () => {
+  const me = vehicle(0, 0),
+    bicycle = vehicle(0, -8, Math.PI / 2, {
+      half: 0.6,
+      bike: true,
+      bicycle: true,
+    });
+  const sim = setup({ cars: [me, bicycle] });
+  let worst = 0,
+    least = Infinity;
+  play(sim, me, 25, 1, ["KeyW"], (_t, v) => {
+    worst = Math.max(worst, me.userData.physics.impact);
+    least = Math.min(least, v);
+  });
+  assert.ok(Math.hypot(bicycle.position.x, bicycle.position.z + 8) > 1);
+  assert.ok(least > 18, `slowed to ${least}`);
+  assert.ok(worst < 8, `felt ${worst}`);
+});
+
+test("a burnt out car in the traffic can be pushed from behind", () => {
+  const me = vehicle(0, 0),
+    npc = aiCar(0, -10, 0, 0);
+  npc.wreck = true;
+  npc.root.userData.fire = { t: 0, heat: 0, char: 0, fuse: 1e9, blown: false };
+  const sim = setup({ cars: [me], movers: [npc] });
+  // traffic.ts leaves a wreck where it is.
+  play(sim, me, 8, 2.5, ["KeyW"], () => (npc.v = 0));
+  assert.ok(npc.root.position.z < -13, `stood at ${npc.root.position.z}`);
+});
+
+test("a car that gets its wheels back stands on them", () => {
+  const me = vehicle(30, 0),
+    car = vehicle(0, 0);
+  const sim = setup({ cars: [me, car] });
+  const ram = () => {
+    me.position.set(5, 0.015, 0.3);
+    me.rotation.y = Math.PI / 2;
+    delete me.userData.physics;
+    play(sim, me, 4, 1);
+  };
+  car.userData.parts = {
+    front: 0,
+    rear: 0,
+    left: 0,
+    right: 0,
+    roof: 0,
+    engine: 0,
+    wheels: ["FL", "RL", "FR", "RR"].map((key, i) => ({
+      key,
+      x: i < 2 ? -0.78 : 0.78,
+      z: i % 2 ? 1.2 : -1.2,
+      damage: 1,
+      lost: i < 2,
+    })),
+  };
+  ram();
+  const wheels = () => sim.physics.bodies.get(car).hull.wheels;
+  assert.ok(wheels().some((w) => w.lost));
+  delete car.userData.parts;
+  ram();
+  assert.ok(wheels().every((w) => !w.lost));
+});

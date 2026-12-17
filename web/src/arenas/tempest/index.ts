@@ -399,7 +399,11 @@ export default {
 
         // boss
         const action = bossAction(fight);
-        boss.play(action);
+        // A stagger interrupts his blow but not the count to it.
+        boss.play(
+          action,
+          /slam|sweep/.test(action) ? fight.phaseTime : undefined,
+        );
         boss.U.charge.value =
           fight.phase === "down"
             ? 0

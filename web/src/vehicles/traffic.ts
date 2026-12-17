@@ -573,6 +573,7 @@ export function createTraffic(
       car.root.userData.tip || // a bike lying on the road
       car.root.userData.flood || // in the water
       Math.abs(best.off) > 3.5 ||
+      best.d - best.off ** 2 > 1 || // back beyond where its path begins
       Math.abs(best.yawOff) > 1.1
     ) {
       // Too far off the road or facing the wrong way: a wreck.

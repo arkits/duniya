@@ -170,6 +170,7 @@ export function createPauseMenu({
   hud,
   where,
   canRestart,
+  canTravel,
   onResume,
   onMap,
   onRestart,
@@ -183,6 +184,7 @@ export function createPauseMenu({
   hud: HTMLElement;
   where?: () => string | null | undefined;
   canRestart: () => boolean;
+  canTravel: () => boolean;
   onResume: () => void;
   onMap: () => void;
   onRestart: () => void;
@@ -388,6 +390,7 @@ export function createPauseMenu({
     syncInputs();
     root.querySelector(".where")!.textContent = where!() || "Mumbai";
     (find('[data-id="restart"]') as HTMLButtonElement).disabled = !canRestart();
+    (find('[data-id="map"]') as HTMLButtonElement).disabled = !canTravel();
     root.classList.add("open");
     root.setAttribute("aria-hidden", "false");
     buttons[0].focus({ preventScroll: true });
@@ -431,7 +434,7 @@ export function createPauseMenu({
         e.preventDefault(); // no second, native click on the focused item
         if (usable[at] === repo) repo.click();
         else pick(usable[at].dataset.id);
-      } else if (e.code === "KeyM") {
+      } else if (e.code === "KeyM" && canTravel()) {
         pick("map");
       }
     },

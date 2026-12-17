@@ -541,10 +541,17 @@ function human(
   if (!extra) root.name = dressPlayer(body);
   root.add(body, shadow(0.8, 0.65));
   scene.add(root);
+  let bag: T.Object3D | undefined; // themselves, if they carry none
   // Wide enough for someone knocked flat, with whatever they carry.
   const group = extra && cullGroup(root, 4);
   if (group && model === person)
-    bakeFor(group, () => farFigure(root), { fine: 48 });
+    bakeFor(group, () => farFigure(root), {
+      fine: 48,
+      // The bag is baked in, and they let go of it when they fall or fight.
+      whole: () =>
+        (bag ??= root.getObjectByName("Market shopping") ?? root) === root ||
+        bag.visible,
+    });
   root.position.set(x, 0, z);
   const mixer = new T.AnimationMixer(body),
     actions = (
@@ -1295,16 +1302,25 @@ function kill(target: Target, at: T.Vector3, dir: T.Vector3, blow: number) {
     const shot = { point: at, power };
     physics.knocks.hit(target.root!, dir.x, dir.z, 1.2, true, shot);
     updateCrowd.horrify(target.x, target.z);
-    if (target.commuter) calm(target.commuter.mood);
   }
-  for (const h of walkers) {
-    const q = h.root.position;
-    if (h.mood.state !== "angry" || physics.knocks.dead(h.root)) continue;
-    if (Math.hypot(q.x - target.x, q.z - target.z) < 9) scare(h.mood);
-  }
+  mourn(target);
   // Murder is a crime whoever saw it.
   force.crime();
   heatCool = 4;
+}
+// Someone was killed there: their own quarrel ends, and so does everybody's
+// who saw it.
+function mourn({ x, z, root }: XZ & { root?: T.Object3D }) {
+  for (const h of walkers) {
+    const q = h.root.position;
+    if (h.root === root) calm(h.mood);
+    else if (
+      h.mood.state === "angry" &&
+      !physics.knocks.dead(h.root) &&
+      Math.hypot(q.x - x, q.z - z) < 9
+    )
+      scare(h.mood);
+  }
 }
 // A constable on their beat who is hit steps out of the crowd to hit back.
 function enlisted(target: Target | null): Target | null {
@@ -2338,6 +2354,10 @@ const sidearms = createSidearms({
   physics,
   breakables,
   wanted: { raise: () => force.crime() },
+  onKill(at, root) {
+    if (root) updateCrowd.horrify(at.x, at.z);
+    mourn({ x: at.x, z: at.z, root });
+  },
   hud: $("hud"),
   targets: () => chowpatty.targets(),
   pop: (b) => chowpatty.pop(b),
@@ -2418,7 +2438,8 @@ const pause = createPauseMenu({
     else location.replace(url);
   },
   where: () => $("place").querySelector("strong")?.textContent,
-  canRestart: () => !currentArena,
+  canRestart: () => !currentArena && !seized(),
+  canTravel: () => !seized(),
   onResume: () => captureMouse(),
   onMap() {
     mapFromPause = true;
@@ -2427,6 +2448,8 @@ const pause = createPauseMenu({
   onRestart: restart,
   onSettings: (s) => ($("fps").hidden = !s.showFps),
 });
+// Under arrest or on the way to hospital: there is no getting out of that.
+const seized = () => !!(arrest || dying || bust);
 // The arrest freeze, the map, the pause menu and a phone held upright.
 const paused = () =>
   !!bust || cityMap.open || pause.open || !!(touch?.waiting && loaded());
@@ -2494,7 +2517,7 @@ async function travel(code: string) {
   // The ground and buildings must be there before the player is.
   const spot = arena ? null : arrival(places[code]);
   if (spot && !(await reach(spot, trip))) return;
-  if (trip !== trips) return;
+  if (trip !== trips || seized()) return;
   teleport(code);
   noteStage(places[code].key ?? code);
 }
@@ -2510,7 +2533,7 @@ function afloatAt(x: number, z: number) {
 // building or anywhere else out of reach gives the nearest place that is not.
 async function visit(at: XZ) {
   const trip = ++trips;
-  if (!(await reach(at, trip))) return;
+  if (!(await reach(at, trip)) || seized()) return;
   // Stands the buildings of the tile underneath up, so they can be avoided.
   open.update(at.x, at.z, 0, 0);
   const stands = (x: number, z: number) =>
@@ -2605,7 +2628,7 @@ onkeydown = (e) => {
     return;
   }
   if (e.code === "KeyM" && !e.repeat && !currentArena) {
-    cityMap.show();
+    if (!seized()) cityMap.show();
     return;
   }
   if (e.code === "Tab") {
@@ -2840,6 +2863,10 @@ const touch = isHandheld()
         pick(e) {
           wheel.move(e, false);
           wheel.hide(true);
+        },
+        travel(code) {
+          cityMap.hide(true);
+          travel(code);
         },
         gesture: () => audio.unlock(),
       },
@@ -3219,9 +3246,15 @@ function drivePlayer(dt: number) {
   const heading = active!.rotation.y;
   // Rolling over (or lying on its side or roof) the car is out of the
   // driver's hands; the contact solver moves it.
-  const car = active!;
-  if (car.userData.afloat) sitInWater(dt, car);
-  else if (car.userData.roll) speed = 0;
+  const car = active!,
+    { afloat, roll, physics: felt } = car.userData;
+  // drive() forgets the last crash before each step. Nothing else would.
+  if ((afloat || roll) && felt) {
+    felt.impact = felt.skid = 0;
+    felt.scrape = felt.shove = felt.hitV = null;
+  }
+  if (afloat) sitInWater(dt, car);
+  else if (roll) speed = 0;
   else {
     speed = drive(car, speed, dt, keys, carClear);
     const ford = wade(car, speed, dt, water, bedAt);

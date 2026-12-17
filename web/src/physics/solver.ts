@@ -1047,7 +1047,8 @@ export function createPhysics({
             if (!b.free) continue;
             flotation?.hold(b.root, b.hull, b, h, space.origin);
             const { afloat, tip, parts } = b.root.userData;
-            if (parts) bare(b.hull.wheels, parts.wheels);
+            // None are missing once it has been repaired.
+            bare(b.hull.wheels, parts?.wheels ?? []);
             b.wheels = tyres(
               b.hull,
               b.mass,
@@ -1683,10 +1684,13 @@ export function createPhysics({
         // as speed, that would be added again every frame it is touched.
         b.vx -= b.swing.x;
         b.vz -= b.swing.z;
-        if (dv > 1e-4 || Math.abs(dw) > 1e-4) {
+        // drive() bounced it off what stopped it: the speed to go on with is
+        // what the contact left, even if that was all settled a step ago.
+        if (dv > 1e-4 || Math.abs(dw) > 1e-4 || b.hitV) {
           out = setVelocity(b.root, b.vx, b.vz, dw);
           const st = b.root.userData.physics!;
-          st.impact = Math.max(st.impact ?? 0, dv);
+          // And what a bicycle takes off a car is not the speed it came at.
+          st.impact = b.hitV ? dv : Math.max(st.impact ?? 0, dv);
           // The world velocity change, so a rider can tell a sideways
           // blow (traffic ploughing into them) from a head-on stop.
           st.shove = { x: dvx, z: dvz };
@@ -1713,7 +1717,10 @@ export function createPhysics({
       if (b.kind === "ai") {
         const along = -dvx * Math.sin(b.yaw) - dvz * Math.cos(b.yaw);
         const v = (b.entry!.v ?? 0) + along;
+        const { fire, flood } = b.root.userData;
         if (
+          // Nobody drives a wreck on along its lane.
+          ((b.entry!.wreck || fire || flood) && dv > 0.15) ||
           Math.abs(sideways) > KNOCK_SIDE ||
           Math.abs(dw) > KNOCK_SPIN ||
           v < -1

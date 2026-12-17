@@ -151,10 +151,12 @@ export async function createBoss(
   return {
     root,
     U,
-    play(name: string) {
+    /** `at` is how many seconds into it the fight already is. */
+    play(name: string, at = 0) {
       if (name === current || !actions[name]) return;
       const next = actions[name];
       next.reset();
+      next.time = at * next.timeScale;
       next.play();
       actions[current].crossFadeTo(
         next,

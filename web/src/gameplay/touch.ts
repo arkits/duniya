@@ -34,6 +34,8 @@ interface TouchActions {
   weapons(): void;
   /** The weapon wheel was tapped. */
   pick(e: PointerEvent): void;
+  /** An arena was picked on the map: close it and go there. */
+  travel(code: string): void;
   /** After every finished tap: browsers only allow audio from those. */
   gesture(): void;
 }
@@ -383,11 +385,7 @@ export function createTouchControls({
     const { tap, travel } =
       (e.target as Element).closest("button")?.dataset ?? {};
     if (tap) key("keydown", tap);
-    if (travel) {
-      key("keydown", "KeyM"); // close the map first
-      key("keydown", travel);
-      key("keyup", travel);
-    }
+    if (travel) actions.travel(travel);
   });
   for (const el of [mapBar, turn])
     for (const type of ["pointerdown", "pointermove", "mousedown"])

@@ -79,6 +79,24 @@ test("a car knocked far off its road becomes a wreck and is recycled out of sigh
   assert.ok(!car.root.position.equals(at));
 });
 
+test("a car knocked back beyond the start of its path does not jump to it", () => {
+  const { sim, pos, car } = city();
+  // Just onto a new piece of its route when it is hit head-on.
+  for (let i = 0; i < 60 * 60 && !(car.s < 1 && car.v > 2); i++)
+    sim.update(DT, pos, [], null);
+  assert.ok(car.s < 1 && car.v > 2);
+  car.knocked = true;
+  const yaw = car.root.rotation.y;
+  car.root.position.x += Math.sin(yaw) * 6;
+  car.root.position.z += Math.cos(yaw) * 6;
+  sim.update(DT, pos, [], null);
+  const held = car.root.position.clone();
+  car.knocked = false;
+  car.rejoin = true;
+  sim.update(DT, held, [], null);
+  assert.ok(car.root.position.distanceTo(held) < 1);
+});
+
 test("traffic waits for a person standing in its lane", () => {
   const { sim, pos, car } = city();
   for (let i = 0; i < 20; i++) sim.update(DT, pos, [], null);

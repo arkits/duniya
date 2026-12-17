@@ -37,6 +37,8 @@ interface SidearmOptions {
   breakables?: ReturnType<typeof createBreakables> | null;
   water?: Pick<Water, "height" | "strike" | "plip"> | null;
   wanted: Pick<ReturnType<typeof createWanted>, "raise">;
+  /** Somebody was shot dead. `root` is a walker's; the crowd has none. */
+  onKill?(at: { x: number; z: number }, root?: Object3D): void;
   hud: HTMLElement;
   targets?: () => Iterable<Balloon>;
   onChange(): void;
@@ -74,6 +76,7 @@ export function createSidearms({
   breakables = null,
   water = null,
   wanted,
+  onKill,
   hud,
   targets,
   onChange,
@@ -320,6 +323,7 @@ export function createSidearms({
       const fresh = crowd.shoot(ref, point, dir, power);
       bleed(point, travel, fresh);
       audio.impact("flesh", pan, gain);
+      if (fresh) onKill?.(ref);
       if (fresh)
         pool(() => crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z));
     } else if (kind === "walker") {
@@ -337,7 +341,10 @@ export function createSidearms({
       );
       bleed(point, travel, fresh);
       audio.impact("flesh", pan, gain);
-      if (fresh) pool(() => hipsOf(ref));
+      if (fresh) {
+        onKill?.(ref.position, ref);
+        pool(() => hipsOf(ref));
+      }
     } else fx.burst(point, spec.color);
     if (!ref || !mine) return;
     marker = 0.16;

@@ -244,7 +244,9 @@ export function drive(
     if (gear > (st.gear ?? 0) && pressed) st.shift = s.shift;
     st.gear = gear;
     v = longitudinal(v, h, s, st, load, gas, rev, hard, cond);
-    if (trapped) v = Math.max(-TRAPPED_TOP, Math.min(TRAPPED_TOP, v));
+    // Pressed up against another vehicle, the solver decides how fast.
+    if (trapped && (!pen || depth.solid > 1e-6))
+      v = Math.max(-TRAPPED_TOP, Math.min(TRAPPED_TOP, v));
 
     // Full lock at a crawl; at speed, just past what the tyres can hold. It
     // takes as long to wind on at any speed, so a tap stays a small correction.
