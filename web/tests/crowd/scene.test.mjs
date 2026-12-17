@@ -226,9 +226,7 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
           mesh.geometry.attributes.oPose.getW(i),
           resident === cook ? -1.5 : resident.feed || resident.kick ? -2 : 0,
         );
-        const weights = {
-          morphTargetInfluences: resident.kick ? [0, 0, 0] : [0, 0],
-        };
+        const weights = { morphTargetInfluences: [0, 0, 0] };
         mesh.getMorphAt(i, weights);
         return weights.morphTargetInfluences;
       }
@@ -669,7 +667,7 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
     after = onDeck();
   assert.equal(before.length, 2 * deck.count);
   assert.equal(after.length, before.length);
-  for (const { weights } of before) assert.equal(weights.length, 7);
+  for (const { weights } of before) assert.equal(weights.length, 8);
   const commuters = update.agents.filter(
     (a) => a.site.deck && Math.hypot(a.x - bandra.x, a.z - bandra.z) < 60,
   );

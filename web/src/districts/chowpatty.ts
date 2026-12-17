@@ -11,6 +11,7 @@
 // dependency, so chowpatty.test.mjs exercises it in Node. createChowpatty()
 // builds the visuals from the same layout so they can never drift apart.
 import { SAND_PRINTS } from "../render/sand.ts";
+import { finished } from "../render/texture-budget.ts";
 import { marketLight } from "../render/market-light.ts";
 import { bufferSize } from "../render/buffer-size.ts";
 import * as T from "three";
@@ -422,20 +423,41 @@ function clearWith(
   r: number,
 ) {
   if (z - r < z0 || z + r > z1 || x - r < x0) return false;
-  const inGap = GAPS.some(([a, b]) => z - r >= a && z + r <= b);
   if (x - r > WALL_INSIDE) return true; // on the promenade
-  if (x + r > WALL_X && !inGap) return false;
+  if (x + r > WALL_X && !inGap(z, r)) return false;
   if (x > -12.7) return true;
   if (sandY(x, z) < SEA_Y - WADE && x < KERB_X) return false;
   if (Math.abs(x - KERB_X) < r + 0.12 && kerbDrop(z) > STEP) return false;
-  for (const [cx, cz, cr] of L.circles) {
-    const d = r + cr;
-    if (Math.abs(cz - z) < d && (cx - x) ** 2 + (cz - z) ** 2 < d * d)
-      return false;
+  return !hits(L, x, z, r);
+}
+
+function inGap(z: number, r: number) {
+  for (let i = 0; i < GAPS.length; i++)
+    if (z - r >= GAPS[i][0] && z + r <= GAPS[i][1]) return true;
+  return false;
+}
+
+// By index: taking each of a hundred lists apart made half a megabyte of
+// garbage a frame.
+function hits(
+  { circles, boxes }: ReturnType<typeof buildLayout>,
+  x: number,
+  z: number,
+  r: number,
+) {
+  for (let i = 0; i < circles.length; i++) {
+    const c = circles[i],
+      dx = c[0] - x,
+      dz = c[1] - z,
+      d = r + c[2];
+    if (dx * dx + dz * dz < d * d) return true;
   }
-  for (const [a, b, c, d] of L.boxes)
-    if (x > a - r && x < b + r && z > c - r && z < d + r) return false;
-  return true;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (x > b[0] - r && x < b[1] + r && z > b[2] - r && z < b[3] + r)
+      return true;
+  }
+  return false;
 }
 
 /** Anything solid standing in the water, for someone swimming past it. */
@@ -445,12 +467,7 @@ function swimWith(
   z: number,
   r: number,
 ) {
-  if (x + r > KERB_X) return false;
-  for (const [cx, cz, cr] of L.circles)
-    if ((cx - x) ** 2 + (cz - z) ** 2 < (r + cr) ** 2) return false;
-  for (const [a, b, c, d] of L.boxes)
-    if (x > a - r && x < b + r && z > c - r && z < d + r) return false;
-  return true;
+  return x + r <= KERB_X && !hits(L, x, z, r);
 }
 
 // The breakers of the surf mesh below, so that what floats there rides them.
@@ -536,7 +553,7 @@ function canvasTexture(
   c.width = w;
   c.height = h;
   draw(c.getContext("2d")!, w, h);
-  const t = new T.CanvasTexture(c);
+  const t = finished(new T.CanvasTexture(c));
   t.colorSpace = T.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
@@ -830,6 +847,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
       if(haze>.5)g=.056*exp(-d*d*4.5)*(1.-d*d);
       gl_FragColor=vec4(vTint*g*night,1.);}`,
   });
+  const glows: T.Points[] = [];
   function glowPoints(list: number[][]) {
     const g = new T.BufferGeometry(),
       pos = [],
@@ -846,13 +864,15 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     g.setAttribute("tint", new T.Float32BufferAttribute(tint, 3));
     g.setAttribute("size", new T.Float32BufferAttribute(size, 1));
     const p = new T.Points(g, glowMat);
-    p.frustumCulled = false;
+    g.computeBoundingSphere();
+    g.boundingSphere!.radius += 12; // a halo is wider than its lamp
     p.onBeforeRender = (r, _s, cam) => {
       glowMat.uniforms.scale.value =
         bufferSize(r, tmp2).y /
         (2 * Math.tan((((cam as T.PerspectiveCamera).fov || 50) * pi) / 360));
     };
     p.renderOrder = 5;
+    glows.push(p);
     return p;
   }
   function bulbMesh(list: number[][], mat = M.bulb) {
@@ -3246,6 +3266,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     tracks.updateSpray();
     const k = uniforms.night.value;
     skyGrade.visible = k > 0.3;
+    for (const p of glows) p.userData.sight = k > 0.1 ? Infinity : 400;
     awning.emissiveIntensity = M.cloth.emissiveIntensity = 0.014 * k;
     signMat.emissiveIntensity = 0.05 + 0.32 * k;
     for (const s of spin) {

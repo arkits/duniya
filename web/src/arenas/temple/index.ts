@@ -7,6 +7,7 @@
 import * as T from "three";
 import { blendGrades, GRADES } from "../../render/post/grades.ts";
 import { buildHall } from "./environment.ts";
+import { onRestored } from "../../render/restored.ts";
 import { loadTextures, glowTexture } from "./textures.ts";
 import { createWater } from "./water.ts";
 import { createBoss } from "./boss.ts";
@@ -205,7 +206,12 @@ export default {
     const vaultLight = new T.PointLight(0xe6efff, 68, 10);
     vaultLight.position.set(0, 7.5, -9);
     group.add(vaultLight);
-    const envMap = templeEnvironment(renderer);
+    let envMap = templeEnvironment(renderer);
+    onRestored(renderer, () => {
+      const lost = envMap;
+      envMap = templeEnvironment(renderer);
+      if (scene.environment === lost) scene.environment = envMap;
+    });
     const fog = new T.FogExp2(0x573d38, 0.027);
     const hud = createHud(BOSS_NAME);
     const wielder = createWielder(createAxe(maps));

@@ -17,6 +17,7 @@
 // Everything static is merged into one mesh per material; repeated props
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 import { cartCanopy, canvasDye } from "../world/cart-canopy.ts";
 import { windDepth } from "../render/breeze.ts";
 import { treeGeometry, treeMaterials } from "../world/trees.ts";
@@ -3257,7 +3258,7 @@ export async function createGateway(scene: T.Scene) {
       ink.fillStyle = "rgba(43,28,20,.79)";
       ink.fillText(line, 1024, 100 + i * 93, 1970);
     });
-    const words = new T.CanvasTexture(sheet);
+    const words = finished(new T.CanvasTexture(sheet));
     words.colorSpace = T.SRGBColorSpace;
     words.anisotropy = 8;
     const letters = new T.Mesh(

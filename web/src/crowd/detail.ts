@@ -1,17 +1,18 @@
 import * as T from "three";
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { POSE } from "./crowd-ai.ts";
-import { pixelsPerMetre, reduceDetail } from "../render/culling.ts";
+import { lowDetail, pixelsPerMetre, reduceDetail } from "../render/culling.ts";
 import type { Commuter } from "../types/people.ts";
 
 // Out here the simplified scans are within a pixel or so of the full ones. A
 // phone gets there sooner than a large screen: what counts is how many pixels
-// a metre still covers.
-const FULL = { reach: 16, pixels: 95 };
+// a metre still covers. At low detail a pixel and a half will do: posing people
+// costs more for each triangle than anything else in the street.
+const FULL = { reach: 16, pixels: 95, low: 130 };
 /** Beyond this they are a few dozen pixels tall. */
-const SMALL = { reach: 55, pixels: 30 };
-const reachOf = ({ reach, pixels }: typeof FULL) =>
-  Math.min(reach, pixelsPerMetre() / pixels);
+const SMALL = { reach: 55, pixels: 30, low: 45 };
+const reachOf = ({ reach, pixels, low }: typeof FULL) =>
+  Math.min(reach, pixelsPerMetre() / (lowDetail() ? low : pixels));
 
 /**
  * Keep the previous choice in a band of a fifth. A shoulder camera can cross

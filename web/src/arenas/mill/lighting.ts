@@ -3,6 +3,7 @@
 // any other scene lights) and applies a grey monsoon overcast; exit() puts
 // every value back exactly.
 import * as T from "three";
+import { onRestored } from "../../render/restored.ts";
 import type { ArenaContext } from "../../types/arenas.ts";
 import type { XZ } from "../../types/vehicles.ts";
 
@@ -53,6 +54,12 @@ export function createLighting(
     pm.dispose();
     target.dispose();
   }
+  onRestored(renderer, () => {
+    env = null;
+    if (!saved) return; // baked on the way in
+    bakeEnvironment(saved.origin);
+    scene.environment = env;
+  });
 
   function enter(origin: XZ) {
     if (saved) return;
@@ -63,6 +70,7 @@ export function createLighting(
         others.push([o, (o as T.Light).intensity, o.visible]);
     });
     saved = {
+      origin,
       fog: scene.fog,
       background: scene.background,
       environment: scene.environment,

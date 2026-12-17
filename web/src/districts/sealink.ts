@@ -16,6 +16,7 @@
 //                       10.7 .. 11 concrete parapet with handrail
 // Tower legs and pile caps straddle the deck out to |z| = 21 at x = TOWERS.
 import * as T from "three";
+import { finished, inShader } from "../render/texture-budget.ts";
 import { createCableMesh } from "./sealink-cables.ts";
 import { tetrapodGeometry, weatherTetrapods } from "./tetrapod.ts";
 import { patchShader } from "../render/patch-shader.ts";
@@ -433,7 +434,7 @@ function texture(
   c: HTMLCanvasElement,
   o: { clamp?: boolean; linear?: boolean; nearest?: boolean } = {},
 ) {
-  const t = new T.CanvasTexture(c);
+  const t = finished(new T.CanvasTexture(c));
   t.colorSpace = o.linear ? T.NoColorSpace : T.SRGBColorSpace;
   t.wrapS = t.wrapT = o.clamp ? T.ClampToEdgeWrapping : T.RepeatWrapping;
   t.anisotropy = 8;
@@ -1049,7 +1050,7 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
   cg.fillRect(0, 0, 1024, 1024);
   const concreteTex = texture(cc);
   const towerTex = texture(paintTower(concreteImg));
-  const detail = new T.Texture(asphaltImg);
+  const detail = inShader(new T.Texture(asphaltImg));
   detail.wrapS = detail.wrapT = T.RepeatWrapping;
   detail.colorSpace = T.NoColorSpace;
   detail.anisotropy = 8;

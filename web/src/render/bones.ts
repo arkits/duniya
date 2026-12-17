@@ -5,6 +5,7 @@
 // nothing to draw, and works their pose out again for the puddles and for the
 // camera although neither moved in between.
 import { Skeleton } from "three";
+import { nextTurn } from "./turns.ts";
 import type { Object3D } from "three";
 
 /**
@@ -41,6 +42,7 @@ Skeleton.prototype.update = function () {
     if (posed.has(this)) return;
     posed.add(this);
   }
+  if (this.boneTexture) this.boneTexture = nextTurn(this.boneTexture);
   update.call(this);
 };
 

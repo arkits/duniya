@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { patchShader } from "../render/patch-shader.ts";
@@ -104,7 +105,7 @@ function transfers() {
   label(4, "MH 01 AZ 8793", "#efb02b", "#171816");
   label(5, "MUMBAI", "#17232b", "#eecd85");
   label(6, "BLOW HORN", "#1b2224", "#ebce84", 0.82);
-  const tex = new T.CanvasTexture(a);
+  const tex = finished(new T.CanvasTexture(a));
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;

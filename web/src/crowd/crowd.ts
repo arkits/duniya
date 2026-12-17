@@ -15,9 +15,12 @@ import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
 import { crowdBags, marketGrip } from "./shopping.ts";
 import { shoeContacts } from "./contacts.ts";
+import { padKeys, weighKeys } from "./pose-keys.ts";
 import { seatBus, busQueue } from "./bus-passengers.ts";
 import { WIND, windTime } from "../render/breeze.ts";
 import { reduceDetail, wasHidden } from "../render/culling.ts";
+import { whiten } from "../render/shared-shaders.ts";
+import { nextTurn } from "../render/turns.ts";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
 import { ridingHelmet } from "../player/helmet.ts";
 import {
@@ -2301,9 +2304,8 @@ export async function populate(
       const mesh = new T.InstancedMesh(body, mat, capacity);
       // Allocate the morph texture before the first visibility pass reduces
       // mesh.count. A whole district can be offscreen on the first frame.
-      const keys = body.morphAttributes.position?.length;
-      if (keys)
-        mesh.setMorphAt(0, { morphTargetInfluences: Array(keys).fill(0) });
+      const keys = weighKeys(mesh);
+      padKeys(garment);
       mesh.setColorAt(0, new T.Color());
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.name = "Residents";
@@ -2340,8 +2342,9 @@ export async function populate(
       if (farFrames)
         reduceDetail(cloth, {
           distance: distantBatch ? -1 : Infinity,
-          ratio: small ? 0.08 : 0.3,
+          ratio: small ? 0.04 : 0.3,
           error: small ? 0.025 : 0.008,
+          loose: small,
           caster: CASTER,
           coarse,
         });
@@ -2355,7 +2358,7 @@ export async function populate(
         pose,
         attrs,
         n: 0,
-        keys: keys ?? 0,
+        keys,
         nearest: 0,
       };
       batches.push(b);
@@ -2453,12 +2456,9 @@ export async function populate(
     const size = Math.max(1, drivers.length);
     const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
     mesh.name = name;
-    const keys = geometry.morphAttributes.position?.length;
-    if (keys)
-      mesh.setMorphAt(0, {
-        morphTargetInfluences: Array(keys).fill(0),
-      } as unknown as T.Mesh);
+    weighKeys(mesh);
     mesh.setColorAt(0, new T.Color());
+    mesh.customDepthMaterial = models[0].depth;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     scene.add(mesh);
@@ -2763,7 +2763,7 @@ export async function populate(
       if (!n) continue;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
-      if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
+      if (mesh.morphTexture) mesh.morphTexture = nextTurn(mesh.morphTexture);
       flush(attrs, n);
     }
   }
@@ -2776,6 +2776,7 @@ export async function populate(
     (agents.length + THROWN) * 3 + pairs.length,
   );
   shade.name = "Resident contact shadows";
+  whiten(shade);
   shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shade.frustumCulled = false;
   scene.add(shade);
@@ -3395,7 +3396,8 @@ export async function populate(
       mesh.instanceColor!.addUpdateRange(0, n * 3);
       mesh.instanceColor!.needsUpdate = true;
       flush(b.attrs, n);
-      if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
+      if (mesh.morphTexture)
+        mesh.morphTexture = cloth.morphTexture = nextTurn(mesh.morphTexture);
     }
     visor.count = helmet.count = helmets;
     if (helmets) helmet.instanceMatrix.needsUpdate = true;

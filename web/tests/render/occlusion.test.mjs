@@ -154,6 +154,7 @@ test("the main view skips hidden meshes, and a cut forgets the last view", () =>
   const frustum = new T.Frustum();
   const car = new T.Mesh(new T.BoxGeometry(2, 1.5, 4));
   car.position.set(0, 1, -40);
+  scene.add(car);
   car.updateMatrixWorld();
   for (const occlusion of [true, false]) {
     const culling = createCulling(camera, null, { occlusion });

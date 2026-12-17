@@ -1,6 +1,7 @@
 import { facadeAtlases } from "./facade-atlas.ts";
 import { palmFrond } from "./trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
+import { finished, inShader } from "../render/texture-budget.ts";
 import { createGrid } from "../physics/grid.ts";
 import { ownInstances } from "../physics/props.ts";
 import { createYard } from "./yard.ts";
@@ -132,18 +133,34 @@ function clearOfPosts(x: number, z: number, r: number, y: number) {
 
 // Streets out of the grid, as [x0, x1, z0, z1]; empty while it is closed.
 let exits: Exits = [];
+function inExit(x: number, z: number) {
+  for (let i = 0; i < exits.length; i++) {
+    const e = exits[i];
+    if (x > e[0] && x < e[1] && z > e[2] && z < e[3]) return true;
+  }
+  return false;
+}
+function inBlock(x: number, z: number, r: number) {
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (
+      x > b[0] - r &&
+      x < b[0] + b[2] + r &&
+      z > b[1] - r &&
+      z < b[1] + b[3] + r
+    )
+      return true;
+  }
+  return false;
+}
 export function canMove(
   { x, z, y = 0 }: { x: number; z: number; y?: number },
   r: number,
 ) {
   return (
     x > -12.7 + r &&
-    ((x < FRONT.x - r && Math.abs(z) < FRONT.z - r) ||
-      exits.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) &&
-    !blocks.some(
-      ([a, b, w, d]) =>
-        x > a - r && x < a + w + r && z > b - r && z < b + d + r,
-    ) &&
+    ((x < FRONT.x - r && Math.abs(z) < FRONT.z - r) || inExit(x, z)) &&
+    !inBlock(x, z, r) &&
     clearOfPosts(x, z, r, y)
   );
 }
@@ -154,7 +171,7 @@ function canvas(
   const c = document.createElement("canvas");
   c.width = c.height = size;
   draw(c.getContext("2d")!, size);
-  const t = new T.CanvasTexture(c);
+  const t = finished(new T.CanvasTexture(c));
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
@@ -263,7 +280,7 @@ export async function world(
       .items.push([dummy.matrix.clone(), new T.Color(c), yard.owner]);
   }
   // Project weathering in metres so elongated structures keep the same grain.
-  for (const texture of [concrete, grain])
+  for (const texture of [concrete, grain].map(inShader))
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
   function project(
     mat: T.MeshStandardMaterial,
@@ -273,6 +290,7 @@ export async function world(
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.scars = { value: repair };
       shader.uniforms.detail = { value: texture };
+      shader.uniforms.storey = { value: mat.userData.storey };
       shader.vertexShader =
         "varying vec3 metric;varying vec3 axis;\n" +
         patchShader(shader.vertexShader, [
@@ -290,7 +308,7 @@ export async function world(
       `,
         ]);
       shader.fragmentShader =
-        "uniform sampler2D detail,scars;varying vec3 metric;varying vec3 axis;\n" +
+        "uniform sampler2D detail,scars;uniform float storey;varying vec3 metric;varying vec3 axis;\n" +
         patchShader(shader.fragmentShader, [
           "#include <color_fragment>",
           `
@@ -391,6 +409,7 @@ export async function world(
       bumpScale: 0.027,
     });
     if (!storey) return mat;
+    mat.userData.storey = storey;
     // The panels repeat every nine metres. Project the rain and lime
     // wash continuously, with runoff beginning under each projecting ledge.
     return project(
@@ -400,7 +419,7 @@ export async function world(
       vec2 wallUV=coord+axis.zx*15.7;
       float plaster=texture2D(detail,wallUV*.21).g;
       float runoff=texture2D(detail,wallUV*vec2(1.12,.075)).g;
-      float drop=mod(3.65-metric.y,${storey.toFixed(1)});
+      float drop=mod(3.65-metric.y,storey);
       float damp=(1.-smoothstep(.02,.59+runoff*3.,drop))*
                  (1.-smoothstep(.037,.194,runoff));
       float lime=smoothstep(.165,.37,plaster)*.24;

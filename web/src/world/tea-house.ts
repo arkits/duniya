@@ -1,3 +1,4 @@
+import { whiten } from "../render/shared-shaders.ts";
 import * as T from "three";
 import { createVendorModels } from "../districts/chowpatty-vendors.ts";
 import { cookingSteam, steamSource } from "../districts/chowpatty-steam.ts";
@@ -89,6 +90,7 @@ export function teaCounter(scene: T.Object3D, box: Box) {
     at(u, 2.57, -0.24, 1.58, 0.05, 0.132, 0x625d4f);
     tubes.setMatrixAt(i, socket.setPosition(x + 0.24, 2.531, z + u));
   }
+  whiten(tubes);
   scene.add(tubes, snackStrips());
   const food = createVendorModels(undefined, counterHeight);
   const hot = [];

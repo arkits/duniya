@@ -54,15 +54,11 @@ const holding = (mesh: T.Object3D, root: T.Object3D) =>
       )!
     : null;
 
+// In the formats of figure-shadow.ts: another one takes another pipeline.
 const joints = (array: Uint16Array) => new T.BufferAttribute(array, 4);
-const weights = (array: Float32Array) =>
-  new T.BufferAttribute(
-    Uint8Array.from(array, (w) => w * 255 + 0.5),
-    4,
-    true,
-  );
+const weights = (array: Float32Array) => new T.BufferAttribute(array, 4);
 const fitted = (count: number, on: boolean) =>
-  new T.BufferAttribute(new Uint8Array(count).fill(+on), 1);
+  new T.BufferAttribute(new Float32Array(count).fill(+on), 1);
 
 function skin(mesh: T.SkinnedMesh): Part {
   const { position, skinIndex, skinWeight, panel } = mesh.geometry.attributes;

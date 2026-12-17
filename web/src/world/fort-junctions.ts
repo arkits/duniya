@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 import { ownInstances, ownersOf, unbreakable } from "../physics/props.ts";
 import { signalAspect } from "./signal-cycle.ts";
 import { AVENUES, STREETS } from "./fort-plan.ts";
@@ -98,7 +99,7 @@ function streetPlate(createCanvas: CreateCanvas, local: string, latin: string) {
   g.fillText(local, 512, 77, 932);
   g.font = "bold 91px Arial";
   g.fillText(latin, 512, 203, 934);
-  const map = new T.CanvasTexture(canvas);
+  const map = finished(new T.CanvasTexture(canvas));
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
   return new T.MeshStandardMaterial({

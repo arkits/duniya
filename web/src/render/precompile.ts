@@ -5,6 +5,7 @@
 // number of lights changes, as it does in every arena. Started together, the
 // driver spreads the work over its threads and the page stays responsive.
 import { Sphere, Vector3 } from "three";
+import { asBothSides } from "./shared-shaders.ts";
 import type {
   WebGLRenderTarget,
   WebGLRenderer,
@@ -66,13 +67,15 @@ export async function precompile(
   const before = renderer.getRenderTarget();
   renderer.setRenderTarget(target); // the target's format is part of the key
   // compile() walks one object for materials and another for lights.
-  renderer.compile(
-    {
-      traverse: (visit: (o: Object3D) => void) => list.forEach(visit),
-      traverseVisible() {},
-    } as unknown as Object3D,
-    camera,
-    scene,
+  asBothSides(new Set(list.flatMap((o) => o.material ?? [])), () =>
+    renderer.compile(
+      {
+        traverse: (visit: (o: Object3D) => void) => list.forEach(visit),
+        traverseVisible() {},
+      } as unknown as Object3D,
+      camera,
+      scene,
+    ),
   );
   renderer.setRenderTarget(before);
   const end = performance.now() + 20000; // a lost context never gets ready

@@ -25,7 +25,11 @@ import { resolveQuality, deviceQuality } from "./render/post/pass.ts";
 import { resolveAAMode } from "./render/post/aa.ts";
 import { createGraphics } from "./render/graphics.ts";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.ts";
-import { fitTextures, keepFullSize } from "./render/texture-budget.ts";
+import {
+  fitTextures,
+  keepFullSize,
+  releaseCanvas,
+} from "./render/texture-budget.ts";
 import {
   cullGroup,
   poseDue,
@@ -3159,6 +3163,8 @@ void Promise.all(bakes.splice(0).map((bake) => bake()))
   });
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();
+// One at a time, and those elsewhere once the player has been there.
+if (smallTextures) setInterval(() => void releaseCanvas(renderer), 2000);
 const countFrame = frameRate($("fps"));
 const adapt = createAdaptiveResolution(isHandheld() ? SMOOTH : undefined);
 document.addEventListener("visibilitychange", () => {

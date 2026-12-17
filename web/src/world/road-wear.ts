@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 
 // One cast-iron skin for the entire road grid. The proud tread, lifting
 // slots, bolts and concentric rims share the lid's mip chain so the small
@@ -135,7 +136,7 @@ function paintWear() {
       c.fill();
     }
   }
-  const texture = new T.CanvasTexture(canvas);
+  const texture = finished(new T.CanvasTexture(canvas));
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   texture.anisotropy = 8;
   return texture;

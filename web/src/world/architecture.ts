@@ -1,4 +1,5 @@
 import { paintDish } from "../districts/chowpatty-vendors.ts";
+import { finished } from "../render/texture-budget.ts";
 import { displayMaterial, shopDisplays } from "./shop-displays.ts";
 import { createFortDetails } from "./fort-detail.ts";
 import * as T from "three";
@@ -407,7 +408,7 @@ function fascia([, marathi, english, color]: Board, look: Lettering) {
     }
   }
   weatherBoard(c, W, H, parseInt(color.slice(1), 16));
-  const map = new T.CanvasTexture(board);
+  const map = finished(new T.CanvasTexture(board));
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
   return new T.MeshStandardMaterial({ map, roughness: 0.78 });

@@ -54,8 +54,8 @@ export const GATEWAY_BAY: readonly Rect[] = Object.freeze([
   [-100, -60, -250, -178],
 ] as Rect[]);
 
-const within = ([x0, x1, z0, z1]: Rect, x: number, z: number) =>
-  x > x0 && x < x1 && z > z0 && z < z1;
+const within = (r: Rect, x: number, z: number) =>
+  x > r[0] && x < r[1] && z > r[2] && z < r[3];
 
 /** The place whose ground a point of the map is on. */
 export function siteAt(x: number, z: number): "gateway" | "chowpatty" | null {
@@ -64,8 +64,8 @@ export function siteAt(x: number, z: number): "gateway" | "chowpatty" | null {
   if (z > 320) {
     const u = toSiteX(GATEWAY, x, z),
       v = toSiteZ(GATEWAY, x, z);
-    for (const list of [GATEWAY_LAND, GATEWAY_BAY])
-      for (const r of list) if (within(r, u, v)) return "gateway";
+    for (const r of GATEWAY_LAND) if (within(r, u, v)) return "gateway";
+    for (const r of GATEWAY_BAY) if (within(r, u, v)) return "gateway";
   }
   if (
     z < -480 &&

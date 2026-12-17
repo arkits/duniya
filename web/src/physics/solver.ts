@@ -1292,7 +1292,7 @@ export function createPhysics({
       const p = people[i];
       personVelocity(p);
       if (p.kind === "agent" && p.ref.site?.deck) continue;
-      roadPeople.push({ x: p.x, z: p.z, r: p.r });
+      roadPeople.push(p);
     }
   }
 

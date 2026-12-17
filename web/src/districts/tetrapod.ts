@@ -301,7 +301,8 @@ void main(){
 }`,
   });
   const points = new T.Points(g, mat);
-  points.frustumCulled = false;
+  // The drops fly a few metres from where they start.
+  g.boundingSphere!.radius += 12;
   points.renderOrder = 3;
   points.name = "armour-spray";
   points.onBeforeRender = (r, scene, cam) => {

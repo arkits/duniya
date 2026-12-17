@@ -9,6 +9,8 @@ import { patchShader } from "../render/patch-shader.ts";
 // These skinned Fort pedestrians use a separate rig. Identify the isolated
 // pieces of the formal jacket once, keeping the original skin weights and UVs.
 const jackets = new WeakMap<T.BufferGeometry, T.BufferGeometry>();
+const matt = new T.DataTexture(new Uint8Array(4).fill(255), 1, 1);
+matt.needsUpdate = true;
 const straps = new WeakMap<T.BufferGeometry, T.BufferGeometry>();
 
 // The original satchel strap spans the entire chest in one quad. Rebuild
@@ -334,6 +336,9 @@ export function dressCommuter(
       // Compensate for the complexion already painted into the base map.
       mat.color.copy(tone).multiply(new T.Color(1.55, 3.14, 3.62));
     }
+    if (o.name === "Wolf3D_Body")
+      // As matt all over as before, with the shader of the clothes.
+      mat.roughnessMap = mat.metalnessMap = matt;
     if (pack && o.name === "Cube") {
       o.geometry = fittedStrap(o.geometry);
     } else if (o.name === "Wolf3D_Outfit_Top") {

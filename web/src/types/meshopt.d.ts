@@ -1,6 +1,11 @@
 // three ships its copy of meshoptimizer without types.
 declare module "three/addons/libs/meshopt_simplifier.module.js" {
-  type Flag = "LockBorder" | "Sparse" | "ErrorAbsolute" | "Prune";
+  type Flag =
+    | "LockBorder"
+    | "Sparse"
+    | "ErrorAbsolute"
+    | "Prune"
+    | "Permissive";
   type Result = [indices: Uint32Array<ArrayBuffer>, error: number];
   export const MeshoptSimplifier: {
     supported: boolean;

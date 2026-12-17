@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 import { canvasMaterial, hangingCloth } from "./shop-fabric.ts";
 import { patchShader } from "../render/patch-shader.ts";
 
@@ -537,7 +538,7 @@ function cinema(cover: HTMLImageElement) {
   ctx.strokeStyle = "#ffdfaa";
   ctx.lineWidth = 7;
   ctx.strokeRect(11, 11, 1514, 518);
-  const map = new T.CanvasTexture(banner);
+  const map = finished(new T.CanvasTexture(banner));
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
   return new T.MeshStandardMaterial({ map, roughness: 0.72 });

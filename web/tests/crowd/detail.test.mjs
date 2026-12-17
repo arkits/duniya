@@ -11,6 +11,7 @@ import {
   distantFrames,
   levelFor,
 } from "../../src/crowd/detail.ts";
+import { createCulling, setDetail } from "../../src/render/culling.ts";
 
 test("the distant scan retains matching vertex order for all stride and gesture keys", async (t) => {
   t.mock.method(
@@ -99,4 +100,19 @@ test("detail drops twice with distance, and not back and forth", () => {
   assert.equal(levelFor(50 ** 2, 2), 2);
   assert.equal(levelFor(50 ** 2, 1), 1);
   assert.equal(levelFor(5 ** 2, 2), 0);
+});
+
+test("low detail turns to simpler people sooner", () => {
+  const culling = createCulling(new T.PerspectiveCamera(50, 2), null);
+  culling.begin(720);
+  culling.drawMain(() => {}); // a metre is some 770 pixels at a metre
+  try {
+    const levels = () => [5, 7, 20, 30].map((d) => levelFor(d * d));
+    setDetail("high");
+    assert.deepEqual(levels(), [0, 0, 1, 2]);
+    setDetail("low");
+    assert.deepEqual(levels(), [0, 1, 2, 2]);
+  } finally {
+    setDetail("high");
+  }
 });

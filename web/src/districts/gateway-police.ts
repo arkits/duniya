@@ -3,6 +3,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { finished } from "../render/texture-budget.ts";
 
 // [x, z, yaw] in world metres. yaw 0 points the bonnet towards -z.
 export const JEEP = [-92.4, -114.5, 0.06];
@@ -27,8 +28,17 @@ export const POSTS = [
 
 // One canvas for all the painted lettering. Each row has a gutter so the
 // mip levels don't pick up letters from the next sign.
+let lettering: T.Texture | undefined;
 function markings() {
   if (typeof document === "undefined") return null;
+  lettering ??= paintMarkings();
+  return new T.MeshStandardMaterial({
+    map: lettering,
+    alphaTest: 0.45,
+    roughness: 0.48,
+  });
+}
+function paintMarkings() {
   const sheet = document.createElement("canvas");
   sheet.width = 1024;
   sheet.height = 1024;
@@ -56,10 +66,10 @@ function markings() {
         : "900 130px Arial, sans-serif";
     ctx.fillText(word, 512, 145 * i + 76, 975);
   }
-  const map = new T.CanvasTexture(sheet);
+  const map = finished(new T.CanvasTexture(sheet));
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
-  return new T.MeshStandardMaterial({ map, alphaTest: 0.45, roughness: 0.48 });
+  return map;
 }
 
 /**

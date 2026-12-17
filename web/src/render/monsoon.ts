@@ -141,7 +141,13 @@ export function wetAsphalt(
   // Depth reprojection handles small translations between traffic updates.
   // Limit reuse across large disocclusions and turns at the image edges.
   const target = sheet.getRenderTarget();
-  target.depthTexture = new T.DepthTexture(target.width, target.height);
+  // The depth format of film.ts, so that WebKit can draw both with the same
+  // pipelines (see shared-shaders.ts).
+  target.depthTexture = new T.DepthTexture(
+    target.width,
+    target.height,
+    T.FloatType,
+  );
   const offset = reflectionParallax();
   Object.assign(material.uniforms, {
     windTime,

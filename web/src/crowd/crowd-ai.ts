@@ -998,9 +998,10 @@ export function createSim({ rnd = Math.random } = {}) {
         if (b === a || (a.group && b.group === a.group)) return;
         const dx = a.x - b.x,
           dz = a.z - b.z,
-          d = Math.hypot(dx, dz),
+          d2 = dx * dx + dz * dz,
           R = a.radius + b.radius + 0.3;
-        if (d >= R || d < 1e-4) return;
+        if (d2 >= R * R || d2 < 1e-8) return;
+        const d = Math.sqrt(d2);
         const w = (1 - d / R) * 1.4;
         vx += (dx / d) * w;
         vz += (dz / d) * w;
@@ -1023,9 +1024,10 @@ export function createSim({ rnd = Math.random } = {}) {
         if (t <= 0 || t > 2) return;
         let cx = px + rvx * t,
           cz = pz + rvz * t;
-        const m = Math.hypot(cx, cz),
+        const m2 = cx * cx + cz * cz,
           R = a.radius + b.radius + 0.35;
-        if (m >= R) return;
+        if (m2 >= R * R) return;
+        const m = Math.sqrt(m2);
         if (m < 0.05) {
           // Dead ahead: pass on the left.
           cx = -Math.cos(a.yaw);

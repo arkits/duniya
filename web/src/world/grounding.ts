@@ -222,22 +222,26 @@ function near(
       let cz = Math.floor((z - radius) / CELL);
       cz <= Math.floor((z + radius) / CELL);
       cz++
-    )
-      for (const index of cells.get(cx * 4096 + cz) ?? [])
-        if (seen[index] !== stamp) {
-          seen[index] = stamp;
-          if (visit(index)) return true;
-        }
+    ) {
+      const list = cells.get(cx * 4096 + cz);
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const index = list[i];
+        if (seen[index] === stamp) continue;
+        seen[index] = stamp;
+        if (visit(index)) return true;
+      }
+    }
   return false;
 }
 const overlaps = (
-  [x0, x1, z0, z1]: Surface | number[],
+  box: Surface | number[],
   x: number,
   z: number,
   radius: number,
 ) => {
-  const dx = Math.max(x0 - x, 0, x - x1),
-    dz = Math.max(z0 - z, 0, z - z1);
+  const dx = Math.max(box[0] - x, 0, x - box[1]),
+    dz = Math.max(box[2] - z, 0, z - box[3]);
   return dx * dx + dz * dz <= radius * radius;
 };
 

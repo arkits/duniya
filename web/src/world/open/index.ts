@@ -13,6 +13,7 @@
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
+import { inShader } from "../../render/texture-budget.ts";
 import * as T from "three";
 import { bedWalls, sceneryWalls } from "./forecourts.ts";
 import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
@@ -128,10 +129,10 @@ export async function createOpenWorld(
   ] = await Promise.all([
     get("map.json").then((r) => r.json()),
     get("overview.bin").then((r) => r.arrayBuffer()),
-    texture("/asphalt.jpg"),
-    texture("/b7d3.jpg"),
+    texture("/asphalt.jpg").then(inShader),
+    texture("/b7d3.jpg").then(inShader),
     facadeAtlases(),
-    texture("/tower.jpg"),
+    texture("/tower.jpg").then(inShader),
     texture("/sprays.png"),
     texture("/frond.png"),
     texture("/groundcover.webp"),
@@ -174,7 +175,7 @@ export async function createOpenWorld(
   root.name = "open world";
   scene.add(root);
   const far = kit.overview(overview, map.tiles);
-  for (const mesh of far.meshes.values()) root.add(mesh);
+  for (const mesh of far.meshes) root.add(mesh);
 
   // Solid things from the tiles in memory.
   const solids: Map<number, Solid[]> = new Map();
@@ -370,14 +371,14 @@ export async function createOpenWorld(
         group = kit.build(tile, level, key);
       root.add(group);
       drawn.set(tile, group);
-      far.meshes.get(key)!.visible = false;
+      far.show(key, false);
       return group;
     },
     drop(group: T.Group, tile: Tile, replaced: boolean) {
       kit.retire(group);
       if (replaced) return;
       drawn.delete(tile);
-      far.meshes.get(tileKey(tile.tx, tile.tz))!.visible = true;
+      far.show(tileKey(tile.tx, tile.tz), true);
       unregister(tile);
     },
   });

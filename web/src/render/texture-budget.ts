@@ -1,8 +1,12 @@
 // Shrinks loaded images before they reach the GPU, for devices with little
 // memory. Only decoded files are touched: signs and plates drawn on a canvas
 // stay sharp, and their pixels may still be edited.
+//
+// Canvases that are finished give their pixels back once the GPU has them,
+// some 130 MB. A compressed image takes their place, for a lost WebGL context
+// or a change of filtering, when three uploads everything again.
 
-import type { Object3D, Texture } from "three";
+import type { Object3D, Texture, WebGLRenderer } from "three";
 
 /** Pure: size that fits `max` on the longest side, or null if it already does. */
 export function fitSize(width: number, height: number, max: number) {
@@ -25,6 +29,13 @@ function eachTexture(root: Object3D, visit: (texture: Texture) => void) {
         if (u?.value?.isTexture) visit(u.value);
     }
   });
+}
+
+const unseen = new Set<Texture>();
+/** Let fitTextures() find a texture that no material has as a property. */
+export function inShader<T extends Texture>(texture: T): T {
+  unseen.add(texture);
+  return texture;
 }
 
 const isFile = (image: unknown): image is HTMLImageElement | ImageBitmap =>
@@ -52,12 +63,14 @@ export async function fitTextures(
   max: number,
 ): Promise<number> {
   const images = new Map(); // image -> textures using it
-  eachTexture(root, (t) => {
+  const collect = (t: Texture) => {
     const image = t.source.data;
     if (!isFile(image) || kept.has(image)) return;
     if (!images.has(image)) images.set(image, new Set());
     images.get(image).add(t);
-  });
+  };
+  eachTexture(root, collect);
+  unseen.forEach(collect);
   let shrunk = 0;
   // One at a time: decoding them all together is the spike we are avoiding.
   for (const [image, textures] of images) {
@@ -87,4 +100,59 @@ export async function fitTextures(
     shrunk++;
   }
   return shrunk;
+}
+
+const drawn = new Map<Texture["source"], Set<Texture>>(); // finished canvases
+/** Say that nothing more will be drawn on the canvas of `texture`. */
+export function finished<T extends Texture>(texture: T): T {
+  const { source } = texture;
+  if (!drawn.has(source)) drawn.set(source, new Set());
+  drawn.get(source)!.add(texture);
+  return texture;
+}
+
+let packer: Worker | undefined;
+/** Compress a canvas in the background. Null where that cannot be done. */
+async function pack(canvas: HTMLCanvasElement) {
+  const bitmap = await createImageBitmap(canvas);
+  packer ??= new Worker(new URL("./pack-worker.ts", import.meta.url), {
+    type: "module",
+  });
+  const blob = await new Promise<Blob | null>((done) => {
+    packer!.onmessage = ({ data }) => done(data);
+    packer!.onerror = () => done(null);
+    packer!.postMessage(bitmap, [bitmap]);
+  });
+  if (!blob) return null;
+  const image = new Image();
+  image.src = URL.createObjectURL(blob);
+  await image.decode();
+  URL.revokeObjectURL(image.src);
+  return image;
+}
+
+/**
+ * Free the pixels of one finished canvas that is on the GPU by now.
+ * @returns false when there was none
+ */
+export async function releaseCanvas(
+  { properties }: WebGLRenderer,
+  compress: typeof pack = pack,
+): Promise<boolean> {
+  for (const [source, textures] of drawn) {
+    const uploaded = [...textures].some(
+      (t) =>
+        (properties.get(t) as { __version?: number }).__version === t.version,
+    );
+    if (!uploaded) continue;
+    drawn.delete(source);
+    const canvas = source.data as HTMLCanvasElement;
+    const image = await compress(canvas).catch(() => null);
+    if (!image) return true;
+    // The same pixels, so there is nothing to upload.
+    source.data = image;
+    canvas.width = canvas.height = 0;
+    return true;
+  }
+  return false;
 }

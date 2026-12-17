@@ -171,12 +171,24 @@ export function createChaseCamera(
   ) {
     let wall = Infinity,
       car = Infinity;
-    for (const [x, z, w, dd] of blocks) {
-      const r = NEAR_R + rMargin;
-      const h = slab2(o.x, o.z, d.x, d.z, x - r, x + w + r, z - r, z + dd + r);
+    const r = NEAR_R + rMargin;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i],
+        x = b[0] - r,
+        z = b[1] - r;
+      const h = slab2(
+        o.x,
+        o.z,
+        d.x,
+        d.z,
+        x,
+        x + b[2] + 2 * r,
+        z,
+        z + b[3] + 2 * r,
+      );
       if (h && h[1] > 0) wall = Math.min(wall, Math.max(0, h[0]));
     }
-    if (walls) wall = Math.min(wall, walls(o, d, 14, NEAR_R + rMargin));
+    if (walls) wall = Math.min(wall, walls(o, d, 14, r));
     let exit = 0;
     for (const v of near) {
       if (v === active) {
@@ -370,13 +382,17 @@ export function createChaseCamera(
       cz = o.z + d.z * dist;
 
     // Slide sideways off posts/trunks; fall back to stopping before the post.
-    for (const [px, pz, radius, top = Infinity, prop] of posts) {
-      if (cy > top + NEAR_R || prop?.broken) continue;
-      const clearance = radius == null ? POST_R : radius + NEAR_R;
-      const ex = cx - px,
+    for (let i = 0; i < posts.length; i++) {
+      const post = posts[i],
+        px = post[0],
+        pz = post[1],
+        radius = post[2],
+        clearance = radius == null ? POST_R : radius + NEAR_R,
+        ex = cx - px,
         ez = cz - pz,
         e2 = ex * ex + ez * ez;
       if (e2 >= clearance * clearance) continue;
+      if (cy > (post[3] ?? Infinity) + NEAR_R || post[4]?.broken) continue;
       const e = Math.sqrt(e2) || 1e-6;
       const nx = px + (ex / e) * clearance,
         nz = pz + (ez / e) * clearance;

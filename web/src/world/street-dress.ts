@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finished } from "../render/texture-budget.ts";
 import { crate, cratePlastic } from "./produce-crate.ts";
 import { bicycleModel, bicyclePaint } from "./bicycle.ts";
 import {
@@ -60,7 +61,7 @@ function atlasCanvas(
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
   return cells.map((_, i) => {
-    const t = map.clone();
+    const t = finished(map.clone());
     t.offset.set(
       ((i % cols) * w) / width + 0.002,
       1 - ((Math.floor(i / cols) + 1) * h) / height + 0.002,

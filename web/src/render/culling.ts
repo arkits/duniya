@@ -17,7 +17,14 @@ import * as T from "three";
 import { ownInstances, ownersOf } from "../physics/props.ts";
 import { held, skipBones } from "./bones.ts";
 import { createOcclusion, hideBehind } from "./occlusion.ts";
-import { drawReduced, reduceCaster, reduceIndex } from "./reduced.ts";
+import {
+  buildLadder,
+  drawLadder,
+  drawReduced,
+  reduceCaster,
+  reduceIndex,
+} from "./reduced.ts";
+import { whiten } from "./shared-shaders.ts";
 import type { StandIn } from "./stand-in.ts";
 
 /** One instance of a batch, and where it stands. */
@@ -163,9 +170,9 @@ function worldBox(mesh: T.InstancedMesh<any, any>) {
     .expandByScalar(0.3));
 }
 
-// Simplified instances may shift by a few per cent of their radius. Below
-// this many pixels of radius that is about half a pixel, or one on low.
-let coarsePixels = 16;
+// How far the surface of simplified scenery may shift, in pixels. At twice
+// this the bars of a railing fold up and vanish.
+let shiftPixels = 0.35;
 // Largest such shift a shadow may show, m: about a texel of the near map.
 let coarseShadow = 0.03;
 // Whether people far away move their limbs less often than every frame.
@@ -173,10 +180,11 @@ let sparing = false;
 // Anything smaller is left out, in pixels or texels of radius.
 let smallestPixels = 1,
   smallestTexels = 1;
+export const lowDetail = () => sparing;
 /** How much may be left out. Call before anything else here. */
 export function setDetail(quality: string) {
   const low = quality === "low";
-  coarsePixels = low ? 40 : 16;
+  shiftPixels = low ? 0.55 : 0.35;
   coarseShadow = low ? 0.1 : 0.03;
   sparing = low;
   smallestPixels = low ? 1.8 : 1;
@@ -203,6 +211,8 @@ export function worthDrawing(
   frustum: T.Frustum | T.FrustumArray,
 ) {
   const data = mesh.userData;
+  // The shadow maps are drawn between choosing and drawing a colour pass.
+  if (!view.shadow) data.shift = 0;
   if (data.shadowOnly && !view.shadow) return false;
   if (view.shadow && data.shadowedBy) return false;
   if (view.coarse && data.nearOnly) return false;
@@ -257,20 +267,89 @@ export function worthDrawing(
   )
     return false;
   const pixels = near > 0 ? (detail / near) * view.scale : Infinity;
-  data.tiny = pixels < coarsePixels;
   if (pixels < view.smallest * (glows(mesh.material) ? 0.35 : 1)) return false;
-  if (!view.behind) return true;
-  return !(box ? view.behind.hidesBox(box) : view.behind.hidesSphere(sphere));
+  if (
+    view.behind &&
+    (box ? view.behind.hidesBox(box) : view.behind.hidesSphere(sphere))
+  )
+    return false;
+  if (data.grown) {
+    // The box of a row of lamps starts long before the nearest of them.
+    if (
+      near < NEARBY &&
+      mesh.isInstancedMesh &&
+      mesh.count <= FEW &&
+      !data.prop
+    )
+      near = Math.max(near, nearest(mesh, view.eye));
+    data.shift = (shiftPixels * Math.max(0, near)) / view.scale;
+  }
+  return true;
+}
+
+const NEARBY = 60, // m
+  FEW = 200;
+/** Distance from `eye` to the closest instance of a batch that never moves. */
+function nearest(mesh: T.InstancedMesh<any, any>, eye: T.Vector3) {
+  const data = mesh.userData;
+  if (!data.spots) {
+    const { center } = mesh.geometry.boundingSphere;
+    data.detail ??= detailRadius(mesh);
+    data.spots = new Float32Array(mesh.count * 3);
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      column.copy(center).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld);
+      column.toArray(data.spots, i * 3);
+    }
+  }
+  const spots: Float32Array = data.spots;
+  const { x, y, z } = eye;
+  let least = Infinity;
+  for (let i = 0; i < spots.length; i += 3) {
+    const dx = spots[i] - x,
+      dy = spots[i + 1] - y,
+      dz = spots[i + 2] - z,
+      d = dx * dx + dy * dy + dz * dz;
+    if (d < least) least = d;
+  }
+  return Math.sqrt(least) - data.detail;
 }
 
 const plain = T.Mesh.prototype.intersectsFrustum;
 T.Mesh.prototype.intersectsFrustum = function (frustum) {
-  const view = shadowViews.get(frustum) ?? open;
+  // three works out the light of a new environment in the middle of a pass, by
+  // drawing a box that is in no scene and nowhere near this view.
+  const view = this.parent && (shadowViews.get(frustum) ?? open);
   return view
     ? worthDrawing(this as T.InstancedMesh, view, frustum)
     : !this.userData.split &&
         !this.userData.shadowOnly &&
         (!!this.userData.always || plain.call(this, frustum));
+};
+
+// Lights too faint by day to be seen from afar say how far.
+const plainPoints = T.Points.prototype.intersectsFrustum;
+T.Points.prototype.intersectsFrustum = function (frustum) {
+  if (!plainPoints.call(this, frustum)) return false;
+  const { sight } = this.userData;
+  if (!open || sight === undefined) return true;
+  const { center, radius } = sphere
+    .copy(this.geometry.boundingSphere!)
+    .applyMatrix4(this.matrixWorld);
+  return center.distanceTo(open.eye) - radius < sight;
+};
+
+// Strings and wires far off are no more than a speck either.
+const plainLine = T.Line.prototype.intersectsFrustum;
+T.Line.prototype.intersectsFrustum = function (frustum) {
+  if (!plainLine.call(this, frustum)) return false;
+  if (!open || !this.parent) return true;
+  if (open.sparse) return false;
+  const { center, radius } = sphere
+    .copy(this.geometry.boundingSphere!)
+    .applyMatrix4(this.matrixWorld);
+  const near = center.distanceTo(open.eye) - radius;
+  return near <= 0 || (radius / near) * open.scale >= open.smallest;
 };
 
 /**
@@ -345,6 +424,7 @@ function contactOf(root: T.Group) {
       BLOBS,
     );
     blobs.name = "Far contact shadows";
+    whiten(blobs);
     blobs.instanceMatrix.setUsage(T.DynamicDrawUsage);
     blobs.frustumCulled = blobs.visible = false;
     blobs.userData.standIn = true;
@@ -420,6 +500,7 @@ export function reduceDetail(
     error,
     caster,
     coarse = () => false,
+    loose,
   }: {
     distance?: number;
     ratio?: number;
@@ -428,9 +509,11 @@ export function reduceDetail(
     caster?: { ratio: number; error: number };
     /** Other reasons to simplify. */
     coarse?: () => boolean;
+    /** Collapse across hard edges too. */
+    loose?: boolean;
   } = {},
 ) {
-  reduceIndex(mesh.geometry, ratio, error);
+  reduceIndex(mesh.geometry, ratio, error, undefined, loose);
   if (caster) reduceCaster(mesh.geometry, caster.ratio, caster.error);
   drawReduced(mesh, () => {
     if (distance < 0 || coarse()) return true;
@@ -444,16 +527,49 @@ export function reduceDetail(
   });
 }
 
-// Batches of detailed scenery draw simplified once even their nearest instance
-// is small on screen, and in shadow maps when the shift stays under a texel.
-function reduceScenery(mesh: T.Object3D) {
-  const { geometry } = mesh;
-  if ((geometry.index ?? geometry.attributes.position).count < 240) return;
-  if (mesh.material.transparent) return;
+/** How much larger the instances of a batch show an error in its shape. */
+function growth(mesh: T.InstancedMesh<any, any>) {
+  const { type, parameters, boundingSphere } = mesh.geometry;
+  // A pole has fewer sides when simplified, so its length doesn't matter.
+  if (type !== "CylinderGeometry" || parameters.heightSegments > 1)
+    return (
+      (mesh.userData.detail ??= detailRadius(mesh)) / boundingSphere.radius
+    );
+  let scale = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix);
+    for (const k of [0, 2])
+      scale = Math.max(scale, column.setFromMatrixColumn(matrix, k).lengthSq());
+  }
+  return Math.sqrt(scale);
+}
+
+/**
+ * Draw detailed scenery that never moves simplified wherever that shows by no
+ * more than a pixel or so, and in shadow maps by no more than a texel.
+ */
+export function reduceScenery(mesh: T.Object3D) {
+  const { geometry, material } = mesh;
+  if ((geometry.index ?? geometry.attributes.position).count < 90) return;
+  if (Array.isArray(material) || material.transparent || material.alphaTest)
+    return;
   if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-  const error = 0.03 * geometry.boundingSphere.radius;
-  reduceIndex(geometry, 0.25, error);
-  drawReduced(mesh, () => !!open && mesh.userData.tiny, error < coarseShadow);
+  const { radius } = geometry.boundingSphere,
+    data = mesh.userData;
+  data.grown = mesh.isInstancedMesh ? growth(mesh as T.InstancedMesh) : 1;
+  // A chunk of a whole district goes by metres, not by its size.
+  buildLadder(
+    geometry,
+    mesh.isInstancedMesh
+      ? [0.0075, 0.012, 0.02, 0.04, 0.09, 0.2].map((share) => share * radius)
+      : [0.03, 0.06, 0.12, 0.3],
+    !!(material.map || material.normalMap),
+  );
+  drawLadder(
+    mesh,
+    () => (open ? data.shift / data.grown : 0),
+    coarseShadow / data.grown,
+  );
 }
 
 /** Mark a mesh that will never move again. */
@@ -653,11 +769,17 @@ export function splitBatches(
       if (!unchanging(mesh)) continue;
       still(mesh);
       hideBehind(mesh);
+      if (mesh.userData.prop) reduceScenery(mesh);
       if (mesh.userData.prop || mesh.userData.whole || mesh.children.length)
         continue;
       const { geometry } = mesh;
       const each = (geometry.index ?? geometry.attributes.position).count / 3;
-      const reach = each * mesh.count > 60000 ? spread / 3 : spread;
+      const reach =
+        each > 2000
+          ? Math.min(spread, 8) // where the nearest ones cost the most
+          : each * mesh.count > 60000
+            ? spread / 3
+            : spread;
       reduceScenery(mesh);
       const { array } = mesh.instanceMatrix;
       const items = Array.from({ length: mesh.count }, (_, i) => ({
@@ -748,6 +870,7 @@ function splitGeometry(mesh: T.Object3D) {
     piece.onBeforeRender = mesh.onBeforeRender;
     mesh.add(piece);
     still(piece);
+    reduceScenery(piece);
   }
   still(mesh);
   mesh.userData.split = true;

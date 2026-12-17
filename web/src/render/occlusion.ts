@@ -272,9 +272,11 @@ export function createOcclusion() {
         dz = boxes[at + 2] - eye.z,
         apart = dx * dx + dz * dz;
       if (apart > REACH * REACH) continue;
-      const wide = Math.hypot(
-        Math.hypot(boxes[at + 3], boxes[at + 5]),
-        Math.hypot(boxes[at + 9], boxes[at + 11]),
+      const wide = Math.sqrt(
+        boxes[at + 3] ** 2 +
+          boxes[at + 5] ** 2 +
+          boxes[at + 9] ** 2 +
+          boxes[at + 11] ** 2,
       );
       const tall = boxes[at + 7];
       project(boxes[at], boxes[at + 1], boxes[at + 2]);

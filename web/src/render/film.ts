@@ -11,6 +11,7 @@ import { resolveQuality } from "./post/pass.ts";
 import { createCulling } from "./culling.ts";
 import { holdPoses } from "./bones.ts";
 import { drawByProgram } from "./draw-order.ts";
+import { shareShaders } from "./shared-shaders.ts";
 import { patchIdleLights } from "./idle-lights.ts";
 import { precompile } from "./precompile.ts";
 import { createGpuTimer } from "./post/gpu-timer.ts";
@@ -66,6 +67,7 @@ export function createFilm(
     graded: T.WebGLRenderTarget | null = null;
   patchIdleLights();
   drawByProgram(renderer);
+  shareShaders(renderer);
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
   const composite = createComposite(renderer);

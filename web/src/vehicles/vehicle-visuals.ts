@@ -2,6 +2,8 @@ import * as T from "three";
 import { animateBullocks } from "./bullocks.ts";
 import { fitCoachwork } from "./coachwork.ts";
 import { patchShader } from "../render/patch-shader.ts";
+import { onRestored } from "../render/restored.ts";
+import { plainColors } from "../render/shared-shaders.ts";
 import type { Model } from "../types/people.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
@@ -11,14 +13,20 @@ export function finishVehicles(
   scene: T.Scene,
   models: Model[],
 ) {
-  const target = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
-  const probe = new T.CubeCamera(0.25, 950, target);
-  probe.position.set(73, 1.45, 21);
-  probe.update(renderer, scene);
-  const pmrem = new T.PMREMGenerator(renderer);
-  const reflection = pmrem.fromCubemap(target.texture).texture;
-  target.dispose();
-  pmrem.dispose();
+  const reflect = (into?: T.WebGLCubeRenderTarget) => {
+    const target = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
+    const probe = new T.CubeCamera(0.25, 950, target);
+    probe.position.set(73, 1.45, 21);
+    probe.update(renderer, scene);
+    const pmrem = new T.PMREMGenerator(renderer);
+    const out = pmrem.fromCubemap(target.texture, into);
+    target.dispose();
+    pmrem.dispose();
+    return out;
+  };
+  const street = reflect(),
+    reflection = street.texture;
+  onRestored(renderer, () => reflect(street));
   fitCoachwork(models, reflection);
   const lacquered = new Map();
   for (const model of models)
@@ -46,8 +54,20 @@ export function finishVehicles(
         m.name === "PremierPaint" ||
         m.name === "OmniPaint"
       ) {
-        m.onBeforeCompile = weather;
-        m.customProgramCacheKey = () => m.name;
+        m.userData.grime = 1;
+      }
+      plainColors(o);
+      // The rest stays clean, but with the same shader.
+      if (
+        m.userData.grime ||
+        (m.isMeshStandardMaterial &&
+          m.onBeforeCompile === T.Material.prototype.onBeforeCompile &&
+          !m.map &&
+          !m.vertexColors)
+      ) {
+        m.onBeforeCompile = (shader: T.WebGLProgramParametersWithUniforms) =>
+          weather(shader, m.userData.grime ?? 0);
+        m.customProgramCacheKey = () => "weathered";
       }
       if (m.name === "FleetSigns") m.map.anisotropy = 8;
       if (m.name === "FleetGlass") {
@@ -122,7 +142,8 @@ function lacquer(source: T.MeshStandardMaterial, reflection: T.Texture) {
 }
 // Object-space grime sticks to the shell while the car moves. Film on the
 // lower sills and a finer mist higher up also break up specular highlights.
-function weather(shader: T.WebGLProgramParametersWithUniforms) {
+function weather(shader: T.WebGLProgramParametersWithUniforms, grime: number) {
+  shader.uniforms.grime = { value: grime };
   shader.vertexShader =
     "varying vec3 panelPos;\n" +
     patchShader(shader.vertexShader, [
@@ -130,7 +151,7 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
       "#include <begin_vertex>\npanelPos=position;",
     ]);
   shader.fragmentShader =
-    `varying vec3 panelPos;
+    `varying vec3 panelPos;uniform float grime;
  float speckle(vec3 p){
    p=fract(p*vec3(.1031,.11369,.13787));
    p+=dot(p,p.yzx+19.19);
@@ -142,23 +163,26 @@ function weather(shader: T.WebGLProgramParametersWithUniforms) {
         "#include <map_fragment>",
         `
  #include <map_fragment>
+ float dirt=0.;
+ if(grime>0.){
  vec3 p=panelPos;
  float grains=speckle(floor(p*344.));
  float spots=speckle(floor(p*109.));
  float track=speckle(floor(p*vec3(45.,1.9,42.)));
  float soil=.52*(1.-smoothstep(.2,.84,p.y))+.14*track;
- float dirt=(.12+.5*grains+.29*spots)*(.07+soil);
+ dirt=(.12+.5*grains+.29*spots)*(.07+soil);
  diffuseColor.rgb*=.93+.16*grains-.15*track*spots;
  float black=1.-smoothstep(.01,.11,diffuseColor.r);
  diffuseColor.rgb+=vec3(.012,.014,.016)*black;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.159,.123,.083),dirt*.58);
+ }
  `,
       ],
       [
         "#include <roughnessmap_fragment>",
         `
  #include <roughnessmap_fragment>
- roughnessFactor=clamp(roughnessFactor+.56*dirt,.1,.94);
+ if(grime>0.)roughnessFactor=clamp(roughnessFactor+.56*dirt,.1,.94);
  `,
       ],
     );
@@ -191,6 +215,13 @@ function speedometerOf(root: Vehicle) {
     turn(0);
     return turn;
   }
+}
+/** Cloning a material leaves its shader patch behind. */
+function ownCopy(material: T.MeshStandardMaterial) {
+  const m = material.clone();
+  m.onBeforeCompile = material.onBeforeCompile;
+  m.customProgramCacheKey = material.customProgramCacheKey;
+  return m;
 }
 export function animateVehicle(root: Vehicle) {
   const wheels: T.Object3D[] = [],
@@ -227,11 +258,11 @@ export function animateVehicle(root: Vehicle) {
       wheels.push(o);
     }
     if (o.isMesh && o.material.name === "AmbulanceBeacon") {
-      o.material = o.material.clone();
+      o.material = ownCopy(o.material);
       beacons.push(o.material);
     }
     if (o.isMesh && ["a71512", "e83727", "ec2521"].includes(o.material.name)) {
-      o.material = o.material.clone();
+      o.material = ownCopy(o.material);
       o.material.emissive.set(0xff2108);
       lights.push(o.material);
     }

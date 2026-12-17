@@ -12,6 +12,7 @@ import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { KERB } from "./streets.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
+import { reduceScenery } from "../../render/culling.ts";
 import { hideBehind } from "../../render/occlusion.ts";
 import { createFacades, shopLook } from "./facades.ts";
 import { createSkyline, skylineShader } from "./skyline-mesh.ts";
@@ -28,6 +29,7 @@ import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paveStreets } from "./road-mesh.ts";
 import { buildDecks } from "./decks.ts";
+import { whiten } from "../../render/shared-shaders.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
 import { hideBroken } from "../../render/owned.ts";
@@ -59,6 +61,7 @@ export interface KitOptions {
   clock?: T.IUniform<number>;
 }
 
+const BLOCK = 4; // tiles along a block of distant ground
 const SUNK = 3; // buildings continue below ground on slopes
 const PLAIN = 6; // roof structures: one past the last STYLE
 const SKIRT: Record<number, number> = { 1: 1.5, 2: 4, 8: 14 }; // drop below the edge, by grid step
@@ -1204,6 +1207,7 @@ export function createKit({
     if (!count) return null;
     const mesh = new T.InstancedMesh(geometry, material, count);
     for (let k = 0; k < count; k++) fill(mesh, k);
+    whiten(mesh);
     mesh.castShadow = cast;
     if (material === mats.palmLeaves) mesh.customDepthMaterial = windDepth;
     mesh.receiveShadow = true;
@@ -1866,6 +1870,8 @@ export function createKit({
         o.updateMatrix();
         o.matrixAutoUpdate = false;
       });
+      for (const p of parts)
+        if (p?.isInstancedMesh && p.userData.still) reduceScenery(p);
       return group;
     },
     retire(group: T.Group) {
@@ -1896,6 +1902,7 @@ export function createKit({
         Math.max(0, Math.min(nz - 1, j)) * nx +
         Math.max(0, Math.min(nx - 1, i));
       const meshes = new Map<string, T.Mesh<T.BufferGeometry, any>>();
+      const blocks = new Map<string, T.Mesh[]>();
       for (const key of keys) {
         const [tx, tz] = key.split("_").map(Number),
           i0 = (tx - RANGE.x0) * n,
@@ -1915,13 +1922,45 @@ export function createKit({
         mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
         meshes.set(key, mesh);
+        const block = `${Math.floor(tx / BLOCK)}_${Math.floor(tz / BLOCK)}`;
+        if (!blocks.has(block)) blocks.set(block, []);
+        blocks.get(block)!.push(mesh);
       }
+      // Far out, sixteen tiles of bare ground are one draw.
+      const wholes = [...blocks.values()].map((tiles) => {
+        const ground = new T.Mesh(
+          mergeGeometries(
+            tiles.map((t) => t.geometry.clone().applyMatrix4(t.matrix)),
+          ),
+          mats.ground,
+        );
+        ground.userData.still = true;
+        ground.matrixAutoUpdate = false;
+        return { ground, tiles };
+      });
+      const streamed = new Set<T.Mesh>();
+      const settle = () => {
+        for (const { ground, tiles } of wholes) {
+          ground.visible = !tiles.some((t) => streamed.has(t));
+          for (const t of tiles)
+            t.visible = !ground.visible && !streamed.has(t);
+        }
+      };
+      settle();
+      /** Draw a tile's coarse ground, or leave that to its own mesh. */
+      const show = (key: string, on: boolean) => {
+        const mesh = meshes.get(key)!;
+        if (on) streamed.delete(mesh);
+        else streamed.add(mesh);
+        settle();
+      };
       const height = (x: number, z: number) => {
         const u = (x / TILE - RANGE.x0) * n,
           v = (z / TILE - RANGE.z0) * n;
         return heights[at(Math.round(u), Math.round(v))] / 100;
       };
-      return { meshes, height };
+      const all = [...meshes.values(), ...wholes.map((w) => w.ground)];
+      return { meshes: all, show, height };
     },
   };
 }

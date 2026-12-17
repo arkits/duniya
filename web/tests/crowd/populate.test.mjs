@@ -426,7 +426,7 @@ test("populate exposes live agents and an impact hook on the update function", a
     (m) =>
       m.morphTexture &&
       m.count > 3 &&
-      m.geometry.morphAttributes.position.length === 7,
+      m.geometry.morphAttributes.position.length === 8, // the eighth is spare
   );
   assert.ok(walk, "walking batch drawn");
   const shadows = scene.getObjectByName("Resident contact shadows");

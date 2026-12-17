@@ -6,7 +6,9 @@ import {
   createCulling,
   divide,
   poseDue,
+  reduceScenery,
   reflects,
+  still,
   setDetail,
   splitBatches,
   standInFor,
@@ -97,6 +99,7 @@ test("only the main pass drops things under a pixel", () => {
   const camera = cameraAt(0),
     culling = createCulling(camera, null),
     speck = new T.Mesh(new T.SphereGeometry(0.05), new T.MeshBasicMaterial());
+  new T.Scene().add(speck);
   const look = (z) => {
     speck.position.set(0, 1, z);
     speck.updateMatrixWorld(true);
@@ -109,6 +112,9 @@ test("only the main pass drops things under a pixel", () => {
   };
   assert.ok(look(-5));
   assert.ok(!look(-400));
+  // What three draws for itself in the middle of a pass is in no scene.
+  speck.removeFromParent();
+  assert.ok(look(-400));
   assert.ok(speck.intersectsFrustum(frustumFrom(camera)));
 });
 
@@ -233,4 +239,59 @@ test("small figures glide between poses on low, near ones never wait", () => {
     assert.equal(run(12), 12);
   }
   setDetail("high");
+});
+
+test("a batch is simplified by its nearest instance, not by its box", () => {
+  const { scene, camera, frame } = stage("high");
+  const lamps = new T.InstancedMesh(
+    new T.SphereGeometry(0.5, 16, 12),
+    new T.MeshStandardMaterial(),
+    2,
+  );
+  // The camera stands in the middle of the row, 20 m from either lamp.
+  lamps.setMatrixAt(0, new T.Matrix4().setPosition(-12, 1, -16));
+  lamps.setMatrixAt(1, new T.Matrix4().setPosition(12, 1, 16));
+  scene.add(lamps);
+  still(lamps);
+  reduceScenery(lamps);
+  const shiftOf = () => {
+    frame(() => lamps.intersectsFrustum(frustumFrom(camera)));
+    return lamps.userData.shift;
+  };
+  const metre = 720 / (2 * Math.tan((25 * Math.PI) / 180));
+  assert.ok(Math.abs(shiftOf() - (0.35 * 19.5) / metre) < 1e-4);
+  // Props fall over and roll away, so nobody knows how near they are.
+  lamps.userData.prop = true;
+  assert.equal(shiftOf(), 0);
+});
+
+test("strings and lamps too far off to see are not drawn", () => {
+  const scene = new T.Scene();
+  const at = (object, z) => {
+    object.position.z = z;
+    scene.add(object);
+    return object;
+  };
+  const line = () =>
+    new T.BufferGeometry().setFromPoints([
+      new T.Vector3(0, -1, 0),
+      new T.Vector3(0, 1, 0),
+    ]);
+  const near = at(new T.Line(line()), -20),
+    far = at(new T.Line(line()), -900),
+    faint = at(new T.Points(line()), -900),
+    bright = at(new T.Points(line()), -900);
+  faint.userData.sight = 400;
+  bright.userData.sight = Infinity;
+  const { camera, frame, scene: city } = stage("high");
+  city.add(scene);
+  const seen = () =>
+    [near, far, faint, bright].map((o) =>
+      o.intersectsFrustum(frustumFrom(camera)),
+    );
+  let during;
+  frame(() => (during = seen()));
+  assert.deepEqual(during, [true, false, false, true]);
+  // Outside a pass of the city, as in an arena, three alone decides.
+  assert.deepEqual(seen(), [true, true, true, true]);
 });
