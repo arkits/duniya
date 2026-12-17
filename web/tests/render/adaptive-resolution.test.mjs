@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  SMOOTH,
   createAdaptiveResolution,
   fixedScale,
   stepsFor,
@@ -89,4 +90,25 @@ test("?scale= fixes the resolution", () => {
   assert.equal(fixedScale("?scale=0.7"), 0.7);
   assert.equal(fixedScale("?scale=9"), 1);
   assert.equal(fixedScale("?scale=nope"), null);
+});
+
+test("a phone gives up sharpness for 60 FPS, and no more than it needs", () => {
+  const play874 = (pace, seconds) => {
+    const scaler = createAdaptiveResolution(SMOOTH);
+    let now = 0,
+      scale = 1;
+    while (now < seconds * 1000) {
+      now += pace(scale);
+      scale = scaler(now, 1311, 603);
+    }
+    return scale;
+  };
+  // 50 FPS: fine for a large screen, not for a small one.
+  assert.equal(play874(gpu(4, 16), 10), 0.85);
+  assert.equal(play874(gpu(4, 8), 60), 1);
+  // Low Power Mode caps the page at 30 FPS, whatever it draws.
+  assert.equal(
+    play874(() => 33.3, 20),
+    1,
+  );
 });

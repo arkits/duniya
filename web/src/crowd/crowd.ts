@@ -26,9 +26,11 @@ import {
 } from "../render/market-light.ts";
 import { shadeFabric } from "../player/fabric.ts";
 import {
+  CASTER,
   createCrowdDetail,
-  distant,
   distantFrames,
+  FIGURINE,
+  levelFor,
   sharedPanels,
 } from "./detail.ts";
 import { bakedJoints, createFall } from "./fall.ts";
@@ -117,11 +119,8 @@ export interface RiderLook {
   twist?: number;
   handLift?: number;
 }
-/** The batches one pose is drawn with, near and far. */
-interface Level {
-  near: Batch;
-  far: Batch | null;
-}
+/** The batches one pose is drawn with, from close up to far away. */
+type Levels = Batch[];
 /** A rider off their bike. */
 interface Thrown {
   a: Agent;
@@ -1062,6 +1061,7 @@ interface Batch extends PoseBatch {
   pose: number;
   n: number; // bodies drawn this frame
   keys: number; // frames it blends between
+  nearest: number; // m² from the camera to the closest of them
 }
 
 export async function populate(
@@ -2269,7 +2269,7 @@ export async function populate(
   const drivers = movers;
   const driving = drivers.length ? drivingFrames(models[0]) : [];
   const riding = drivers.length ? ridingFrames(models[0]) : [];
-  const batchOf = models.map((): Level[] => []);
+  const batchOf = models.map((): Levels[] => []);
   // Anyone beyond this many of a scan fights with their arms down.
   const BRAWL = 12;
   const fightBatch: Batch[] = [];
@@ -2290,12 +2290,13 @@ export async function populate(
     const farFrames =
       updateDetail &&
       distantFrames(model ? frames : [...frames, ...driving, ...riding]);
+    const smallFrames = farFrames && distantFrames(frames, FIGURINE);
     passengerFrames[model] = farFrames ?? frames;
     const batch = (
       pose: number,
       body: T.BufferGeometry,
       garment: T.BufferGeometry,
-      { capacity = count, distantBatch = false } = {},
+      { capacity = count, distantBatch = false, small = false } = {},
     ) => {
       const mesh = new T.InstancedMesh(body, mat, capacity);
       // Allocate the morph texture before the first visibility pass reduces
@@ -2324,20 +2325,39 @@ export async function populate(
         m.userData.always = true;
         m.userData.nearOnly = !distantBatch && !!farFrames;
       }
-      if (!distantBatch && farFrames)
-        reduceDetail(mesh, { distance: Infinity, ratio: 0.2, error: 0.01 });
-      // From 13 m the garments' folds are well under a pixel.
+      // Poses with a single batch simplify once nobody in it is close.
+      const coarse = () => !distantBatch && levelFor(b.nearest) > 0;
+      if (farFrames && !small)
+        reduceDetail(mesh, {
+          distance: Infinity,
+          ratio: distantBatch ? 0.3 : 0.2,
+          error: 0.01,
+          // A body is 20,000 triangles up close and 4,000 from afar.
+          caster: { ...CASTER, ratio: distantBatch ? 0.18 : 0.04 },
+          coarse,
+        });
+      // A street away the garments' folds are well under a pixel.
       if (farFrames)
         reduceDetail(cloth, {
           distance: distantBatch ? -1 : Infinity,
-          ratio: 0.3,
-          error: 0.008,
+          ratio: small ? 0.08 : 0.3,
+          error: small ? 0.025 : 0.008,
+          caster: CASTER,
+          coarse,
         });
       cloth.name = "Resident clothing";
       cloth.count = 0;
       cloth.visible = false;
       scene.add(mesh, cloth);
-      const b = { mesh, cloth, pose, attrs, n: 0, keys: keys ?? 0 };
+      const b: Batch = {
+        mesh,
+        cloth,
+        pose,
+        attrs,
+        n: 0,
+        keys: keys ?? 0,
+        nearest: 0,
+      };
       batches.push(b);
       return b;
     };
@@ -2395,13 +2415,16 @@ export async function populate(
       brawl.clothes,
     );
     for (const pose of SHOWN) {
-      const far =
-        farFrames &&
-        batch(pose, farFrames[pose], sharedPanels(garments[pose]), {
-          distantBatch: true,
-        });
       const near = batch(pose, frames[pose], garments[pose]);
-      batchOf[model][pose] = { near, far };
+      const simpler = [farFrames, smallFrames].map(
+        (list, small) =>
+          list &&
+          batch(pose, list[pose], sharedPanels(garments[pose]), {
+            distantBatch: true,
+            small: !!small,
+          }),
+      );
+      batchOf[model][pose] = [near, simpler[0] || near, simpler[1] || near];
     }
   }
   const passengers =
@@ -2720,11 +2743,11 @@ export async function populate(
       }
       root.updateMatrix();
       ridePose.multiplyMatrices(root.matrix, seat);
-      entry.farRider = distant(
+      entry.riderDetail = levelFor(
         root.position.distanceToSquared(camera),
-        entry.farRider,
+        entry.riderDetail,
       );
-      const b = (bike ? riders : motorists)[+entry.farRider];
+      const b = (bike ? riders : motorists)[Math.min(1, entry.riderDetail)];
       b.mesh.setMatrixAt(b.n, ridePose);
       b.mesh.setMorphAt(b.n, keys as unknown as T.Mesh);
       write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
@@ -2942,7 +2965,10 @@ export async function populate(
         ),
       );
     }
-    for (const b of batches) b.n = 0;
+    for (const b of batches) {
+      b.n = 0;
+      b.nearest = Infinity;
+    }
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
@@ -2987,7 +3013,7 @@ export async function populate(
       // Keep the landscape grip while the group checks its last shot.
       const reviewing = a.role === "photographer" && a.pose === POSE.phone;
       const level = batchOf[a.model][reviewing ? POSE.photo : a.pose];
-      a.distant = distant(lens, a.distant);
+      a.detail = levelFor(lens, a.detail);
       const feeding =
         !fall && a.feed && a.mode === "idle" && a.pose === POSE.talk;
       const kicking =
@@ -3010,10 +3036,10 @@ export async function populate(
               ? feedingBatch
               : brawling
                 ? brawl
-                : (fall?.batch ??
-                  (a.distant && level?.far ? level.far : level?.near));
+                : (fall?.batch ?? level?.[a.detail]);
       if (!b) continue;
       const i = fall ? 0 : (b as Batch).n++;
+      if (!fall) (b as Batch).nearest = Math.min((b as Batch).nearest, lens);
       a.dt = dt;
       dummy.position.set(x, a.y + 0.006, z);
       dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);

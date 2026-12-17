@@ -6,7 +6,11 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loadCrowd, POSE } from "../../src/crowd/crowd.ts";
 import { dressCommuter } from "../../src/crowd/commuter-wardrobe.ts";
-import { createCrowdDetail, distantFrames } from "../../src/crowd/detail.ts";
+import {
+  createCrowdDetail,
+  distantFrames,
+  levelFor,
+} from "../../src/crowd/detail.ts";
 
 test("the distant scan retains matching vertex order for all stride and gesture keys", async (t) => {
   t.mock.method(
@@ -83,4 +87,16 @@ test("commuters switch independently, keeping the same rig and full detail on re
   assert.ok(a.geometry === full);
   assert.equal(buckles.visible, true);
   assert.ok(b.geometry !== full);
+});
+
+test("detail drops twice with distance, and not back and forth", () => {
+  assert.deepEqual(
+    [5, 20, 80].map((d) => levelFor(d * d)),
+    [0, 1, 2],
+  );
+  assert.equal(levelFor(15 ** 2, 1), 1);
+  assert.equal(levelFor(12 ** 2, 1), 0);
+  assert.equal(levelFor(50 ** 2, 2), 2);
+  assert.equal(levelFor(50 ** 2, 1), 1);
+  assert.equal(levelFor(5 ** 2, 2), 0);
 });

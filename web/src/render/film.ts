@@ -74,6 +74,10 @@ export function createFilm(
   if (/[?&]debug=ao/.test(globalThis.location?.search ?? ""))
     composite.uniforms.debugView.value = 1;
 
+  // A scene that works out its own matrix makes everything in it do the same,
+  // every frame: scenery that never moves, and groups that culling let sleep.
+  scene.matrixAutoUpdate = false;
+
   let sun: T.DirectionalLight | null = null;
   scene.traverse((o) => {
     if (!sun && o.isDirectionalLight && o.castShadow)
@@ -93,6 +97,7 @@ export function createFilm(
   );
   const culling = createCulling(camera, shadows, {
     occlusion: !off.has("occlusion"),
+    sparseMirror: quality === "low",
   });
   const u = composite.uniforms;
   let aoOn = true,
@@ -278,8 +283,8 @@ export function createFilm(
     bustedPass(resolved, seconds);
   };
   // Resolves when everything within `reach` metres can draw without stalling.
-  render.prepare = (reach = 2000) =>
-    precompile(renderer, scene, camera, frame, reach);
+  render.prepare = (only?: (o: T.Object3D) => boolean) =>
+    precompile(renderer, scene, camera, frame, 2000, only);
   /** 0..1, how fast the player feels they are going. */
   render.setRush = (amount: number) => (lens.rush = amount);
   render.setScale = (share: number) => (scale = share);

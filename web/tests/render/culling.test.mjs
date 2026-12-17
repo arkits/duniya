@@ -5,8 +5,11 @@ import {
   cullGroup,
   createCulling,
   divide,
+  poseDue,
   reflects,
+  setDetail,
   splitBatches,
+  standInFor,
 } from "../../src/render/culling.ts";
 
 function frustumFrom(camera) {
@@ -128,4 +131,106 @@ test("a group out of view is hidden for the pass and back afterwards", () => {
   culling.begin(720);
   culling.drawMain(() => assert.equal(root.visible, false));
   assert.equal(root.visible, false);
+});
+
+/** Frames of a scene as film.ts draws them. */
+function stage(quality) {
+  setDetail(quality);
+  const scene = new T.Scene(),
+    camera = cameraAt(0);
+  scene.matrixAutoUpdate = false;
+  const culling = createCulling(camera, { maps: [], casts: () => false });
+  return {
+    scene,
+    camera,
+    frame(look = () => {}) {
+      culling.begin(720);
+      scene.updateMatrixWorld();
+      culling.drawMain(look);
+    },
+  };
+}
+
+test("a group out of view keeps its old matrices until it is seen again", () => {
+  const { scene, frame } = stage("high"),
+    root = new T.Group(),
+    part = new T.Group();
+  scene.add(root.add(part));
+  cullGroup(root, 4);
+  const at = () => part.matrixWorld.elements[12];
+  root.position.set(1, 0, -20);
+  frame();
+  assert.equal(at(), 1);
+  root.position.set(2, 0, 60);
+  frame();
+  assert.equal(at(), 1);
+  root.position.set(3, 0, -20);
+  frame();
+  assert.equal(at(), 3);
+});
+
+test("a stand-in takes over from afar, while it still looks the part", () => {
+  const { scene, frame } = stage("high"),
+    root = new T.Group(),
+    mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+  scene.add(root);
+  let whole = true;
+  standInFor(
+    cullGroup(root, 4),
+    { mesh, repaint() {} },
+    { fine: 24, whole: () => whole },
+  );
+  const drawn = (z) => {
+    root.position.z = z;
+    let out;
+    frame(() => (out = [root.visible, mesh.visible]));
+    assert.deepEqual([root.visible, mesh.visible], [true, false]);
+    return out;
+  };
+  assert.deepEqual(drawn(-10), [true, false]);
+  assert.deepEqual(drawn(-100), [false, true]);
+  assert.equal(mesh.matrixWorld.elements[14], -100);
+  whole = false; // dented
+  assert.deepEqual(drawn(-100), [true, false]);
+});
+
+test("small figures glide between poses on low, near ones never wait", () => {
+  for (const quality of ["low", "high"]) {
+    const { scene, frame } = stage(quality),
+      root = new T.Group(),
+      bone = new T.Bone(),
+      geometry = new T.BoxGeometry();
+    for (const name of ["skinIndex", "skinWeight"])
+      geometry.setAttribute(
+        name,
+        new T.BufferAttribute(new Float32Array(24 * 4), 4),
+      );
+    const mesh = new T.SkinnedMesh(geometry, new T.MeshBasicMaterial());
+    mesh.updateMatrixWorld = T.Object3D.prototype.updateMatrixWorld;
+    scene.add(root.add(bone));
+    root.position.set(0, 0, -60);
+    const group = cullGroup(root, 4);
+    mesh.bind(new T.Skeleton([bone]), new T.Matrix4());
+    standInFor(group, { mesh, repaint() {} }, { fine: 48 });
+    let posed = 0;
+    const run = (frames) => {
+      posed = 0;
+      for (let i = 0; i < frames; i++) {
+        posed += poseDue(group);
+        root.position.x += 0.02;
+        frame();
+        // Wherever its bones are, it is drawn where it walks.
+        const x = bone.matrixWorld.elements[12] + mesh.matrixWorld.elements[12];
+        if (group.far) assert.ok(Math.abs(x - root.position.x) < 1e-6);
+      }
+      return posed;
+    };
+    run(4);
+    assert.equal(run(12), quality === "low" ? 4 : 12);
+    assert.equal(poseDue(group, true), true);
+    root.position.z = -6;
+    run(4);
+    assert.equal(run(12), 12);
+  }
+  setDetail("high");
 });

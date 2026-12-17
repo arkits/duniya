@@ -23,6 +23,8 @@ export interface Human {
   sole?: ReturnType<typeof createSoleProbe>;
   /** Commuters take a gait and a pace, the player what createGait() does. */
   update: (dt: number, gait: number, ...rest: any[]) => void;
+  /** Whether they need a new pose this frame (poseDue in culling.ts). */
+  due?: (must: boolean) => boolean;
   officer?: boolean;
   constable?: Constable;
 }
@@ -41,6 +43,7 @@ export interface Commuter extends Human {
   mood: Mood;
   /** Where they left off to fight or run, until they are back. */
   left?: XZ | null;
+  missed?: number; // s since they were last posed
   guard: number; // 0..1, how far their fists are up
   /** Looking back at the player, who is staring at them. */
   regard?: Regard | null;

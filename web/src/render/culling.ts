@@ -15,9 +15,10 @@
 // so hundreds of parked bikes cost one sphere test each.
 import * as T from "three";
 import { ownInstances, ownersOf } from "../physics/props.ts";
-import { skipBones } from "./bones.ts";
+import { held, skipBones } from "./bones.ts";
 import { createOcclusion, hideBehind } from "./occlusion.ts";
-import { drawReduced, reduceIndex } from "./reduced.ts";
+import { drawReduced, reduceCaster, reduceIndex } from "./reduced.ts";
+import type { StandIn } from "./stand-in.ts";
 
 /** One instance of a batch, and where it stands. */
 interface Spot {
@@ -34,6 +35,8 @@ interface View {
   behind: ReturnType<typeof createOcclusion> | null;
   mirror?: number; // height of the water
   slope?: number;
+  /** Only buildings and other large things that stand still. */
+  sparse?: boolean;
 }
 /** Something culled as one sphere. */
 interface Group {
@@ -44,6 +47,22 @@ interface Group {
   shown: boolean; // by its owner, this frame
   drawn?: boolean;
   mirrored?: boolean;
+  /** One light mesh for all of it, when it is small on screen. */
+  standIn?: StandIn;
+  /** Its owner left its limbs as they were (poseDue), for how long by now. */
+  held?: boolean;
+  age?: number;
+  /** Drawn in the pose of an earlier frame, struck when it stood at `posed`. */
+  rests?: boolean;
+  posed?: T.Vector3;
+  /** Pixels per metre below which that is drawn. */
+  fine: number;
+  far: boolean;
+  /** Whether the root still looks as it was baked, and if so just now. */
+  whole?: () => boolean;
+  fits?: boolean;
+  /** Its soft shadow on the ground, as a stretch of a 1 m square. */
+  contact?: T.Matrix4;
 }
 
 const shadowViews = new WeakMap<object, any>(); // a shadow camera's frustum -> its view
@@ -99,6 +118,15 @@ function detailRadius(mesh: T.InstancedMesh<any, any>) {
   return r * Math.sqrt(scale);
 }
 
+// The same for batches whose instances may have changed since.
+function eachRadius(mesh: T.InstancedMesh<any, any>) {
+  const data = mesh.userData,
+    { version } = mesh.instanceMatrix;
+  if (data.each?.version !== version || data.each.count !== mesh.count)
+    data.each = { version, count: mesh.count, radius: detailRadius(mesh) };
+  return data.each.radius as number;
+}
+
 // Lamps stay bright when they are smaller than a pixel.
 function glows(material: T.Material | T.Material[] | any) {
   return (
@@ -136,8 +164,24 @@ function worldBox(mesh: T.InstancedMesh<any, any>) {
 }
 
 // Simplified instances may shift by a few per cent of their radius. Below
-// this many pixels of radius that is about half a pixel.
-const COARSE_PIXELS = 16;
+// this many pixels of radius that is about half a pixel, or one on low.
+let coarsePixels = 16;
+// Largest such shift a shadow may show, m: about a texel of the near map.
+let coarseShadow = 0.03;
+// Whether people far away move their limbs less often than every frame.
+let sparing = false;
+// Anything smaller is left out, in pixels or texels of radius.
+let smallestPixels = 1,
+  smallestTexels = 1;
+/** How much may be left out. Call before anything else here. */
+export function setDetail(quality: string) {
+  const low = quality === "low";
+  coarsePixels = low ? 40 : 16;
+  coarseShadow = low ? 0.1 : 0.03;
+  sparing = low;
+  smallestPixels = low ? 1.8 : 1;
+  smallestTexels = low ? 2 : 1;
+}
 
 /**
  * Whether buildings hid all of `sphere` in the last frame, for owners that
@@ -163,6 +207,7 @@ export function worthDrawing(
   if (view.shadow && data.shadowedBy) return false;
   if (view.coarse && data.nearOnly) return false;
   if (data.split) return false; // its chunks draw instead
+  if (view.sparse && !data.still) return false;
   // Posed batches and skins leave their bind sphere; their owner culls them.
   if (data.always) return true;
   if (data.fine) {
@@ -190,8 +235,14 @@ export function worthDrawing(
     else worldSphere(mesh);
     if (!frustum.intersectsSphere(sphere)) return false;
     const { center, radius } = sphere;
-    if (mesh.isInstancedMesh && !data.region) return true;
     detail = data.detail ?? radius;
+    if (mesh.isInstancedMesh && !data.region) {
+      // Batches on a ride or a boat: the size of one counts once far enough
+      // off that it doesn't matter how they move.
+      if (view.shadow || center.distanceTo(view.eye) < radius + 150)
+        return true;
+      detail = eachRadius(mesh);
+    }
     if (view.shadow) return detail >= view.smallest;
     top = center.y + radius;
     across = Math.max(
@@ -206,7 +257,7 @@ export function worthDrawing(
   )
     return false;
   const pixels = near > 0 ? (detail / near) * view.scale : Infinity;
-  data.tiny = pixels < COARSE_PIXELS;
+  data.tiny = pixels < coarsePixels;
   if (pixels < view.smallest * (glows(mesh.material) ? 0.35 : 1)) return false;
   if (!view.behind) return true;
   return !(box ? view.behind.hidesBox(box) : view.behind.hidesSphere(sphere));
@@ -227,7 +278,15 @@ T.Mesh.prototype.intersectsFrustum = function (frustum) {
  * of `radius` around a point `height` above its origin.
  */
 export function cullGroup(root: T.Group, radius: number, height = 1) {
-  const group: Group = { root, radius, height, asleep: false, shown: false };
+  const group: Group = {
+    root,
+    radius,
+    height,
+    asleep: false,
+    shown: false,
+    fine: 0,
+    far: false,
+  };
   const update = root.updateMatrixWorld;
   // Nothing reads the matrices of a group no pass draws. Code that needs
   // them between frames calls updateWorldMatrix or forces the update.
@@ -240,6 +299,116 @@ export function cullGroup(root: T.Group, radius: number, height = 1) {
 }
 
 /**
+ * Draw `group` as `standIn` while a metre of it covers fewer than `fine`
+ * pixels, and always in the puddles.
+ * @param whole false while it no longer looks the way it was baked
+ */
+export function standInFor(
+  group: Group,
+  standIn: StandIn,
+  { fine, whole }: { fine: number; whole?: () => boolean },
+) {
+  const { mesh } = standIn,
+    { root } = group;
+  mesh.visible = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.userData.standIn = true;
+  mesh.castShadow = true;
+  // A skin follows its bones wherever they are, so it stays near the origin.
+  if (mesh.isSkinnedMesh)
+    (mesh as T.SkinnedMesh).boundingSphere = new T.Sphere(
+      new T.Vector3(),
+      group.radius,
+    );
+  root.parent!.add(mesh);
+  Object.assign(group, {
+    standIn,
+    fine,
+    whole,
+    contact: contactOf(root),
+    posed: new T.Vector3(),
+  });
+}
+
+// The soft shadows under everyone who is far away, in one draw.
+let blobs: T.InstancedMesh | null = null;
+const BLOBS = 256;
+function contactOf(root: T.Group) {
+  const decal = root.children.find(
+    (o) => o.userData.groundShadow && !o.userData.shadowOnly,
+  );
+  if (!decal) return;
+  if (!blobs) {
+    blobs = new T.InstancedMesh(
+      new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      decal.material,
+      BLOBS,
+    );
+    blobs.name = "Far contact shadows";
+    blobs.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    blobs.frustumCulled = blobs.visible = false;
+    blobs.userData.standIn = true;
+    blobs.count = 0;
+    root.parent!.add(blobs);
+  }
+  decal.updateMatrix();
+  decal.geometry.computeBoundingBox();
+  const { min, max } = decal.geometry.boundingBox
+    .clone()
+    .applyMatrix4(decal.matrix);
+  return new T.Matrix4()
+    .makeTranslation((min.x + max.x) / 2, max.y, (min.z + max.z) / 2)
+    .scale(column.set(max.x - min.x, 1, max.z - min.z));
+}
+
+/**
+ * Whether a figure needs a new pose this frame; ask once a frame, before it is
+ * animated. Those who are small on screen do with every second or third, and
+ * glide along in between. Near ones always do, and so do all who `must`.
+ */
+export function poseDue(group: Group, must = false) {
+  const { drawn, mirrored, far, root, fine } = group;
+  let every = 1;
+  if (must || !sparing || !group.standIn) every = 1;
+  else if (!drawn && !mirrored) every = 4;
+  else if (far && last)
+    every = last.scale / root.position.distanceTo(last.eye) > fine / 2 ? 2 : 3;
+  group.age = (group.age ?? 0) + 1;
+  group.held = group.age < every;
+  if (!group.held) group.age = 0;
+  return !group.held;
+}
+
+/** Bring the stand-in to where its group is. */
+function place({ root, height, standIn, contact, far, rests, posed }: Group) {
+  const { mesh, repaint } = standIn!;
+  root.updateMatrix();
+  if (far && contact && blobs && blobs.count < BLOBS)
+    blobs.setMatrixAt(
+      blobs.count++,
+      matrix.multiplyMatrices(root.matrix, contact),
+    );
+  if (mesh.isSkinnedMesh) {
+    const { center } = (mesh as T.SkinnedMesh).boundingSphere!;
+    // Its bones are where it was posed. From there the mesh carries it along.
+    if (!rests) posed!.copy(root.position);
+    center.copy(posed!).y += height;
+    mesh.matrix.setPosition(column.subVectors(root.position, posed!));
+    mesh.matrixWorldNeedsUpdate = true;
+    return;
+  }
+  repaint();
+  mesh.matrix.copy(root.matrix);
+  mesh.matrixWorldNeedsUpdate = true;
+}
+
+/**
+ * Pixels that a metre covers at a distance of one metre in the last main
+ * view. Owners that pick a level of detail divide it by the distance.
+ */
+export const pixelsPerMetre = () => last?.scale ?? Infinity;
+
+/**
  * Simplify `mesh` in shadow maps, in the mirror and beyond `distance` metres
  * from the camera (never, for posed batches that pass Infinity).
  */
@@ -249,12 +418,23 @@ export function reduceDetail(
     distance = 30,
     ratio,
     error,
-  }: { distance?: number; ratio?: number; error?: number } = {},
+    caster,
+    coarse = () => false,
+  }: {
+    distance?: number;
+    ratio?: number;
+    error?: number;
+    /** An even simpler shape for shadow maps. */
+    caster?: { ratio: number; error: number };
+    /** Other reasons to simplify. */
+    coarse?: () => boolean;
+  } = {},
 ) {
   reduceIndex(mesh.geometry, ratio, error);
+  if (caster) reduceCaster(mesh.geometry, caster.ratio, caster.error);
   drawReduced(mesh, () => {
+    if (distance < 0 || coarse()) return true;
     if (!open || distance === Infinity) return open?.mirror !== undefined;
-    if (distance < 0) return true;
     if (open.mirror !== undefined) return true;
     const e = mesh.matrixWorld.elements,
       { x, y, z } = open.eye;
@@ -273,7 +453,7 @@ function reduceScenery(mesh: T.Object3D) {
   if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
   const error = 0.03 * geometry.boundingSphere.radius;
   reduceIndex(geometry, 0.25, error);
-  drawReduced(mesh, () => !!open && mesh.userData.tiny, error < 0.03);
+  drawReduced(mesh, () => !!open && mesh.userData.tiny, error < coarseShadow);
 }
 
 /** Mark a mesh that will never move again. */
@@ -292,19 +472,23 @@ export function createCulling(
     maps: { light: T.DirectionalLight; texel: number }[];
     casts: (point: T.Vector3, radius: number) => boolean;
   } | null,
-  { occlusion = true }: { occlusion?: boolean } = {},
+  {
+    occlusion = true,
+    sparseMirror = false,
+  }: { occlusion?: boolean; sparseMirror?: boolean } = {},
 ) {
   const behind = () => (occlusion ? createOcclusion() : null);
   const main = {
     eye: new T.Vector3(),
     scale: 1,
-    smallest: 1,
+    smallest: smallestPixels,
     behind: behind(),
   };
   const mirror = {
     eye: new T.Vector3(),
     scale: 1,
-    smallest: 2.5,
+    smallest: sparseMirror ? 9 : 2.5,
+    sparse: sparseMirror,
     mirror: 0,
     slope: 0,
     behind: behind(),
@@ -317,7 +501,7 @@ export function createCulling(
       shadowViews.set(light.shadow.getFrustum(), {
         shadow: true,
         coarse: i > 0,
-        smallest: texel * (i ? 2.5 : 1),
+        smallest: texel * (i ? 2.5 : smallestTexels),
       }),
     );
   }
@@ -363,16 +547,43 @@ export function createCulling(
     main.scale = heightOf(camera, pixels);
     main.behind?.begin(projection, main.eye, null, camera.near);
     last = main;
+    if (blobs) blobs.count = 0;
     for (const g of groups) {
       const { root } = g;
       if (!root.parent) {
         groups.delete(g);
+        g.standIn?.mesh.removeFromParent();
         continue;
       }
       g.shown = root.visible;
       g.drawn = g.shown && (seen(g) || casts(g));
-      g.asleep = !g.drawn;
+      g.mirrored = false;
+      g.fits = g.shown && !!g.standIn && (g.whole?.() ?? true);
+      g.far = g.drawn && g.fits && small(g);
+      // Its bones must have been brought up to date since it was last unseen.
+      const awake = !g.asleep || g.rests;
+      g.rests = g.far && !!g.held && awake;
+      if (g.far) place(g);
+      settle(g);
     }
+    if (blobs) blobs.instanceMatrix.needsUpdate = true;
+  }
+  function small({ root, fine, far }: Group) {
+    const pixels = main.scale / root.position.distanceTo(main.eye);
+    // A little slack, so that nobody flickers between the two.
+    return pixels < fine * (far ? 1.15 : 1) * (sparing ? 1.35 : 1);
+  }
+  // Only a skin reads the matrices of what it stands for: its bones.
+  const needsParts = ({ drawn, mirrored, far, fits, standIn }: Group) =>
+    standIn?.mesh.isSkinnedMesh
+      ? !!(drawn || mirrored)
+      : (!!drawn && !far) || (!!mirrored && !fits);
+  function settle(g: Group) {
+    g.asleep = g.rests || !needsParts(g);
+    const skeleton = (g.standIn?.mesh as T.SkinnedMesh)?.skeleton;
+    if (!skeleton) return;
+    if (g.rests) held.add(skeleton);
+    else held.delete(skeleton);
   }
   function casts({ root, radius, height }: Group) {
     if (!shadows) return true;
@@ -387,18 +598,28 @@ export function createCulling(
     mirror.scale = heightOf(camera, pixels);
     mirror.behind?.begin(projection, mirror.eye, level, camera.near);
     for (const g of groups) {
-      g.mirrored = g.shown && seen(g, level);
-      if (g.mirrored) g.asleep = false;
+      g.mirrored = !sparseMirror && g.shown && seen(g, level);
+      if (g.mirrored && g.fits && !g.far) place(g);
+      settle(g);
     }
   }
   function pass(view: View, key: "drawn" | "mirrored", draw: () => void) {
-    for (const g of groups) g.root.visible = g[key]!;
+    for (const g of groups) {
+      const baked = key === "mirrored" ? g.fits : g.far;
+      g.root.visible = g[key]! && !baked;
+      if (g.standIn) g.standIn.mesh.visible = g[key]! && !!baked;
+    }
+    if (blobs) blobs.visible = key === "drawn" && blobs.count > 0;
     open = view;
     try {
       draw();
     } finally {
       open = null;
-      for (const g of groups) g.root.visible = g.shown;
+      if (blobs) blobs.visible = false;
+      for (const { root, shown, standIn } of groups) {
+        root.visible = shown;
+        if (standIn) standIn.mesh.visible = false;
+      }
     }
   }
   return {

@@ -26,7 +26,7 @@ export function drawablesAround(
   const list: Object3D[] = [];
   eye.setFromMatrixPosition(camera.matrixWorld);
   for (const top of scene.children) {
-    if (!top.visible) continue;
+    if (!top.visible && !top.userData.standIn) continue;
     // Hidden parts count: effects flash up in the middle of a fight.
     top.traverse((o) => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
@@ -58,10 +58,11 @@ export async function precompile(
   camera: PerspectiveCamera,
   target: WebGLRenderTarget,
   reach: number,
+  only: (o: Object3D) => boolean = () => true,
 ): Promise<void> {
   scene.updateMatrixWorld();
   camera.updateMatrixWorld();
-  const list = drawablesAround(scene, camera, reach);
+  const list = drawablesAround(scene, camera, reach).filter(only);
   const before = renderer.getRenderTarget();
   renderer.setRenderTarget(target); // the target's format is part of the key
   // compile() walks one object for materials and another for lights.

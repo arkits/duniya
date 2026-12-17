@@ -14,14 +14,14 @@ const shared = new Map<string, T.BufferGeometry>(); // pieces -> geometry
 type Attribute = T.BufferAttribute | T.InterleavedBufferAttribute;
 
 /** Decoded floats: the pieces mix quantized and plain attributes. */
-function plain(a: Attribute, size: number) {
+export function plain(a: Attribute, size: number) {
   const out = new Float32Array(a.count * size);
   for (let i = 0; i < a.count; i++)
     for (let j = 0; j < size; j++) out[i * size + j] = a.getComponent(i, j);
   return out;
 }
 
-const boneOver = (o: T.Object3D | null, root: T.Object3D) => {
+export const boneOver = (o: T.Object3D | null, root: T.Object3D) => {
   while (o && o !== root && !o.isBone) o = o.parent;
   return o?.isBone ? o : null;
 };

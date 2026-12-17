@@ -17,6 +17,7 @@ import { createPauseMenu } from "./gameplay/pause-menu.ts";
 import { createTouchControls } from "./gameplay/touch.ts";
 import { createFilm } from "./render/film.ts";
 import {
+  SMOOTH,
   createAdaptiveResolution,
   fixedScale,
 } from "./render/adaptive-resolution.ts";
@@ -25,7 +26,15 @@ import { resolveAAMode } from "./render/post/aa.ts";
 import { createGraphics } from "./render/graphics.ts";
 import { isHandheld, HANDHELD_TEXTURE } from "./render/device.ts";
 import { fitTextures, keepFullSize } from "./render/texture-budget.ts";
-import { cullGroup, splitBatches } from "./render/culling.ts";
+import {
+  cullGroup,
+  poseDue,
+  setDetail,
+  splitBatches,
+  standInFor,
+} from "./render/culling.ts";
+import { forgetPixels } from "./render/stand-in.ts";
+import type { StandIn } from "./render/stand-in.ts";
 import { mergeCasters } from "./render/static-casters.ts";
 import { setAerialCity } from "./render/aerial.ts";
 import { upgradeGroundFiltering } from "./render/filtering.ts";
@@ -155,6 +164,8 @@ import { createPatrolLights } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
+import { farVehicle, unharmed } from "./vehicles/far-vehicle.ts";
+import { farFigure } from "./crowd/far-figure.ts";
 import { createTraffic } from "./vehicles/traffic.ts";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.ts";
 import { scooterModel, scooterPaint } from "./world/scooter.ts";
@@ -312,6 +323,13 @@ renderer.toneMappingExposure = 1.03;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const loader = new GLTFLoader();
+// A parser holds on to the whole file, 25 MB between them.
+loader.register(() => ({
+  name: "forget",
+  async afterRoot(gltf) {
+    gltf.parser = null!;
+  },
+}));
 stage("Hailing the kaali-peelis");
 const [
   taxi,
@@ -394,7 +412,12 @@ finishVehicles(renderer, scene, [
   fleet,
 ]);
 const regional = regionalFleet(fleet.scene);
-const puddles = wetAsphalt(scene, camera);
+const puddles = wetAsphalt(
+  scene,
+  camera,
+  // Only what stands still is reflected on low.
+  resolveQuality() === "low" ? { maxAge: 250 } : {},
+);
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
   track(createSeaLink(scene)),
@@ -471,6 +494,28 @@ function fineDetail(mesh: T.Object3D) {
   mesh.userData.fine = size;
   mesh.frustumCulled = true;
 }
+// Everyone and everything that is drawn as one light mesh from afar
+// (render/stand-in.ts). Baked once they are painted and dressed.
+const bakes: (() => Promise<unknown>)[] = [];
+let baking = false,
+  baked = false;
+function bakeFor(
+  group: ReturnType<typeof cullGroup>,
+  bake: () => Promise<StandIn | null>,
+  options: Parameters<typeof standInFor>[2],
+) {
+  const run = async () => {
+    const standIn = await bake();
+    const { whole = () => true } = options;
+    if (standIn)
+      standInFor(group, standIn, {
+        ...options,
+        whole: () => baked && whole(),
+      });
+  };
+  if (baking) void run();
+  else bakes.push(run);
+}
 // What the player stands on, down to the bed of the sea.
 const footingAt = (x: number, z: number, r?: number, feet?: number) => {
   const a = arenaAt(arenas, x, z);
@@ -497,7 +542,9 @@ function human(
   root.add(body, shadow(0.8, 0.65));
   scene.add(root);
   // Wide enough for someone knocked flat, with whatever they carry.
-  if (extra) cullGroup(root, 4);
+  const group = extra && cullGroup(root, 4);
+  if (group && model === person)
+    bakeFor(group, () => farFigure(root), { fine: 48 });
   root.position.set(x, 0, z);
   const mixer = new T.AnimationMixer(body),
     actions = (
@@ -531,6 +578,7 @@ function human(
   return {
     root,
     model,
+    due: (must) => !group || poseDue(group, must),
     update(dt, next, pace = 1.4, regard: Regard | null = null) {
       if (next !== state) {
         actions[state]?.fadeOut(0.2);
@@ -769,11 +817,15 @@ function vehicle(
   root.position.set(x, 0.015, z);
   root.rotation.y = angle;
   scene.add(root);
-  cullGroup(
+  const group = cullGroup(
     root,
     root.userData.half + (root.userData.halfWidth ?? 1) + 2.2,
     (root.userData.height ?? 1.8) / 2,
   );
+  bakeFor(group, () => farVehicle(root, source), {
+    fine: 24,
+    whole: () => unharmed(root),
+  });
   const animate = animateVehicle(root);
   visuals.set(root, (dt, braking) => {
     updateCaster();
@@ -3047,19 +3099,32 @@ function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
     }
   fares.drawMap(c, unit);
 }
+setDetail(resolveQuality());
 const render = createFilm(renderer, scene, camera, {
   ...graphics.values,
   mirror: puddles,
 });
-splitBatches([scene, ...landmarks.map((s) => s.group ?? s.root!)]);
+splitBatches(
+  [scene, ...landmarks.map((s) => s.group ?? s.root!)],
+  // Fewer, larger batches: a phone minds each draw more than its triangles.
+  resolveQuality() === "low" ? { triangles: 20000, spread: 70 } : {},
+);
 yard.gather(scene);
 // Takes some 40 MB, which phones don't have. Their single map draws far less.
 if (!isHandheld()) await mergeCasters(scene);
 await fitImages(scene);
+baking = true;
+// They take over a few seconds into the game, once their shaders are ready.
+void Promise.all(bakes.splice(0).map((bake) => bake()))
+  .then(() => render.prepare((o) => !!o.userData.standIn))
+  .then(() => {
+    baked = true;
+    forgetPixels();
+  });
 upgradeGroundFiltering(renderer, scene);
 await render.prepare();
 const countFrame = frameRate($("fps"));
-const adapt = createAdaptiveResolution();
+const adapt = createAdaptiveResolution(isHandheld() ? SMOOTH : undefined);
 document.addEventListener("visibilitychange", () => {
   countFrame(null!);
   adapt(null);
@@ -3559,16 +3624,20 @@ function stepWalkers(dt: number, pos: T.Vector3) {
     q.y = groundHeight(q.x, q.z) + 0.02 * h.root.scale.y;
     const posed = !physics.knocks.state(h.root)?.rig;
     if (h.shopping) h.shopping.bag.visible = posed && !h.left;
-    if (posed) {
+    h.missed = (posed ? (h.missed ?? 0) : 0) + dt;
+    // Something else moves the limbs of those who fight or fall, every frame.
+    const due = h.due!(!posed || !!quarrel || h.guard > 0);
+    if (posed && due) {
       h.shopping?.restore();
       const pace = quarrel ? quarrel.pace : walking ? h.pace : 0;
       h.update(
-        dt,
+        h.missed,
         pace > 2.2 ? 2 : pace ? 1 : 0,
         (pace || h.pace) / h.root.scale.y,
         h.regard,
       );
-      if (!h.left) h.shopping?.update(dt);
+      if (!h.left) h.shopping?.update(h.missed);
+      h.missed = 0;
     }
   }
 }

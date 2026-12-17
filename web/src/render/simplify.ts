@@ -1,5 +1,6 @@
 // Mesh simplification on plain arrays, shared by the worker and the tests.
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
+import { outerShell } from "./outer-shell.ts";
 
 /**
  * Pure: join vertices within `grid` of each other.
@@ -31,18 +32,29 @@ export function weld(
   return { indices: indices.map((i) => to[i]), points: packed, from };
 }
 
+/** What to aim for. */
+export interface Aim {
+  /** Share of the triangles. */
+  ratio: number;
+  /** Largest shift of the surface. */
+  error: number;
+  /** Join seams first; only for uses that ignore normals and UVs. */
+  welded?: boolean;
+  /** Keep just the outside, with one vertex per cell of this many metres. */
+  shell?: number;
+  /** The part of the model each vertex belongs to, for `shell`. */
+  part?: Uint8Array;
+}
+
 /**
  * Simplified triangle list over the same vertices, or null when there is
  * little to gain.
  * @param points x, y, z per vertex
- * @param options share of the triangles to aim for, the largest shift of the
- *   surface, and whether to join seams first (only for uses that ignore
- *   normals and UVs)
  */
 export async function simplify(
   indices: Uint32Array,
   points: Float32Array,
-  { ratio, error, welded }: { ratio: number; error: number; welded?: boolean },
+  { ratio, error, welded, shell, part }: Aim,
 ) {
   if (!MeshoptSimplifier.supported) return null;
   await MeshoptSimplifier.ready;
@@ -50,14 +62,19 @@ export async function simplify(
     indices: Uint32Array;
     points: Float32Array;
     from?: ArrayLike<number>;
-  } = welded ? weld(indices, points) : { indices, points };
+  } = welded
+    ? weld(indices, points)
+    : {
+        indices: shell ? outerShell(indices, points, shell, part) : indices,
+        points,
+      };
   const [out] = MeshoptSimplifier.simplify(
     mesh.indices,
     mesh.points,
     3,
     Math.ceil((indices.length * ratio) / 3) * 3,
     error,
-    ["ErrorAbsolute"],
+    shell ? ["ErrorAbsolute", "Prune"] : ["ErrorAbsolute"],
   );
   if (mesh.from) out.forEach((v, i) => (out[i] = mesh.from![v]));
   return out.length && out.length < indices.length * 0.8 ? out : null;

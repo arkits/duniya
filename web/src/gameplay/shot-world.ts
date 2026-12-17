@@ -196,7 +196,8 @@ export function createCityCast({
         p.z > z1 + range
       )
         return;
-      root.updateWorldMatrix(true, false);
+      // With its parts, which keep old matrices while it is out of sight.
+      root.updateWorldMatrix(true, true);
       local.copy(ray).applyMatrix4(inverse.copy(root.matrixWorld).invert());
       scratch.min.set(-width, 0, -length);
       scratch.max.set(width, data.height ?? 1.65, length);

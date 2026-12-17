@@ -189,4 +189,19 @@ test("low quality keeps one map and adds no light", () => {
   assert.equal(s.cascades, 1);
   assert.equal(s.farLight, null);
   assert.equal(scene.children.filter((o) => o.isLight).length, 1);
+  // Drawn every other frame.
+  const drawn = [];
+  for (let x = 0.1; x < 0.7; x += 0.1) {
+    sun.shadow.needsUpdate = false;
+    place(x, 0);
+    s.update();
+    drawn.push(sun.shadow.needsUpdate);
+  }
+  assert.equal(sun.shadow.autoUpdate, false);
+  assert.deepEqual(drawn, [false, true, false, true, false, true]);
+  // A leap cannot wait.
+  sun.shadow.needsUpdate = false;
+  place(500, 0);
+  s.update();
+  assert.equal(sun.shadow.needsUpdate, true);
 });

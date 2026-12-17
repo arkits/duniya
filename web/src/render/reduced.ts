@@ -9,12 +9,15 @@
 //
 // The simplifier runs in a worker, so neither loading nor the first frames
 // wait for it. Everything draws in full until its reduced index arrives.
-import { BufferAttribute } from "three";
-import type { BufferGeometry, Object3D } from "three";
+import { BufferAttribute, BufferGeometry } from "three";
+import type { Object3D } from "three";
+import type { Aim } from "./simplify.ts";
 import type { InterleavedBufferAttribute } from "three";
 
 const reduced = new WeakMap<BufferGeometry, BufferAttribute | null>(); // geometry -> reduced index, or null
-const jobs = new Map<number, (out: Uint32Array<ArrayBuffer>) => void>(); // id -> callback
+// An even shorter one for shadow maps only, where a pass may have both.
+const casters = new WeakMap<BufferGeometry, BufferAttribute | null>();
+const jobs = new Map<number, (out: Uint32Array<ArrayBuffer> | null) => void>(); // id -> callback
 let worker: Worker | null, // null where workers are missing
   nextId = 0;
 
@@ -28,7 +31,7 @@ function simplifier() {
   worker.onmessage = ({ data: { id, out } }) => {
     const done = jobs.get(id)!;
     jobs.delete(id);
-    if (out) done(out);
+    done(out);
   };
   worker.onerror = () => jobs.clear();
   return worker;
@@ -56,29 +59,61 @@ function plain({ index, attributes: { position } }: BufferGeometry) {
 }
 
 /**
- * Simplify a geometry in the background and hand the new index to `done`. It
- * is never called when there is little to gain.
+ * Simplify a geometry in the background and hand the new index to `done`, or
+ * call `kept` when there is little to gain.
+ * @returns false where that cannot be done at all
  */
 export function simplifyLater(
   geometry: BufferGeometry,
-  options: { ratio: number; error: number; welded?: boolean },
+  options: Aim,
   done: (index: BufferAttribute) => void,
-) {
+  kept?: () => void,
+): boolean {
   const to = simplifier();
-  if (!to || !geometry.attributes.position) return;
+  if (!to || !geometry.attributes.position) return false;
   const { indices, points } = plain(geometry);
   jobs.set(++nextId, (out) =>
-    done(
-      new BufferAttribute(
-        geometry.attributes.position.count > 65535 ? out : new Uint16Array(out),
-        1,
-      ),
-    ),
+    out ? done(indexFor(out, geometry.attributes.position.count)) : kept?.(),
   );
   to.postMessage({ id: nextId, indices, points, options }, [
     indices.buffer,
     points.buffer,
   ]);
+  return true;
+}
+
+const indexFor = (list: Uint32Array<ArrayBuffer>, vertices: number) =>
+  new BufferAttribute(vertices > 65535 ? list : new Uint16Array(list), 1);
+
+/**
+ * Pure: a copy of `geometry` that draws `index` and holds no other vertices.
+ * For copies that never draw in full, whose spare vertices would only take up
+ * memory.
+ */
+export function compactIndex(
+  geometry: BufferGeometry,
+  index: BufferAttribute,
+): BufferGeometry {
+  const to = new Map<number, number>();
+  for (const v of index.array) if (!to.has(v)) to.set(v, to.size);
+  const out = new BufferGeometry();
+  for (const [name, a] of Object.entries(geometry.attributes)) {
+    const { itemSize, normalized, array } = a as BufferAttribute;
+    const copy = new BufferAttribute(
+      new (array.constructor as Float32ArrayConstructor)(to.size * itemSize),
+      itemSize,
+      normalized,
+    );
+    for (const [v, i] of to) copy.copyAt(i, a as BufferAttribute, v);
+    out.setAttribute(name, copy);
+  }
+  out.setIndex(
+    indexFor(
+      Uint32Array.from(index.array, (v) => to.get(v)!),
+      to.size,
+    ),
+  );
+  return out;
 }
 
 /**
@@ -90,13 +125,21 @@ export function reduceIndex(
   geometry: BufferGeometry,
   ratio = 0.25,
   error = 0.012,
+  lists = reduced,
 ) {
-  if (reduced.has(geometry)) return;
-  reduced.set(geometry, null);
+  if (lists.has(geometry)) return;
+  lists.set(geometry, null);
   simplifyLater(geometry, { ratio, error }, (index) =>
-    reduced.set(geometry, index),
+    lists.set(geometry, index),
   );
 }
+
+/** The same, for shadow maps alone. Nothing else is drawn from it. */
+export const reduceCaster = (
+  geometry: BufferGeometry,
+  ratio: number,
+  error: number,
+) => reduceIndex(geometry, ratio, error, casters);
 
 /**
  * Draw `mesh` from its reduced index in shadow maps (unless `shadows` is false)
@@ -110,8 +153,7 @@ export function drawReduced(
   if (Array.isArray(mesh.material)) return; // groups index the full list
   let full: BufferAttribute | null = null,
     swapped = false;
-  const swap = (geometry: BufferGeometry) => {
-    const low = reduced.get(geometry);
+  const swap = (geometry: BufferGeometry, low = reduced.get(geometry)) => {
     if (!low) return;
     full = geometry.index;
     swapped = true;
@@ -122,7 +164,8 @@ export function drawReduced(
     swapped = false;
   };
   if (shadows) {
-    mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) => swap(geometry);
+    mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) =>
+      swap(geometry, casters.get(geometry) ?? reduced.get(geometry));
     mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => restore(geometry);
   }
   mesh.onBeforeRender = (_r, _s, _c, geometry) => {

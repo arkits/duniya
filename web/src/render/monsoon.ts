@@ -13,7 +13,11 @@ import { patchShader } from "./patch-shader.ts";
 const REACH = 46;
 
 // One planar reflection shared by all the shallow patches in the road.
-export function wetAsphalt(scene: T.Scene, camera: T.PerspectiveCamera) {
+export function wetAsphalt(
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  { maxAge = 66 } = {}, // ms a reflection may be shown for
+) {
   const shader = (Reflector as any).ReflectorShader;
   // Stop at the seawall so puddles cannot float above the harbour.
   // The film drives it through the extra methods added below.
@@ -146,7 +150,11 @@ export function wetAsphalt(scene: T.Scene, camera: T.PerspectiveCamera) {
     mirrorOrigin: { value: offset.origin },
   });
   const reflect = sheet.onBeforeRender;
-  const cache = reflectionCache({ height: 360, translationBudget: 9 });
+  const cache = reflectionCache({
+    height: 360,
+    translationBudget: 9,
+    maxAge,
+  });
   const frustum = new T.Frustum(),
     near = new T.Box3(),
     projection = new T.Matrix4();

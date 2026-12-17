@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { reduceDetail } from "../render/culling.ts";
 import { POSE } from "./crowd-ai.ts";
 import { dress, styleResident, PIECES } from "./crowd-outfits.ts";
 import { chooseFace, hairGrey } from "./faces.ts";
@@ -196,6 +197,8 @@ export function seatBus(
       cloth.instanceColor = mesh.instanceColor;
       cloth.receiveShadow = true;
       cloth.name = "Passenger clothing";
+      // Behind a window, the folds hardly show.
+      reduceDetail(cloth, { distance: -1, ratio: 0.3, error: 0.008 });
       cabin.add(cloth);
     }
     batches.push({ motion, pose, ...attrs } as Seated);

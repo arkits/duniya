@@ -245,7 +245,7 @@ function headwearShape(id: number) {
   headwearShapes.set(kind, geometry);
   return geometry;
 }
-function fade(shader: T.WebGLProgramParametersWithUniforms) {
+export function fade(shader: T.WebGLProgramParametersWithUniforms) {
   shader.fragmentShader = patchShader(shader.fragmentShader, [
     "#include <clipping_planes_fragment>",
     `#include <clipping_planes_fragment>
@@ -257,7 +257,7 @@ function fade(shader: T.WebGLProgramParametersWithUniforms) {
 // Use bind-pose landmarks, then add the offsets in character space so
 // swinging arms stay outside the jacket. Preserve the fabric shader's key.
 // Merged shadow casters fit only the vertices with `fitted` set.
-function fitMaterial(mat: T.Material, build: number[], merged = false) {
+export function fitMaterial(mat: T.Material, build: number[], merged = false) {
   const compile = mat.onBeforeCompile;
   const key = mat.customProgramCacheKey();
   mat.onBeforeCompile = (s, renderer) => {
@@ -343,6 +343,7 @@ export function dressCommuter(
       mat.metalness = 0;
       mat.roughness = 0.81;
       mat.color.set(coat);
+      o.userData.shirt = new T.Color(style > 2.5 ? coat : shirt);
       mat.onBeforeCompile = (s: T.WebGLProgramParametersWithUniforms) => {
         fade(s);
         fabric(s, shirt, style);

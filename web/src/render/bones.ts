@@ -32,8 +32,11 @@ function show(bone: Object3D) {
 
 const posed = new Set<Skeleton>();
 let still = false;
+/** Skeletons whose bones stay as they are this frame. */
+export const held = new WeakSet<Skeleton>();
 const update = Skeleton.prototype.update;
 Skeleton.prototype.update = function () {
+  if (held.has(this) && this.boneTexture) return;
   if (still) {
     if (posed.has(this)) return;
     posed.add(this);

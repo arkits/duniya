@@ -22,7 +22,17 @@ import * as T from "three";
 export const SHADOW_SETTINGS: Readonly<
   Record<"low" | "high", { near: Cascade; far?: Cascade; single?: Cascade }>
 > = Object.freeze({
-  low: { near: { size: 2048, half: 42, radius: 1.5, ahead: 0.55 } },
+  // Drawn every other frame, so that a phone has time for everything else.
+  low: {
+    near: {
+      size: 2048,
+      half: 42,
+      radius: 1.5,
+      ahead: 0.55,
+      every: 2,
+      slack: 64,
+    },
+  },
   high: {
     near: { size: 3072, half: 38, radius: 2, ahead: 0.5 },
     // Re-rendered when its box has slid `slack` texels or the sun turned,
@@ -272,7 +282,9 @@ export function createSunShadows(
     up = new T.Vector3();
   const lastCenter = new T.Vector3(),
     lastDir = new T.Vector3();
-  let idle = Infinity;
+  let idle = Infinity,
+    rested = Infinity; // frames since the near map was drawn
+  const nearCenter = new T.Vector3();
 
   function add(
     light: T.DirectionalLight,
@@ -309,7 +321,9 @@ export function createSunShadows(
     // Layers, not `visible`: the arenas save and restore that one.
     if (far) farLight!.layers.enable(0);
     else farLight?.layers.disableAll();
-    idle = Infinity;
+    sun.shadow.autoUpdate = !near?.every;
+    sun.shadow.needsUpdate = true;
+    idle = rested = Infinity;
   }
   setQuality(quality);
 
@@ -338,6 +352,23 @@ export function createSunShadows(
     light.updateMatrixWorld();
   }
 
+  /** The near map, every frame unless its cascade says otherwise. */
+  function updateNear(near: CascadeItem) {
+    const { c, light } = near;
+    fit(near);
+    rested++;
+    if (c.every) {
+      const moved = center.distanceTo(nearCenter),
+        turned = 1 - dir.dot(lastDir);
+      if (!farRefreshDue(moved, turned, rested, c)) return;
+      light.shadow.needsUpdate = true;
+      nearCenter.copy(center);
+      lastDir.copy(dir);
+      rested = 0;
+    }
+    place(near);
+  }
+
   /** Call after the game has placed sun / sun.target for this frame. */
   function update() {
     if (!cascades.length) return;
@@ -356,8 +387,7 @@ export function createSunShadows(
       )
       .normalize();
     up.crossVectors(dir, right).normalize();
-    fit(cascades[0]);
-    place(cascades[0]);
+    updateNear(cascades[0]);
     const far = cascades[1];
     if (!far) return;
     fit(far);

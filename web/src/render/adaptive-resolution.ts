@@ -7,19 +7,26 @@
 // fewer pixels: if the lowest step hardly helps, full sharpness comes back.
 
 const STEPS = [1, 0.85, 0.7, 0.6, 0.5];
-const SLOW = 22.5; // ms per frame: below about 45 FPS, sharpness drops
-const FAST = 20.5; // above about 49 FPS, a sharper step is worth a try
+/** When to change step, in ms per frame, and the fewest lines to draw. */
+interface Pace {
+  slow: number; // slower than this, sharpness drops
+  fast: number; // faster than this, a sharper step is worth a try
+  lines: number; // on the short side of the picture
+}
+// Sharp down to about 45 FPS.
+const STEADY: Pace = { slow: 22.5, fast: 20.5, lines: 480 };
+/** Small screens hide the loss: there the full 60 FPS come first. */
+export const SMOOTH: Pace = { slow: 18.2, fast: 17.2, lines: 400 };
 const WINDOW = 1000; // ms of frames behind each decision
 const HITCH = 250; // ms: a load or a compile, not the pace of the game
 const SETTLE = 300; // ms after a change until its effect is measured
 const TRY = [4000, 64000]; // ms of good pace before sharpening, doubling
 const GIVE_UP = [30000, 240000]; // ms before another attempt, doubling
 const WORTH = 0.9; // the lowest step must cut the frame time to this share
-const LINES = 480; // never draw the short side of the picture with fewer
 
 /** Pure: the scales allowed for a drawing buffer of this size. */
-export function stepsFor(width: number, height: number) {
-  const floor = LINES / Math.min(width, height);
+export function stepsFor(width: number, height: number, lines = STEADY.lines) {
+  const floor = lines / Math.min(width, height);
   if (floor <= STEPS.at(-1)!) return STEPS;
   if (floor > 0.95) return [1]; // too little to gain
   return [...STEPS.filter((s) => s > floor + 0.05), floor];
@@ -35,7 +42,11 @@ export function fixedScale(search = globalThis.location?.search ?? "") {
  * Call once per drawn frame with the rAF time and the drawing buffer size;
  * returns the scale to draw at. Pass null when frames stop for a while.
  */
-export function createAdaptiveResolution(): (
+export function createAdaptiveResolution({
+  slow,
+  fast,
+  lines,
+}: Pace = STEADY): (
   now: number | null,
   width?: number,
   height?: number,
@@ -59,7 +70,7 @@ export function createAdaptiveResolution(): (
   }
   function decide(ms: number, span: number, lowest: number) {
     rest = Math.max(0, rest - span);
-    if (ms > SLOW) {
+    if (ms > slow) {
       good = 0;
       if (trying) {
         // Too ambitious: back to the step that worked.
@@ -70,7 +81,7 @@ export function createAdaptiveResolution(): (
       if (at < lowest) {
         if (rest) return;
         if (at === 0) before = ms;
-        return move(Math.min(lowest, at + (ms > 2 * SLOW ? 2 : 1)));
+        return move(Math.min(lowest, at + (ms > 2 * slow ? 2 : 1)));
       }
       if (before && ms > before * WORTH) {
         rest = penalty;
@@ -84,7 +95,7 @@ export function createAdaptiveResolution(): (
       trying = false;
       if (at === 0) wait = TRY[0];
     }
-    if (ms > FAST || at === 0) {
+    if (ms > fast || at === 0) {
       good = 0;
       return;
     }
@@ -95,7 +106,7 @@ export function createAdaptiveResolution(): (
   }
 
   return (now, width = Infinity, height = Infinity) => {
-    const steps = stepsFor(width, height),
+    const steps = stepsFor(width, height, lines),
       lowest = steps.length - 1;
     at = Math.min(at, lowest);
     if (now === null || last === null) {

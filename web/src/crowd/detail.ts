@@ -1,22 +1,51 @@
 import * as T from "three";
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { POSE } from "./crowd-ai.ts";
-import { reduceDetail } from "../render/culling.ts";
+import { pixelsPerMetre, reduceDetail } from "../render/culling.ts";
 import type { Commuter } from "../types/people.ts";
 
-// Keep the previous choice in a three-metre band. A shoulder camera can
-// cross the switch distance several times while orbiting a still player. Out
-// there the simplified scans are within a pixel or so of the full ones.
-export function distant(squared: number, wasDistant: boolean) {
-  return squared > (wasDistant ? 13 : 16) ** 2;
+// Out here the simplified scans are within a pixel or so of the full ones. A
+// phone gets there sooner than a large screen: what counts is how many pixels
+// a metre still covers.
+const FULL = { reach: 16, pixels: 95 };
+/** Beyond this they are a few dozen pixels tall. */
+const SMALL = { reach: 55, pixels: 30 };
+const reachOf = ({ reach, pixels }: typeof FULL) =>
+  Math.min(reach, pixelsPerMetre() / pixels);
+
+/**
+ * Keep the previous choice in a band of a fifth. A shoulder camera can cross
+ * the switch distance several times while orbiting a still player.
+ */
+export function distant(
+  squared: number,
+  wasDistant: boolean,
+  reach = FULL.reach,
+) {
+  return squared > (wasDistant ? reach * 0.82 : reach) ** 2;
 }
+
+/** What distantFrames() takes for the last of these levels. */
+export const FIGURINE = { corners: 2100, error: 0.02 };
+/** For shadows: a texel of the sharpest sun map is 2.5 cm. */
+export const CASTER = { ratio: 0.06, error: 0.025 };
+
+/** 0 up close, 1 simplified, 2 a small figure down the road. */
+export function levelFor(squared: number, was = 0) {
+  if (distant(squared, was > 1, reachOf(SMALL))) return 2;
+  return +distant(squared, was > 0, reachOf(FULL));
+}
+
 // Curls are 22,000 triangles a head, more than everything else they wear.
 const HAIR = 8; // m
 
 // A single collapse order for every pose. Feed a seated pose as a second
 // metric to retain bends at the knees and elbows of the standing scan.
 // Compact the *same* subset in every frame, including the normal morphs.
-export function distantFrames(frames: T.BufferGeometry[]) {
+export function distantFrames(
+  frames: T.BufferGeometry[],
+  { corners = 12000, error = 0.006 } = {},
+) {
   const rest = frames[0];
   const [indices] = MeshoptSimplifier.simplifyWithAttributes(
     rest.index!.array,
@@ -26,8 +55,8 @@ export function distantFrames(frames: T.BufferGeometry[]) {
     3,
     [0.35, 0.35, 0.35],
     null,
-    12000,
-    0.006,
+    Math.min(corners, rest.index!.count),
+    error,
   );
   const [remap, count] = MeshoptSimplifier.compactMesh(indices);
   const index = new T.BufferAttribute(indices, 1);
@@ -116,7 +145,11 @@ function commuterDetail(commuters: Commuter[]) {
   return (camera: T.Vector3) => {
     for (const rig of rigs) {
       if (!rig.root.visible) continue;
-      const far = distant(rig.root.position.distanceToSquared(camera), rig.far);
+      const far = distant(
+        rig.root.position.distanceToSquared(camera),
+        rig.far,
+        reachOf(FULL),
+      );
       if (far === rig.far) continue;
       rig.far = far;
       for (const { mesh, full, low } of rig.parts) {
