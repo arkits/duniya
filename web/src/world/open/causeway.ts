@@ -38,31 +38,27 @@ export function seaWalls(w: Workshop) {
     }
     if (!fine) continue;
     // The revetment falls away to a fixed sea level as the deck rises.
-    const rock = (row: number, j: number) => {
-      const k = j * 71 + row * 17 + side;
-      const z =
-        start + 0.81 + j * 1.78 + 0.83 * (row % 2) + 0.27 * Math.sin(k * 17);
-      const r = 1.03 + 0.37 * Math.sin(k * 27) ** 2;
-      put(
-        new T.DodecahedronGeometry(r)
-          .scale(1.12, 0.91, 1.28)
-          .rotateY(k)
-          .rotateX(0.45 * Math.sin(k * 38)),
-        side * (edge + 0.81 + row * 1.42 + 0.28 * Math.cos(k * 21)),
-        height(z) * (1 - row * 0.32) -
-          1.02 -
-          row * 0.37 +
-          0.35 * Math.sin(k * 4),
-        z,
-        [0x706256, 0x524941, 0x403938, 0x514f49][j % 4],
-        35,
-      );
-    };
     for (let row = 0; row < 3; row++)
-      for (let from = 0; from < 66; from += 11)
-        w.later(() => {
-          for (let j = from; j < from + 11; j++) rock(row, j);
-        });
+      for (let j = 0; j < 66; j++) {
+        const k = j * 71 + row * 17 + side;
+        const z =
+          start + 0.81 + j * 1.78 + 0.83 * (row % 2) + 0.27 * Math.sin(k * 17);
+        const r = 1.03 + 0.37 * Math.sin(k * 27) ** 2;
+        put(
+          new T.DodecahedronGeometry(r)
+            .scale(1.12, 0.91, 1.28)
+            .rotateY(k)
+            .rotateX(0.45 * Math.sin(k * 38)),
+          side * (edge + 0.81 + row * 1.42 + 0.28 * Math.cos(k * 21)),
+          height(z) * (1 - row * 0.32) -
+            1.02 -
+            row * 0.37 +
+            0.35 * Math.sin(k * 4),
+          z,
+          [0x706256, 0x524941, 0x403938, 0x514f49][j % 4],
+          35,
+        );
+      }
     for (let z = side > 0 ? 33 : 23; z < end; z += 24) {
       const y = height(z);
       ring(x, y + 0.53, z, 0.06, 4.51, iron, 0.042, 0, 8);

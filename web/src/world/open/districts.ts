@@ -81,19 +81,15 @@ function waterfront(w: Workshop, shore: (typeof shores)[number]) {
     2.34,
     carter ? Math.PI : 0,
   );
-  if (carter) w.later(() => cafes(w));
+  if (carter) cafes(w);
   if (!fine) return;
-  const rocks = boulders(shore);
-  for (let i = 0; i < rocks.length; i += 12)
-    w.later(() => {
-      for (const { shape, u, v, y, color } of rocks.slice(i, i + 12))
-        put(shape, u, y, v, color, 35);
-    });
+  for (const { shape, u, v, y, color } of boulders(shore))
+    put(shape, u, y, v, color, 35);
 }
 
 // A fused, fluted trunk and the aerial roots it has let down over the years.
 // The crown is made of ordinary street-tree canopies (planting.ts).
-function banyanRoots({ put, fine, later }: Workshop) {
+function banyanRoots({ put, fine }: Workshop) {
   const { u, v, trunk } = banyan;
   const noise = (k: number) => {
     const n = Math.sin(k * 37.7) * 43758.5453;
@@ -123,24 +119,22 @@ function banyanRoots({ put, fine, later }: Workshop) {
     const a = i * 2.4,
       b = a + 0.5 + noise(i),
       r = trunk * (0.42 + 0.36 * noise(i + 5));
-    later(() =>
-      root(
+    root(
+      [
         [
-          [
-            Math.sin(a) * trunk * (1.6 + noise(i)),
-            -0.25,
-            Math.cos(a) * trunk * (1.6 + noise(i)),
-          ],
-          [Math.sin(a) * r * 1.25, 0.7, Math.cos(a) * r * 1.25],
-          [Math.sin((a + b) / 2) * r, 2.6, Math.cos((a + b) / 2) * r],
-          [Math.sin(b) * r * 1.1, 4.7, Math.cos(b) * r * 1.1],
-          [Math.sin(b) * (r + 1.5), 6.6 + noise(i), Math.cos(b) * (r + 1.5)],
-          [Math.sin(b) * (r + 3.3), 8.1 + noise(i), Math.cos(b) * (r + 3.3)],
+          Math.sin(a) * trunk * (1.6 + noise(i)),
+          -0.25,
+          Math.cos(a) * trunk * (1.6 + noise(i)),
         ],
-        0.15 + 0.17 * noise(i + 2),
-        0.07,
-        bark[i % 4],
-      ),
+        [Math.sin(a) * r * 1.25, 0.7, Math.cos(a) * r * 1.25],
+        [Math.sin((a + b) / 2) * r, 2.6, Math.cos((a + b) / 2) * r],
+        [Math.sin(b) * r * 1.1, 4.7, Math.cos(b) * r * 1.1],
+        [Math.sin(b) * (r + 1.5), 6.6 + noise(i), Math.cos(b) * (r + 1.5)],
+        [Math.sin(b) * (r + 3.3), 8.1 + noise(i), Math.cos(b) * (r + 3.3)],
+      ],
+      0.15 + 0.17 * noise(i + 2),
+      0.07,
+      bark[i % 4],
     );
   }
   // Curtains of aerial roots, some of which have reached the ground.
@@ -148,18 +142,16 @@ function banyanRoots({ put, fine, later }: Workshop) {
     .slice(0, fine ? 64 : 10)
     .entries()) {
     const foot = down ? -0.1 : 2.7 + 2.5 * noise(i + 70);
-    later(() =>
-      root(
-        [
-          [x * 0.86, 7.7 + noise(i), z * 0.86],
-          [x, 5.9, z],
-          [x + 0.2 * (noise(i + 9) - 0.5), (5.9 + foot) / 2, z],
-          [x + 0.12, foot, z + 0.14 * noise(i)],
-        ],
-        foot < 0 ? 0.08 : 0.026,
-        foot < 0 ? 0.11 : 0.008,
-        bark[(i + 1) % 4],
-      ),
+    root(
+      [
+        [x * 0.86, 7.7 + noise(i), z * 0.86],
+        [x, 5.9, z],
+        [x + 0.2 * (noise(i + 9) - 0.5), (5.9 + foot) / 2, z],
+        [x + 0.12, foot, z + 0.14 * noise(i)],
+      ],
+      foot < 0 ? 0.08 : 0.026,
+      foot < 0 ? 0.11 : 0.008,
+      bark[(i + 1) % 4],
     );
   }
 }
@@ -284,7 +276,7 @@ function aarey(w: Workshop) {
 function trombay(w: Workshop) {
   const { box, put, fine } = w,
     { bar } = props(w);
-  w.later(() => lookout(w));
+  lookout(w);
   if (fine) {
     for (const [i, { x, z, tall }] of ledge.entries())
       put(
@@ -367,7 +359,7 @@ function works({ box, ring, fine }: Workshop) {
 export const districtBuilders = {
   borivali(w: Workshop) {
     borivali(w);
-    w.later(() => stationYard(w));
+    stationYard(w);
   },
   hiranandani,
   lakeHomes: hiranandani,

@@ -16,7 +16,6 @@ import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { createOpenWorld } from "../../src/world/open/index.ts";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
 import { createMonuments } from "../../src/world/open/monuments.ts";
-import { finish } from "../../src/world/open/steps.ts";
 import {
   districts,
   handcarts,
@@ -1433,13 +1432,14 @@ test("district shaders receive the live wind clock", () => {
 
 test("market fabrics have anchored and loose edges in the merged meshes", () => {
   const build = createMonuments(new T.MeshStandardMaterial());
-  for (const [id, cloth] of [
+  for (const [id, finish] of [
     ["dharavi", 27],
     ["juhu", 28],
   ]) {
     const site = districts.find((s) => s.id === id);
-    const [{ geometry, customDepthMaterial }] = finish(
-      build({ landmarks: [site], ox: 0, oz: 0 }, true),
+    const [{ geometry, customDepthMaterial }] = build(
+      { landmarks: [site], ox: 0, oz: 0 },
+      true,
     );
     const depth = { ...T.ShaderLib.depth, uniforms: {} };
     customDepthMaterial.onBeforeCompile(depth);
@@ -1449,7 +1449,7 @@ test("market fabrics have anchored and loose edges in the merged meshes", () => 
     const { uv } = geometry.attributes;
     const rows = new Set();
     for (let i = 0; i < uv.count; i++)
-      if (Math.floor(uv.getX(i)) === cloth) rows.add(uv.getY(i));
+      if (Math.floor(uv.getX(i)) === finish) rows.add(uv.getY(i));
     assert.ok(rows.has(0) && rows.has(1) && rows.size >= 4, id);
   }
 });

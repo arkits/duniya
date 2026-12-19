@@ -29,7 +29,6 @@ import { BALLAST, railway } from "./railway.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
 import type { Tile } from "../../types/open-world.ts";
-import type { Steps } from "./steps.ts";
 
 type Workshop = ReturnType<typeof workshop>;
 
@@ -281,16 +280,13 @@ function workshop(fine: boolean) {
     stalls: Stocked[] = [];
   let open: T.Box3 | null = null; // round the stall being drawn
   const corner = new T.Vector3();
-  const queue: (() => void)[] = [];
-  const later = (draw: () => void) => void queue.push(draw);
-  const stall = (draw: () => void) =>
-    later(() => {
-      open = new T.Box3();
-      draw();
-      const all = stock.take();
-      if (all.wares.length) stalls.push({ box: open, ...all });
-      open = null;
-    });
+  function stall(draw: () => void) {
+    open = new T.Box3();
+    draw();
+    const all = stock.take();
+    if (all.wares.length) stalls.push({ box: open, ...all });
+    open = null;
+  }
   /** Keeps what was drawn since `from` as one piece of the open stall. */
   function note(from: number, round = false) {
     if (!open) return;
@@ -430,35 +426,27 @@ function workshop(fine: boolean) {
     ring,
     panel,
     orbit,
-    later,
     stall,
     ware: stock.ware,
     stalls,
-    /** All that was put off, and then the geometry of everything. */
-    *geometry(): Steps<T.BufferGeometry> {
-      for (const draw of queue) {
-        yield;
-        draw();
-      }
+    geometry() {
       const g = new T.BufferGeometry();
       for (const [name, list, size] of [
         ["position", position, 3],
         ["normal", normal, 3],
         ["uv", uv, 2],
         ["color", color, 3],
-      ] as const) {
-        yield;
+      ] as const)
         g.setAttribute(
           name,
           new T.BufferAttribute(list.slice(0, count * size), size),
         );
-      }
       return g;
     },
   };
 }
 
-function pagoda({ ring, box, orbit, fine, later }: Workshop) {
+function pagoda({ ring, box, orbit, fine }: Workshop) {
   // Each bell grows from concentric terraces, with smaller rings at the hti.
   const bell = (x: number, z: number, scale: number) => {
     const band = (
@@ -492,7 +480,7 @@ function pagoda({ ring, box, orbit, fine, later }: Workshop) {
     band(42.94, 1.72, 2.2, 0.53);
     band(45.14, 0.55, 5.2, 0);
     if (!fine || scale < 1) return;
-    const bay = (s: number, c: number, a: number, k: number) => {
+    orbit(36, (s, c, a, k) => {
       box(
         21.8 * s,
         3.42,
@@ -516,12 +504,11 @@ function pagoda({ ring, box, orbit, fine, later }: Workshop) {
         a + 0.0873,
       );
       ring(21 * s, 6.18, 21 * c, 0.57, 1.6, 0xfabd3e, 0.04, GOLD, 8);
-    };
-    orbit(36, (...at) => later(() => bay(...at)));
+    });
     for (let i = 0; i < 4; i++)
       band(43 + i * 0.58, 1.94 - i * 0.35, 0.17, 1.94 - i * 0.35, 0xffdd76);
   };
-  later(() => bell(0, 0, 1));
+  bell(0, 0, 1);
   // Stepped portico with a recessed teak door and brass finials.
   box(0, 1.2, 22.3, 7.6, 7.9, 2.8, 0x973719);
   box(0, 2, 23.74, 4.5, 5.8, 0.14, 0x4a1e13);
@@ -1388,8 +1375,9 @@ const builders = {
   powai,
   bandraStation(w: Workshop) {
     bandraStation(w);
-    for (const part of [stationClock, bookingArch, bandraPlatforms])
-      w.later(() => part(w));
+    stationClock(w);
+    bookingArch(w);
+    bandraPlatforms(w);
   },
   kanheri,
   pagoda,
@@ -1440,12 +1428,12 @@ export function createMonuments(
       });
   }
   /** The railway through a tile, or null: kept with the sites once built. */
-  function* rails(tile: Tile, fine: boolean): Steps<T.Mesh | null> {
+  function rails(tile: Tile, fine: boolean) {
     const key = "railway " + tile.tx + " " + tile.tz + " " + fine;
     if (!geometries.has(key)) {
       const tools = workshop(fine);
       if (!railway(tools, tile)) return null;
-      geometries.set(key, yield* tools.geometry());
+      geometries.set(key, tools.geometry());
     }
     const mesh = new T.Mesh(geometries.get(key), material);
     mesh.name = "Western line";
@@ -1453,33 +1441,31 @@ export function createMonuments(
     mesh.castShadow = fine;
     return mesh;
   }
-  /** In steps, see steps.ts. */
-  return function* (tile: Tile, fine: boolean): Steps<T.Mesh[]> {
-    const meshes: T.Mesh[] = [];
-    for (const s of tile.landmarks ?? []) {
-      if (s.wetland) continue;
-      const key = s.id + fine;
-      if (!geometries.has(key)) {
-        const tools = workshop(fine);
-        builders[s.id as keyof typeof builders](tools);
-        const geometry = yield* tools.geometry();
-        geometries.set(key, geometry);
-        if (fine) stocked.set(key, tools.stalls);
-      }
-      const mesh = new T.Mesh(geometries.get(key), material);
-      mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
-      mesh.rotation.y = s.yaw;
-      open(key, mesh, tile);
-      mesh.name = s.name;
-      mesh.receiveShadow = true;
-      mesh.castShadow = fine;
-      if (
-        fine &&
-        (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
-      )
-        mesh.customDepthMaterial = fabricDepth;
-      meshes.push(mesh);
-    }
+  return (tile: Tile, fine: boolean) => {
+    const meshes = (tile.landmarks ?? [])
+      .filter((s) => !s.wetland)
+      .map((s) => {
+        const key = s.id + fine;
+        if (!geometries.has(key)) {
+          const tools = workshop(fine);
+          builders[s.id as keyof typeof builders](tools);
+          geometries.set(key, tools.geometry());
+          if (fine) stocked.set(key, tools.stalls);
+        }
+        const mesh = new T.Mesh(geometries.get(key), material);
+        mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
+        mesh.rotation.y = s.yaw;
+        open(key, mesh, tile);
+        mesh.name = s.name;
+        mesh.receiveShadow = true;
+        mesh.castShadow = fine;
+        if (
+          fine &&
+          (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
+        )
+          mesh.customDepthMaterial = fabricDepth;
+        return mesh;
+      });
     if (fine)
       for (const s of courts) {
         const x = s.x - tile.ox,
@@ -1489,8 +1475,7 @@ export function createMonuments(
         if (!geometries.has(key)) {
           const tools = workshop(true);
           if (!forecourt(tools, tile, s.id)) continue;
-          const geometry = yield* tools.geometry();
-          geometries.set(key, geometry);
+          geometries.set(key, tools.geometry());
           stocked.set(key, tools.stalls);
         }
         const mesh = new T.Mesh(geometries.get(key), material);
@@ -1503,7 +1488,7 @@ export function createMonuments(
           mesh.customDepthMaterial = fabricDepth;
         meshes.push(mesh);
       }
-    const line = yield* rails(tile, fine);
+    const line = rails(tile, fine);
     if (line) meshes.push(line);
     return meshes;
   };

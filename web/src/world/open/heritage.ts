@@ -42,12 +42,7 @@ export type Workshop = {
     finish?: number,
     n?: number,
   ) => void;
-  /**
-   * Draw this in a step of its own, once the builder has returned: all of a
-   * site at once would hold up a frame for long.
-   */
-  later: (draw: () => void) => void;
-  /** A stall, whose wares can be shot off it. Drawn later. */
+  /** A stall, whose wares can be shot off it. */
   stall: (draw: () => void) => void;
   /** Within one: what is drawn inside is one thing for sale. */
   ware: WareOf;
@@ -339,7 +334,7 @@ export function bandraStation({ box, ring, put, fine }: Workshop) {
 
 // A compressed chaitya hall. Build the two shoulders, portal and vault
 // separately to leave a continuous walk under the rock and around the stupa.
-export function kanheri({ box, ring, put, fine, later }: Workshop) {
+export function kanheri({ box, ring, put, fine }: Workshop) {
   const rock = 0x62564b,
     face = 0x8b7965,
     edge = 0xada089,
@@ -352,7 +347,7 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
   for (const side of [-1, 1]) {
     box(side * 12.8, 3.35, 0.9, 12.4, 21.3, 19.2, rock, CLIFF);
     // Layered ledges and angular boulders break up the outer cut.
-    const ledge = (i: number) => {
+    for (let i = 0; i < 12; i++) {
       const a = noise(i + side * 4),
         b = noise(i * 3 + side);
       const x = side * (i < 5 ? 9.7 + i * 2 : 17.8),
@@ -376,8 +371,8 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
           z,
           0x526b38,
         );
-    };
-    const boulder = (i: number) => {
+    }
+    for (let i = 0; i < 8; i++) {
       const j = i + side * 5,
         y = 1.12 + i * 1.7;
       put(
@@ -404,9 +399,7 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
             k % 2 ? 0x5b762c : 0x415125,
           );
       }
-    };
-    for (let i = 0; i < 12; i++) later(() => ledge(i));
-    for (let i = 0; i < 8; i++) later(() => boulder(i));
+    }
     // Inside the hall, side aisles run past both rows of octagonal pillars.
     for (const z of hallRows) {
       const x = side * 4.8;

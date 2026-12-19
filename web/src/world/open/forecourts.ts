@@ -210,7 +210,7 @@ export function forecourt(w: Workshop, tile: Tile, id: string) {
       dx = pos.x - tile.ox,
       dz = pos.z - tile.oz;
     if (dx < 0 || dx >= TILE || dz < 0 || dz >= TILE) return;
-    w.later(() => fn(groundAt(tile, pos.x, pos.z)));
+    fn(groundAt(tile, pos.x, pos.z));
     built = true;
   }
   if (id === "creek") place(0, 16, (y) => lookout(w, y));

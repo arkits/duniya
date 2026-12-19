@@ -329,15 +329,13 @@ export function* moulding(
     }
   };
 
-  // Counted over them all: many are only a cut or two long.
-  let done = 0;
   for (const { street, cuts, filled, walled, ends } of stretches(
     streets,
     key,
     fine,
   ))
     for (let i = 1; i < cuts.length; i++) {
-      if (++done % 8 === 0) yield;
+      if (i % 12 === 0) yield;
       const a = cuts[i - 1],
         b = cuts[i];
       if (!walled) {
@@ -470,7 +468,6 @@ export function* moulding(
     // Joints across the road and down the sides, over each support.
     for (const s of [span.rise, ...street.piers, span.fall]) {
       if (!here(s)) continue;
-      yield;
       const a = cutAt(streets, street, s - 0.09),
         b = cutAt(streets, street, s + 0.09),
         w = street.half + 0.1;
