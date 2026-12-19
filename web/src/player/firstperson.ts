@@ -9,6 +9,7 @@
 
 import * as T from "three";
 import { cabinFor } from "../vehicles/cabin-layout.ts";
+import { isGlass } from "../vehicles/glass.ts";
 import { rushOf } from "../vehicles/handling.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
@@ -46,9 +47,12 @@ const ray = new T.Raycaster(),
 function hoodEye(car: Vehicle) {
   if (car.userData.hoodEye) return car.userData.hoodEye;
   car.updateWorldMatrix(true, true);
+  // Glass counts: without it the probe falls through the windscreen to the
+  // cabin floor. Other transparent meshes are decals and shadows.
   const solid: T.Object3D[] = [];
   car.traverseVisible((o) => {
-    if (o.isMesh && !o.isSkinnedMesh && !o.material.transparent) solid.push(o);
+    if (!o.isMesh || o.isSkinnedMesh || o.userData.groundShadow) return;
+    if (!o.material.transparent || isGlass(o, o.material)) solid.push(o);
   });
   const toLocal = car.matrixWorld.clone().invert(),
     box = new T.Box3(),
