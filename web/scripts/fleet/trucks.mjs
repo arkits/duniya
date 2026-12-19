@@ -1,3 +1,5 @@
+import { ExtrudeGeometry, Shape } from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
   body,
   wheels,
@@ -209,6 +211,27 @@ function cargo({ box, rod, line, surface, sign }, flat) {
   }
 }
 
+// The tanker's pressed panels have clipped front corners. Keep the bevel
+// inside the specified outer dimensions so adjoining trim sits flush.
+function clippedPanel(kit, mat, halfWidth, y, front, back, height, cut, bevel) {
+  const w = halfWidth - bevel;
+  const shape = new Shape();
+  shape.moveTo(-w, -back - bevel);
+  shape.lineTo(w, -back - bevel);
+  shape.lineTo(w, -front - bevel - cut);
+  shape.lineTo(w - cut, -front - bevel);
+  shape.lineTo(cut - w, -front - bevel);
+  shape.lineTo(-w, -front - bevel - cut);
+  shape.closePath();
+  const panel = new ExtrudeGeometry(shape, {
+    depth: height - 2 * bevel,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+  });
+  kit.add(mat, panel.rotateX(-pi / 2).translate(0, y - height / 2 + bevel, 0));
+}
+
 function cab(kit, flat) {
   const { box, sign, rod, ring, disc, surface, cabin } = kit;
   const nose = flat ? -3.224 : -2.311,
@@ -219,93 +242,183 @@ function cab(kit, flat) {
     top = flat ? 2.586 : 2.53;
   const tanker = kit.root.name === "WaterTanker";
   const accent = tanker ? [0x963518, 0.19, 0.45] : flat ? turquoise : vermilion;
+  // Rake the split windscreen back from the scuttle. Everything above it
+  // moves with the header, including the roof rack and marker lights.
+  const setback = tanker ? 0.335 : 0;
+  const header = nose + setback;
+  const slope = setback / (top - base - 0.086);
+  const screenZ = (y) => nose + slope * (y - base);
+  const pane = tanker ? 0.953 : w;
+  const trimInset = tanker ? 0.126 : 0;
+  const rack = top + (tanker ? 0.144 : 0.251);
+  const rake = tanker ? Math.atan(slope) : 0.084;
   const axle = flat ? -2.205 : -2.448;
   chassis(kit, axle, flat, tanker);
-  box("paint", 0, 1.305, mid, w * 2, 0.684, back - nose, 0.067);
+  if (tanker) {
+    clippedPanel(kit, "paint", w, 1.305, nose, back, 0.684, 0.132, 0.026);
+  } else {
+    box("paint", 0, 1.305, mid, w * 2, 0.684, back - nose, 0.067);
+  }
   box("paint", 0, 2.091, back - 0.053, w * 2, 1.026, 0.108, 0.051);
-  box("paint", 0, top, mid, 2 * w + 0.083, 0.172, back - nose + 0.154, 0.073);
-  box(
-    accent,
-    0,
-    top - 0.051,
-    mid,
-    2 * w + 0.123,
-    0.052,
-    back - nose + 0.173,
-    0.021,
-  );
+  if (tanker) {
+    clippedPanel(
+      kit,
+      "paint",
+      w + 0.041,
+      top,
+      header - 0.077,
+      back + 0.077,
+      0.172,
+      0.148,
+      0.031,
+    );
+    clippedPanel(
+      kit,
+      accent,
+      w + 0.061,
+      top - 0.051,
+      header - 0.087,
+      back + 0.087,
+      0.052,
+      0.151,
+      0.012,
+    );
+  } else {
+    box("paint", 0, top, mid, 2 * w + 0.083, 0.172, back - nose + 0.154, 0.073);
+    box(
+      accent,
+      0,
+      top - 0.051,
+      mid,
+      2 * w + 0.123,
+      0.052,
+      back - nose + 0.173,
+      0.021,
+    );
+  }
   // The bonneted cab is the shorter one: its seats go right to the back wall.
   const seat = back - (flat ? 0.459 : 0.27);
   cabin(0.473, base, nose + 0.148, seat, top, false);
   // Split windscreen, eyebrows and separate wipers.
   for (const s of sides) {
-    const x = s * w * 0.49;
+    const x = s * pane * 0.49;
     for (const k of sides) {
       box(
         rubber,
-        x + k * w * 0.445,
+        x + k * pane * 0.445,
         2.058,
-        nose + 0.038,
+        tanker ? screenZ(2.058) : nose + 0.038,
         0.054,
-        0.903,
+        tanker ? 0.9 / Math.cos(rake) : 0.903,
         0.053,
         0,
-        0.084,
+        rake,
       );
     }
-    box(rubber, x, base + 0.022, nose, w * 0.934, 0.058, 0.053);
+    box(rubber, x, base + 0.022, nose, pane * 0.934, 0.058, 0.053);
     surface(
       "glass",
       2,
       2,
-      (u, v) => [
-        x + (u - 0.5) * w * 0.86,
-        mix(base + 0.039, top - 0.124, v),
-        nose - 0.007 + 0.071 * v,
-      ],
+      (u, v) => {
+        const y = mix(base + 0.039, top - 0.124, v);
+        const z = tanker ? screenZ(y) - 0.007 : nose - 0.007 + 0.071 * v;
+        return [x + (u - 0.5) * pane * 0.86, y, z];
+      },
       true,
     );
     rod(
       vinyl,
       [x - 0.32, base + 0.038, nose - 0.029],
-      [x + 0.224, base + 0.242, nose - 0.023],
+      [x + 0.224, base + 0.242, screenZ(base + 0.242) - 0.023],
       0.016,
     );
     rod(
       steel,
       [x + 0.283, base, nose - 0.032],
-      [x - 0.057, base + 0.14, nose - 0.026],
+      [x - 0.057, base + 0.14, screenZ(base + 0.14) - 0.026],
       0.012,
     );
-    for (const z of [nose + 0.084, back - 0.087, back - 0.366]) {
+    if (tanker) {
+      // Wide diagonal A-posts join the inset glass to the door frames.
+      const post = new RoundedBoxGeometry(0.1, 1.002, 0.225, 1, 0.018);
+      post
+        .rotateY((s * pi) / 4)
+        .rotateX(rake)
+        .translate(s * 0.966, 2.07, screenZ(2.07) + 0.082);
+      kit.add("paint", post);
+    } else {
+      box(
+        "paint",
+        s * (w - 0.044),
+        2.07,
+        nose + 0.084,
+        0.106,
+        0.976,
+        0.123,
+        0.021,
+      );
+    }
+    for (const z of [back - 0.087, back - 0.366]) {
       box("paint", s * (w - 0.044), 2.07, z, 0.106, 0.976, 0.123, 0.021);
     }
     surface(
       "glass",
       1,
       1,
-      (u, v) => [
-        s * (w - 0.041),
-        mix(base, top - 0.058, v),
-        mix(nose + 0.069, back - 0.064, u),
-      ],
+      (u, v) => {
+        const y = mix(base, top - 0.058, v);
+        const start = screenZ(y) + (tanker ? 0.13 : 0.069);
+        return [s * (w - 0.041), y, mix(start, back - 0.064, u)];
+      },
       s > 0,
     );
-    box(rubber, s * (w - 0.021), 2.061, nose + 0.391, 0.042, 0.901, 0.042);
-    box(cream, s * w, base - 0.061, mid, 0.026, 0.053, back - nose - 0.065);
+    box(
+      rubber,
+      s * (w - 0.021),
+      2.061,
+      nose + 0.391 + setback * 0.52,
+      0.042,
+      0.901,
+      0.042,
+      0,
+      tanker ? rake / 2 : 0,
+    );
+    box(
+      cream,
+      s * w,
+      base - 0.061,
+      mid + trimInset / 2,
+      0.026,
+      0.053,
+      back - nose - 0.065 - trimInset,
+    );
     for (const z of [nose + 0.198, back - 0.362])
       box(vinyl, s * w, 1.322, z, 0.012, 0.59, 0.016);
     box(steel, s * (w + 0.02), 1.485, back - 0.483, 0.041, 0.045, 0.169);
-    box(accent, s * (w + 0.014), 1.038, mid, 0.049, 0.084, back - nose - 0.046);
+    box(
+      accent,
+      s * (w + 0.014),
+      1.038,
+      mid + trimInset / 2,
+      0.049,
+      0.084,
+      back - nose - 0.046 - trimInset,
+    );
     sign("permit", s * (w + 0.012), 1.287, mid, 0.568, 0.281, (s * pi) / 2);
     const post = s * (w + 0.224);
     for (const y of [1.699, 2.367])
-      rod(vinyl, [s * w, y, nose + 0.129], [post, y, nose - 0.042], 0.019);
+      rod(
+        vinyl,
+        [s * w, y, screenZ(y) + 0.129],
+        [post, y, nose - 0.042],
+        0.019,
+      );
     rod(vinyl, [post, 1.699, nose - 0.042], [post, 2.367, nose - 0.042], 0.016);
     box(vinyl, post, 2.012, nose - 0.05, 0.193, 0.389, 0.083, 0.032);
     box(steel, post, 2.012, nose - 0.005, 0.162, 0.353, 0.018);
     for (let j = 0; j < 5; j++) {
-      const z = mix(nose + 0.165, back - 0.179, j / 4);
+      const z = mix(header + 0.165, back - 0.179, j / 4);
       box(amber, s * (w + 0.034), top + 0.017, z, 0.023, 0.052, 0.106);
     }
     // Painted wings flare around the front tyres.
@@ -331,43 +444,59 @@ function cab(kit, flat) {
     "paint",
     0,
     (base + top) / 2,
-    nose + 0.019,
+    tanker ? screenZ((base + top) / 2) : nose + 0.019,
     0.065,
-    top - base,
+    tanker ? (top - base) / Math.cos(rake) : top - base,
     0.096,
     0.019,
-    0.084,
+    rake,
   );
-  box(
-    vinyl,
-    0,
-    top - 0.151,
-    nose - 0.114,
-    w * 2 + 0.112,
-    0.069,
-    0.426,
-    0.028,
-    0.101,
-  );
-  box(accent, 0, top + 0.114, nose - 0.03, 2 * w + 0.138, 0.36, 0.157, 0.034);
+  if (tanker) {
+    clippedPanel(
+      kit,
+      vinyl,
+      1.072,
+      top - 0.119,
+      header - 0.178,
+      header + 0.085,
+      0.055,
+      0.129,
+      0.012,
+    );
+    box(accent, 0, top + 0.057, header - 0.03, 1.86, 0.228, 0.157, 0.027);
+  } else {
+    box(
+      vinyl,
+      0,
+      top - 0.151,
+      nose - 0.114,
+      w * 2 + 0.112,
+      0.069,
+      0.426,
+      0.028,
+      0.101,
+    );
+    box(accent, 0, top + 0.114, nose - 0.03, 2 * w + 0.138, 0.36, 0.157, 0.034);
+  }
   for (let i = -4; i <= 4; i++)
     disc(
       i === 0 ? lens : amber,
       i * 0.223,
-      top + 0.307,
-      nose - 0.063,
+      top + (tanker ? 0.181 : 0.307),
+      header - 0.063,
       0.039,
       0.086,
     );
   for (const s of sides) {
-    for (const z of [nose + 0.248, back - 0.172])
-      rod(steel, [s * 0.827, top, z], [s * 0.827, top + 0.251, z], 0.025);
+    for (const z of [header + 0.248, back - 0.172])
+      rod(steel, [s * 0.827, top, z], [s * 0.827, rack, z], 0.025);
     rod(
       steel,
-      [s * 0.827, top + 0.251, nose + 0.248],
-      [s * 0.827, top + 0.251, back - 0.172],
+      [s * 0.827, rack, header + 0.248],
+      [s * 0.827, rack, back - 0.172],
       0.023,
     );
+    if (tanker) continue;
     for (let j = 0; j < 9; j++) {
       const k = j / 8;
       disc(
@@ -392,6 +521,22 @@ function cab(kit, flat) {
       ring(chrome, s * 0.838, 1.144, -3.178, 0.143, 0.025);
       disc(lens, s * 0.838, 1.144, -3.176, 0.126, 0.054);
       disc(amber, s * 0.84, 0.91, -3.221, 0.062, 0.048);
+    }
+  } else if (tanker) {
+    clippedPanel(kit, "paint", 1.032, 0.837, nose, -2.746, 0.387, 0.124, 0.025);
+    box(cream, 0, 1.41, nose - 0.005, 1.818, 0.078, 0.023);
+    for (const s of sides) {
+      box(steel, s * 0.768, 0.955, -3.241, 0.421, 0.269, 0.091, 0.034);
+      for (const k of sides) {
+        const x = s * 0.768 + k * 0.099;
+        ring(vinyl, x, 0.955, -3.286, 0.084, 0.016);
+        disc(lens, x, 0.955, -3.287, 0.077, 0.026);
+      }
+      const lamp = new RoundedBoxGeometry(0.162, 0.11, 0.041, 1, 0.014);
+      kit.add(
+        amber,
+        lamp.rotateY((-s * pi) / 4).translate(s * 0.985, 1.23, -3.162),
+      );
     }
   } else {
     box("paint", 0, 0.837, -2.982, 2.064, 0.387, 0.473, 0.061);
@@ -422,9 +567,11 @@ function cab(kit, flat) {
   ring(chrome, 0, gy, z - 0.103, 0.107, 0.019);
   disc(accent, 0, gy, z - 0.099, 0.089, 0.012);
   box(vinyl, 0, 0.675, -3.122, 1.867, 0.24, 0.337);
-  box(vinyl, 0, 0.583, -3.321, 2.243, 0.297, 0.181, 0.043);
+  if (tanker)
+    clippedPanel(kit, vinyl, 1.121, 0.583, -3.411, -3.164, 0.277, 0.183, 0.024);
+  else box(vinyl, 0, 0.583, -3.321, 2.243, 0.297, 0.181, 0.043);
   for (const s of sides) {
-    for (let j = 0; j < 4; j++)
+    for (let j = 0; j < (tanker ? 3 : 4); j++)
       box(
         j % 2 ? gold : cream,
         s * (0.547 + j * 0.146),

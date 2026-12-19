@@ -182,6 +182,7 @@ const layouts: Record<
 
 layouts.WaterTanker = {
   ...layouts.Konkan,
+  header: -2.889,
   seat: 0x463730,
   trim: 0xb3421c,
   accent: 0x36bcbc,
