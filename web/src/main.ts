@@ -319,6 +319,7 @@ function resize() {
 resize();
 onresize = resize;
 watchRenderer(renderer, resolveQuality());
+setDetail(resolveQuality());
 // Phones run out of memory on full-size textures, also at high detail chosen
 // in the menu. Only ?quality=high skips this.
 const smallTextures =
@@ -738,6 +739,7 @@ const bikeStart = {
   z: toMapZ(SEA_LINK, -170, 4.48),
   yaw: pi / 2 + SEA_LINK.yaw,
 };
+const SEDAN_COATS = [0xb9bec0, 0x345570, 0x943835, 0x596364, 0xd8d1bb];
 const BIKE_COATS = [0x77302d, 0x234a67, 0x29292c, 0xc7c0a8, 0x355650];
 let fleetIndex = 0,
   smallIndex = 0,
@@ -768,9 +770,7 @@ function vehicle(
   }
   if (source === taxi && ((x === 0 && z === 0) || x < -7)) {
     root.getObjectByName("RoofRack")!.visible = false;
-    const paint = [0xb9bec0, 0x345570, 0x943835, 0x596364, 0xd8d1bb][
-      fleetIndex % 5
-    ];
+    const paint = SEDAN_COATS[(coat ?? fleetIndex) % SEDAN_COATS.length];
     root.userData.bodyColor = paint;
     root.traverse((o) => {
       if (!o.isMesh || !["24262a", "e6a21a"].includes(o.material.name)) return;
@@ -1601,11 +1601,14 @@ const parkedModels: { model: Model; share?: number; coat?: number }[] = [
   regional.parked.MarutiOmni,
   regional.parked.Padmini,
   regional.parked.Avenger,
-  taxi,
 ].map((model) => ({ model }));
-BIKE_COATS.forEach((_, coat) =>
-  parkedModels.push({ model: bike, share: 1 / BIKE_COATS.length, coat }),
-);
+// One of these for each coat of paint, which all of a kind have in common.
+for (const [model, { length }] of [
+  [taxi, SEDAN_COATS],
+  [bike, BIKE_COATS],
+] as const)
+  for (let coat = 0; coat < length; coat++)
+    parkedModels.push({ model, share: 1 / length, coat });
 const shares = parkedModels.map(({ share = 1 }) => share);
 // The queues outside the stations: black, and green.
 parkedModels.push({ model: auto }, { model: auto });
@@ -3312,7 +3315,6 @@ function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
     }
   fares.drawMap(c, unit);
 }
-setDetail(resolveQuality());
 const render = createFilm(renderer, scene, camera, {
   ...graphics.values,
   mirror: puddles,

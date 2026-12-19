@@ -15,6 +15,7 @@ import { FILL, PARAPET, localStreet } from "../world/open/streets.ts";
 import { DROP, PLINTH } from "../world/open/decks.ts";
 import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
+import { vehicleSight } from "./far-vehicle.ts";
 import type { Heading, MakeVehicle, StreetCar } from "../types/traffic.ts";
 import type { OpenWorld, Streets } from "../types/open-world.ts";
 import type { Signal, Street, StreetPoint } from "../types/streets.ts";
@@ -24,9 +25,9 @@ import type { Object3D, Vector3 } from "three";
 /** Something to stop for: a vehicle, or the player on foot. */
 type Obstacle = Pick<Vehicle, "position"> & Partial<Pick<Vehicle, "userData">>;
 
-const SPAWN = [85, 290]; // m from the player that vehicles appear at
-const GONE = 330; // m at which they are recycled
-const UNSEEN = 240; // m from which nobody notices one appear in plain view
+const SPAWN = 85; // m from the player that the nearest vehicles appear at
+const BEHIND = 230; // m at which the furthest do, unless it is down the road
+const SLACK = 40; // m further off at which they are recycled
 const VIEW = 0.5; // cosine of the angle to the side that counts as in view
 const TRIES = 10; // places to consider for one vehicle
 const PATIENCE = 5; // s blocked by another mover before easing past it
@@ -131,6 +132,10 @@ export function chooseExit(
   return null;
 }
 
+const inView = (x: number, z: number, pos: XZ, look: XZ) =>
+  (x - pos.x) * look.x + (z - pos.z) * look.z >
+  Math.hypot(x - pos.x, z - pos.z) * VIEW;
+
 export function createStreetTraffic(
   open: Pick<OpenWorld, "streets" | "covers" | "height" | "streamer"> &
     Partial<Pick<OpenWorld, "signals">>,
@@ -153,7 +158,9 @@ export function createStreetTraffic(
 ) {
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  const { streets, signals } = open;
+  const { streets, signals } = open,
+    // From here on one can appear in plain view, and dissolves into it.
+    sight = vehicleSight();
   const traffic: StreetCar[] = [],
     p = {} as StreetPoint,
     q = {} as StreetPoint;
@@ -214,7 +221,7 @@ export function createStreetTraffic(
       const angle = rand() * Math.PI * 2,
         reach = near
           ? 25 + rand() * 200
-          : SPAWN[0] + rand() * (SPAWN[1] - SPAWN[0]),
+          : SPAWN + rand() * (sight + SLACK / 2 - SPAWN),
         x = pos.x + Math.sin(angle) * reach,
         z = pos.z + Math.cos(angle) * reach;
       let found = null as { street: Street; s: number } | null;
@@ -247,10 +254,10 @@ export function createStreetTraffic(
         continue;
       if (
         !near &&
-        (away < SPAWN[0] * 0.8 ||
-          (away < UNSEEN &&
-            (sx - pos.x) * look.x + (sz - pos.z) * look.z > away * VIEW &&
-            !hidden(sx, p.y, sz)))
+        (away < SPAWN * 0.8 ||
+          (inView(sx, sz, pos, look)
+            ? away < sight && !hidden(sx, p.y, sz)
+            : away > BEHIND))
       )
         continue;
       if (
@@ -586,8 +593,8 @@ export function createStreetTraffic(
     for (const c of traffic) if (c.live) obstacles.push(c.root);
     for (const o of others)
       if (
-        Math.abs(o.position.x - pos.x) < GONE &&
-        Math.abs(o.position.z - pos.z) < GONE
+        Math.abs(o.position.x - pos.x) < sight + SLACK &&
+        Math.abs(o.position.z - pos.z) < sight + SLACK
       )
         obstacles.push(o);
     let spawned = 0;
@@ -600,7 +607,10 @@ export function createStreetTraffic(
         continue;
       }
       const { x, z } = car.root.position;
-      if (Math.hypot(x - pos.x, z - pos.z) > GONE) {
+      if (
+        Math.hypot(x - pos.x, z - pos.z) >
+        (inView(x, z, pos, look) ? sight : BEHIND) + SLACK
+      ) {
         retire(car);
         continue;
       }

@@ -9,6 +9,7 @@ import { hash } from "../world/open/scatter.ts";
 import { localStreet, atCrossing } from "../world/open/streets.ts";
 import { groundAt } from "../world/open/tile.ts";
 import { repair } from "./damage.ts";
+import { vehicleSight } from "./far-vehicle.ts";
 import type { FareStop, Street } from "../types/streets.ts";
 import type { OpenWorld, Streets } from "../types/open-world.ts";
 import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
@@ -187,7 +188,7 @@ export function createStreetParking(
     spare: Vehicle[][] = Array.from({ length: kinds }, () => []);
   const range = low ? 88 : 118,
     limit = low ? 12 : 24,
-    sight = far ? (low ? 260 : 420) : range;
+    sight = far ? vehicleSight() : range;
   const places = apart([
     // Autos first: their ranks are laid out by hand.
     ...ranks.map((r) => ({

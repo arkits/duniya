@@ -5,9 +5,11 @@
 // yet a busy corner spent most of its draws, and most of the time of the
 // processor on a phone, on them. Here all the parts are baked into one mesh.
 // Paint is read from the original materials, so two cars of one model share
-// the mesh and keep their own paint. Textures go along in one small atlas: what
-// is left has few large faces, whose corners alone would smear a stripe or a
-// grille across the whole of them.
+// the mesh and keep their own paint. It shines as they do, in the same
+// reflections, and the glass is as clear: lit by the sky instead, a beige car
+// turned white in plain view where the one takes over from the other. Textures
+// go along in one small atlas: what is left has few large faces, whose corners
+// alone would smear a stripe or a grille across the whole of them.
 //
 // culling.ts chooses between the two (standInFor).
 import * as T from "three";
@@ -30,6 +32,13 @@ interface Paint {
   transparent?: boolean;
   opacity?: number;
   metalness?: number;
+  metalnessMap?: T.Texture | null;
+  roughness?: number;
+  roughnessMap?: T.Texture | null;
+  envMap?: T.Texture | null;
+  envMapIntensity?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
   emissive?: T.Color;
   emissiveIntensity?: number;
 }
@@ -67,13 +76,10 @@ const wrap = (x: number) => x - Math.floor(x);
 const point = new T.Vector2(),
   shade = new T.Color();
 
-// Materials whose metal is told by each vertex (vehicles/coachwork.ts).
-const ownFinish = new WeakSet<object>();
-
 /**
  * The colour at each vertex, of its texture unless `textured` is false and of
  * its own colour, as the square root of linear light: eight bits are too few
- * for the darks otherwise. Metal there dulls as readPaint() dulls a part.
+ * for the darks otherwise.
  */
 function vertexColours(
   material: T.MeshStandardMaterial,
@@ -85,10 +91,8 @@ function vertexColours(
     { map } = material,
     uv = attributes[map?.channel ? "uv" + map.channel : "uv"],
     data = textured && map && uv && map.image ? readImage(map.image) : null,
-    painted = material.vertexColors ? attributes.color : undefined,
-    finish = attributes.finish?.itemSize === 2 ? attributes.finish : undefined;
-  if (!data && !painted && !finish) return out;
-  if (finish) ownFinish.add(material);
+    painted = material.vertexColors ? attributes.color : undefined;
+  if (!data && !painted) return out;
   if (data && map!.matrixAutoUpdate) map!.updateMatrix();
   for (let i = 0; i < count; i++) {
     shade.setRGB(1, 1, 1);
@@ -114,7 +118,6 @@ function vertexColours(
         shade.b * painted.getZ(i),
         T.LinearSRGBColorSpace,
       );
-    if (finish && finish.getX(i) > 0.6) shade.multiplyScalar(0.6);
     out[i * 3] = Math.sqrt(Math.min(1, shade.r)) * 255;
     out[i * 3 + 1] = Math.sqrt(Math.min(1, shade.g)) * 255;
     out[i * 3 + 2] = Math.sqrt(Math.min(1, shade.b)) * 255;
@@ -122,13 +125,33 @@ function vertexColours(
   return out;
 }
 
-/** What a material looks like from afar: glass goes dark, chrome dulls. */
-function readPaint(paint: Paint, colour: T.Color, glow: T.Color) {
+const MATT = 0.62; // how rough a thing is that does not say so plainly
+
+/** How much of what is behind it a material hides. */
+const coverOf = ({ transparent, opacity }: Paint) =>
+  transparent && opacity! < 0.9 ? opacity! : 1;
+
+/**
+ * What a material looks like from afar.
+ * @param surface metalness, roughness, how much of the reflections it shows, and
+ *   its lacquer
+ */
+function readPaint(
+  paint: Paint,
+  colour: T.Color,
+  glow: T.Color,
+  surface: T.Vector4,
+) {
   if (paint.color) colour.copy(paint.color);
   else colour.setRGB(0.5, 0.5, 0.5);
-  if (paint.transparent && paint.opacity! < 0.9) colour.multiplyScalar(0.35);
-  else if (paint.metalness! > 0.6 && !ownFinish.has(paint))
-    colour.multiplyScalar(0.6);
+  // A texture has the say there, and only the colours are carried.
+  const plain = !paint.metalnessMap && !paint.roughnessMap;
+  surface.set(
+    plain ? (paint.metalness ?? 0) : 0,
+    plain ? (paint.roughness ?? MATT) : MATT,
+    paint.envMap ? paint.envMapIntensity! : 1,
+    (paint.envMap && paint.clearcoat) || 0,
+  );
   if (paint.emissive)
     glow.copy(paint.emissive).multiplyScalar(paint.emissiveIntensity ?? 1);
 }
@@ -256,6 +279,25 @@ export function islands(
   });
 }
 
+const HUES = 48; // colours in one part, past which they are a gradient
+
+/**
+ * The colour of each vertex as a number, of a part painted in a few of them.
+ * Welding a black seal to the red door beside it would blend the two.
+ */
+function coloured(
+  material: T.MeshStandardMaterial,
+  { color }: Record<string, Attribute>,
+) {
+  if (!material.vertexColors || !color) return null;
+  const hues = Uint32Array.from({ length: color.count }, (_, i) =>
+    shade
+      .setRGB(color.getX(i), color.getY(i), color.getZ(i))
+      .getHex(T.LinearSRGBColorSpace),
+  );
+  return new Set(hues).size > HUES ? null : hues;
+}
+
 // ---- Geometry --------------------------------------------------------------
 
 function merged(
@@ -273,6 +315,9 @@ function merged(
   const position = new Float32Array(count * 3),
     normal = new Int8Array(count * 4),
     tint = new Uint8Array(count * 4),
+    // Metalness and roughness where a vertex tells its own
+    // (vehicles/coachwork.ts), and whether it does.
+    finish = new Uint8Array(count * 4),
     // Which piece of which part, never to be welded to another (outer-shell.ts).
     part = new Uint32Array(count),
     atlasUv = cells ? new Float32Array(count * 2) : null,
@@ -297,9 +342,10 @@ function merged(
         uv && cell
           ? islands(geometry.index?.array ?? null, attributes.position, uv)
           : null,
+      hues = coloured(material, attributes),
       names = new Map<string, number>();
     for (let i = 0; i < n; i++) {
-      const name = `${own?.[i]} ${piece.piece?.(i)}`;
+      const name = `${own?.[i]} ${piece.piece?.(i)} ${hues?.[i]}`;
       if (!names.has(name)) names.set(name, pieces++);
       part[base + i] = names.get(name)!;
     }
@@ -326,6 +372,11 @@ function merged(
       normal[to * 4 + 2] = v.z * 127;
       tint.set(colours.subarray(i * 3, i * 3 + 3), to * 4);
       tint[to * 4 + 3] = slots[k];
+      if (attributes.finish?.itemSize === 2) {
+        finish[to * 4] = attributes.finish.getX(i) * 255;
+        finish[to * 4 + 1] = attributes.finish.getY(i) * 255;
+        finish[to * 4 + 2] = 255;
+      }
     }
     for (const [name, a] of Object.entries(piece.extra ?? {})) {
       extra[name] ??= new T.BufferAttribute(
@@ -344,6 +395,7 @@ function merged(
   geometry.setAttribute("position", new T.BufferAttribute(position, 3));
   geometry.setAttribute("normal", new T.BufferAttribute(normal, 4, true));
   geometry.setAttribute("tint", new T.BufferAttribute(tint, 4));
+  geometry.setAttribute("finish", new T.BufferAttribute(finish, 4, true));
   if (atlasUv && atlasAt) {
     geometry.setAttribute("atlasUv", new T.BufferAttribute(atlasUv, 2));
     geometry.setAttribute("atlasAt", new T.BufferAttribute(atlasAt, 4));
@@ -353,27 +405,133 @@ function merged(
   return { geometry, part };
 }
 
+const CREASE = Math.cos(0.75); // edges sharper than this stay hard
+
+/**
+ * Turn the normals of a simplified geometry to the triangles it has left. A
+ * vertex that stands for a whole cell came with the normal of any one face
+ * there, and a door lit like the sill below it is a patch of another colour.
+ */
+export function faceTheFaces(geometry: T.BufferGeometry) {
+  const index = Uint32Array.from(geometry.index!.array),
+    { position, normal } = geometry.attributes,
+    a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3(),
+    faces: T.Vector3[] = [], // as long as twice the area
+    around: number[][] = Array.from({ length: position.count }, () => []);
+  for (let k = 0; k < index.length; k += 3) {
+    const corners = index.subarray(k, k + 3);
+    a.fromBufferAttribute(position, corners[0]);
+    b.fromBufferAttribute(position, corners[1]).sub(a);
+    c.fromBufferAttribute(position, corners[2]).sub(a);
+    const face = new T.Vector3().crossVectors(b, c);
+    // Some parts are wound the other way round, and drawn from both sides.
+    a.set(0, 0, 0);
+    for (const i of corners) a.add(b.fromBufferAttribute(normal, i));
+    if (a.dot(face) < 0) face.negate();
+    for (let j = 0; j < 3; j++) around[corners[j]].push(k + j);
+    faces.push(face);
+  }
+  // One copy of a vertex for each smooth surface that meets there.
+  const from: number[] = [],
+    normals: number[] = [];
+  around.forEach((corners, i) => {
+    const sides: { sum: T.Vector3; corners: number[] }[] = [];
+    corners.sort(
+      (p, q) => faces[(q / 3) | 0].lengthSq() - faces[(p / 3) | 0].lengthSq(),
+    );
+    for (const corner of corners) {
+      const face = faces[(corner / 3) | 0],
+        side = sides.find(
+          ({ sum }) => sum.dot(face) >= CREASE * sum.length() * face.length(),
+        );
+      if (side) {
+        side.sum.add(face);
+        side.corners.push(corner);
+      } else sides.push({ sum: face.clone(), corners: [corner] });
+    }
+    for (const { sum, corners } of sides) {
+      for (const corner of corners) index[corner] = from.length;
+      from.push(i);
+      sum.normalize();
+      normals.push(sum.x * 127, sum.y * 127, sum.z * 127, 0);
+    }
+  });
+  const out = new T.BufferGeometry();
+  for (const [name, { array, itemSize, normalized }] of Object.entries(
+    geometry.attributes as Record<string, T.BufferAttribute>,
+  )) {
+    const kept = new (array.constructor as Uint8ArrayConstructor)(
+      from.length * itemSize,
+    );
+    from.forEach((i, to) => {
+      for (let k = 0; k < itemSize; k++)
+        kept[to * itemSize + k] = array[i * itemSize + k];
+    });
+    out.setAttribute(name, new T.BufferAttribute(kept, itemSize, normalized));
+  }
+  out.setAttribute(
+    "normal",
+    new T.BufferAttribute(Int8Array.from(normals), 4, true),
+  );
+  out.setIndex(new T.BufferAttribute(index, 1));
+  return out;
+}
+
+/** Draw the triangles of the slots that are `clear` over all the others. */
+export function glassLast(geometry: T.BufferGeometry, clear: boolean[]) {
+  const { index, attributes } = geometry,
+    solid: number[] = [],
+    glass: number[] = [];
+  for (let k = 0; k < index!.count; k += 3) {
+    const corners = [0, 1, 2].map((j) => index!.getX(k + j));
+    (clear[attributes.tint.getW(corners[0])] ? glass : solid).push(...corners);
+  }
+  index!.array.set(solid.concat(glass));
+  return geometry;
+}
+
 // ---- Mesh ------------------------------------------------------------------
 
 /** Paints by slot, then the light everything else is drawn with. */
 function materialFor(
   paints: T.Color[],
   glows: T.Color[],
+  surfaces: T.Vector4[],
+  covers: number[],
   atlas: T.Texture | null,
+  sight: number,
+  { envMap = null, clearcoatRoughness }: Paint = {},
 ) {
-  const material = new T.MeshStandardMaterial({
-    roughness: 0.62,
-    side: T.DoubleSide,
-  });
+  // Lacquer takes a shader of its own, which people do without.
+  const lacquered = surfaces.some(({ w }) => w > 0),
+    material = lacquered
+      ? new T.MeshPhysicalMaterial({
+          envMap,
+          clearcoat: 1,
+          clearcoatRoughness: clearcoatRoughness ?? 0,
+          side: T.DoubleSide,
+        })
+      : new T.MeshStandardMaterial({ envMap, side: T.DoubleSide });
   material.name = "Stand-in";
-  if (atlas) material.defines = { STAND_IN_ATLAS: "" };
+  // In one draw all the same: the glass is last (glassLast).
+  material.transparent = sight > 0 || covers.some((cover) => cover < 1);
+  material.forceSinglePass = true;
+  // Not assigned as a whole: a lacquered one has defines of its own.
+  material.defines ??= {};
+  if (atlas) material.defines.STAND_IN_ATLAS = "";
+  if (sight) material.defines.STAND_IN_SIGHT = sight.toFixed(1);
   material.onBeforeCompile = (s) => {
     s.uniforms.paints = { value: paints };
     s.uniforms.glows = { value: glows };
+    s.uniforms.surfaces = { value: surfaces };
+    s.uniforms.covers = { value: covers };
     s.uniforms.atlas = { value: atlas };
     s.vertexShader =
-      `attribute vec4 tint;uniform vec3 paints[${TINTS}];uniform vec3 glows[${TINTS}];
-      varying vec3 vTint;varying vec3 vGlow;
+      `attribute vec4 tint;attribute vec4 finish;
+      uniform vec3 paints[${TINTS}];uniform vec3 glows[${TINTS}];uniform vec4 surfaces[${TINTS}];uniform float covers[${TINTS}];
+      varying vec3 vTint;varying vec4 vGlow;varying vec4 vSurface;
       #ifdef STAND_IN_ATLAS
         attribute vec2 atlasUv;attribute vec4 atlasAt;
         varying vec2 vAtlasUv;varying vec4 vAtlasAt;
@@ -382,22 +540,34 @@ function materialFor(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         int paint=int(tint.a+.5);
-        vec3 shade=tint.rgb/255.;vTint=shade*shade*paints[paint];vGlow=glows[paint];
+        vec3 shade=tint.rgb/255.;vTint=shade*shade*paints[paint];vGlow=vec4(glows[paint],covers[paint]);
+        vSurface=surfaces[paint];
+        if(finish.z>.5)vSurface.xy=finish.xy;
         #ifdef STAND_IN_ATLAS
           vAtlasUv=atlasUv;vAtlasAt=atlasAt;
         #endif`,
       ]);
     s.fragmentShader =
-      `varying vec3 vTint;varying vec3 vGlow;
+      `varying vec3 vTint;varying vec4 vGlow;varying vec4 vSurface;
       #ifdef STAND_IN_ATLAS
         uniform sampler2D atlas;varying vec2 vAtlasUv;varying vec4 vAtlasAt;
       #endif\n` +
       patchShader(
         s.fragmentShader,
         [
+          "#include <clipping_planes_fragment>",
+          `#include <clipping_planes_fragment>
+          float cover=vGlow.a;
+          #ifdef STAND_IN_SIGHT
+            // Comes out of the haze by and by.
+            cover*=1.-smoothstep(.84,.97,length(vViewPosition)/STAND_IN_SIGHT);
+            if(cover<.004) discard;
+          #endif`,
+        ],
+        [
           "#include <color_fragment>",
           `#include <color_fragment>
-          diffuseColor.rgb*=vTint;
+          diffuseColor=vec4(diffuseColor.rgb*vTint,cover);
           #ifdef STAND_IN_ATLAS
             if(vAtlasAt.z>0.){
               // Repeat within its cell, at the detail of the coordinates
@@ -410,8 +580,33 @@ function materialFor(
           #endif`,
         ],
         [
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nroughnessFactor=vSurface.y;",
+        ],
+        [
+          "#include <metalnessmap_fragment>",
+          "#include <metalnessmap_fragment>\nmetalnessFactor=vSurface.x;",
+        ],
+        [
+          "#include <lights_physical_fragment>",
+          `#include <lights_physical_fragment>
+          #ifdef USE_CLEARCOAT
+            material.clearcoat=vSurface.w;
+          #endif`,
+        ],
+        [
+          "#include <lights_fragment_maps>",
+          `#include <lights_fragment_maps>
+          #ifdef USE_ENVMAP
+            iblIrradiance*=vSurface.z;radiance*=vSurface.z;
+            #ifdef USE_CLEARCOAT
+              clearcoatRadiance*=vSurface.z;
+            #endif
+          #endif`,
+        ],
+        [
           "#include <emissivemap_fragment>",
-          "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vGlow;",
+          "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vGlow.rgb;",
         ],
       );
   };
@@ -435,6 +630,7 @@ export interface StandIn {
  * geometry. Comes to null where nothing can be simplified.
  * @param triangles how many to aim for
  * @param size of the smallest detail to keep, m
+ * @param sight m from the eye at which it has dissolved, if it ever does
  * @param own a paint for every part, even if some share theirs just now
  */
 export async function bakeStandIn(
@@ -444,7 +640,8 @@ export async function bakeStandIn(
     triangles,
     size,
     own = false,
-  }: { triangles: number; size: number; own?: boolean },
+    sight = 0,
+  }: { triangles: number; size: number; own?: boolean; sight?: number },
   make: (geometry: T.BufferGeometry, material: T.Material) => T.Mesh = (
     geometry,
     material,
@@ -467,15 +664,25 @@ export async function bakeStandIn(
         const atlas = atlasOf(parts),
           { geometry, part } = merged(parts, slots, atlas?.cells ?? null),
           ratio = Math.min(1, (3 * triangles) / geometry.index!.count),
-          texture = atlas?.texture ?? null;
+          texture = atlas?.texture ?? null,
+          clear = known.map((paint) => coverOf(paint) < 1);
         simplifyLater(
           geometry,
           { ratio, error: size * 0.6, shell: size, part },
           (index) =>
-            done({ geometry: compactIndex(geometry, index), atlas: texture }),
+            done({
+              geometry: glassLast(
+                faceTheFaces(compactIndex(geometry, index)),
+                clear,
+              ),
+              atlas: texture,
+            }),
           () =>
             done({
-              geometry: compactIndex(geometry, geometry.index!),
+              geometry: glassLast(
+                compactIndex(geometry, geometry.index!),
+                clear,
+              ),
               atlas: texture,
             }),
         ) || done(null);
@@ -488,12 +695,24 @@ export async function bakeStandIn(
   const { geometry, atlas } = baked;
   const black = () => Array.from({ length: TINTS }, () => new T.Color(0)),
     paints = black(),
-    glows = black();
+    glows = black(),
+    surfaces = paints.map(() => new T.Vector4()),
+    covers = paints.map(() => 1);
   const repaint = () => {
-    worn.forEach((wearer, i) => readPaint(wearer(), paints[i], glows[i]));
+    worn.forEach((wearer, i) => {
+      const paint = wearer();
+      covers[i] = coverOf(paint);
+      readPaint(paint, paints[i], glows[i], surfaces[i]);
+    });
   };
   repaint();
-  const mesh = make(geometry, materialFor(paints, glows, atlas));
+  const shiniest =
+      known.find((paint) => paint.envMap && paint.clearcoat) ??
+      known.find((paint) => paint.envMap),
+    mesh = make(
+      geometry,
+      materialFor(paints, glows, surfaces, covers, atlas, sight, shiniest),
+    );
   mesh.name = "Stand-in";
   mesh.receiveShadow = true;
   return { mesh, repaint };

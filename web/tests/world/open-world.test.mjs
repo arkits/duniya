@@ -454,34 +454,36 @@ test("priming survives updates from where the player still is", async () => {
 });
 
 // --- Traffic --------------------------------------------------------------
+const make = () => ({
+  position: {
+    x: 0,
+    y: 0,
+    z: 0,
+    set(x, y, z) {
+      Object.assign(this, { x, y, z });
+    },
+  },
+  rotation: {
+    x: 0,
+    y: 0,
+    z: 0,
+    set(x, y, z) {
+      Object.assign(this, { x, y, z });
+    },
+  },
+  userData: { half: 2 },
+  visible: true,
+});
+
+const open = {
+  streets,
+  covers: isOpen,
+  streamer: { tileAt: () => ({ ready: true }) },
+  height: (x, z) => streets.surfaceAt(x, z)?.y ?? 0,
+  clear: () => true,
+};
+
 test("street traffic keeps left, on the asphalt, and never overlaps", () => {
-  const open = {
-    streets,
-    covers: isOpen,
-    streamer: { tileAt: () => ({ ready: true }) },
-    height: (x, z) => streets.surfaceAt(x, z)?.y ?? 0,
-    clear: () => true,
-  };
-  const make = () => ({
-    position: {
-      x: 0,
-      y: 0,
-      z: 0,
-      set(x, y, z) {
-        Object.assign(this, { x, y, z });
-      },
-    },
-    rotation: {
-      x: 0,
-      y: 0,
-      z: 0,
-      set(x, y, z) {
-        Object.assign(this, { x, y, z });
-      },
-    },
-    userData: { half: 2 },
-    visible: true,
-  });
   const t = createStreetTraffic(open, make, { count: 20 }),
     { x, z } = SIGHTS[3];
   let off = 0,
@@ -507,4 +509,28 @@ test("street traffic keeps left, on the asphalt, and never overlaps", () => {
   assert.ok(off / samples < 0.01, `${off} of ${samples} off the road`);
   assert.ok(touching / samples < 0.01, `${touching} overlaps`);
   assert.ok(laneOffset({ half: 8 }, true) < 0);
+});
+
+test("no vehicle appears in plain view before it is out of sight", () => {
+  const t = createStreetTraffic(open, make, { count: 20, hidden: () => false }),
+    { x, z } = SIGHTS[3],
+    was = new Map();
+  let appeared = 0;
+  // Driving north fast enough to leave vehicles behind all the time.
+  for (let k = 0; k < 2400; k++) {
+    const pos = { x, y: 0, z: z - k };
+    t.update(1 / 30, pos, [], { x: 0, z: -1 });
+    for (const c of t.traffic) {
+      const p = c.root.position,
+        old = was.get(c),
+        away = Math.hypot(p.x - pos.x, p.z - pos.z),
+        jumped = !old || Math.hypot(p.x - old.x, p.z - old.z) > 20;
+      was.set(c, c.live ? { x: p.x, z: p.z } : null);
+      if (!c.live || !jumped || k < 60) continue;
+      appeared++;
+      if (pos.z - p.z > away * 0.55)
+        assert.ok(away > 415, `appeared ${Math.round(away)} m ahead`);
+    }
+  }
+  assert.ok(appeared > 20, `${appeared} appeared`);
 });

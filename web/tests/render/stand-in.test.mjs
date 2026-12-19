@@ -3,7 +3,7 @@ import test from "node:test";
 import * as T from "three";
 import { cluster, outerShell } from "../../src/render/outer-shell.ts";
 import { compactIndex } from "../../src/render/reduced.ts";
-import { islands } from "../../src/render/stand-in.ts";
+import { faceTheFaces, glassLast, islands } from "../../src/render/stand-in.ts";
 import { simplify } from "../../src/render/simplify.ts";
 
 const arrays = ({ index, attributes }) => ({
@@ -130,4 +130,62 @@ test("a seam in the texture parts what clustering may weld", () => {
   flat.setIndex(index);
   const loose = flat.toNonIndexed().attributes;
   assert.equal(new Set(islands(null, loose.position, loose.uv)).size, 2);
+});
+
+test("what is left of a simplified mesh is lit by the way it faces", () => {
+  const box = new T.BoxGeometry(1, 1, 1);
+  // As clustering leaves them: eight corners, each with the normal of any face.
+  const at = new Map(),
+    { position } = box.attributes,
+    corners = [],
+    weld = Array.from({ length: position.count }, (_, i) => {
+      const p = [position.getX(i), position.getY(i), position.getZ(i)];
+      if (!at.has(p.join())) {
+        at.set(p.join(), at.size);
+        corners.push(...p);
+      }
+      return at.get(p.join());
+    });
+  const welded = new T.BufferGeometry();
+  welded.setAttribute(
+    "position",
+    new T.BufferAttribute(new Float32Array(corners), 3),
+  );
+  const normals = new Int8Array(at.size * 4);
+  for (let i = 0; i < at.size; i++)
+    for (let k = 0; k < 3; k++)
+      normals[i * 4 + k] = Math.sign(corners[i * 3 + k]) * 73;
+  welded.setAttribute("normal", new T.BufferAttribute(normals, 4, true));
+  welded.setIndex([...box.index.array].map((i) => weld[i]));
+  const { index, attributes } = faceTheFaces(welded);
+  assert.equal(index.count, 36);
+  assert.equal(attributes.position.count, 24, "the edges stay hard");
+  for (let k = 0; k < index.count; k += 3) {
+    const [a, b, c] = [0, 1, 2].map((j) =>
+        new T.Vector3().fromBufferAttribute(
+          attributes.position,
+          index.getX(k + j),
+        ),
+      ),
+      face = b.sub(a).cross(c.sub(a)).normalize();
+    for (let j = 0; j < 3; j++) {
+      const n = new T.Vector3().fromBufferAttribute(
+        attributes.normal,
+        index.getX(k + j),
+      );
+      assert.ok(n.dot(face) > 0.98);
+    }
+  }
+});
+
+test("glass is drawn after all that can be seen through it", () => {
+  const geometry = new T.BufferGeometry(),
+    tint = new Uint8Array(9 * 4);
+  [1, 0, 1].forEach((slot, t) => {
+    for (let j = 0; j < 3; j++) tint[(t * 3 + j) * 4 + 3] = slot;
+  });
+  geometry.setAttribute("tint", new T.BufferAttribute(tint, 4));
+  geometry.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  glassLast(geometry, [false, true]);
+  assert.deepEqual([...geometry.index.array], [3, 4, 5, 0, 1, 2, 6, 7, 8]);
 });

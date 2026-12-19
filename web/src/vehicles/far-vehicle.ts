@@ -3,11 +3,18 @@
 // is thinner than a pixel.
 import type * as T from "three";
 import { TINTS, bakeStandIn } from "../render/stand-in.ts";
+import { lowDetail } from "../render/culling.ts";
 import type { Part, StandIn } from "../render/stand-in.ts";
 import type { Model } from "../types/people.ts";
 import type { Vehicle } from "../types/vehicles.ts";
 
-const SHAPE = { triangles: 1200, size: 0.05 };
+/** m from the player at which no vehicle can be made out any more. */
+export const vehicleSight = () => (lowDetail() ? 260 : 420);
+
+const shape = () =>
+  lowDetail()
+    ? { triangles: 1200, size: 0.05 }
+    : { triangles: 2600, size: 0.03 };
 
 // Needles in the dials. They come and go with whoever looks at them.
 const tiny = (o: T.Object3D) => o.userData.fine || o.name.endsWith("Needle");
@@ -56,6 +63,6 @@ export async function farVehicle(
   return bakeStandIn(
     ["vehicle", templates.get(template), own, ...looks].join(),
     parts,
-    { ...SHAPE, own },
+    { ...shape(), own, sight: vehicleSight() },
   );
 }
