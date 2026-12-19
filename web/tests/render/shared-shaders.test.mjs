@@ -12,8 +12,19 @@ import {
 
 /** A renderer that notes the state each draw is made with. */
 function recorder() {
-  const drawn = [];
+  const drawn = [],
+    uploaded = new Set();
   const renderer = {
+    // As three does: buffers go up once, and then each mesh is drawn for its
+    // shadow and again in view.
+    render(meshes) {
+      for (const mesh of meshes) uploaded.add(mesh.instanceMatrix);
+      for (let pass = 0; pass < 2; pass++)
+        for (const mesh of meshes) {
+          draw(mesh);
+          drawn.at(-1).uploaded = uploaded.has(mesh.instanceMatrix);
+        }
+    },
     state: {
       setMaterial: (material) => (drawn.at(-1).faces = material.side),
     },
@@ -30,7 +41,7 @@ function recorder() {
   shareShaders(renderer);
   const draw = (mesh, material = mesh.material) =>
     renderer.renderBufferDirect(null, null, mesh.geometry, material, mesh);
-  return { draw, drawn };
+  return { draw, drawn, render: (...meshes) => renderer.render(meshes) };
 }
 
 test("one-sided materials borrow the shader, not the faces", () => {
@@ -87,7 +98,7 @@ test("nothing to draw is not drawn", () => {
 });
 
 test("a batch of one gets room for two, and whoever shares it too", () => {
-  const { draw } = recorder();
+  const { drawn, render } = recorder();
   const make = () =>
     new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1);
   const body = make(),
@@ -95,8 +106,14 @@ test("a batch of one gets room for two, and whoever shares it too", () => {
     at = new T.Matrix4().makeTranslation(1, 2, 3);
   body.setMatrixAt(0, at);
   clothes.instanceMatrix = body.instanceMatrix;
-  draw(body);
-  draw(clothes);
+  const own = body.instanceMatrix;
+  render(body, clothes);
+  // Not while they are being drawn: the new ones have no buffer until the next
+  // render, and the fallen vanished.
+  assert.equal(body.instanceMatrix, own);
+  render(body, clothes);
+  assert.equal(drawn.length, 8);
+  assert.ok(drawn.every((d) => d.uploaded));
   assert.equal(body.instanceMatrix.array.length, 32);
   // Owners go by this to tell when a batch is full.
   assert.equal(body.instanceMatrix.count, 1);

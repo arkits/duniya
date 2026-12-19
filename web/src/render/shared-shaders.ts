@@ -104,10 +104,29 @@ export function withRoom(matrices: InstancedBufferAttribute) {
 }
 
 export function shareShaders(renderer: WebGLRenderer) {
-  const { state } = renderer,
+  const { state, render } = renderer,
     { setMaterial } = state,
     draw = renderer.renderBufferDirect;
-  let side: Side | null = null; // of the material being drawn
+  let side: Side | null = null, // of the material being drawn
+    depth = 0; // of renders within renders
+  const cramped = new Set<InstancedMesh>(); // batches of one, to be given room
+  // three uploads the matrices of a batch once, as a render begins, and draws
+  // them several times: in each shadow map, then in view. Matrices exchanged in
+  // between have no buffer yet, and three leaves them out of that vertex layout
+  // for good: whoever was shot vanished, or blacked out half the screen.
+  renderer.render = (...args) => {
+    if (!depth) {
+      for (const batch of cramped)
+        batch.instanceMatrix = withRoom(batch.instanceMatrix);
+      cramped.clear();
+    }
+    depth++;
+    try {
+      render.apply(renderer, args);
+    } finally {
+      depth--;
+    }
+  };
   // three picks the shader first. Only then does it ask which faces to skip.
   state.setMaterial = (material, ...rest) => {
     if (side !== null) material.side = side;
@@ -137,8 +156,7 @@ export function shareShaders(renderer: WebGLRenderer) {
     } else draw(...args);
     if (colors) batch.instanceColor = colors;
     geometry.morphAttributes = morphAttributes;
-    // three has uploaded this frame's buffers already.
     if (batch.isInstancedMesh && batch.instanceMatrix.array.length === 16)
-      batch.instanceMatrix = withRoom(batch.instanceMatrix);
+      cramped.add(batch);
   };
 }
