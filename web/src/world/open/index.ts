@@ -12,6 +12,7 @@
 //                                 between the goods on a stall
 //   open.shelves                  those stalls (physics/shelves.ts)
 //   open.frontAt(point)           the shop in a wall there, or null
+//   open.bumps                    potholes and speed breakers (road-bumps.ts)
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
@@ -24,6 +25,8 @@ import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets, PARAPET } from "./streets.ts";
+import { createRoadBumps } from "../road-bumps.ts";
+import { COVERED } from "./road-mesh.ts";
 import { DROP, WALL, deckBoxes, deckLamps, deckBlocks } from "./decks.ts";
 import { createStreamer } from "./streamer.ts";
 import { STREET_INK, streetWidth } from "./inks.ts";
@@ -160,6 +163,7 @@ export async function createOpenWorld(
     loadPetrolPumps(resolve("/models/bhar-lo.glb")),
   ]);
   const streets = createStreets(map),
+    bumps = createRoadBumps(streets),
     signals = createSignals(streets),
     wiring = createWiring(streets, signals);
   const kit = createKit({
@@ -480,7 +484,11 @@ export async function createOpenWorld(
       }
     }
     if (tile?.petrol && onForecourt(tile.petrol, x, z)) return tile.petrol.y;
-    if (on) return Math.max(on.y, ground(x, z, tile));
+    if (on)
+      return (
+        Math.max(on.y, ground(x, z, tile)) +
+        (on.kerb || on.street!.deck ? 0 : bumps.at(x, z))
+      );
     if (onPier(x, z)) return pier.y;
     const bed = ground(x, z, tile);
     return (
@@ -490,6 +498,13 @@ export async function createOpenWorld(
       hillHeight(tile, x, z) ??
       Math.max(bed, boardwalk(tile, x, z) ?? madeGround(tile, x, z) ?? SEABED)
     );
+  }
+  /** The asphalt on the ground as it is drawn, or null until it is. */
+  function asphaltAt(x: number, z: number) {
+    const tile = streamer.tileAt(x, z);
+    if (!tile?.ready) return null;
+    const on = streets.surfaceAt(x, z);
+    return on && Math.max(on.y, ground(x, z, tile) + COVERED);
   }
   /** The lake over a point, if one is drawn there: its still level. */
   function lake(x: number, z: number) {
@@ -835,6 +850,8 @@ export async function createOpenWorld(
     map,
     landmarks: LANDMARKS,
     streets,
+    bumps,
+    asphaltAt,
     signals,
     streamer,
     root,

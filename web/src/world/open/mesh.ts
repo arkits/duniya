@@ -248,7 +248,7 @@ function shade(
   return material;
 }
 
-const NOISE = `
+export const NOISE = `
 float oHash(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float oNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(oHash(i),oHash(i+vec2(1,0)),f.x),mix(oHash(i+vec2(0,1)),oHash(i+1.),f.x),f.y);}`;

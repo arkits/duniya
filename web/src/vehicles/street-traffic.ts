@@ -15,6 +15,8 @@ import { FILL, PARAPET, localStreet } from "../world/open/streets.ts";
 import { DROP, PLINTH } from "../world/open/decks.ts";
 import { extraLength } from "./fleet.ts";
 import { repair } from "./damage.ts";
+import { settleOn } from "./suspension.ts";
+import { breakerPace } from "../world/road-bumps.ts";
 import { vehicleSight } from "./far-vehicle.ts";
 import type { Heading, MakeVehicle, StreetCar } from "../types/traffic.ts";
 import type { OpenWorld, Streets } from "../types/open-world.ts";
@@ -140,7 +142,7 @@ const inView = (x: number, z: number, pos: XZ, look: XZ) =>
 
 export function createStreetTraffic(
   open: Pick<OpenWorld, "streets" | "covers" | "height" | "streamer"> &
-    Partial<Pick<OpenWorld, "signals">>,
+    Partial<Pick<OpenWorld, "signals" | "bumps">>,
   make: MakeVehicle,
   {
     count = 26,
@@ -160,7 +162,7 @@ export function createStreetTraffic(
 ) {
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  const { streets, signals } = open,
+  const { streets, signals, bumps } = open,
     // From here on one can appear in plain view, and dissolves into it.
     sight = vehicleSight();
   const traffic: StreetCar[] = [],
@@ -203,19 +205,8 @@ export function createStreetTraffic(
     car.root.position.y = -1000;
   }
 
-  function settle(car: StreetCar) {
-    const { root } = car,
-      yaw = root.rotation.y,
-      base = root.userData.wheelbase ?? 2.6,
-      dx = (-Math.sin(yaw) * base) / 2,
-      dz = (-Math.cos(yaw) * base) / 2,
-      { x, y, z } = root.position,
-      front = open.height(x + dx, z + dz, y),
-      back = open.height(x - dx, z - dz, y);
-    root.position.y = (front + back) / 2 + 0.015;
-    root.rotation.order = "YXZ";
-    root.rotation.x = Math.atan2(front - back, base);
-  }
+  const settle = ({ root }: StreetCar, dt?: number) =>
+    settleOn(root, open.height, bumps ?? null, dt);
 
   function spawn(car: StreetCar, pos: XZ, look: XZ, near: boolean) {
     // Try a few points on the streets around the player.
@@ -506,7 +497,13 @@ export function createStreetTraffic(
       ),
       target = Math.max(
         0,
-        Math.min(cruise, corner, (gap - 7) * 0.9, Math.sqrt(2 * BRAKING * red)),
+        Math.min(
+          cruise,
+          corner,
+          (gap - 7) * 0.9,
+          Math.sqrt(2 * BRAKING * red),
+          breakerPace(bumps?.breakerAhead(street, car.s, dir) ?? Infinity),
+        ),
       );
     car.v +=
       Math.sign(target - car.v) *
@@ -536,7 +533,7 @@ export function createStreetTraffic(
       car.s = next.dir > 0 ? over : next.street.length - over;
     }
     if (!open.covers(root.position.x, root.position.z)) return retire(car);
-    settle(car);
+    settle(car, dt);
   }
 
   /** Take the lane again after a knock, or become a wreck. */

@@ -21,6 +21,9 @@ export const defaults = {
   invertY: false,
   showFps: true,
   sound: true,
+  // Bumps in the road (world/road-bumps.ts).
+  potholes: true,
+  breakers: true,
 };
 export type Settings = typeof defaults;
 
@@ -34,6 +37,8 @@ export function loadSettings(storage = globalThis.localStorage) {
     if (typeof saved.invertY === "boolean") out.invertY = saved.invertY;
     if (typeof saved.showFps === "boolean") out.showFps = saved.showFps;
     if (typeof saved.sound === "boolean") out.sound = saved.sound;
+    if (typeof saved.potholes === "boolean") out.potholes = saved.potholes;
+    if (typeof saved.breakers === "boolean") out.breakers = saved.breakers;
     return out;
   } catch {
     return { ...defaults };
@@ -262,6 +267,16 @@ export function createPauseMenu({
         <input type="checkbox" name="showFps" />
         <i></i>
       </label>
+      <label class="row toggle">
+        <span>Potholes</span>
+        <input type="checkbox" name="potholes" />
+        <i></i>
+      </label>
+      <label class="row toggle">
+        <span>Speed breakers</span>
+        <input type="checkbox" name="breakers" />
+        <i></i>
+      </label>
       <h4>Graphics</h4>
       ${GRAPHICS.map(graphicsRow).join("")}
       <div class="reload" role="status" hidden>
@@ -284,6 +299,8 @@ export function createPauseMenu({
     sliderOut = root.querySelector("output")!,
     invert = find('[name="invertY"]') as HTMLInputElement,
     fps = find('[name="showFps"]') as HTMLInputElement,
+    potholes = find('[name="potholes"]') as HTMLInputElement,
+    breakers = find('[name="breakers"]') as HTMLInputElement,
     reload = find(".reload") as HTMLElement;
   /** @returns the inputs of a graphics option */
   const inputsFor = (key: string): HTMLInputElement[] =>
@@ -302,6 +319,8 @@ export function createPauseMenu({
     sliderOut.textContent = settings.sensitivity.toFixed(2) + "×";
     invert.checked = settings.invertY;
     fps.checked = settings.showFps;
+    potholes.checked = settings.potholes;
+    breakers.checked = settings.breakers;
     soundLabel.textContent = `Sound: ${settings.sound ? "on" : "off"}`;
     for (const [key, , choices] of GRAPHICS)
       for (const input of inputsFor(key))
@@ -332,6 +351,14 @@ export function createPauseMenu({
   });
   fps.addEventListener("change", () => {
     settings.showFps = fps.checked;
+    changed();
+  });
+  potholes.addEventListener("change", () => {
+    settings.potholes = potholes.checked;
+    changed();
+  });
+  breakers.addEventListener("change", () => {
+    settings.breakers = breakers.checked;
     changed();
   });
   for (const [key, , choices] of GRAPHICS)

@@ -55,7 +55,7 @@ interface ForceOptions {
   foot: ReturnType<typeof createFootPolice>;
   drive: Parameters<typeof createPursuit>[1]["drive"];
   roadClear: Parameters<typeof createPursuit>[1]["roadClear"];
-  settle(car: Vehicle): void;
+  settle(car: Vehicle, dt?: number): void;
   aim(cop: Cop, target: Spot, dt: number): Aim;
   /** Where a vehicle may join the road around `pos`, facing it. */
   roads(pos: XZ): Stance[];

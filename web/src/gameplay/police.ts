@@ -27,7 +27,7 @@ import type { RoadClear, Vehicle, XZ } from "../types/vehicles.ts";
 interface PursuitOptions {
   drive: typeof driveVehicle;
   roadClear: RoadClear;
-  settle?: (car: Vehicle) => void;
+  settle?: (car: Vehicle, dt: number) => void;
   /** The way to the player. */
   aim?: (cop: Cop, target: XZ, dt: number) => Aim;
 }
@@ -270,7 +270,7 @@ export function steerKeys(
  * which may knock a van off course (knocked) and hand it back (rejoin).
  * A van with `parked` set has let its crew out (arrest.ts) and stays put.
  *   drive(root, speed, dt, keys, roadClear) -> speed   (vehicles/physics.ts)
- *   settle(root)                                       ramps and decks
+ *   settle(root, dt)                                   ramps, decks and bumps
  *   aim(cop, target, dt) -> { x, z, final, speed }     the way to the player
  */
 const HALT: Set<string> = new Set(["Space"]);
@@ -279,7 +279,7 @@ export function createPursuit(
   {
     drive,
     roadClear,
-    settle = (_car) => {},
+    settle = (_car, _dt) => {},
     aim: aimFor = (c, target, _dt) => waypoint(c.root.position, target),
   }: PursuitOptions,
 ) {
@@ -298,7 +298,7 @@ export function createPursuit(
       // Stopped with the crew out on foot: hold the brakes.
       if (c.parked) {
         c.speed = drive(c.root, c.speed, dt, HALT, roadClear);
-        settle(c.root);
+        settle(c.root, dt);
         c.v = Math.abs(c.speed);
         continue;
       }
@@ -312,7 +312,7 @@ export function createPursuit(
       const aim = aimFor(c, typeof goal === "function" ? goal(c) : goal, dt);
       const keys = steerKeys(c, c.root, aim, aim.final, dt);
       c.speed = drive(c.root, c.speed, dt, keys, roadClear);
-      settle(c.root);
+      settle(c.root, dt);
       c.v = Math.abs(c.speed);
     }
   }

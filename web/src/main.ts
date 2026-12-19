@@ -198,6 +198,8 @@ import {
 import { onImpact, repair, wreck } from "./vehicles/damage.ts";
 import { ignite, onExplosion } from "./vehicles/fire.ts";
 import { createImpactFx } from "./vehicles/impact-fx.ts";
+import { settleOn } from "./vehicles/suspension.ts";
+import { createBumpMeshes } from "./render/road-bumps.ts";
 import { createDamageHud } from "./vehicles/damage-hud.ts";
 import { createInstruments } from "./vehicles/instruments.ts";
 import { createVehicleName } from "./gameplay/vehicle-name.ts";
@@ -485,7 +487,8 @@ const open = await track(
 const coast = waterfront(
   sites,
   {
-    height: (x: number, z: number, r: number) => groundHeight(x, z, r),
+    height: (x: number, z: number, r: number) =>
+      groundHeight(x, z, r) + open.bumps.at(x, z),
     clear: (q: { x: number; z: number; y?: number }, r: number) =>
       canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
   },
@@ -2139,17 +2142,8 @@ function alertBanner(text: string, kind: string) {
 }
 // Follow ramps, the bridge deck and kerbs a car was knocked over: height from
 // the waterfront, pitch from the slope.
-function settle(car: Vehicle) {
-  const { x, y, z } = car.position;
-  car.rotation.order = "YXZ";
-  const wheelbase = car.userData.wheelbase ?? 2.6;
-  const dx = (-Math.sin(car.rotation.y) * wheelbase) / 2,
-    dz = (-Math.cos(car.rotation.y) * wheelbase) / 2,
-    front = coast.footing(x + dx, z + dz, 0, y),
-    back = coast.footing(x - dx, z - dz, 0, y);
-  car.position.y = (front + back) / 2 + 0.015;
-  car.rotation.x = Math.atan2(front - back, wheelbase);
-}
+const settle = (car: Vehicle, dt?: number) =>
+  settleOn(car, (x, z, y) => coast.footing(x, z, 0, y), open.bumps, dt);
 settle(motorcycle);
 // Where everything is parked when the game begins.
 const parked = cars.map((car) => ({
@@ -2180,6 +2174,10 @@ const crashFx = createImpactFx(scene, physics.space);
 const skidMarks = createSkidMarks(scene, (x, z) =>
   coast.footing(x, z, 0, (active ?? player.root).position.y),
 );
+const bumpMeshes = createBumpMeshes(scene, open.bumps, {
+  level: (x, z) => (open.covers(x, z) ? open.asphaltAt(x, z) : 0),
+  low: resolveQuality() === "low",
+});
 const stillness = matchMedia("(prefers-reduced-motion: reduce)");
 let rush = 0; // 0..1, how fast it feels
 // Where a sound is relative to the camera: [pan, gain], with the gain halved
@@ -2658,6 +2656,8 @@ const pause = createPauseMenu({
   onSettings(s) {
     $("fps").hidden = !s.showFps;
     audio.mute(!s.sound);
+    open.bumps.show.potholes = s.potholes;
+    open.bumps.show.breakers = s.breakers;
   },
 });
 // Under arrest or on the way to hospital: there is no getting out of that.
@@ -3503,6 +3503,20 @@ function spillRider() {
   speed = 0;
   locomotion.carry(0.8 * v.x, 0.8 * v.z);
 }
+// Potholes and speed breakers taken too fast: a bang, a shake and some speed.
+let joltRest = 0; // m to go before the next bang
+function feelRoad(car: Vehicle) {
+  const jolt = car.userData.ride?.jolt ?? 0;
+  joltRest -= Math.abs(speed) / 60;
+  if (!jolt) return;
+  speed *= 1 - 0.008 * jolt;
+  if (car.userData.physics) car.userData.physics.speed = speed;
+  if (!stillness.matches)
+    crashFx.shake = Math.max(crashFx.shake, Math.min(0.55, 0.22 * jolt));
+  if (jolt < 0.3 || joltRest > 0) return;
+  joltRest = 1.2;
+  audio.jolt(jolt / 2.5);
+}
 function drivePlayer(dt: number) {
   const heading = active!.rotation.y;
   // Rolling over (or lying on its side or roof) the car is out of the
@@ -3536,7 +3550,8 @@ function drivePlayer(dt: number) {
         vy: speed * Math.sin(car.rotation.x),
       };
     } else {
-      settle(car);
+      settle(car, dt);
+      feelRoad(car);
       water.plough(dt, car.position, car.rotation.y, speed, {
         depth: ford.depth,
         half: car.userData.half ?? 1.19,
@@ -4233,6 +4248,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   open.pumpFire.update(dt, (at) => explode(at, BLAST, 1.15));
   crashFx.update(dt, { camera, active, speed });
   skidMarks.update(active);
+  bumpMeshes.update(pos);
   breakables.update(dt, pos);
   patrolLights.update(pos, camera.position);
   crashFx.shakeCamera(camera);

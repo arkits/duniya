@@ -713,6 +713,11 @@ export function cityAudio<S extends Synth>(synth: S) {
       // Harder, the panel gives as well.
       if (s > 0.5) play("bump", { gain: 0.4 * s, rate: 0.8, place, top: 5000 });
     },
+    /** A wheel drops into a pothole or bangs over a speed breaker, 0..1. */
+    jolt(strength: number) {
+      const s = clamp(strength);
+      play("bump", { gain: 0.15 + 0.5 * s, rate: 0.7 + 0.2 * s, top: 2600 });
+    },
     splash(strength: number, place: Place = [0, 1]) {
       const s = Math.min(1, strength);
       if (s < 0.35 || !play("splash", { gain: 0.3 + 0.6 * s, place }))

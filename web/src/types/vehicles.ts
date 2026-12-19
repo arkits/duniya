@@ -84,6 +84,20 @@ export interface Impact extends Point {
   wall?: boolean; // against something that can't move
 }
 
+/** An axle on its springs, as m above a road without any bumps. */
+export interface Axle {
+  y: number;
+  road: number; // what is under it
+  v: number; // m/s upwards
+}
+/** What potholes and speed breakers do to a vehicle (vehicles/suspension.ts). */
+export interface Ride extends XZ {
+  front: Axle;
+  back: Axle;
+  roll: number; // rad, with one side in a hole
+  jolt: number; // m/s of the last step's knock
+}
+
 export interface VehicleData {
   half?: number; // m, half the capsule's straight part
   halfWidth?: number;
@@ -109,6 +123,7 @@ export interface VehicleData {
   rollBody?: Object3D;
   /** Lean of the body on its springs, rad (vehicles/impact-fx.ts). */
   sway?: { pitch: number; roll: number };
+  ride?: Ride;
   // In the water (physics/flotation.ts).
   flood?: number; // 0..1, how full it is
   soaked?: number; // s of drying before the engine runs again

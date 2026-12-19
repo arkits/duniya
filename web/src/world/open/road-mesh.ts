@@ -18,7 +18,7 @@ const LAPS = [0.09, 0.2];
 // the same plane and flicker. One that comes round to its own start sinks half
 // of that on the way.
 const LAYER = 0.004;
-const COVERED = 0.04; // m of asphalt over the ground, at least
+export const COVERED = 0.04; // m of asphalt over the ground, at least
 
 type Vertex = number[];
 /** One value per cut: the vertex is kept where they are all positive. */
