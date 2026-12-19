@@ -1,6 +1,7 @@
 import * as T from "three";
 import { windMaterial } from "../render/breeze.ts";
 import { patchShader } from "../render/patch-shader.ts";
+import { POLE, seeThrough } from "../render/see-through.ts";
 
 const V = T.Vector3;
 const tau = 2 * Math.PI;
@@ -93,13 +94,16 @@ function materials(
     ]);
   };
   return {
-    bark: new T.MeshStandardMaterial({
-      map: bark ?? null,
-      bumpMap: bark ?? null,
-      bumpScale: 0.055,
-      vertexColors: true,
-      roughness: 0.96,
-    }),
+    bark: seeThrough(
+      new T.MeshStandardMaterial({
+        map: bark ?? null,
+        bumpMap: bark ?? null,
+        bumpScale: 0.055,
+        vertexColors: true,
+        roughness: 0.96,
+      }),
+      POLE,
+    ),
     foliage: windMaterial(foliage),
   };
 }

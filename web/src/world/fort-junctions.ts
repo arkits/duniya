@@ -3,6 +3,7 @@ import { finished } from "../render/texture-budget.ts";
 import { ownInstances, ownersOf, unbreakable } from "../physics/props.ts";
 import { signalAspect } from "./signal-cycle.ts";
 import { AVENUES, STREETS } from "./fort-plan.ts";
+import { POLE, seeThrough } from "../render/see-through.ts";
 import { drawSignal, lampColors, signalShapes } from "./signal-post.ts";
 import type { Post } from "../physics/props.ts";
 import type { SceneYard } from "./yard.ts";
@@ -157,13 +158,15 @@ export function fitJunctions(
     roughness: 0.44,
     metalness: 0.22,
   });
+  seeThrough(iron, POLE);
+  seeThrough(enamel, POLE);
   const bands = new T.MeshStandardMaterial({ roughness: 0.72 });
   const lenses = [0, 1].map((axis) => {
     const m = animate
       ? new T.MeshBasicMaterial()
       : new T.MeshStandardMaterial({ roughness: 0.19 });
     m.name = axis ? "SignalEast" : "SignalNorth";
-    return m;
+    return seeThrough<T.Material>(m, POLE) as typeof m;
   });
   const labels = [
     streetPlate(createCanvas, "दादाभाई नौरोजी मार्ग", "D. N. ROAD"),

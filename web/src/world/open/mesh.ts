@@ -25,6 +25,7 @@ import { createPlumes } from "./plumes.ts";
 import { createGulls } from "./gulls.ts";
 import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
+import { POLE, seeThrough } from "../../render/see-through.ts";
 import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paving } from "./road-mesh.ts";
@@ -992,8 +993,8 @@ function materials(
     city,
     leaves,
     sprigs,
-    metal,
-    bark,
+    metal: seeThrough(metal, POLE),
+    bark: seeThrough(bark, POLE),
     concrete,
     flyover,
     detail,
@@ -1088,12 +1089,15 @@ function signalModel(clock: T.IUniform<number>) {
   return {
     post: mergeGeometries(solid),
     lights: mergeGeometries(lenses),
-    paint: new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.47,
-      metalness: 0.45,
-    }),
-    glow,
+    paint: seeThrough(
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.47,
+        metalness: 0.45,
+      }),
+      POLE,
+    ),
+    glow: seeThrough(glow, POLE),
   };
 }
 
@@ -1312,10 +1316,13 @@ export function createKit({
   const signal = signalModel(clock);
   // Electricity poles, and the wires they carry drawn as Fort's are.
   const poleShapes = poleModels(),
-    poleMaterial = new T.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.86,
-    }),
+    poleMaterial = seeThrough(
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.86,
+      }),
+      POLE,
+    ),
     wireLook = cableLook(
       new T.MeshStandardMaterial({
         color: 0x222120,

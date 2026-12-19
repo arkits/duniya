@@ -26,6 +26,7 @@ import {
   STREETS,
 } from "./fort-plan.ts";
 import { marketMaterials, marketStreet, plantMarketTrees } from "./market.ts";
+import { POLE, seeThrough } from "../render/see-through.ts";
 import { shopAwnings } from "./shop-fabric.ts";
 import { teaHouseShell, teaCounter } from "./tea-house.ts";
 import {
@@ -249,7 +250,10 @@ export async function world(
     cube = new T.BoxGeometry(),
     plane = new T.PlaneGeometry(),
     pole = new T.CylinderGeometry(0.5, 0.55, 1, 9);
-  const base = new T.MeshStandardMaterial({ roughness: 0.82 }),
+  const base = seeThrough(
+      new T.MeshStandardMaterial({ roughness: 0.82 }),
+      POLE,
+    ),
     dummy = new T.Object3D();
   // Overhead wires, drawn as pixel-clamped ribbons that fade out instead of
   // breaking up into shimmering dashes at distance (see sealink-cables.ts).

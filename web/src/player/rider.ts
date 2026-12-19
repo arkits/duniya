@@ -377,7 +377,10 @@ export function mountRider(
     body.updateMatrixWorld(true);
     chest.attach(pack);
     rider.add(helmet);
-    body.getObjectByName(character + "_Strands")?.removeFromParent();
+    // Nothing loose under it, but it is not on yet while getting on.
+    const strands = body.getObjectByName(character + "_Strands");
+    if (strands) strands.visible = false;
+    Object.assign(rider.userData, { helmet, strands });
   }
   rider.traverse((o) => {
     if (o.isMesh) {

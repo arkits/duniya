@@ -18,6 +18,7 @@
 // (balusters, lamps, boats, pigeons) are InstancedMeshes.
 import * as T from "three";
 import { finished } from "../render/texture-budget.ts";
+import { POLE, seeThrough } from "../render/see-through.ts";
 import { cartCanopy, canvasDye } from "../world/cart-canopy.ts";
 import { windDepth } from "../render/breeze.ts";
 import { treeGeometry, treeMaterials } from "../world/trees.ts";
@@ -749,7 +750,10 @@ function materials(tx: Record<string, T.Texture<HTMLImageElement>>) {
     ),
     dome: S({ map: tx.dome ?? null, color: 0xffffff, roughness: 0.7 }),
     gilt: S({ color: 0xc8a050, metalness: 0.75, roughness: 0.35 }),
-    iron: S({ color: 0x23272a, metalness: 0.55, roughness: 0.5 }),
+    iron: seeThrough(
+      S({ color: 0x23272a, metalness: 0.55, roughness: 0.5 }),
+      POLE,
+    ),
     steel: S({ color: 0x9da3a6, metalness: 0.6, roughness: 0.42 }),
     glass: S({
       color: 0xfff1d6,

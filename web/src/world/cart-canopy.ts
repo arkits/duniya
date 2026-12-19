@@ -1,5 +1,6 @@
 import * as T from "three";
 import { windMaterial } from "../render/breeze.ts";
+import { seeThrough } from "../render/see-through.ts";
 
 // One twelfth of a handcart parasol, from the ferrule to the bound hem.
 // The roof stretches between straight ribs. Only the unfastened fabric
@@ -55,12 +56,14 @@ export function cartCanopy() {
   panel.setAttribute("flex", new T.Float32BufferAttribute(flex, 1));
   panel.setIndex(indices);
   panel.computeVertexNormals();
-  const fabric = windMaterial(
-    new T.MeshStandardMaterial({
-      vertexColors: true,
-      side: T.DoubleSide,
-      roughness: 0.96,
-    }),
+  const fabric = seeThrough(
+    windMaterial(
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        side: T.DoubleSide,
+        roughness: 0.96,
+      }),
+    ),
   );
   return { panel, fabric };
 }

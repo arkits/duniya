@@ -105,7 +105,10 @@ for (const name of ["kabir", "mira"]) {
     const rider = mountRider(await load(name));
     const prefix = name === "kabir" ? "Kabir_" : "Mira_";
     assert.ok(rider.getObjectByName(prefix + "Hair"), "keep lashes");
-    assert.ok(!rider.getObjectByName(prefix + "Strands"), "hair under helmet");
+    assert.ok(
+      !rider.getObjectByName(prefix + "Strands").visible,
+      "hair under helmet",
+    );
     for (const side of ["Left", "Right"]) {
       const joint = (n) =>
         rider.getObjectByName(side + n).getWorldPosition(new T.Vector3());

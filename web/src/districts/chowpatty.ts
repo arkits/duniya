@@ -47,6 +47,7 @@ import { createSkyGrade } from "./chowpatty-sky.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { patchShader } from "../render/patch-shader.ts";
+import { seeThrough } from "../render/see-through.ts";
 import { siteGLSL } from "../render/site-glsl.ts";
 import { CHOWPATTY } from "../world/sites.ts";
 import type { XZ } from "../types/vehicles.ts";
@@ -1589,7 +1590,7 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
 
   // ------------------------------------------------------------ canopy geometry
   // Sagging tarp from the back (x=0,y=0) to the front (x=-1,y=-1 in units), z in [-0.5,0.5].
-  const awning = windMaterial(glowy(M.cloth.clone()));
+  const awning = seeThrough(windMaterial(glowy(M.cloth.clone())));
   const canopyGeo = (() => {
     const g = new T.PlaneGeometry(1, 1, 10, 8);
     const flex = [];

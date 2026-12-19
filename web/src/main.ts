@@ -2,6 +2,7 @@ import { BERTH, createWading } from "./world/open/wading.ts";
 import { noteStage, watchRenderer } from "./telemetry/sentry.ts";
 import { riderJoints } from "./player/rider-fall.ts";
 import { mountRider } from "./player/rider.ts";
+import { createMounting } from "./player/mounting.ts";
 import { seatDriver } from "./player/driver.ts";
 import { createHornPress } from "./player/horn-press.ts";
 import { cabinFor } from "./vehicles/cabin-layout.ts";
@@ -83,6 +84,7 @@ import { createLocomotion, overlapsVehicle } from "./player/locomotion.ts";
 import { createJump } from "./player/jump.ts";
 import { planVault } from "./player/vault.ts";
 import { createChaseCamera } from "./player/camera.ts";
+import { keepInSight } from "./render/see-through.ts";
 import { createCabin } from "./vehicles/cabin.ts";
 import { createFirstPerson } from "./player/firstperson.ts";
 import {
@@ -934,6 +936,7 @@ const motorcycle = vehicle(
 );
 cars.push(motorcycle);
 const riders = new Map<string, T.Group>();
+const mounting = createMounting();
 const hornPress = createHornPress();
 function attachRider(car: Vehicle) {
   const cabin = cabinFor(car);
@@ -1071,6 +1074,7 @@ function blownClear() {
   );
 }
 function dismount() {
+  mounting.stop();
   for (const rider of riders.values()) rider.removeFromParent();
   if (active?.userData.bike) active.rotation.z = 0;
 }
@@ -1736,7 +1740,8 @@ let yaw = 0.518,
   lookTime = 0,
   nearest: Vehicle | null = null,
   jack: TrafficEntry | null = null; // traffic entry whose vehicle is `nearest`, when it is one
-const keys = new Set<string>();
+const keys = new Set<string>(),
+  HANDS_OFF = new Set<string>();
 function clearOnFoot(next: XZ & { y?: number }) {
   if (currentArena) return currentArena.instance!.clear(next, 0.32);
   return clearInCity(next);
@@ -1804,10 +1809,13 @@ function interact() {
       resetMotion();
       player.root.visible = true;
       player.root.rotation.y = active.rotation.y + pi;
+      const rider = active.userData.bike && active.getObjectByName("Rider"),
+        seat = rider && mounting.seat(rider, active);
       if (deep) swimmer().enter(0, 0, 0, air, top - dest.y > DRAFT + 0.4);
       dismount();
       active = null;
       speed = 0;
+      if (seat && !deep && !firstPerson.on) mounting.off(player.root, seat);
       break;
     }
   } else if (!jump.airborne && !jump.vaulting) {
@@ -1829,6 +1837,8 @@ function interact() {
     delete active.userData.physics;
     faceRoad();
     player.root.visible = false;
+    const rider = active.userData.bike && active.getObjectByName("Rider");
+    if (rider && !firstPerson.on) mounting.on(player.root, rider, active);
   }
 }
 // Parkour (player/vault.ts): Space while running at a low wall, bench or
@@ -3477,7 +3487,13 @@ function drivePlayer(dt: number) {
   if (afloat) sitInWater(dt, car);
   else if (roll) speed = 0;
   else {
-    speed = drive(car, speed, dt, keys, carClear);
+    speed = drive(
+      car,
+      speed,
+      dt,
+      mounting.boarding ? HANDS_OFF : keys,
+      carClear,
+    );
     const ford = wade(car, speed, dt, water, bedAt);
     speed = ford.speed;
     if (car.userData.physics) car.userData.physics.speed = speed;
@@ -3803,6 +3819,7 @@ function stepRide(dt: number) {
 function simulate(dt: number, now: number, input: { x: number; y: number }) {
   // Each step poses the limbs afresh on top of the animation.
   physics.knocks.state(player.root)?.rig?.restore();
+  mounting.restore();
   for (const rig of rigs.values()) rig.restore();
   health.step(dt);
   if (dying) {
@@ -4128,6 +4145,15 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     armed: sidearms.equipped && !firstPerson.on,
   });
   if (!currentArena) floatCamera(boom.focus);
+  keepInSight(
+    currentArena || firstPerson.on
+      ? 0
+      : Math.hypot(
+          camera.position.x - boom.focus.x,
+          camera.position.y - boom.focus.y,
+          camera.position.z - boom.focus.z,
+        ),
+  );
   currentArena?.instance!.frameCamera?.(camera, pos, boom);
   const eyeBlend = firstPerson.update({
     dt,
@@ -4171,6 +4197,8 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       car === active && (keys.has("Space") || input.y * speed < 0),
     );
   }
+  if (physics.busy(player.root) || jump.airborne) mounting.stop();
+  mounting.update(dt);
   crashFx.update(dt, { camera, active, speed });
   skidMarks.update(active);
   breakables.update(dt, pos);
