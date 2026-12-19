@@ -5,7 +5,11 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import * as T from "three";
 import { shoppingBag } from "../../src/crowd/shopping.ts";
-import { dressCommuter } from "../../src/crowd/commuter-wardrobe.ts";
+import {
+  dressCommuter,
+  dressStandIn,
+  shownOn,
+} from "../../src/crowd/commuter-wardrobe.ts";
 import { bodyBuild, bodyRadius } from "../../src/crowd/body-types.ts";
 import {
   placeCommuters,
@@ -56,6 +60,24 @@ test("Fort shoppers share a trimmed jacket but have independent clothes and buil
   }
   assert.ok(rose > 100 && bow > 200);
   assert.ok(group.every((root) => top(root).geometry === jacket));
+  // From afar they keep the panels of the jacket, their face and its pattern.
+  const on = shownOn(top(group[0])),
+    face = shownOn(group[0].getObjectByName("Wolf3D_Head"))(0),
+    legs = shownOn(group[0].getObjectByName("Wolf3D_Outfit_Bottom"))(0);
+  assert.deepEqual(
+    new Set([...visible].map(on)),
+    new Set([...visible].map((i) => panel.getX(i))),
+  );
+  assert.equal(new Set([0, 1, 2, face, legs]).size, 5);
+  for (const root of group) {
+    const { vertexShader, fragmentShader } = T.ShaderLib.standard,
+      shader = { uniforms: {}, vertexShader, fragmentShader };
+    dressStandIn(shader, root.userData.looks);
+    assert.match(shader.fragmentShader, /portrait\(diffuseColor/);
+    assert.equal(shader.uniforms.style.value, root.userData.looks.style);
+    // No atlas was given, so the face stays the one of the scan.
+    assert.equal(shader.uniforms.faceId.value, 0);
+  }
   assert.equal(
     new Set(group.map((root) => top(root).material.color.getHex())).size,
     9,

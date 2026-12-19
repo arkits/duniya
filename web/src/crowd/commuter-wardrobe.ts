@@ -136,10 +136,38 @@ const fabrics = [
   [0xc4a875, 0x343c44, 0x403126],
   [0x454040, 0x95b9b7, 0x413d3a],
 ];
+const EYES = "0.,1.726,.107"; // between the pupils, at rest
 const skin = [0xc69271, 0x925f47, 0xd29c78, 0xae7457, 0x885643, 0xc08661];
 const hair = [
   0x201610, 0x30231c, 0x1e1b1b, 0x62544b, 0x171214, 0x35231a, 0x827970,
 ];
+
+// What a jacket is sewn from: `section` is the panel and `cut` where on it.
+// Lines finer than the pixels become the shade they average to, so that they
+// neither shimmer nor change where the stand-in takes over (far-figure.ts).
+const CLOTH = `
+  vec3 cloth=diffuseColor.rgb;
+  vec2 q=cut.xy;
+  vec2 grain=fwidth(q);
+  if(style<.5){
+    vec2 line=abs(fract(q*17.)-.5);
+    float check=1.-.25*(1.-smoothstep(.023,.068,min(line.x,line.y)));
+    cloth*=mix(check,.957,smoothstep(.2,.45,17.*max(grain.x,grain.y)));
+  }else if(style<1.5){
+    float edge=abs(abs(cut.x)-.132);
+    if(cut.y>1.31 && cut.z>.06 && edge<.071)cloth*=.65;
+    if(cut.y>1.406 && cut.y<1.414 && edge<.065)cloth=shirt;
+  }else if(style<2.5){
+    float pin=.82+.18*smoothstep(.05,.16,abs(fract(q.x*64.)-.5));
+    cloth*=mix(pin,.962,smoothstep(.2,.45,64.*grain.x));
+  }else if(style<3.5){
+    if(abs(cut.y-1.391)<.046)cloth=mix(cloth,shirt,.76);
+    if(abs(cut.y-1.325)<.007)cloth=shirt;
+  }
+  vec3 insert=style>2.5?cloth:shirt;
+  if(style>2.5 && abs(cut.x)<.011 && cut.z>.05)insert*=.63;
+  diffuseColor.rgb=section>1.5?vec3(.19,.13,.068):section>.5?insert:cloth;
+`;
 
 function fabric(
   s: T.WebGLProgramParametersWithUniforms,
@@ -159,29 +187,7 @@ function fabric(
   s.fragmentShader =
     vars +
     "uniform vec3 shirt;uniform float style;\n" +
-    patchShader(s.fragmentShader, [
-      "#include <color_fragment>",
-      `
-  vec3 cloth=diffuseColor.rgb;
-  vec2 q=cut.xy;
-  if(style<.5){
-    vec2 line=abs(fract(q*17.)-.5);
-    cloth*=1.-.25*(1.-smoothstep(.023,.068,min(line.x,line.y)));
-  }else if(style<1.5){
-    float edge=abs(abs(cut.x)-.132);
-    if(cut.y>1.31 && cut.z>.06 && edge<.071)cloth*=.65;
-    if(cut.y>1.406 && cut.y<1.414 && edge<.065)cloth=shirt;
-  }else if(style<2.5){
-    cloth*=.82+.18*smoothstep(.05,.16,abs(fract(q.x*64.)-.5));
-  }else if(style<3.5){
-    if(abs(cut.y-1.391)<.046)cloth=mix(cloth,shirt,.76);
-    if(abs(cut.y-1.325)<.007)cloth=shirt;
-  }
-  vec3 insert=style>2.5?cloth:shirt;
-  if(style>2.5 && abs(cut.x)<.011 && cut.z>.05)insert*=.63;
-  diffuseColor.rgb=section>1.5?vec3(.19,.13,.068):section>.5?insert:cloth;
-  `,
-    ]);
+    patchShader(s.fragmentShader, ["#include <color_fragment>", CLOTH]);
   shadeFabric(
     s,
     "vec2(cut.x + .64 * cut.z,cut.y) * 3. + style * .21",
@@ -279,6 +285,63 @@ export function fitMaterial(mat: T.Material, build: number[], merged = false) {
     key + (merged ? "-proportions-merged" : "-proportions");
 }
 
+// What a vertex of the stand-in shows besides its paint: the panel of the
+// jacket it is on (0 to 2), the portrait, or nothing.
+const PORTRAIT = 3,
+  PLAIN = 4;
+const isFace = (name: string) =>
+  ["Wolf3D_Head", "EyeLeft", "EyeRight", "Wolf3D_Teeth"].includes(name);
+
+/** The same, for each vertex of one piece of a dressed commuter. */
+export function shownOn(mesh: T.Object3D): (vertex: number) => number {
+  const { panel } = mesh.geometry.attributes;
+  if (panel) return (i) => panel.getX(i);
+  return () => (isFace(mesh.name) ? PORTRAIT : PLAIN);
+}
+
+/** Pattern and portrait on a merged copy of a commuter (far-figure.ts). */
+export function dressStandIn(
+  s: T.WebGLProgramParametersWithUniforms,
+  { shirt, style, face, tone, faceAtlas }: Looks,
+) {
+  s.uniforms.shirt = { value: shirt };
+  s.uniforms.style = { value: style };
+  s.uniforms.faceAtlas = { value: faceAtlas };
+  s.uniforms.faceId = { value: faceAtlas ? face : 0 };
+  s.uniforms.complexion = { value: tone };
+  const vars = "varying vec3 cut;flat varying float section;\n";
+  s.vertexShader =
+    vars +
+    "attribute float shown;uniform float faceId;varying vec3 vPortrait;flat varying float vFaceId;\n" +
+    patchShader(s.vertexShader, [
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      cut=position;section=shown;
+      vPortrait=position-vec3(${EYES});
+      vFaceId=shown>${PORTRAIT - 0.5} && shown<${PORTRAIT + 0.5}?faceId:0.;`,
+    ]);
+  s.fragmentShader =
+    vars +
+    "uniform vec3 shirt;uniform float style;uniform vec3 complexion;\n" +
+    FACE_FRAGMENT +
+    // Once the paint and the atlas are on.
+    patchShader(s.fragmentShader, [
+      "#include <roughnessmap_fragment>",
+      `if(section<${PORTRAIT - 0.5}){${CLOTH}}
+      else diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73);
+      #include <roughnessmap_fragment>`,
+    ]);
+}
+
+/** What the materials of a commuter keep to their shaders. */
+export interface Looks {
+  shirt: T.Color;
+  style: number;
+  face: number;
+  tone: T.Color;
+  faceAtlas: T.Texture | null;
+}
+
 /** What a uniform is made of, instead of the everyday wardrobe. */
 export interface Uniform {
   coat: number;
@@ -311,6 +374,13 @@ export function dressCommuter(
   root.userData.bodyType = type;
   root.userData.build = build;
   root.userData.radius = bodyRadius(build);
+  root.userData.looks = {
+    shirt: new T.Color(shirt),
+    style,
+    face,
+    tone,
+    faceAtlas,
+  } satisfies Looks;
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
   fitMaterial(depth, build);
   const frame = ((id * 13) % 19) / 18;
@@ -348,7 +418,6 @@ export function dressCommuter(
       mat.metalness = 0;
       mat.roughness = 0.81;
       mat.color.set(coat);
-      o.userData.shirt = new T.Color(style > 2.5 ? coat : shirt);
       mat.onBeforeCompile = (s: T.WebGLProgramParametersWithUniforms) => {
         fade(s);
         fabric(s, shirt, style);
@@ -356,11 +425,7 @@ export function dressCommuter(
     } else if (o.name.includes("Bottom")) mat.color.set(pants);
     else if (o.name.includes("Footwear"))
       mat.color.set(kit?.shoes ?? (id % 2 ? 0x815537 : 0x39312e));
-    else if (
-      face &&
-      faceAtlas &&
-      ["Wolf3D_Head", "EyeLeft", "EyeRight", "Wolf3D_Teeth"].includes(o.name)
-    ) {
+    else if (face && faceAtlas && isFace(o.name)) {
       mat.onBeforeCompile = (s: T.WebGLProgramParametersWithUniforms) => {
         fade(s);
         s.uniforms.faceAtlas = { value: faceAtlas };
@@ -374,7 +439,7 @@ export function dressCommuter(
             [
               "#include <morphnormal_vertex>",
               `#include <morphnormal_vertex>
-           vec3 faceOffset=fitFace(position,vec3(0.,1.726,.107),0.,faceId,objectNormal);`,
+           vec3 faceOffset=fitFace(position,vec3(${EYES}),0.,faceId,objectNormal);`,
             ],
             [
               "#include <begin_vertex>",

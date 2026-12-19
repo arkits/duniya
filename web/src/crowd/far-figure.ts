@@ -3,7 +3,12 @@
 import * as T from "three";
 import { bakeStandIn } from "../render/stand-in.ts";
 import type { Part, StandIn } from "../render/stand-in.ts";
-import { fade, fitMaterial } from "./commuter-wardrobe.ts";
+import {
+  dressStandIn,
+  fade,
+  fitMaterial,
+  shownOn,
+} from "./commuter-wardrobe.ts";
 import { boneOver, plain } from "./figure-shadow.ts";
 
 const SHAPE = { triangles: 900, size: 0.025 };
@@ -32,6 +37,7 @@ export async function farFigure(root: T.Object3D): Promise<StandIn | null> {
       compile = material.onBeforeCompile;
     material.onBeforeCompile = (s, renderer) => {
       compile.call(material, s, renderer);
+      dressStandIn(s, root.userData.looks);
       fade(s);
     };
     material.customProgramCacheKey = () => "stand-in-figure";
@@ -59,9 +65,15 @@ const joints = (array: Uint16Array) => new T.BufferAttribute(array, 4);
 const weights = (array: Float32Array) => new T.BufferAttribute(array, 4);
 const fitted = (count: number, on: boolean) =>
   new T.BufferAttribute(new Float32Array(count).fill(+on), 1);
+const shown = (count: number, on: (vertex: number) => number) =>
+  new T.BufferAttribute(
+    Float32Array.from({ length: count }, (_, i) => on(i)),
+    1,
+  );
 
 function skin(mesh: T.SkinnedMesh): Part {
-  const { position, skinIndex, skinWeight, panel } = mesh.geometry.attributes;
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes,
+    piece = shownOn(mesh);
   return {
     mesh,
     extra: {
@@ -69,12 +81,10 @@ function skin(mesh: T.SkinnedMesh): Part {
       skinWeight: weights(plain(skinWeight, 4)),
       // The same pieces as the everyday materials widen.
       fitted: fitted(position.count, !!mesh.customDepthMaterial),
+      shown: shown(position.count, piece),
     },
-    trim: panel &&
-      mesh.userData.shirt && {
-        paint: { color: mesh.userData.shirt },
-        on: (i) => panel.getX(i) === 1,
-      },
+    // A shirt lies within a detail of the jacket over it.
+    piece,
   };
 }
 
@@ -104,6 +114,7 @@ function carried(
       skinIndex: joints(joint),
       skinWeight: weights(weight),
       fitted: fitted(count, false),
+      shown: shown(count, shownOn(mesh)),
     },
   };
 }

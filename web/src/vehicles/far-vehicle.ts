@@ -56,6 +56,6 @@ export async function farVehicle(
   return bakeStandIn(
     ["vehicle", templates.get(template), own, ...looks].join(),
     parts,
-    { ...SHAPE, own, textured: true },
+    { ...SHAPE, own },
   );
 }

@@ -5,9 +5,8 @@
 // yet a busy corner spent most of its draws, and most of the time of the
 // processor on a phone, on them. Here all the parts are baked into one mesh.
 // Paint is read from the original materials, so two cars of one model share
-// the mesh and keep their own paint. Textures become a colour per vertex, or,
-// with `textured`, go along in one small atlas for the model: a vehicle's
-// panels are few large faces, whose corners alone would smear a stripe or a
+// the mesh and keep their own paint. Textures go along in one small atlas: what
+// is left has few large faces, whose corners alone would smear a stripe or a
 // grille across the whole of them.
 //
 // culling.ts chooses between the two (standInFor).
@@ -21,8 +20,8 @@ export interface Part {
   matrix?: T.Matrix4;
   /** Vertex attributes besides position, normal and colour. */
   extra?: Record<string, T.BufferAttribute>;
-  /** A second paint that some of its vertices wear. */
-  trim?: { paint: Paint; on: (vertex: number) => boolean };
+  /** Which piece of it a vertex belongs to, never to be welded to another. */
+  piece?: (vertex: number) => number;
 }
 
 /** As much of a material as shows from afar. */
@@ -139,8 +138,14 @@ function readPaint(paint: Paint, colour: T.Color, glow: T.Color) {
 /** Where a texture went in the atlas, in its texture coordinates. */
 type Cell = [x: number, y: number, width: number, height: number];
 
-/** The textures of `parts` worth carrying, each in a cell of one canvas. */
-function atlasOf(parts: Part[]) {
+type Atlas = { texture: T.Texture; cells: Map<T.Texture, Cell> };
+const atlases = new Map<string, Atlas>(); // textures -> the atlas of them
+
+/**
+ * The textures of `parts` worth carrying, each in a cell of one canvas.
+ * Commuters differ in their pieces, not in their textures: all share one.
+ */
+function atlasOf(parts: Part[]): Atlas | null {
   const maps: T.Texture[] = [];
   for (const { mesh } of parts) {
     const map = (mesh.material as T.MeshStandardMaterial).map;
@@ -154,6 +159,9 @@ function atlasOf(parts: Part[]) {
       maps.push(map);
   }
   if (!maps.length) return null;
+  const key = maps.map((map) => map.uuid).join(),
+    known = atlases.get(key);
+  if (known) return known;
   const columns = Math.min(4, maps.length),
     rows = Math.ceil(maps.length / columns),
     canvas = document.createElement("canvas");
@@ -193,7 +201,9 @@ function atlasOf(parts: Part[]) {
   texture.minFilter = T.LinearMipmapLinearFilter;
   texture.anisotropy = 4;
   texture.name = "Stand-in atlas";
-  return { texture, cells };
+  const atlas = { texture, cells };
+  atlases.set(key, atlas);
+  return atlas;
 }
 
 /**
@@ -250,7 +260,7 @@ export function islands(
 
 function merged(
   parts: Part[],
-  slots: { main: number; trim: number }[],
+  slots: number[],
   cells: Map<T.Texture, Cell> | null,
 ) {
   let count = 0,
@@ -282,19 +292,18 @@ function merged(
       map = (material as T.MeshStandardMaterial).map,
       uv = map && attributes[map.channel ? "uv" + map.channel : "uv"],
       cell = map && uv ? cells?.get(map) : undefined,
-      colours = vertexColours(material, attributes, n, !cell);
+      colours = vertexColours(material, attributes, n, !cell),
+      own =
+        uv && cell
+          ? islands(geometry.index?.array ?? null, attributes.position, uv)
+          : null,
+      names = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const name = `${own?.[i]} ${piece.piece?.(i)}`;
+      if (!names.has(name)) names.set(name, pieces++);
+      part[base + i] = names.get(name)!;
+    }
     if (map && uv && cell) {
-      const own = islands(
-        geometry.index?.array ?? null,
-        attributes.position,
-        uv,
-      );
-      let most = 0;
-      for (let i = 0; i < n; i++) {
-        part[base + i] = pieces + own[i];
-        most = Math.max(most, own[i]);
-      }
-      pieces += most + 1;
       if (map.matrixAutoUpdate) map.updateMatrix();
       for (let i = 0; i < n; i++) {
         flat.set(uv.getX(i), uv.getY(i)).applyMatrix3(map.matrix);
@@ -302,7 +311,7 @@ function merged(
         atlasUv![(base + i) * 2 + 1] = map.flipY ? flat.y : 1 - flat.y;
         atlasAt!.set(cell, (base + i) * 4);
       }
-    } else part.fill(pieces++, base, base + n);
+    }
     if (piece.matrix) turn.getNormalMatrix(piece.matrix);
     for (let i = 0; i < n; i++) {
       const to = base + i;
@@ -316,7 +325,7 @@ function merged(
       normal[to * 4 + 1] = v.y * 127;
       normal[to * 4 + 2] = v.z * 127;
       tint.set(colours.subarray(i * 3, i * 3 + 3), to * 4);
-      tint[to * 4 + 3] = piece.trim?.on(i) ? slots[k].trim : slots[k].main;
+      tint[to * 4 + 3] = slots[k];
     }
     for (const [name, a] of Object.entries(piece.extra ?? {})) {
       extra[name] ??= new T.BufferAttribute(
@@ -427,7 +436,6 @@ export interface StandIn {
  * @param triangles how many to aim for
  * @param size of the smallest detail to keep, m
  * @param own a paint for every part, even if some share theirs just now
- * @param textured carry the textures, not just their colour at each corner
  */
 export async function bakeStandIn(
   key: string,
@@ -436,8 +444,7 @@ export async function bakeStandIn(
     triangles,
     size,
     own = false,
-    textured = false,
-  }: { triangles: number; size: number; own?: boolean; textured?: boolean },
+  }: { triangles: number; size: number; own?: boolean },
   make: (geometry: T.BufferGeometry, material: T.Material) => T.Mesh = (
     geometry,
     material,
@@ -446,22 +453,18 @@ export async function bakeStandIn(
   // Who wears each paint. Looked up afresh, since a mesh may be repainted.
   const worn: (() => Paint)[] = [],
     known: Paint[] = [],
-    slot = (paint: Paint, wearer: () => Paint) => {
-      const at = own ? -1 : known.indexOf(paint);
+    slots = parts.map(({ mesh }) => {
+      const at = own ? -1 : known.indexOf(mesh.material);
       if (at >= 0) return at;
-      worn.push(wearer);
-      return known.push(paint) - 1;
-    },
-    slots = parts.map(({ mesh, trim }) => ({
-      main: slot(mesh.material, () => mesh.material),
-      trim: trim ? slot(trim.paint, () => trim.paint) : 0,
-    }));
+      worn.push(() => mesh.material);
+      return known.push(mesh.material) - 1;
+    });
   if (!parts.length || known.length > TINTS) return null;
   if (!shared.has(key))
     shared.set(
       key,
       new Promise((done) => {
-        const atlas = textured ? atlasOf(parts) : null,
+        const atlas = atlasOf(parts),
           { geometry, part } = merged(parts, slots, atlas?.cells ?? null),
           ratio = Math.min(1, (3 * triangles) / geometry.index!.count),
           texture = atlas?.texture ?? null;
