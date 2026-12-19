@@ -5,8 +5,7 @@
 // says is there.
 import { FOOTPATH, TILE } from "./geo.ts";
 import { finish } from "./steps.ts";
-import { kerbLeft } from "./rail-track.ts";
-import { KERB, PARAPET, SIGHT } from "./streets.ts";
+import { KERB, kerbRise, PARAPET, SIGHT } from "./streets.ts";
 import type { Streets } from "../../types/open-world.ts";
 import type { Street } from "../../types/streets.ts";
 
@@ -220,7 +219,7 @@ export function* paving(
         if (
           Math.min(at.meet, at.cut) < SIGHT ||
           ground(p.x + p.nx * off, p.z + p.nz * off) > at.y - COVERED ||
-          kerbLeft(p.x + p.nx * off, p.z + p.nz * off) < 1
+          kerbRise(p.x + p.nx * off, p.z + p.nz * off) < KERB
         )
           near = true;
       }
@@ -281,7 +280,7 @@ export function* paving(
             x - ox,
             y +
               (street.layer - sink * p.s) * LAYER +
-              (c.lift > 0 ? c.lift * kerbLeft(x, z) : c.lift),
+              (c.lift > 0 ? kerbRise(x, z) : c.lift),
             z - oz,
             p.nx * c.skirt,
             c.skirt ? 0.35 : 1,

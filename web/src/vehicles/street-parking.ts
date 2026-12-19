@@ -5,6 +5,7 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import { distanceOut, FOOTPATH, isOpen } from "../world/open/geo.ts";
 import { inGrounds } from "../world/open/landmarks.ts";
+import { atDriveway } from "../world/open/petrol.ts";
 import { hash } from "../world/open/scatter.ts";
 import { localStreet, atCrossing } from "../world/open/streets.ts";
 import { groundAt } from "../world/open/tile.ts";
@@ -94,6 +95,7 @@ export function parkingBays(streets: Streets, stops: FareStop[]): Bay[] {
           z = p.z + offset * p.dx;
         if (!isOpen(x, z) || distanceOut(x, z) < 18 || inGrounds(x, z, 4))
           continue;
+        if (atDriveway(x, z)) continue;
         if (keep.some((q) => distance(q, { x, z }) < 10 ** 2)) continue;
         if (
           [-6, 0, 6].some((d) =>

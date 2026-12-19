@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
 import {
@@ -14,30 +13,13 @@ import { shelvesIn } from "../../src/physics/shelves.ts";
 import RAPIER, { FRUIT, GROUND, groups } from "../../src/physics/rapier.ts";
 import { createSpace } from "../../src/physics/space.ts";
 import { districts } from "../../src/world/open/district-layout.ts";
-import { createOpenWorld } from "../../src/world/open/index.ts";
+import { loadMap as loadWorld } from "../world/load-map.mjs";
 import { teaCounter } from "../../src/world/tea-house.ts";
 
 const DT = 1 / 60;
-const dir = new URL("../../public/mumbai/", import.meta.url);
-
-function loadMap(t) {
-  t.mock.method(
-    T.TextureLoader.prototype,
-    "loadAsync",
-    async () => new T.Texture(),
-  );
-  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (url) =>
-      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
-  );
+async function loadMap(t) {
   const scene = new T.Scene();
-  return createOpenWorld(scene, {
-    seaMaterial: new T.MeshBasicMaterial(),
-    quality: "low",
-  }).then((open) => ({ open, scene }));
+  return { open: await loadWorld(t, scene), scene };
 }
 
 const matrixOf = ({ mesh, index }) => {
@@ -470,7 +452,10 @@ function scatter(shelf, wares, space, front) {
 }
 
 test("what is shot leaves its place, however tightly it is packed", async (t) => {
-  let seed = Number(process.env.SEED ?? 1);
+  // Loading another model consumes random numbers for Three.js UUIDs.
+  // Start each physics trial from its own seed, independent of scene setup.
+  const start = Number(process.env.SEED ?? 1);
+  let seed = start;
   t.mock.method(Math, "random", () => {
     seed = (seed * 16807) % 2147483647;
     return seed / 2147483647;
@@ -499,6 +484,7 @@ test("what is shot leaves its place, however tightly it is packed", async (t) =>
       const space = createSpace({ ground: () => prop.y }),
         wares = createWares(scene, { space, shelves: () => [shelf] });
       const front = new T.Vector3(prop.sin, 0, prop.cos);
+      seed = start;
       check(name, scatter(shelf, wares, space, front));
     }
   }
@@ -514,6 +500,7 @@ test("what is shot leaves its place, however tightly it is packed", async (t) =>
     const shelf = model.shelf(kind, counter, [bed]),
       space = createSpace(),
       wares = createWares(beach, { space, shelves: () => [shelf] });
+    seed = start;
     check(kind, scatter(shelf, wares, space, new T.Vector3(0, 0, 1)));
   }
 });

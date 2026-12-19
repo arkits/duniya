@@ -28,6 +28,14 @@ import { DROP, WALL, deckBoxes, deckLamps, deckBlocks } from "./decks.ts";
 import { createStreamer } from "./streamer.ts";
 import { STREET_INK, streetWidth } from "./inks.ts";
 import { createPlans } from "./plans.ts";
+import {
+  preparePump,
+  clearDriveways,
+  onForecourt,
+  pumpWalls,
+  paintPumps,
+} from "./petrol.ts";
+import { loadPetrolPumps } from "./petrol-mesh.ts";
 import { createKit } from "./mesh.ts";
 import {
   LANDMARKS,
@@ -130,6 +138,7 @@ export async function createOpenWorld(
     hoardings,
     boards,
     chart,
+    pumps,
   ] = await Promise.all([
     get("map.json").then((r) => r.json()),
     get("overview.bin").then((r) => r.arrayBuffer()),
@@ -148,6 +157,7 @@ export async function createOpenWorld(
     texture("/hoardings.webp"),
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
+    loadPetrolPumps(resolve("/models/bhar-lo.glb")),
   ]);
   const streets = createStreets(map),
     signals = createSignals(streets),
@@ -216,6 +226,7 @@ export async function createOpenWorld(
     tile.buildings.forEach(addBox);
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
     sceneryWalls(tile).forEach(addBox);
+    if (tile.petrol) pumpWalls(tile.petrol).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     deckBoxes(streets, key).forEach(addBox);
     tile.deckPosts = deckLamps(streets, key);
@@ -225,6 +236,7 @@ export async function createOpenWorld(
       yield* scattering(tile, streets, key, (x, z, r) => !!building(x, z, r)),
     );
     yield;
+    clearDriveways(tile);
     // Copies, which stay broken for as long as the tile does.
     const lights = signals.inTile(key).map((s) => ({ ...s }));
     tile.signals = lights;
@@ -385,8 +397,10 @@ export async function createOpenWorld(
       const data = await (
         await get("tiles/" + key + ".bin", late.signal)
       ).arrayBuffer();
-      return prepareLandmarks(
-        decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+      return preparePump(
+        prepareLandmarks(
+          decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+        ),
       );
     } finally {
       clearTimeout(timer);
@@ -401,7 +415,9 @@ export async function createOpenWorld(
     fetchTile,
     *build(tile: Tile, level: number) {
       if (!tile.ready) yield* register(tile);
-      return yield* kit.steps(tile, level, tileKey(tile.tx, tile.tz));
+      const group = yield* kit.steps(tile, level, tileKey(tile.tx, tile.tz));
+      pumps.add(group, tile, level === 2);
+      return group;
     },
     ready: (group: T.Group) => admit(group),
     show(group: T.Group, tile: Tile) {
@@ -463,6 +479,7 @@ export async function createOpenWorld(
         if (held !== null) return Math.max(held, ground(x, z, tile));
       }
     }
+    if (tile?.petrol && onForecourt(tile.petrol, x, z)) return tile.petrol.y;
     if (on) return Math.max(on.y, ground(x, z, tile));
     if (onPier(x, z)) return pier.y;
     const bed = ground(x, z, tile);
@@ -678,6 +695,8 @@ export async function createOpenWorld(
   // --- Names ---------------------------------------------------------------
   let label = { x: Infinity, z: 0, text: "" };
   function place(x: number, z: number) {
+    const pump = streamer.tileAt(x, z)?.petrol;
+    if (pump && onForecourt(pump, x, z)) return "Bhar Lo Petroleum";
     if (onPier(x, z) || Math.hypot(x - pier.x, z - pier.z) < 8)
       return pier.name;
     for (const site of scenes)
@@ -809,6 +828,7 @@ export async function createOpenWorld(
     c.fillRect(-20, -18, 40, 36);
     c.fillRect(-CAUSEWAY.width / 2, 18, CAUSEWAY.width, CAUSEWAY.end - 18);
     c.restore();
+    paintPumps(c, a, b, e, f, unit);
   }
 
   return {
@@ -833,6 +853,7 @@ export async function createOpenWorld(
     clear,
     ray,
     shot,
+    pumpFire: pumps.fire,
     shelves: kit.shelves,
     frontAt,
     place,
@@ -867,7 +888,7 @@ export async function createOpenWorld(
       admit = ask;
     },
     /** Everything the map is painted with. */
-    textures: kit.textures,
+    textures: [...kit.textures, pumps.atlas],
     prime: (x: number, z: number) => streamer.prime(x, z),
     arrival({ name, x, z }: XZ & { name: string }): Viewpoint | null {
       if (name === pier.name)

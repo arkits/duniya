@@ -13,7 +13,7 @@ import {
 } from "../../src/world/open/geo.ts";
 import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
-import { createOpenWorld } from "../../src/world/open/index.ts";
+import { loadMap } from "./load-map.mjs";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
 import { createMonuments } from "../../src/world/open/monuments.ts";
 import {
@@ -418,24 +418,6 @@ test("fine blocks build once on approach, hide at distance and retire with the t
   kit.focus(tile.ox + 256, tile.oz + 256);
   assert.equal(details(group).length, first.length);
 });
-
-function loadMap(t) {
-  t.mock.method(T.TextureLoader.prototype, "loadAsync", async (url) => {
-    assert.ok(readFileSync(new URL(".." + url, dir)).length > 0, url);
-    return new T.Texture();
-  });
-  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (url) =>
-      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
-  );
-  return createOpenWorld(new T.Scene(), {
-    quality: "low",
-    seaMaterial: new T.MeshBasicMaterial(),
-  });
-}
 
 test("large hoardings and connected pylons stay on dry land and clear of streets and footpaths", () => {
   const designs = new Set(),

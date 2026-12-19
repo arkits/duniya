@@ -86,6 +86,7 @@ export interface Site extends Point {
 export interface Tile extends ReturnType<typeof decodeTile> {
   /** Added by prepareLandmarks(). */
   landmarks: Site[];
+  petrol?: Box;
   skyline?: ReturnType<typeof skyline>;
   // Added by scatter() while the tile is built.
   trees: Tree[];

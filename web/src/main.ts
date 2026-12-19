@@ -2263,7 +2263,9 @@ const masonry = createMasonry({
     audio.smash(stuff, 0.3 + 0.7 * force, earshot(point, 16));
   },
 });
-onImpact((e) => void masonry.knock(e));
+onImpact((e) => {
+  if (!open.pumpFire.crash(e)) masonry.knock(e);
+});
 physics.furnish(breakables);
 let crunch = 0; // ms, when the last crash was heard
 onImpact((e) => {
@@ -2514,6 +2516,7 @@ const sidearms = createSidearms({
   ground: coast.footing,
   water,
   walls: open.shot,
+  onWallHit: open.pumpFire.shot,
   shelves: () => [...open.shelves, ...standing],
   cars,
   movers,
@@ -2903,6 +2906,7 @@ function resetWorld() {
   physics.reset();
   water.reset();
   breakables.reset();
+  open.pumpFire.reset();
   masonry.clear();
   crashFx.clear();
   skidMarks.clear();
@@ -4204,6 +4208,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   }
   if (physics.busy(player.root) || jump.airborne) mounting.stop();
   mounting.update(dt);
+  open.pumpFire.update(dt, (at) => explode(at, BLAST, 1.15));
   crashFx.update(dt, { camera, active, speed });
   skidMarks.update(active);
   breakables.update(dt, pos);

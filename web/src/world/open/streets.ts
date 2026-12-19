@@ -6,6 +6,7 @@
 // are in `decks`, not in `streets`, and only those who say how high their feet
 // are find themselves on one.
 import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.ts";
+import { drivewayKerb } from "./petrol.ts";
 import { kerbLeft } from "./rail-track.ts";
 import type {
   MapData,
@@ -18,6 +19,8 @@ import type {
 type Visit = (street: Street, d: number, y: number, s: number) => void;
 
 export const KERB = 0.15; // footpath above the asphalt
+export const kerbRise = (x: number, z: number) =>
+  KERB * Math.min(kerbLeft(x, z), drivewayKerb(x, z));
 const raised =
   /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway|sea link/i;
 /** On the ground, where people cross and side streets join. */
@@ -300,7 +303,7 @@ export function createStreets(map: MapData) {
       }
     }
     if (!surface.street) return null;
-    surface.y = level(surface.y) + (surface.kerb ? KERB * kerbLeft(x, z) : 0);
+    surface.y = level(surface.y) + (surface.kerb ? kerbRise(x, z) : 0);
     return surface;
   }
 

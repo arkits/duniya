@@ -1,33 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
 import {
   createStreetParking,
   parkingBays,
 } from "../../src/vehicles/street-parking.ts";
-import { createOpenWorld } from "../../src/world/open/index.ts";
-
-const dir = new URL("../../public/mumbai/", import.meta.url);
-
-function loadMap(t) {
-  t.mock.method(
-    T.TextureLoader.prototype,
-    "loadAsync",
-    async () => new T.Texture(),
-  );
-  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (url) =>
-      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
-  );
-  return createOpenWorld(new T.Scene(), {
-    quality: "low",
-    seaMaterial: new T.MeshBasicMaterial(),
-  });
-}
+import { loadMap } from "../world/load-map.mjs";
 
 for (const low of [false, true])
   test(

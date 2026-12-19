@@ -30,6 +30,8 @@ interface SidearmOptions {
   /** Solid scenery. */
   objects: Object3D[];
   ground(x: number, z: number, r?: number, feet?: number): number;
+  /** Called only after a round actually reaches the wall. */
+  onWallHit?(point: T.Vector3): boolean;
   walls?: (from: T.Vector3, dir: T.Vector3, reach: number) => number;
   cars: Vehicle[];
   movers: TrafficEntry[];
@@ -98,6 +100,7 @@ export function createSidearms({
   objects,
   ground,
   walls,
+  onWallHit,
   cars,
   movers,
   walkers,
@@ -329,6 +332,7 @@ export function createSidearms({
       return;
     }
     if (kind === "wall" || kind === "ground") {
+      if (kind === "wall" && onWallHit?.(point)) return;
       fx.burst(point, spec.color);
       // No hole in what may fall over and leave it hanging in the air.
       if (kind === "ground" || !breakables?.hit(point, travel, power))

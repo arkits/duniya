@@ -69,7 +69,7 @@ import {
 import { depotWalk, walks, walkPoint } from "../../src/world/open/walks.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
-import { createOpenWorld } from "../../src/world/open/index.ts";
+import { loadMap } from "./load-map.mjs";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
 const map = JSON.parse(readFileSync(new URL("map.json", dir)));
@@ -83,23 +83,6 @@ function readTile(key) {
       ...key.split("_").map(Number),
     ),
   );
-}
-function loadMap(t) {
-  t.mock.method(T.TextureLoader.prototype, "loadAsync", async (url) => {
-    assert.ok(readFileSync(new URL(".." + url, dir)).length > 0, url);
-    return new T.Texture();
-  });
-  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (url) =>
-      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
-  );
-  return createOpenWorld(new T.Scene(), {
-    quality: "low",
-    seaMaterial: new T.MeshBasicMaterial(),
-  });
 }
 async function visit(open, p) {
   await open.prime(p.x, p.z);

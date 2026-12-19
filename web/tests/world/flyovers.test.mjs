@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
-import { createOpenWorld } from "../../src/world/open/index.ts";
+import { loadMap } from "./load-map.mjs";
 import {
   cutAt,
   deckBlocks,
@@ -133,22 +133,7 @@ test("bullets and wrecks meet the deck that is drawn", () => {
 });
 
 test("people and cars pass under a flyover, and stay on when they are over it", async (t) => {
-  t.mock.method(
-    T.TextureLoader.prototype,
-    "loadAsync",
-    async () => new T.Texture(),
-  );
-  t.mock.method(T.ImageLoader.prototype, "loadAsync", async () => ({}));
-  t.mock.method(
-    globalThis,
-    "fetch",
-    async (url) =>
-      new Response(readFileSync(new URL(url.slice("/mumbai/".length), dir))),
-  );
-  const open = await createOpenWorld(new T.Scene(), {
-    quality: "low",
-    seaMaterial: new T.MeshBasicMaterial(),
-  });
+  const open = await loadMap(t);
   const deck = named("Lalbaug Flyover");
   // Between two piers.
   const s = (deck.piers[2] + deck.piers[3]) / 2,
