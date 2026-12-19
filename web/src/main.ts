@@ -27,6 +27,8 @@ import { createFilm } from "./render/film.ts";
 import {
   SMOOTH,
   createAdaptiveResolution,
+  keepScale,
+  lastScale,
   fixedScale,
 } from "./render/adaptive-resolution.ts";
 import { resolveQuality, deviceQuality } from "./render/post/pass.ts";
@@ -3391,7 +3393,10 @@ open.admitBy(render.admit);
 // One at a time, and those elsewhere once the player has been there.
 if (smallTextures) setInterval(() => void releaseCanvas(renderer), 2000);
 const countFrame = frameRate($("fps"));
-const adapt = createAdaptiveResolution(isHandheld() ? SMOOTH : undefined);
+const adapt = createAdaptiveResolution(
+  isHandheld() ? SMOOTH : undefined,
+  lastScale(),
+);
 document.addEventListener("visibilitychange", () => {
   countFrame(null!);
   adapt(null);
@@ -4388,7 +4393,9 @@ function frame(now: number) {
   const { scale } = graphics.values;
   if (scale === "auto") {
     const { width, height } = renderer.domElement;
-    render.setScale((sharpness = adapt(now, width, height)));
+    const share = adapt(now, width, height);
+    if (share !== sharpness) keepScale(share);
+    render.setScale((sharpness = share));
   }
   // Not while `preparing`: this frame kept the last picture and drew nothing.
   if (photoDue && !preparing) {

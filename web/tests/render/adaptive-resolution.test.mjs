@@ -4,6 +4,8 @@ import {
   SMOOTH,
   createAdaptiveResolution,
   fixedScale,
+  keepScale,
+  lastScale,
   stepsFor,
 } from "../../src/render/adaptive-resolution.ts";
 
@@ -133,4 +135,24 @@ test("a phone gives up sharpness for 60 FPS, and no more than it needs", () => {
     play874(() => 33.3, 20),
     1,
   );
+});
+
+test("a visit starts at the scale the last one settled on", () => {
+  const store = new Map(),
+    storage = {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    };
+  assert.equal(lastScale(storage), 1);
+  keepScale(0.7, storage);
+  const again = () => createAdaptiveResolution(undefined, lastScale(storage));
+  assert.deepEqual(play(again(), start(), 20, gpu(5, 25)), [0.7]);
+  // And finds its way back up when there is time to spare now.
+  const state = start();
+  play(again(), state, 30, gpu(5, 8));
+  assert.equal(state.scale, 1);
+  // Nonsense, or no storage at all, starts sharp.
+  keepScale(NaN, storage);
+  assert.equal(lastScale(storage), 1);
+  assert.equal(lastScale({ getItem: () => assert.fail() }), 1);
 });

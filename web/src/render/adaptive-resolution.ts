@@ -47,21 +47,34 @@ export function fixedScale(search = globalThis.location?.search ?? "") {
   return asked > 0 ? Math.min(1, Math.max(0.25, asked)) : null;
 }
 
+const STORE = "duniya-sharpness";
+/** The scale the last visit came to. Getting there again takes seconds. */
+export function lastScale(storage?: Pick<Storage, "getItem">) {
+  try {
+    const was = Number((storage ?? globalThis.localStorage).getItem(STORE));
+    return was > 0 && was < 1 ? was : 1;
+  } catch {
+    return 1; // no storage here
+  }
+}
+export function keepScale(scale: number, storage?: Pick<Storage, "setItem">) {
+  try {
+    (storage ?? globalThis.localStorage).setItem(STORE, String(scale));
+  } catch {
+    // Next time starts sharp again.
+  }
+}
+
 /**
  * Call once per drawn frame with the rAF time and the drawing buffer size;
  * returns the scale to draw at. Pass null when frames stop for a while.
+ * Starts at the step nearest to `from`.
  */
-export function createAdaptiveResolution({
-  slow,
-  fast,
-  lines,
-  soft,
-}: Pace = STEADY): (
-  now: number | null,
-  width?: number,
-  height?: number,
-) => number {
-  let at = 0, // index into the steps
+export function createAdaptiveResolution(
+  { slow, fast, lines, soft }: Pace = STEADY,
+  from = 1,
+): (now: number | null, width?: number, height?: number) => number {
+  let at = -1, // index into the steps, once they are known
     last: number | null = null,
     skip = SETTLE,
     time = 0,
@@ -123,6 +136,10 @@ export function createAdaptiveResolution({
   return (now, width = Infinity, height = Infinity) => {
     const steps = stepsFor(width, height, lines),
       lowest = steps.length - 1;
+    if (at < 0) {
+      const off = steps.map((s) => Math.abs(s - from));
+      at = off.indexOf(Math.min(...off));
+    }
     at = Math.min(at, lowest);
     if (now === null || last === null) {
       last = now;
