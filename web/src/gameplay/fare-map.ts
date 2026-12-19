@@ -5,6 +5,7 @@
 //   city.stops                 kerbside stops, named for street and area
 //   city.from(point)(stop)     metres by road
 //   city.route(a, b)           { pts: [[x, z]], len }
+// Points on the streets of the map go on with their height and the street's id.
 import { createStreetGraph } from "../world/open/street-graph.ts";
 import { atCrossing } from "../world/open/streets.ts";
 import { GATES } from "./pursuit-route.ts";
@@ -137,14 +138,14 @@ export function createFareMap({
     for (const { street, from: s0, to: s1 } of legs) {
       const way = Math.sign(s1 - s0);
       streets.along(street, s0, p);
-      pts.push([p.x, p.z]);
+      pts.push([p.x, p.z, p.y, street.id]);
       const bends = [];
       for (let k = 0; k < street.n; k++)
         if ((street.s[k] - s0) * way > 0 && (s1 - street.s[k]) * way > 0)
-          bends.push([street.x[k], street.z[k]]);
+          bends.push([street.x[k], street.z[k], street.y[k], street.id]);
       pts.push(...(way < 0 ? bends.reverse() : bends));
       streets.along(street, s1, p);
-      pts.push([p.x, p.z]);
+      pts.push([p.x, p.z, p.y, street.id]);
     }
     pts.push([b.x, b.z]);
     return pts;
@@ -185,5 +186,5 @@ export function createFareMap({
     return { pts, len };
   }
 
-  return { stops, from, route, free, covers };
+  return { stops, from, route, free, covers, area, locate: graph.locate };
 }

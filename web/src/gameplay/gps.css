@@ -1,0 +1,139 @@
+/* The GPS at the top of the screen (gps.ts): the next corner, how far it is,
+   and under a line that fills up with the trip, what is left of the way. */
+#gps {
+  --gps: #a866ff;
+  position: absolute;
+  top: 4.6%;
+  left: 50%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: max-content;
+  min-width: 290px;
+  max-width: min(440px, 36vw);
+  overflow: hidden;
+  border-radius: 5px;
+  background: #0f0e12d1;
+  box-shadow:
+    0 0 0 1px #ffffff1c,
+    0 8px 26px #0006;
+  text-shadow: 0 1px 2px #000a;
+  visibility: hidden;
+  opacity: 0;
+  translate: -50% -22px;
+  transition:
+    opacity 0.25s ease-in,
+    translate 0.25s ease-in,
+    visibility 0s 0.25s;
+}
+#gps.on {
+  visibility: visible;
+  opacity: 1;
+  translate: -50% 0;
+  transition:
+    opacity 0.3s,
+    translate 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#gps svg {
+  width: 68px;
+  height: 68px;
+  padding: 11px;
+  background: linear-gradient(150deg, #8f4df2, #6427c4);
+  transition: filter 0.3s;
+}
+#gps.soon svg {
+  filter: brightness(1.28);
+}
+#gps path {
+  transform-origin: 24px 24px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#gps svg.left path {
+  transform: scaleX(-1);
+}
+#gps .move {
+  align-self: center;
+  padding: 0 20px 0 15px;
+  min-width: 0;
+}
+#gps strong {
+  font: 700 28px/1 var(--ui-font);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+#gps .move span {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  font: 600 15px/1.15 var(--ui-font);
+  color: #f1ebff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#gps .trip {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 7px 14px 8px;
+  font: 600 13px/1.2 var(--ui-font);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: #ffffffd9;
+}
+#gps .trip b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  color: #d2b1ff;
+}
+#gps .trip:has(b:empty) {
+  display: none;
+}
+#gps i {
+  grid-area: 2 / 1 / 3 / -1;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--gps) calc(100% * var(--done, 0)),
+    #ffffff26 0
+  );
+}
+@media (max-width: 1100px) {
+  #gps {
+    min-width: 230px;
+    max-width: 36vw;
+  }
+  #gps svg {
+    width: 54px;
+    height: 54px;
+    padding: 9px;
+  }
+  #gps strong {
+    font-size: 22px;
+  }
+  #gps .move {
+    padding: 0 14px 0 11px;
+  }
+  #gps .move span {
+    font-size: 13px;
+  }
+  #gps .trip {
+    padding: 5px 10px 6px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 800px) {
+  #gps {
+    top: calc(5.4% + 44px);
+    max-width: 76vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gps {
+    translate: -50% 0;
+  }
+}

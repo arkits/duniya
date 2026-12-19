@@ -96,6 +96,7 @@ export interface FareStop extends XZ {
 }
 /** A way by road. */
 export interface FareRoute {
+  /** x, z, and on the streamed map the height and the id of the street. */
   pts: number[][];
   len: number;
 }

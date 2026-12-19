@@ -16,6 +16,7 @@
 import * as T from "three";
 import { roads, canMove } from "../world/world.ts";
 import { COLUMNS, ROWS, STREETS } from "../world/fort-plan.ts";
+import { fmtDist, onRim } from "./map-marks.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { createFareMap } from "./fare-map.ts";
 import type { FareRoute, FareStop } from "../types/streets.ts";
@@ -233,10 +234,6 @@ export function stopFree(
 }
 
 const pick = <P>(list: P[]) => list[Math.floor(Math.random() * list.length)];
-const fmtDist = (m: number) =>
-  m < 950
-    ? Math.max(10, Math.round(m / 10) * 10) + " m"
-    : (m / 1000).toFixed(1) + " km";
 const rupees = (n: number) => "₹" + Math.round(n);
 
 export function chooseStop(
@@ -318,10 +315,11 @@ function texture(draw: (g: CanvasRenderingContext2D) => void) {
   return t;
 }
 
-function makeMarker() {
+/** A ring on the road with a pin and a beam of light over it. */
+export function makeMarker(name = "fare-marker") {
   const group = new T.Group();
   group.visible = false;
-  group.name = "fare-marker";
+  group.name = name;
   const mat = (o: T.MeshBasicMaterialParameters) =>
     new T.MeshBasicMaterial({ transparent: true, depthWrite: false, ...o });
   const glow = texture((g) => {
@@ -373,13 +371,12 @@ function makeMarker() {
   let time = 0;
   return {
     group,
-    show(stop: FareStop, kind: "pickup" | "ride") {
+    show(stop: XZ & Partial<FareStop>, color: string) {
       group.position.set(stop.x, stop.y ?? 0, stop.z);
       const slope = stop.slope ?? 0;
       normal.set(-slope * (stop.dx ?? 0), 1, -slope * (stop.dz ?? 0));
       flat.quaternion.setFromUnitVectors(up, normal.normalize());
-      for (const m of [disc, ring, beam, pin])
-        m.material.color.set(COLOR[kind]);
+      for (const m of [disc, ring, beam, pin]) m.material.color.set(color);
       group.visible = true;
     },
     hide() {
@@ -513,7 +510,7 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
       passenger: pick(PASSENGERS),
       hold: 0,
     } as Job;
-    marker.show(pickup, "pickup");
+    marker.show(pickup, COLOR.pickup);
     return true;
   }
 
@@ -563,7 +560,7 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
       bumps: 0,
       hold: 0,
     });
-    marker.show(dest, "ride");
+    marker.show(dest, COLOR.ride);
     say(
       "<span>" +
         job!.passenger +
@@ -768,30 +765,14 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
       ctx.fill();
       ctx.stroke();
       // Pin the target to the rim when it is beyond the visible disc.
-      const m = ctx.getTransform?.();
-      if (m && ctx.canvas && !unit) {
-        const half = ctx.canvas.width / 2,
-          sx = m.a * tx + m.c * tz + m.e - half,
-          sy = m.b * tx + m.d * tz + m.f - half,
-          d = Math.hypot(sx, sy),
-          rim = half * 0.86;
-        if (d > rim) {
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.fillStyle = color;
-          ctx.strokeStyle = "#fff";
+      if (!unit)
+        onRim(ctx, tx, tz, (x, y) => {
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(
-            half + (sx / d) * rim,
-            half + (sy / d) * rim,
-            11,
-            0,
-            Math.PI * 2,
-          );
+          ctx.arc(x, y, 11, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        }
-      }
+        });
       ctx.restore();
     },
     // Take up to `amount` from the session's earnings (a police fine).

@@ -140,9 +140,15 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 | `public/`         | Shipped models, textures and credits                                                     |
 | `docs/`           | Gameplay screenshots and reference art                                                   |
 
+## GPS
+
+Open the city map with M and click any point or pin. The route by road appears on the map with its length and the time it takes, and Enter starts it. T travels there at once instead, and X or a click on the violet pin clears it. In the game the route shows on the minimap and as a violet trail on the road ahead, and a card at the top of the screen calls out each turn. A wrong turn plans a new route. Off the road, the card points to where the route runs. The trip ends at the beam of light.
+
+The route comes from `src/gameplay/fare-map.ts`, as for taxi fares. `gps-course.ts` finds the turns and follows the player along it, `gps-trail.ts` draws the trail, and `gps.ts` draws the card and the line on both maps.
+
 ## The Mumbai map
 
-The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 282 km of streets, another 20 km of flyovers above them, 10 lakes and about 69,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M and click anywhere to travel there. You arrive on foot, or swimming if you pick water, and a click on a building puts you beside it. The pins take you to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
+The map covers 7.7 by 15.4 km of game world at a third of the real distances and half the real heights. It has 282 km of streets, another 20 km of flyovers above them, 10 lakes and about 69,000 generated buildings. Open the [city map](docs/mumbai-map.jpg) with M, click anywhere and press T to travel there. You arrive on foot, or swimming if you pick water, and picking a building puts you beside it. The pins take you to Malabar Hill, Worli, Dharavi, Bandra, Juhu, Powai Lake, Trombay Hill, the Aarey hills, Borivali or Ghodbunder.
 
 Nine [landmark pins](docs/mumbai-landmarks.md) take you to Nehru Planetarium, Haji Ali Dargah, Mount Mary Basilica, Bandra Railway Station, the airport control tower, Gilbert Hill, Kanheri Caves, Global Vipassana Pagoda and a flamingo lookout on Thane Creek. Zoom in to separate nearby pins. Each arrival faces the site, and a road leads to every pin.
 

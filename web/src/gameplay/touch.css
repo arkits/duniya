@@ -163,6 +163,32 @@ body.touch #citymap :is(footer, .legend, .compass, .scale) {
   display: none;
 }
 
+/* Above the arenas, below the zoom buttons. */
+body.touch #citymap .trip {
+  left: auto;
+  right: var(--right);
+  bottom: calc(var(--bottom) + 56px);
+  width: 300px;
+  padding: 12px 14px 14px;
+}
+body.touch #citymap .trip strong {
+  font-size: 22px;
+}
+body.touch #citymap .trip dl {
+  margin: 8px 0 10px;
+}
+body.touch #citymap .trip nav {
+  grid-template-columns: 1fr auto auto;
+}
+body.touch #citymap .trip button {
+  grid-column: auto;
+  min-height: 42px;
+  font-size: 13px;
+}
+body.touch #citymap .trip kbd {
+  display: none;
+}
+
 /* Held upright: ask for landscape once the loading screen is gone. */
 #touch-turn {
   position: absolute;
@@ -236,6 +262,18 @@ body.touch #fares {
   top: 12px;
   left: calc(var(--left) + 114px);
   max-width: 40vw;
+}
+/* Clear of the fare card on the left and the buttons on the right. */
+body.touch #gps {
+  top: 56px;
+  left: 50%;
+  min-width: 190px;
+  max-width: 34vw;
+}
+body.touch #gps svg {
+  width: 44px;
+  height: 44px;
+  padding: 7px;
 }
 body.touch #wallet {
   top: 12px;

@@ -123,6 +123,7 @@ import { ROWS } from "./world/fort-plan.ts";
 import { roadWear } from "./world/road-wear.ts";
 import { architecture } from "./world/architecture.ts";
 import { createFareMap } from "./gameplay/fare-map.ts";
+import { createGps } from "./gameplay/gps.ts";
 import { createFares, district, route as gridRoute } from "./gameplay/fares.ts";
 import {
   pickJack,
@@ -1542,6 +1543,31 @@ const fares = createFares(scene, {
   city: fareMap,
   blocked: () => paused() || !!arrest || !!dying,
 });
+// The hand-built waterfronts, which have no street of their own to name.
+const SITE_NAMES = {
+  sealink: "Bandra–Worli Sea Link",
+  chowpatty: "Girgaum Chowpatty",
+  gateway: "Apollo Bunder",
+};
+const gps = createGps({
+  scene,
+  hud: $("hud"),
+  streets: open.streets,
+  city: fareMap,
+  ground: (x, z, feet) => coast.height(x, z, undefined, feet),
+  label(at, stop) {
+    const site = locationAt(at.x, at.z),
+      area = fareMap.area(at);
+    if (site) return { name: SITE_NAMES[site], area };
+    if (!stop.open) return { name: district(at.x), area: "Fort" };
+    // Far from any street it is the neighbourhood that says where it is.
+    const street =
+      Math.hypot(at.x - stop.x, at.z - stop.z) < 120 && stop.street?.name;
+    return street
+      ? { name: street, area }
+      : { name: area, area: "Off the road" };
+  },
+});
 // The autos outside Bandra station share one coat of paint.
 let green: T.Material | null = null;
 function paintGreen(car: Vehicle) {
@@ -2519,6 +2545,17 @@ const cityMap = createCityMap({
   where: () => $("place").querySelector("strong")?.textContent,
   onTravel: (code) => (code === "Digit1" ? restart() : travel(code)),
   onVisit: visit,
+  gps: {
+    get target() {
+      return gps.target;
+    },
+    get left() {
+      return gps.left;
+    },
+    aim: (at) => gps.aim(at, active?.position ?? p, !!active),
+    clear: gps.clear,
+    driving: () => !!active,
+  },
   onOpen() {
     mapHadMouse = mouseLocked();
     document.exitPointerLock?.();
@@ -3082,6 +3119,7 @@ function hud(pos: XZ) {
               ["WASD", active ? "Drive" : "Move"],
               active ? ["Space", "Brake"] : ["Shift", "Sprint"],
               ...(active ? [["H", "Horn"]] : []),
+              ...(active && !currentArena ? [["M", "Map"]] : []),
               ...(active?.userData.livery ? [["F", "Siren"]] : []),
               ...(!active
                 ? [
@@ -3115,11 +3153,7 @@ function hud(pos: XZ) {
     st?.drift ? Math.hypot(speed, st.lat) * (st.way ?? 1) : speed,
   );
   const streetLabel =
-    {
-      sealink: "Bandra–Worli Sea Link",
-      chowpatty: "Girgaum Chowpatty",
-      gateway: "Apollo Bunder",
-    }[locationAt(pos.x, pos.z)!] ??
+    SITE_NAMES[locationAt(pos.x, pos.z)!] ??
     currentArena?.name ??
     (open.covers(pos.x, pos.z)
       ? open.street(pos.x, pos.z, (active?.position ?? p).y) ||
@@ -3257,9 +3291,10 @@ function hud(pos: XZ) {
   c.textAlign = "center";
   c.fillText("N", x, y + 10);
 }
-// Police and the fare route. The full map passes `unit` (world units
+// Police, the GPS and the fare route. The full map passes `unit` (world units
 // per screen pixel) so blips stay a fixed screen size at any zoom.
 function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
+  gps.drawMap(c, unit);
   for (const cop of cops)
     if (cop.live && !cop.lost) {
       const flash = performance.now() % 500 < 250;
@@ -4128,6 +4163,12 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     alertBanner("Engine fire: get out", "fire");
   }
   fares.update(dt, forHire(), speed);
+  gps.update(
+    dt,
+    currentArena ? null : pos,
+    active?.rotation.y ?? yaw,
+    !!active,
+  );
   hud(pos);
   const evening = currentArena?.instance!.evening ?? sun.userData.evening.value;
   water.look(camera, evening);

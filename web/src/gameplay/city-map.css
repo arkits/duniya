@@ -38,6 +38,7 @@
 #citymap .compass,
 #citymap .legend,
 #citymap .scale,
+#citymap .trip,
 #citymap footer {
   position: absolute;
   opacity: 0;
@@ -136,6 +137,11 @@
 #citymap .legend .cop {
   background: linear-gradient(90deg, #ff3b30 50%, #2f6bff 50%);
 }
+#citymap .legend .gps {
+  height: 4px;
+  border-radius: 2px;
+  background: #a866ff;
+}
 #citymap .legend .fare {
   height: 4px;
   border-radius: 2px;
@@ -169,6 +175,116 @@
   border-top: 0;
   box-shadow: 0 1px 3px #0009;
   transition: width 0.25s var(--ease-out);
+}
+
+/* Where the GPS leads, how far it is and what to do about it. */
+#citymap .trip {
+  left: 40px;
+  bottom: 104px;
+  width: 316px;
+  translate: -24px 0;
+  visibility: hidden;
+  padding: 18px 20px 20px;
+  background: linear-gradient(100deg, #0d1214f2, #0d1214d9);
+  border-left: 3px solid #a866ff;
+  box-shadow: 0 10px 34px #0007;
+  color: #f3ecdc;
+}
+#citymap.open.routed .trip {
+  visibility: visible;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 0.25s,
+    translate 0.5s var(--ease-out);
+}
+#citymap .trip small {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: #c9a3ff;
+}
+#citymap .trip strong {
+  font:
+    400 27px/1.08 "Rozha One",
+    Georgia,
+    serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fbf3e1;
+}
+#citymap .trip p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #f3ecdcb8;
+}
+#citymap .trip dl {
+  display: flex;
+  gap: 30px;
+  margin: 15px 0 17px;
+}
+#citymap .trip dt {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: #f3ecdc99;
+}
+#citymap .trip dd {
+  margin: 1px 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-transform: none;
+}
+#citymap .trip nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+#citymap .trip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid #f3ecdc3d;
+  border-radius: 4px;
+  background: none;
+  color: #f3ecdc;
+  font: 700 13px var(--ui-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+#citymap .trip button:is(:hover, :focus-visible) {
+  background: #f3ecdc24;
+  outline: none;
+}
+#citymap .trip button[data-do="go"] {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  border-color: #a866ff;
+  background: #7c3be0;
+  color: #fff;
+  font-size: 15px;
+}
+#citymap .trip button[data-do="go"]:is(:hover, :focus-visible) {
+  background: #8e4df0;
+}
+#citymap .trip kbd {
+  margin: 0;
+  padding: 2px 5px;
+  min-width: 20px;
+  font-size: 11px;
+  background: #0000;
+  color: inherit;
+  border: 1px solid #fff8;
+  border-radius: 3px;
+  box-shadow: none;
 }
 
 /* The map data licence asks for this wherever the map is shown. */
@@ -209,7 +325,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #citymap :is(header, .compass, .legend, .scale, footer) {
+  #citymap :is(header, .compass, .legend, .scale, .trip, footer) {
     translate: none !important;
   }
 }

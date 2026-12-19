@@ -82,7 +82,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
   [
     "City",
     [
-      ["M", "Map"],
+      ["M", "Map and GPS"],
       ["1", "Back to the Fort taxi"],
       ["2–4", "Travel"],
       ["P", "Take a photo"],

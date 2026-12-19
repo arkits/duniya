@@ -1,11 +1,14 @@
 // Full-screen city map (M). North is up: screen x is world x, screen y is
 // world z. The game is paused underneath while it is open. Drag to pan, wheel
-// to zoom about the cursor, click anywhere to travel there (or press a numbered
-// pin's digit), Space to find yourself again, M or Esc to close.
+// to zoom about the cursor, click a pin or anywhere else to send the GPS there
+// (gps.ts). The card that comes up can also travel there at once, as can the
+// digit of a pin. Space finds yourself again, M or Esc closes the map.
 
 import { BOUNDS } from "../world/open/geo.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { cityPainter } from "./city-ground.ts";
+import { GPS_INK, fmtDist, minutes } from "./map-marks.ts";
+import type { Destination } from "./gps.ts";
 
 interface CityMapOptions {
   hud: HTMLElement;
@@ -19,10 +22,20 @@ interface CityMapOptions {
   pins: () => Pin[];
   /** The name of the district the player is in. */
   where: () => string | undefined;
-  /** Takes the code of the pin picked. */
+  /** Takes the code of the pin to go to at once. */
   onTravel: (code: string) => void;
-  /** Takes the world point picked, where there is no pin. */
+  /** The same for a point of the world without a pin. */
   onVisit: (at: XZ) => void;
+  gps: {
+    readonly target: Destination | null;
+    /** m by road. */
+    readonly left: number | null;
+    /** Takes a point, and the pin on it if there is one. */
+    aim: (at: XZ & { name?: string; code?: string }) => void;
+    clear: () => void;
+    /** True at the wheel, for the time it takes. */
+    driving: () => boolean;
+  };
   onOpen: () => void;
   /** Travelling: closed to send the player somewhere. */
   onClose: (state: { travelling: boolean }) => void;
@@ -104,6 +117,7 @@ export function createCityMap({
   where,
   onTravel,
   onVisit,
+  gps,
   onOpen,
   onClose,
 }: CityMapOptions) {
@@ -125,15 +139,30 @@ export function createCityMap({
     <aside class="legend">
       <div><i class="you"></i>You</div>
       <div><i class="cop"></i>Police</div>
+      <div><i class="gps"></i>GPS route</div>
       <div><i class="fare"></i>Fare route</div>
       <div><i class="pin"></i>Travel point</div>
     </aside>
+    <section class="trip" aria-live="polite">
+      <small>GPS destination</small>
+      <strong></strong>
+      <p></p>
+      <dl>
+        <div><dt>By road</dt><dd data-id="far"></dd></div>
+        <div><dt data-id="how"></dt><dd data-id="time"></dd></div>
+      </dl>
+      <nav>
+        <button type="button" data-do="go"><kbd>Enter</kbd>Start</button>
+        <button type="button" data-do="jump"><kbd>T</kbd>Travel now</button>
+        <button type="button" data-do="clear"><kbd>X</kbd>Clear</button>
+      </nav>
+    </section>
     <div class="scale"><i></i><span></span></div>
     <cite>© OpenStreetMap contributors</cite>
     <footer>
       <div><kbd>Drag</kbd>Pan</div>
       <div><kbd>Wheel</kbd>Zoom</div>
-      <div><kbd>Click</kbd>Travel</div>
+      <div><kbd>Click</kbd>Set GPS</div>
       <div><kbd>Space</kbd>Find me</div>
       <div><kbd>M</kbd>Close</div>
     </footer>`;
@@ -142,7 +171,8 @@ export function createCityMap({
     c = canvas.getContext("2d")!,
     title = root.querySelector("header strong")!,
     scaleBox = root.querySelector(".scale")!,
-    scaleText = scaleBox.querySelector("span")!;
+    scaleText = scaleBox.querySelector("span")!,
+    trip = root.querySelector(".trip")!;
 
   const labels = LABELS.concat(
     places.map((p) => ({
@@ -211,6 +241,37 @@ export function createCityMap({
     clampGoal();
   }
 
+  /** Fill in the card for where the GPS leads, or put it away. */
+  function showTrip() {
+    const { target, left } = gps;
+    root.classList.toggle("routed", !!target);
+    if (!target) return;
+    const driving = gps.driving(),
+      set = (q: string, text: string) =>
+        (trip.querySelector(q)!.textContent = text);
+    set("strong", target.name);
+    set("p", target.area);
+    set('[data-id="far"]', left === null ? "No road" : fmtDist(left));
+    set('[data-id="how"]', driving ? "Driving" : "On foot");
+    set('[data-id="time"]', left === null ? "–" : minutes(left, driving));
+  }
+  function aim(at: Parameters<typeof gps.aim>[0]) {
+    gps.aim(at);
+    showTrip();
+  }
+  function forget() {
+    gps.clear();
+    showTrip();
+  }
+  /** Go there now, without the drive. */
+  function jump() {
+    const { target } = gps;
+    if (!target) return;
+    hide(true);
+    gps.clear();
+    if (target.code) onTravel(target.code);
+    else onVisit(target);
+  }
   function show() {
     if (open) return;
     open = true;
@@ -221,6 +282,7 @@ export function createCityMap({
     Object.assign(view, goal, { zoom: 3.4 });
     title.textContent = where() || "City";
     hover = drag = null;
+    showTrip();
     last = performance.now();
     root.classList.add("open");
     root.setAttribute("aria-hidden", "false");
@@ -234,6 +296,48 @@ export function createCityMap({
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
     onClose?.({ travelling });
+  }
+
+  /** Where the GPS leads: a pin with a ring spreading from its foot. */
+  function drawTarget(now: number) {
+    const { target } = gps;
+    if (!target) return;
+    const [x, y] = screen(target.x, target.z),
+      wave = (now / 1400) % 1,
+      top = y - 27 - 2.5 * Math.abs(Math.sin(now / 420));
+    c.save();
+    c.strokeStyle = GPS_INK;
+    c.globalAlpha = 1 - wave;
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.ellipse(x, y, 6 + 22 * wave, 3 + 11 * wave, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.globalAlpha = 1;
+    c.fillStyle = "#0009";
+    c.beginPath();
+    c.ellipse(x, y, 7, 3, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = GPS_INK;
+    c.strokeStyle = "#fff";
+    c.lineWidth = 5;
+    c.lineJoin = "round";
+    c.beginPath();
+    c.moveTo(x, top + 27);
+    c.bezierCurveTo(x - 6, top + 14, x - 15, top + 8, x - 15, top);
+    c.arc(x, top, 15, Math.PI, 0);
+    c.bezierCurveTo(x + 15, top + 8, x + 6, top + 14, x, top + 27);
+    c.stroke();
+    c.fill();
+    c.fillStyle = "#fff";
+    c.beginPath();
+    c.arc(x, top, 5.5, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+  function onTarget(sx: number, sy: number) {
+    if (!gps.target) return false;
+    const [x, y] = screen(gps.target.x, gps.target.z);
+    return Math.hypot(sx - x, sy - y + 24) < 20;
   }
 
   function draw(now: number) {
@@ -350,11 +454,13 @@ export function createCityMap({
         c.letterSpacing = "0px";
         continue;
       }
-      const label = (on ? "Travel to " : "") + pin.name;
+      const label = (on ? "Route to " : "") + pin.name;
       c.strokeText(label.toUpperCase(), sx, top - 24);
       c.fillText(label.toUpperCase(), sx, top - 24);
       c.letterSpacing = "0px";
     }
+
+    drawTarget(now);
 
     // You: a heading arrow inside a slow sonar pulse.
     const me = player();
@@ -427,7 +533,10 @@ export function createCityMap({
       clampGoal();
     }
     hover = drag?.moved! > 4 ? null : pinAt(e.clientX, e.clientY);
-    root.classList.toggle("over-pin", !!hover);
+    root.classList.toggle(
+      "over-pin",
+      !!hover || onTarget(e.clientX, e.clientY),
+    );
     root.classList.toggle("dragging", drag?.moved! > 4);
   });
   canvas.addEventListener("pointerup", (e) => {
@@ -436,12 +545,18 @@ export function createCityMap({
     drag = null;
     root.classList.remove("dragging");
     if (!click) return;
+    // Its own pin again takes the destination away.
+    if (onTarget(e.clientX, e.clientY)) return forget();
     const pin = pinAt(e.clientX, e.clientY),
       at = toWorld(e.clientX, e.clientY, view, w, h);
-    if (!pin && !onChart(at)) return;
-    hide(true);
-    if (pin) onTravel(pin.code);
-    else onVisit(at);
+    if (pin) aim({ x: pin.x, z: pin.z, name: pin.name, code: pin.code });
+    else if (onChart(at)) aim(at);
+  });
+  trip.addEventListener("click", (e) => {
+    const act = (e.target as Element).closest("button")?.dataset.do;
+    if (act === "go") hide();
+    if (act === "jump") jump();
+    if (act === "clear") forget();
   });
   canvas.addEventListener("pointercancel", (e) => {
     if (drag?.id === e.pointerId) drag = null;
@@ -479,6 +594,9 @@ export function createCityMap({
       const pan = 220 / goal.zoom;
       if (e.code === "KeyM" || e.code === "Escape") hide();
       else if (e.code === "Space") findMe();
+      else if (e.code === "Enter" && gps.target) hide();
+      else if (e.code === "KeyT") jump();
+      else if (e.code === "KeyX" || e.code === "Delete") forget();
       else if (e.code === "Equal" || e.code === "NumpadAdd") goal.zoom *= 1.4;
       else if (e.code === "Minus" || e.code === "NumpadSubtract")
         goal.zoom /= 1.4;
