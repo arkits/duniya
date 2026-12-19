@@ -1,7 +1,12 @@
 // The landmark workshop bakes these components into one mesh at each LOD.
 import * as T from "three";
 import type { WareOf } from "../../physics/shelves.ts";
-import { hallRows, porchPosts, stationPosts } from "./precincts.ts";
+import {
+  galleryPosts,
+  hallRows,
+  porchPosts,
+  stationPosts,
+} from "./precincts.ts";
 
 export const STONE = 1,
   GLASS = 2,
@@ -351,6 +356,27 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
   box(0, 12, -0.1, 15, 5.8, 18.8, rock, CLIFF);
   for (const side of [-1, 1]) {
     box(side * 12.8, 3.35, 0.9, 12.4, 21.3, 19.2, rock, CLIFF);
+    // Shallow side galleries with votive stupas under the overhang.
+    later(() => {
+      const x = 12.8 * side;
+      box(x, 1.85, 11, 10.6, 4.15, 1.35, deep, CLIFF);
+      box(x, 4.06, 12.65, 10.6, 1.22, 4.7, rock, CLIFF);
+      box(x, 3.74, 14.86, 10.33, 0.31, 0.51, face);
+      box(17.91 * side, 1.19, 13.32, 1.47, 7.4, 4.02, rock, CLIFF);
+      for (const u of galleryPosts) {
+        const post = u * side;
+        ring(post, -0.48, 14.32, 0.36, 3.89, face, 0.28, 0, 8);
+        for (const y of [0.08, 3.02])
+          box(post, y, 14.32, 0.75, 0.32, 0.76, face);
+        box(post, 3.36, 14.32, 1.09, 0.28, 0.87, edge);
+      }
+      ring(x, -0.4, 12.28, 0.9, 0.74, face, 0.9, 0, 12);
+      ring(x, 0.34, 12.28, 0.72, 0.8, face, 0.72, 0, 16);
+      ring(x, 0.98, 12.28, 0.8, 0.13, edge, 0.8, 0, 16);
+      put(new T.SphereGeometry(0.72, 16, 10), x, 1.14, 12.28, edge);
+      box(x, 1.96, 12.28, 0.55, 0.3, 0.55, face);
+      ring(x, 2.11, 12.28, 0.48, 0.46, edge, 0.15, 0, 8);
+    });
     // Layered ledges and angular boulders break up the outer cut.
     const ledge = (i: number) => {
       const a = noise(i + side * 4),
@@ -386,7 +412,7 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
           .rotateZ(0.2 * noise(j + 11) - 0.1),
         side * (12 + 2.5 * noise(j + 8)),
         y,
-        10.43,
+        12.56,
         rock,
         CLIFF,
       );
@@ -400,13 +426,39 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
             ),
             side * (11.51 + k * 1.14),
             y + 0.59,
-            11.53,
+            13.77,
             k % 2 ? 0x5b762c : 0x415125,
           );
       }
     };
     for (let i = 0; i < 12; i++) later(() => ledge(i));
-    for (let i = 0; i < 8; i++) later(() => boulder(i));
+    for (let i = 3; i < 8; i++) later(() => boulder(i));
+    // Tilted outcrops recede into the slope above and behind the cut.
+    for (let i = 0; i < 6; i++)
+      later(() => {
+        const n = noise(7 * i + side),
+          x = side * (3.5 * i + 1.6),
+          h = 16 + 4 * n - i * 0.64;
+        put(
+          new T.DodecahedronGeometry(1).scale(6, 5.8, 10).rotateZ(0.17 * side),
+          x,
+          h - 3,
+          -3.5,
+          rock,
+          CLIFF,
+        );
+        for (let j = 0; j < 3; j++) {
+          const u = x + 2.35 * (j - 1),
+            y = h + 1.41 + 0.87 * noise(i * 11 + j);
+          put(
+            new T.IcosahedronGeometry(1, 1).scale(2.8, 1.53, 3.58),
+            u,
+            y,
+            1 + n * 3,
+            j === 1 ? 0x485e2b : 0x647936,
+          );
+        }
+      });
     // Inside the hall, side aisles run past both rows of octagonal pillars.
     for (const z of hallRows) {
       const x = side * 4.8;
@@ -495,9 +547,32 @@ export function kanheri({ box, ring, put, fine, later }: Workshop) {
       0x756759,
       CLIFF,
     );
-    if (fine)
-      for (let j = -1; j <= 1; j++)
-        box(x + j * 1.13, 8.53, 13.76, 0.56, 0.49, 0.1, deep);
+  }
+  if (fine) {
+    for (let i = -6; i <= 6; i++)
+      box(i * 1.15, 8.53, 13.76, 0.56, 0.49, 0.1, deep);
+    // A frieze of smaller chaitya arches carved into the brow.
+    for (let i = -3; i <= 3; i++)
+      later(() => {
+        const x = i * 2.32,
+          y = 10.78;
+        box(x, y - 0.49, 13.16, 1.48, 1.01, 0.13, deep);
+        put(new T.CircleGeometry(0.74, 16, 0, Math.PI), x, y, 13.23, deep);
+        put(
+          new T.TorusGeometry(0.82, 0.115, 5, 16, Math.PI),
+          x,
+          y,
+          13.32,
+          face,
+        );
+        for (const side of [-1, 1])
+          box(x + side * 0.82, y - 0.49, 13.32, 0.21, 1.04, 0.19, face);
+        box(x, y - 1, 13.32, 2.14, 0.18, 0.46, face);
+        for (let j = -2; j <= 2; j++) {
+          const h = 1 + Math.sqrt(0.74 ** 2 - (j * 0.24) ** 2);
+          box(x + j * 0.24, y - 1 + h * 0.5, 13.27, 0.072, h, 0.07, rock);
+        }
+      });
   }
   // Drum, hemispherical dome and square crown.
   ring(0, 0.03, 0, 2.25, 0.31, edge);

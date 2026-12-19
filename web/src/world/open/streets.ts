@@ -10,6 +10,7 @@
 // `ways` and `roads`. The Fort has its own ground, so `streets` and the questions
 // about the surface leave them out.
 import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.ts";
+import { loop, trailKerb } from "./kanheri-layout.ts";
 import { drivewayKerb } from "./petrol.ts";
 import { fortRoads } from "../fort-plan.ts";
 import { kerbLeft } from "./rail-track.ts";
@@ -25,7 +26,7 @@ type Visit = (street: Street, d: number, y: number, s: number) => void;
 
 export const KERB = 0.15; // footpath above the asphalt
 export const kerbRise = (x: number, z: number) =>
-  KERB * Math.min(kerbLeft(x, z), drivewayKerb(x, z));
+  KERB * Math.min(kerbLeft(x, z), drivewayKerb(x, z), trailKerb(x, z));
 const raised =
   /flyover|bridge|connector|elevated|tunnel|subway|skywalk|coastal road|expressway|sea link/i;
 /** On the ground, where people cross and side streets join. */
@@ -481,6 +482,15 @@ export function createStreets(map: MapData) {
   }
   for (const street of streets) {
     if (!atGrade(street) || street.length < 44) continue;
+    // The crossing opposite the loop junction leads to the cave trail.
+    if (
+      street.a === street.b &&
+      street.x[0] === loop.x &&
+      street.z[0] === loop.z - loop.radius
+    ) {
+      street.crossings.push(street.length / 2);
+      continue;
+    }
     crossing(street, street.a, 1);
     crossing(street, street.b, -1);
   }

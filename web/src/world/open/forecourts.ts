@@ -7,6 +7,7 @@ import { boardwalkWalls } from "./boardwalk.ts";
 import { lookout } from "./creek.ts";
 import { props, iron, timber, cream } from "./district-props.ts";
 import { STONE, LAMP, type Workshop } from "./heritage.ts";
+import { trailFeatures, trailWalls } from "./kanheri.ts";
 import { TILE } from "./geo.ts";
 import { groundAt } from "./tile.ts";
 import { plantingWalls } from "./planting.ts";
@@ -24,7 +25,7 @@ function boulders(id: string) {
   const row = BOULDERS[id];
   if (!row) return [];
   return [-1, 1].flatMap((side) =>
-    Array.from({ length: 29 }, (_, i) => {
+    Array.from({ length: id === "kanheri" ? 20 : 29 }, (_, i) => {
       const x = side * (row.off + 1.65 * Math.cos(i * 17 + side));
       const r = 0.31 + 0.79 * Math.cos(i * 9.8 + x) ** 2;
       return { i, side, x, v: row.from + i * row.gap, r };
@@ -213,6 +214,24 @@ export function forecourt(w: Workshop, tile: Tile, id: string) {
     w.later(() => fn(groundAt(tile, pos.x, pos.z)));
     built = true;
   }
+  if (id === "kanheri") {
+    for (const f of trailFeatures)
+      place(f.x, f.z, (y) => f.draw(w, f.x, y, f.z));
+    // Follow the grade at each post. Two timber rails step down with the trail.
+    for (const side of [-1, 1]) {
+      const x = side * 2.65;
+      let last: number;
+      for (let v = 15; v <= 35; v += 2)
+        place(x, v, (y) => {
+          w.box(x, y + 0.39, v, 0.145, 1.39, 0.145, timber);
+          w.box(x, y + 1.1, v, 0.18, 0.081, 0.18, cream);
+          if (v > 15)
+            for (const h of [0.47, 0.94])
+              props(w).bar([x, last + h, v - 2], [x, y + h, v], 0.1, timber);
+          last = y;
+        });
+    }
+  }
   if (id === "creek") place(0, 16, (y) => lookout(w, y));
   stalls.forEach(({ id: where, u, v }, i) => {
     if (id === where)
@@ -308,8 +327,15 @@ function forecourtWalls(tile: Tile) {
         dz = z - tile.oz;
       if (dx < 0 || dx >= TILE || dz < 0 || dz >= TILE) return;
       const y = groundAt(tile, x, z) + bottom;
-      boxes.push(solidBox(x, y, z, w, h - bottom, d, yaw));
+      const box = solidBox(x, y, z, w, h - bottom, d, yaw);
+      if (bottom > 0) box.overhead = true;
+      boxes.push(box);
     };
+    if (id === "kanheri") {
+      trailWalls(solid);
+      for (const side of [-1, 1])
+        for (let v = 16; v <= 34; v += 2) solid(side * 2.65, v, 0.16, 2, 1.1);
+    }
     for (const s of stalls) if (s.id === id) solid(s.u, s.v, 1.3, 2.52, 1.35);
     for (const b of boulders(id)) {
       const top = 0.89 * b.r - 0.17;

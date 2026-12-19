@@ -808,7 +808,7 @@ const meet = (x, z, among) => {
     }
     console.log(`${joined} loose ends joined up`);
   }
-  for (const { name, c, p, through, level, deck } of ACCESS) {
+  for (const { name, c, p, through, level, deck, half, turnaround } of ACCESS) {
     const end = p.at(-1),
       a = meet(...p[0], roads).joint,
       b = through
@@ -825,6 +825,8 @@ const meet = (x, z, among) => {
       n: names.indexOf(name),
       level,
       deck,
+      half,
+      turnaround,
       p: line.map(([x, z]) => [x, 0, z]),
     });
     console.log(`${name}, ${length(line) | 0} m`);
@@ -995,6 +997,19 @@ const isLand = (x, z) =>
     }
   }
   for (const r of roads) {
+    if (r.turnaround) {
+      // Ease the last bend into the flat junction. The height solver's limit
+      // on cut and fill can otherwise leave a steep pitch just before the top.
+      let distance = 0;
+      for (let i = r.p.length - 2; i > 0; i--) {
+        const a = r.p[i],
+          next = r.p[i + 1];
+        distance += Math.hypot(a[0] - next[0], a[2] - next[2]);
+        const rise = distance < 20 ? distance ** 2 / 40 : distance - 10;
+        const point = list[r.i[i]];
+        point.y = Math.max(point.y, r.level - 0.09 * rise);
+      }
+    }
     r.i.forEach((k, s) => (r.p[s][1] = list[k].y));
     delete r.i;
   }
@@ -1035,6 +1050,17 @@ const isLand = (x, z) =>
   console.log(
     `${roads.length} streets, ${(roads.reduce((a, r) => a + length(r.p.map((q) => [q[0], q[2]])), 0) / 1000).toFixed(0)} km, steepest ${(steep * 100).toFixed(1)}%`,
   );
+}
+// Close the loop on the same node as the climb. Hold the entire circle
+// level and grade the terrain under it along with the other streets.
+for (const { b, c, n, half, turnaround: radius } of roads) {
+  if (!radius) continue;
+  const [x, y, z] = nodes[b];
+  const p = Array.from({ length: 41 }, (_, i) => {
+    const a = (i * Math.PI) / 20;
+    return [x + radius * Math.sin(a), y, z + radius * (1 - Math.cos(a))];
+  });
+  roads.push({ a: b, b, c, n, half, p });
 }
 // Grade the ground under and beside every street.
 const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway

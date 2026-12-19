@@ -6,6 +6,7 @@ import { heightAt, type decodeTile } from "./tile.ts";
 
 export const stationPosts = [-21, -17, -13, -9, -5, 5, 9, 13, 17, 21];
 export const hallRows = [-6.4, -4, -1.6, 0.8, 3.2, 5.6, 8];
+export const galleryPosts = [8.9, 11.5, 14.1, 16.7];
 export const porchPosts = [-5.7, -2.8, 2.8, 5.7];
 
 type Box = (
@@ -35,8 +36,12 @@ export function caveWalls(box: Box, ceiling: Box) {
   for (const side of [-1, 1]) {
     ceiling(4.98 * side, 0, 3.26, 17.2, 6.4);
     box(12.8 * side, 0.9, 12.4, 19.2, 16);
-    // The boulders at the foot of the cut.
-    box(14.7 * side, 11.2, 11.6, 1.8, 12);
+    // The rock above the side galleries is continuous with the cliff.
+    ceiling(12.8 * side, 12.65, 10.6, 4.7, 3.45);
+    box(12.8 * side, 11, 10.6, 1.35, 4);
+    box(17.91 * side, 13.32, 1.47, 4.02, 5);
+    for (const u of galleryPosts) box(u * side, 14.32, 0.58, 0.62, 3.54);
+    box(12.8 * side, 12.28, 1.68, 1.64, 2.6);
     box(19.7 * side, -0.4, 1.8, 24, 12);
     box(4.6 * side, 9.5, 4, 1.8, 11);
     for (const z of hallRows) box(side * 4.8, z, 0.94, 0.94, 8);
@@ -59,7 +64,8 @@ export function gradeCourt(
     for (let i = 1; i < CELLS; i++) {
       const x = tile.ox + i * CELL - site.x,
         z = tile.oz + j * CELL - site.z;
-      let dx = Math.max(0, Math.abs(x) - 18),
+      // Carry the level pad out to the grid corners beyond the gallery posts.
+      let dx = Math.max(0, Math.abs(x) - 24),
         dz = Math.max(0, Math.abs(z) - 20),
         fade = 15,
         level = site.y;

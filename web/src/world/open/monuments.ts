@@ -75,10 +75,10 @@ export const monumentShader = {
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
-    if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)||(finish>=48.&&finish<52.)){
+    if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)||(finish>=48.&&finish<56.)){
       float id=finish<26.?finish-10.:finish<48.?finish-24.:finish-28.;
-      vec2 cell=vec2(mod(id,4.),5.-floor(id*.25));
-      paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,1./6.)).rgb;
+      vec2 cell=vec2(mod(id,4.),6.-floor(id*.25));
+      paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,1./7.)).rgb;
     }else if(finish==27.){
       paint*=.9+.1*sin(27.*vLocal.x);
       paint=mix(paint,vec3(.84,.72,.53),.52*(1.-smoothstep(.016,.032,abs(vBoard.y-.09))));
@@ -300,14 +300,14 @@ function workshop(fine: boolean) {
       open.expandByPoint(corner.fromArray(position, i * 3));
     stock.note({ start: from, count: count - from, round });
   }
-  // Boards occupy finishes 10–25, 40–43 and 48–51. Pack U into
+  // Boards occupy finishes 10–25, 40–43 and 48–55. Pack U into
   // the fractional part of the finish to keep the shared vertex format.
   const packed = (finish: number) =>
     (finish >= 10 && finish < 26) ||
     finish === 28 ||
     finish === 31 ||
     (finish >= 40 && finish < 44) ||
-    (finish >= 48 && finish < 52);
+    (finish >= 48 && finish < 56);
   function paint(from: number, finish: number, u: (i: number) => number) {
     const pack = packed(finish);
     for (let i = from; i < count; i++) {

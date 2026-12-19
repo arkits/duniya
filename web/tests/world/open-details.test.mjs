@@ -897,6 +897,54 @@ test("ground plants stream in a forest block with no buildings and retire with i
   assert.equal(retired, first.length);
 });
 
+test("Kanheri Caves Road loops back at a flush crossing onto the trail", async (t) => {
+  const open = await loadMap(t);
+  const site = open.landmarks.find((s) => s.id === "kanheri");
+  await open.prime(site.x, site.z);
+  for (let i = 0; i < 5; i++) open.update(site.x, site.z);
+  const roads = open.streets.streets.filter(
+    (s) => s.name === "Kanheri Caves Road",
+  );
+  const loop = roads.find((s) => s.a === s.b);
+  assert.ok(loop);
+  const climb = roads.find((s) => s.b === loop.a && s !== loop);
+  assert.ok(climb);
+  assert.ok(climb.half < 5.9 && loop.half === climb.half);
+  assert.ok(Math.abs(climb.y.at(-2) - loop.y[0]) < 0.3);
+  for (let s = 0; s < loop.length; s += 0.5) {
+    const p = open.streets.along(loop, s);
+    for (const side of [-1, 1]) {
+      const x = p.x - side * 2 * p.dz,
+        z = p.z + side * 2 * p.dx;
+      assert.equal(open.streets.surfaceAt(x, z)?.kerb, false);
+      assert.ok(open.clear({ x, z }, 1.1, true), "blocked lane at " + s);
+    }
+  }
+  assert.equal(loop.crossings.length, 1);
+  const crossing = open.streets.along(loop, loop.crossings[0]);
+  assert.ok(Math.abs(crossing.x - site.x) < 0.5);
+  let last = crossing.y;
+  for (let z = crossing.z; z <= site.sight.z; z += 0.1) {
+    const y = open.height(site.x, z);
+    assert.ok(Math.abs(y - last) < 0.1, "step at " + z);
+    assert.ok(open.clear({ x: site.x, z, y }, 0.4));
+    last = y;
+  }
+  const clear = (u, v) => open.clear({ x: site.x - u, z: site.z - v }, 0.32);
+  assert.ok(clear(6.9, 42.8), "open shelter");
+  assert.ok(!clear(6.9, 41.5) && !clear(-6.9, 42), "bench and ticket window");
+  for (const side of [-1, 1]) {
+    const outerPost = open.height(site.x - side * 16.7, site.z - 14.32);
+    assert.ok(
+      Math.abs(outerPost - open.height(site.x, site.z)) < 0.01,
+      "level gallery floor",
+    );
+    assert.ok(clear(side * 10.2, 14.32), "gallery entrance");
+    assert.ok(!clear(side * 11.5, 14.32), "gallery post");
+    assert.ok(!clear(side * 12.8, 12.28), "votive stupa");
+  }
+});
+
 test("walk from the Kanheri trail through the doorway and around the stupa", async (t) => {
   const open = await loadMap(t);
   const site = open.landmarks.find((s) => s.id === "kanheri");

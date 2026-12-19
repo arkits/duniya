@@ -40,7 +40,7 @@ export function props({ box, put, ring, stall, ware, fine }: Workshop) {
       y,
       z + 0.05 * Math.cos(angle),
       0xffffff,
-      // The last two rows share the finish space with masonry and paving.
+      // The last three rows share the finish space with masonry and paving.
       id < 16 ? 10 + id : id < 20 ? 24 + id : 28 + id,
     );
   }

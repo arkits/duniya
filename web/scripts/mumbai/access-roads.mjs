@@ -7,6 +7,8 @@
 // `through` joins one at the far end too. c: street class; level: height of the
 // far end; deck: height over water, where it is a causeway and not a bridge.
 
+import { loop } from "../../src/world/open/kanheri-layout.ts";
+
 export const ACCESS = [
   // The freeway runs through Trombay Hill in a tunnel. Take it round the foot.
   {
@@ -96,7 +98,11 @@ export const ACCESS = [
   {
     name: "Kanheri Caves Road",
     c: 0,
-    level: 84.6,
+    // A single lane each way up the forest road, with room to turn a
+    // shuttle around at the trailhead. Arrive due south at the loop.
+    half: loop.half,
+    level: 83.2,
+    turnaround: loop.radius,
     p: [
       [1387, -10937],
       [1436, -10930],
@@ -134,8 +140,8 @@ export const ACCESS = [
       [2861, -10275],
       [2869, -10236],
       [2896, -10209],
-      [2916, -10180],
-      [2903, -10150],
+      [2903, -10193],
+      [loop.x, loop.z - loop.radius],
     ],
   },
   // Over Gorai Creek where the ferry crosses and a bridge is planned.

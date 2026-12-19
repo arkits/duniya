@@ -448,11 +448,19 @@ function materials(
           }else if(vPaving>4.5){
             // A trail of packed earth and worn flagstones, with ragged edges.
             float edge=walk+.7*litter+patches;
-            path=ends*(1.-smoothstep(2.45,3.45,edge));
-            dist=max(edge/8.5,abs(vCourt.y)/17.);
+            // The path opens into a basalt apron right up to the loop pavement.
+            float apron=smoothstep(31.,40.,vCourt.y);
+            float width=mix(2.32,10.6,apron);
+            float margin=width-walk-(1.-apron)*(.36*litter+.3*patches);
+            path=smoothstep(0.,4.,vCourt.y)*(1.-smoothstep(53.,54.,vCourt.y))*smoothstep(-.16,.15,margin);
+            // The paving continues sideways beneath both colonnades.
+            dist=max(edge/16.7,abs(vCourt.y-12.)/5.8);
             q=vCourt.xy*vec2(1.33,1.67)+.08*litter;
             q.x+=.5*mod(floor(q.y),2.);
             tile=mix(dust,vec3(.29,.23,.164),smoothstep(.28,.78,patches));
+            tile=mix(tile,vec3(.214,.178,.145),apron);
+            float trim=step(.15,margin)*step(margin,.52);
+            tile=mix(tile,vec3(.46,.33,.191),trim*.78);
           }else{
             // Rose inlays cross the square marble walk at each garden.
             q=vCourt.xy*.93;
