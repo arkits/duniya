@@ -97,6 +97,9 @@ export function wetAsphalt(
  groove.x+=.23*groove.y;
  float rutFill=.716-.155*length(groove*vec2(1.16,.52));
  depth=max(depth,rutFill+.16*(wear-.5)+.087*(grit-.5)+.055*(stones-.5));
+ // Drier towards the ends of Fort's streets. Past them nothing is wet.
+ float brink=min(${FORT.x1.toFixed(1)}-p.x,${FORT.z1.toFixed(1)}-abs(p.y));
+ depth-=.34*(1.-smoothstep(1.,34.,brink));
  float wet=smoothstep(.546,.641,depth);
  if(wet<.01) discard;
  vec2 uv=vUv.xy/vUv.w;

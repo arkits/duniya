@@ -7,7 +7,16 @@ import { SHOP_BAYS, washOf } from "../storefronts.ts";
 import { SAND_PRINTS } from "../../render/sand.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CELL, CELLS, COVER, FOOTPATH, RANGE, STYLE, TILE } from "./geo.ts";
+import {
+  CELL,
+  CELLS,
+  COVER,
+  FOOTPATH,
+  FORT,
+  RANGE,
+  STYLE,
+  TILE,
+} from "./geo.ts";
 import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { KERB } from "./streets.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
@@ -497,6 +506,12 @@ function materials(
         // Sun-bleached bitumen, a little different from one stretch to the next.
         vec3 base=vec3(.102,.098,.092)*grain*(.7+.42*worn+.2*blot)*(.5+2.5*fine);
         float lanes=half_<5.9?1.:half_>10.&&core<.1?3.:2.,width=(half_-core-1.)/lanes;
+        // Fort's streets are darker and smoother. Meet them without a seam.
+        vec2 outside=max(vec2(0.),abs(at-vec2(${((FORT.x0 + FORT.x1) / 2).toFixed(1)},0.))-vec2(${((FORT.x1 - FORT.x0) / 2).toFixed(1)},${FORT.z1.toFixed(1)}));
+        float gone=length(outside);
+        float fort=1.-smoothstep(0.,70.,gone+30.*(worn-.5)*smoothstep(0.,30.,gone));
+        base*=mix(vec3(1.),vec3(.7,.64,.58),fort);
+        rPolish+=.12*fort;
         // Tyres polish two dark bands into each lane, and engines drip between
         // them. Both are lost where traffic turns.
         float within=(fract((side_-.35)/width)-.5)*width;
