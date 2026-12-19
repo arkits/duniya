@@ -8,6 +8,7 @@ import {
   WATER_LIFT,
   waterUniforms,
 } from "../../render/water-surface.ts";
+import { sampleOf, withSamples } from "./samples.ts";
 import { windTime } from "../../render/breeze.ts";
 import { groundAt } from "./tile.ts";
 import { hash } from "./scatter.ts";
@@ -279,56 +280,62 @@ export function createFlock() {
       }`,
       ]);
   };
-  const poses: (T.BufferGeometry | undefined)[] = [];
-  return (tile: Tile, site: Site) => {
-    const groups: T.Matrix4[][] = [[], []];
-    for (let row = 0; row < 5; row++) {
-      for (let i = 0; i < 14; i++) {
-        if (hash(i, row, 87) < 0.28) continue;
-        const x = site.x + (i - 6.5) * 2.55 + hash(i, row, 12) * 1.1;
-        const z =
-          site.z -
-          6.3 +
-          row * 3.7 +
-          Math.sin(i * 0.71) * 1.6 +
-          hash(i, row, 13) * 1.3;
-        // Keep the flock clear of the stilt walk on the east bank.
-        if (x - site.x > 6.2 && x - site.x < 12.9) continue;
-        if (groundAt(tile, x, z) > SEA_LEVEL - 0.14) continue;
-        const scale = 0.83 + 0.28 * hash(i, row, 15);
-        groups[(i + row) % 2].push(
-          new T.Matrix4()
-            .makeRotationY(hash(i, row, 16) * 6.28)
-            .scale(new T.Vector3(scale, scale, scale))
-            .setPosition(x - tile.ox, SEA_LEVEL, z - tile.oz),
+  const poses: T.BufferGeometry[] = [];
+  const pose = (k: number) => (poses[k] ??= bird(k === 1, k === 2));
+  return withSamples(
+    (tile: Tile, site: Site) => {
+      const groups: T.Matrix4[][] = [[], []];
+      for (let row = 0; row < 5; row++) {
+        for (let i = 0; i < 14; i++) {
+          if (hash(i, row, 87) < 0.28) continue;
+          const x = site.x + (i - 6.5) * 2.55 + hash(i, row, 12) * 1.1;
+          const z =
+            site.z -
+            6.3 +
+            row * 3.7 +
+            Math.sin(i * 0.71) * 1.6 +
+            hash(i, row, 13) * 1.3;
+          // Keep the flock clear of the stilt walk on the east bank.
+          if (x - site.x > 6.2 && x - site.x < 12.9) continue;
+          if (groundAt(tile, x, z) > SEA_LEVEL - 0.14) continue;
+          const scale = 0.83 + 0.28 * hash(i, row, 15);
+          groups[(i + row) % 2].push(
+            new T.Matrix4()
+              .makeRotationY(hash(i, row, 16) * 6.28)
+              .scale(new T.Vector3(scale, scale, scale))
+              .setPosition(x - tile.ox, SEA_LEVEL, z - tile.oz),
+          );
+        }
+      }
+      // Spread the formation into two files with staggered heights.
+      const flying = [];
+      for (let i = 0; i < 16; i++) {
+        const lane = i % 2 ? 1 : -1;
+        const id = i - 7.5;
+        flying.push(
+          new T.Matrix4().setPosition(
+            site.x - tile.ox,
+            SEA_LEVEL + 1.77 + 0.32 * lane + 0.19 * Math.sin(i * 13),
+            site.z - tile.oz + 16 + lane * (1 + 0.42 * Math.abs(id)),
+          ),
         );
       }
-    }
-    // Spread the formation into two files with staggered heights.
-    const flying = [];
-    for (let i = 0; i < 16; i++) {
-      const lane = i % 2 ? 1 : -1;
-      const id = i - 7.5;
-      flying.push(
-        new T.Matrix4().setPosition(
-          site.x - tile.ox,
-          SEA_LEVEL + 1.77 + 0.32 * lane + 0.19 * Math.sin(i * 13),
-          site.z - tile.oz + 16 + lane * (1 + 0.42 * Math.abs(id)),
-        ),
-      );
-    }
-    const water = reflect(groups.flat());
-    groups.push(flying);
-    const flock = groups.map((list, k) => {
-      poses[k] ??= bird(k === 1, k === 2);
-      const mesh = new T.InstancedMesh(poses[k], material, list.length);
-      list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
-      mesh.name = k === 2 ? "Flamingos in flight" : site.name;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      mesh.boundingSphere!.radius += k === 2 ? 32 : 0.5;
-      return mesh;
-    });
-    return [...flock, water];
-  };
+      const water = reflect(groups.flat());
+      groups.push(flying);
+      const flock = groups.map((list, k) => {
+        const mesh = new T.InstancedMesh(pose(k), material, list.length);
+        list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+        mesh.name = k === 2 ? "Flamingos in flight" : site.name;
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        mesh.boundingSphere!.radius += k === 2 ? 32 : 0.5;
+        return mesh;
+      });
+      return [...flock, water];
+    },
+    () => [
+      ...[0, 1, 2].map((k) => sampleOf(pose(k), material)),
+      reflect([new T.Matrix4()]),
+    ],
+  );
 }

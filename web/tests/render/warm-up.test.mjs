@@ -67,6 +67,23 @@ test("what is new waits for its shader and its textures", () => {
   assert.equal(warm.admit(new T.Mesh(box, mesh.material)), true);
 });
 
+test("sparks are drawn once before there are any", () => {
+  const { state, booth, warm } = rig(),
+    geometry = new T.InstancedBufferGeometry().copy(box);
+  geometry.instanceCount = 0;
+  state.linked = true;
+  warm.admit(new T.Mesh(geometry, new T.ShaderMaterial()));
+  warm.begin(budget);
+  warm.begin(budget);
+  const [proxy] = booth();
+  assert.equal(proxy.geometry.instanceCount, 1);
+  assert.equal(
+    proxy.geometry.attributes.position,
+    geometry.attributes.position,
+  );
+  assert.equal(geometry.instanceCount, 0, "there are still none");
+});
+
 test("a batch needs another shader than a single mesh, and so does its shadow", () => {
   const material = new T.MeshStandardMaterial(),
     one = new T.Mesh(box, material),

@@ -11,6 +11,7 @@ import {
   flare,
 } from "./district-layout.ts";
 import { onApproach } from "./approaches.ts";
+import { sampleOf, withSamples } from "./samples.ts";
 import { TILE } from "./geo.ts";
 import type { Tile } from "../../types/open-world.ts";
 
@@ -142,38 +143,48 @@ export function createPlumes(low: boolean) {
       }`,
   });
   material.uniforms.time = windTime;
-  return (tile: Tile, fine: boolean) => {
-    const list = plumes.filter(
-      (p) =>
-        (fine || p.kind === "smoke") &&
-        Math.floor(p.x / TILE) === tile.tx &&
-        Math.floor(p.z / TILE) === tile.tz,
-    );
-    if (!list.length) return [];
-    const puffs = (p: Plume) => (low ? Math.ceil(p.puffs / 2) : p.puffs);
-    const count = list.reduce((n, p) => n + puffs(p), 0);
-    const geometry = quad.clone(),
-      data = new Float32Array(count * 4);
-    const mesh = new T.InstancedMesh(geometry, material, count);
-    const matrix = new T.Matrix4(),
-      tint = new T.Color();
-    let k = 0;
-    list.forEach((p, i) => {
-      for (let j = 0; j < puffs(p); j++, k++) {
-        mesh.setMatrixAt(
-          k,
-          matrix.makeTranslation(p.x - tile.ox, p.y, p.z - tile.oz),
-        );
-        mesh.setColorAt(k, tint.setHex(p.tint));
-        data.set([p.size, MODE[p.kind], i, (j + 0.5) / puffs(p)], k * 4);
-      }
-    });
-    geometry.setAttribute("plume", new T.InstancedBufferAttribute(data, 4));
-    mesh.name = "plumes";
-    mesh.renderOrder = 3;
-    mesh.userData.whole = true;
-    mesh.computeBoundingSphere();
-    mesh.boundingSphere!.radius += 40;
-    return [mesh];
-  };
+  return withSamples(
+    (tile: Tile, fine: boolean) => {
+      const list = plumes.filter(
+        (p) =>
+          (fine || p.kind === "smoke") &&
+          Math.floor(p.x / TILE) === tile.tx &&
+          Math.floor(p.z / TILE) === tile.tz,
+      );
+      if (!list.length) return [];
+      const puffs = (p: Plume) => (low ? Math.ceil(p.puffs / 2) : p.puffs);
+      const count = list.reduce((n, p) => n + puffs(p), 0);
+      const geometry = quad.clone(),
+        data = new Float32Array(count * 4);
+      const mesh = new T.InstancedMesh(geometry, material, count);
+      const matrix = new T.Matrix4(),
+        tint = new T.Color();
+      let k = 0;
+      list.forEach((p, i) => {
+        for (let j = 0; j < puffs(p); j++, k++) {
+          mesh.setMatrixAt(
+            k,
+            matrix.makeTranslation(p.x - tile.ox, p.y, p.z - tile.oz),
+          );
+          mesh.setColorAt(k, tint.setHex(p.tint));
+          data.set([p.size, MODE[p.kind], i, (j + 0.5) / puffs(p)], k * 4);
+        }
+      });
+      geometry.setAttribute("plume", new T.InstancedBufferAttribute(data, 4));
+      mesh.name = "plumes";
+      mesh.renderOrder = 3;
+      mesh.userData.whole = true;
+      mesh.computeBoundingSphere();
+      mesh.boundingSphere!.radius += 40;
+      return [mesh];
+    },
+    () => {
+      const geometry = quad.clone();
+      geometry.setAttribute(
+        "plume",
+        new T.InstancedBufferAttribute(new Float32Array(4), 4),
+      );
+      return [sampleOf(geometry, material, { tinted: true })];
+    },
+  );
 }

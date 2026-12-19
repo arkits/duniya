@@ -16,6 +16,7 @@ import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { loadMap } from "./load-map.mjs";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
 import { createMonuments } from "../../src/world/open/monuments.ts";
+import { finish } from "../../src/world/open/steps.ts";
 import {
   districts,
   handcarts,
@@ -27,8 +28,10 @@ import { FIRST, crossings } from "../../src/world/open/rail-line.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
 import { waterlife } from "../../src/world/open/waterlife.ts";
 import { windTime } from "../../src/render/breeze.ts";
+import { kindOf, shadowKindOf } from "../../src/render/warm-up.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
 import {
+  LANDMARKS,
   STAIRS,
   islandHeight,
   prepareLandmarks,
@@ -1414,14 +1417,13 @@ test("district shaders receive the live wind clock", () => {
 
 test("market fabrics have anchored and loose edges in the merged meshes", () => {
   const build = createMonuments(new T.MeshStandardMaterial());
-  for (const [id, finish] of [
+  for (const [id, cloth] of [
     ["dharavi", 27],
     ["juhu", 28],
   ]) {
     const site = districts.find((s) => s.id === id);
-    const [{ geometry, customDepthMaterial }] = build(
-      { landmarks: [site], ox: 0, oz: 0 },
-      true,
+    const [{ geometry, customDepthMaterial }] = finish(
+      build({ landmarks: [site], ox: 0, oz: 0 }, true),
     );
     const depth = { ...T.ShaderLib.depth, uniforms: {} };
     customDepthMaterial.onBeforeCompile(depth);
@@ -1431,9 +1433,49 @@ test("market fabrics have anchored and loose edges in the merged meshes", () => 
     const { uv } = geometry.attributes;
     const rows = new Set();
     for (let i = 0; i < uv.count; i++)
-      if (Math.floor(uv.getX(i)) === finish) rows.add(uv.getY(i));
+      if (Math.floor(uv.getX(i)) === cloth) rows.add(uv.getY(i));
     assert.ok(rows.has(0) && rows.has(1) && rows.size >= 4, id);
   }
+});
+
+test("no landmark is built in one go", () => {
+  const build = createMonuments(new T.MeshStandardMaterial());
+  for (const id of ["hajiAli", "borivali", "pagoda", "dharavi"]) {
+    const site = [...LANDMARKS, ...districts].find((s) => s.id === id);
+    const steps = build({ landmarks: [site], ox: 0, oz: 0 }, true);
+    let count = 0;
+    while (!steps.next().done) count++;
+    assert.ok(count > 20, `${id}: ${count} steps`);
+  }
+});
+
+test("the loading screen gets a sample of everything rare", async (t) => {
+  const scene = new T.Scene(),
+    open = await loadMap(t, scene);
+  const look = (o) => [o.material.uuid, kindOf(o), shadowKindOf(o)].join();
+  const samples = new Set(open.samples().map(look));
+  const rare =
+    /^(animal-|planting-|plumes|gulls|Flamingos|Thane Creek|Wader|Dharavi)/;
+  const met = new Set();
+  for (const id of [
+    "aarey",
+    "borivali",
+    "creek",
+    "dharavi",
+    "juhu",
+    "carter",
+  ]) {
+    const { x, z } = [...LANDMARKS, ...districts].find((s) => s.id === id);
+    await open.prime(x, z);
+    for (let k = 0; k < 4; k++) open.update(x, z, 0, 0, 5000);
+    scene.traverse((o) => {
+      if (!o.isMesh || !rare.test(o.name)) return;
+      met.add(o.name.split("-")[0]);
+      assert.ok(samples.has(look(o)), o.name);
+    });
+  }
+  for (const name of ["animal", "planting", "gulls", "Flamingos in flight"])
+    assert.ok(met.has(name), name);
 });
 
 test("district walking routes turn back clear of traffic, vendor carts and the water", async (t) => {

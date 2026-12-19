@@ -29,6 +29,8 @@ import { BALLAST, railway } from "./railway.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
 import type { Tile } from "../../types/open-world.ts";
+import { withSamples } from "./samples.ts";
+import { finish, type Steps } from "./steps.ts";
 
 type Workshop = ReturnType<typeof workshop>;
 
@@ -280,13 +282,16 @@ function workshop(fine: boolean) {
     stalls: Stocked[] = [];
   let open: T.Box3 | null = null; // round the stall being drawn
   const corner = new T.Vector3();
-  function stall(draw: () => void) {
-    open = new T.Box3();
-    draw();
-    const all = stock.take();
-    if (all.wares.length) stalls.push({ box: open, ...all });
-    open = null;
-  }
+  const queue: (() => void)[] = [];
+  const later = (draw: () => void) => void queue.push(draw);
+  const stall = (draw: () => void) =>
+    later(() => {
+      open = new T.Box3();
+      draw();
+      const all = stock.take();
+      if (all.wares.length) stalls.push({ box: open, ...all });
+      open = null;
+    });
   /** Keeps what was drawn since `from` as one piece of the open stall. */
   function note(from: number, round = false) {
     if (!open) return;
@@ -426,27 +431,35 @@ function workshop(fine: boolean) {
     ring,
     panel,
     orbit,
+    later,
     stall,
     ware: stock.ware,
     stalls,
-    geometry() {
+    /** All that was put off, and then the geometry of everything. */
+    *geometry(): Steps<T.BufferGeometry> {
+      for (const draw of queue) {
+        yield;
+        draw();
+      }
       const g = new T.BufferGeometry();
       for (const [name, list, size] of [
         ["position", position, 3],
         ["normal", normal, 3],
         ["uv", uv, 2],
         ["color", color, 3],
-      ] as const)
+      ] as const) {
+        yield;
         g.setAttribute(
           name,
           new T.BufferAttribute(list.slice(0, count * size), size),
         );
+      }
       return g;
     },
   };
 }
 
-function pagoda({ ring, box, orbit, fine }: Workshop) {
+function pagoda({ ring, box, orbit, fine, later }: Workshop) {
   // Each bell grows from concentric terraces, with smaller rings at the hti.
   const bell = (x: number, z: number, scale: number) => {
     const band = (
@@ -480,7 +493,7 @@ function pagoda({ ring, box, orbit, fine }: Workshop) {
     band(42.94, 1.72, 2.2, 0.53);
     band(45.14, 0.55, 5.2, 0);
     if (!fine || scale < 1) return;
-    orbit(36, (s, c, a, k) => {
+    const bay = (s: number, c: number, a: number, k: number) => {
       box(
         21.8 * s,
         3.42,
@@ -504,11 +517,12 @@ function pagoda({ ring, box, orbit, fine }: Workshop) {
         a + 0.0873,
       );
       ring(21 * s, 6.18, 21 * c, 0.57, 1.6, 0xfabd3e, 0.04, GOLD, 8);
-    });
+    };
+    orbit(36, (...at) => later(() => bay(...at)));
     for (let i = 0; i < 4; i++)
       band(43 + i * 0.58, 1.94 - i * 0.35, 0.17, 1.94 - i * 0.35, 0xffdd76);
   };
-  bell(0, 0, 1);
+  later(() => bell(0, 0, 1));
   // Stepped portico with a recessed teak door and brass finials.
   box(0, 1.2, 22.3, 7.6, 7.9, 2.8, 0x973719);
   box(0, 2, 23.74, 4.5, 5.8, 0.14, 0x4a1e13);
@@ -1071,14 +1085,14 @@ function hajiAli(w: Workshop) {
   dome(x, 24.1, z, 1.53);
 }
 
-function gilbert({ box, ring, put, orbit, fine }: Workshop) {
+function gilbert({ box, ring, put, orbit, fine, later }: Workshop) {
   // Weathered basalt columns ring the central plug. Vary the width and
   // height of the joints so the cliff reads differently from each side.
   const rock = [0x5a5147, 0x63574b, 0x776556, 0x544e47, 0x635b52];
   const noise = (k: number) =>
     0.5 + 0.5 * Math.sin(312.46 * k + Math.sin(k * 21.8) * 15);
   ring(0, -4, 0, 17.6, 33, rock[1], 14.85, CLIFF, 22);
-  orbit(fine ? 66 : 33, (s, c, a, k) => {
+  const column = (s: number, c: number, a: number, k: number) => {
     const r = 15.34 + 1.14 * noise(k),
       w = (fine ? 1.4 : 2.38) + 0.72 * noise(k + 21);
     const top = 26.3 + 3.12 * noise(k + 8);
@@ -1099,7 +1113,8 @@ function gilbert({ box, ring, put, orbit, fine }: Workshop) {
           a,
         );
     }
-  });
+  };
+  orbit(fine ? 66 : 33, (...at) => later(() => column(...at)));
   ring(0, 28.85, 0, 15.25, 0.76, 0x675d43, 15.6, CLIFF);
   ring(0, 29.6, 0, 15.66, 0.27, 0x994834, 15.66, PAVING);
   ring(0, 29.85, 0, 14.25, 0.03, 0xd6b28b, 14.25, PAVING);
@@ -1343,9 +1358,9 @@ function gilbert({ box, ring, put, orbit, fine }: Workshop) {
       0xff6217,
     );
   }
-  shrine(-4.4, 4, 1, 0xf6b957);
-  shrine(4, 6, 0.72, 0xf2d6ab);
-  summitPlanters.forEach(({ x, z }, k) => {
+  later(() => shrine(-4.4, 4, 1, 0xf6b957));
+  later(() => shrine(4, 6, 0.72, 0xf2d6ab));
+  const planter = ({ x, z }: (typeof summitPlanters)[number], k: number) => {
     ring(x, 29.85, z, 1, 0.44, 0xaf5942, 1.12, STONE, 12);
     ring(x, 30.28, z, 1.19, 0.12, limestone, 1.19, 0, 12);
     ring(x, 30.39, z, 0.95, 0.03, 0x4d3521, 0.95, 0, 12);
@@ -1367,7 +1382,8 @@ function gilbert({ box, ring, put, orbit, fine }: Workshop) {
       z,
       k % 2 ? 0x52672b : 0x697b36,
     );
-  });
+  };
+  summitPlanters.forEach((at, k) => later(() => planter(at, k)));
 }
 
 const builders = {
@@ -1375,9 +1391,8 @@ const builders = {
   powai,
   bandraStation(w: Workshop) {
     bandraStation(w);
-    stationClock(w);
-    bookingArch(w);
-    bandraPlatforms(w);
+    for (const part of [stationClock, bookingArch, bandraPlatforms])
+      w.later(() => part(w));
   },
   kanheri,
   pagoda,
@@ -1428,12 +1443,12 @@ export function createMonuments(
       });
   }
   /** The railway through a tile, or null: kept with the sites once built. */
-  function rails(tile: Tile, fine: boolean) {
+  function* rails(tile: Tile, fine: boolean): Steps<T.Mesh | null> {
     const key = "railway " + tile.tx + " " + tile.tz + " " + fine;
     if (!geometries.has(key)) {
       const tools = workshop(fine);
       if (!railway(tools, tile)) return null;
-      geometries.set(key, tools.geometry());
+      geometries.set(key, yield* tools.geometry());
     }
     const mesh = new T.Mesh(geometries.get(key), material);
     mesh.name = "Western line";
@@ -1441,31 +1456,33 @@ export function createMonuments(
     mesh.castShadow = fine;
     return mesh;
   }
-  return (tile: Tile, fine: boolean) => {
-    const meshes = (tile.landmarks ?? [])
-      .filter((s) => !s.wetland)
-      .map((s) => {
-        const key = s.id + fine;
-        if (!geometries.has(key)) {
-          const tools = workshop(fine);
-          builders[s.id as keyof typeof builders](tools);
-          geometries.set(key, tools.geometry());
-          if (fine) stocked.set(key, tools.stalls);
-        }
-        const mesh = new T.Mesh(geometries.get(key), material);
-        mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
-        mesh.rotation.y = s.yaw;
-        open(key, mesh, tile);
-        mesh.name = s.name;
-        mesh.receiveShadow = true;
-        mesh.castShadow = fine;
-        if (
-          fine &&
-          (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
-        )
-          mesh.customDepthMaterial = fabricDepth;
-        return mesh;
-      });
+  /** In steps, see steps.ts. */
+  function* build(tile: Tile, fine: boolean): Steps<T.Mesh[]> {
+    const meshes: T.Mesh[] = [];
+    for (const s of tile.landmarks ?? []) {
+      if (s.wetland) continue;
+      const key = s.id + fine;
+      if (!geometries.has(key)) {
+        const tools = workshop(fine);
+        builders[s.id as keyof typeof builders](tools);
+        const geometry = yield* tools.geometry();
+        geometries.set(key, geometry);
+        if (fine) stocked.set(key, tools.stalls);
+      }
+      const mesh = new T.Mesh(geometries.get(key), material);
+      mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
+      mesh.rotation.y = s.yaw;
+      open(key, mesh, tile);
+      mesh.name = s.name;
+      mesh.receiveShadow = true;
+      mesh.castShadow = fine;
+      if (
+        fine &&
+        (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
+      )
+        mesh.customDepthMaterial = fabricDepth;
+      meshes.push(mesh);
+    }
     if (fine)
       for (const s of courts) {
         const x = s.x - tile.ox,
@@ -1475,7 +1492,8 @@ export function createMonuments(
         if (!geometries.has(key)) {
           const tools = workshop(true);
           if (!forecourt(tools, tile, s.id)) continue;
-          geometries.set(key, tools.geometry());
+          const geometry = yield* tools.geometry();
+          geometries.set(key, geometry);
           stocked.set(key, tools.stalls);
         }
         const mesh = new T.Mesh(geometries.get(key), material);
@@ -1488,8 +1506,16 @@ export function createMonuments(
           mesh.customDepthMaterial = fabricDepth;
         meshes.push(mesh);
       }
-    const line = rails(tile, fine);
+    const line = yield* rails(tile, fine);
     if (line) meshes.push(line);
     return meshes;
-  };
+  }
+  return withSamples(build, () => {
+    const tools = workshop(true);
+    tools.box(0, 0, 0, 1, 1, 1, limestone);
+    const mesh = new T.Mesh(finish(tools.geometry()), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.customDepthMaterial = fabricDepth;
+    return [mesh];
+  });
 }

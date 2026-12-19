@@ -4,6 +4,7 @@ import * as T from "three";
 import { windTime } from "../../render/breeze.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { districts } from "./district-layout.ts";
+import { sampleOf, withSamples } from "./samples.ts";
 import { TILE } from "./geo.ts";
 import type { Tile } from "../../types/open-world.ts";
 
@@ -142,41 +143,58 @@ export function createGulls(low: boolean) {
       ]);
   };
   material.customProgramCacheKey = () => "gulls";
-  return (tile: Tile) =>
-    flocks.flatMap((flock) => {
-      const s = districts.find((s) => s.id === flock.site)!;
-      if (
-        Math.floor(s.x / TILE) !== tile.tx ||
-        Math.floor(s.z / TILE) !== tile.tz
-      )
-        return [];
-      const n = low ? Math.ceil(flock.n / 2) : flock.n;
-      const geometry = model.clone(),
-        orbit = new Float32Array(n * 4);
-      const mesh = new T.InstancedMesh(geometry, material, n),
-        matrix = new T.Matrix4();
-      for (let i = 0; i < n; i++) {
-        const k = Math.abs(Math.sin(i * 12.9898 + flock.n) * 43758.5453) % 1,
-          r = 7 + 15 * k;
-        mesh.setMatrixAt(
-          i,
-          matrix.makeTranslation(
-            s.x - tile.ox + flock.u * s.cos + flock.v * s.sin + 14 * (k - 0.5),
-            s.y + flock.y + 6 * ((k * 7) % 1),
-            s.z -
-              tile.oz -
-              flock.u * s.sin +
-              flock.v * s.cos +
-              22 * (((k * 13) % 1) - 0.5),
-          ),
+  return withSamples(
+    (tile: Tile) =>
+      flocks.flatMap((flock) => {
+        const s = districts.find((s) => s.id === flock.site)!;
+        if (
+          Math.floor(s.x / TILE) !== tile.tx ||
+          Math.floor(s.z / TILE) !== tile.tz
+        )
+          return [];
+        const n = low ? Math.ceil(flock.n / 2) : flock.n;
+        const geometry = model.clone(),
+          orbit = new Float32Array(n * 4);
+        const mesh = new T.InstancedMesh(geometry, material, n),
+          matrix = new T.Matrix4();
+        for (let i = 0; i < n; i++) {
+          const k = Math.abs(Math.sin(i * 12.9898 + flock.n) * 43758.5453) % 1,
+            r = 7 + 15 * k;
+          mesh.setMatrixAt(
+            i,
+            matrix.makeTranslation(
+              s.x -
+                tile.ox +
+                flock.u * s.cos +
+                flock.v * s.sin +
+                14 * (k - 0.5),
+              s.y + flock.y + 6 * ((k * 7) % 1),
+              s.z -
+                tile.oz -
+                flock.u * s.sin +
+                flock.v * s.cos +
+                22 * (((k * 13) % 1) - 0.5),
+            ),
+          );
+          orbit.set([r, ((i % 3 ? 1 : -1) * 5.2) / r, i * 2.4, 1 + k], i * 4);
+        }
+        geometry.setAttribute(
+          "orbit",
+          new T.InstancedBufferAttribute(orbit, 4),
         );
-        orbit.set([r, ((i % 3 ? 1 : -1) * 5.2) / r, i * 2.4, 1 + k], i * 4);
-      }
-      geometry.setAttribute("orbit", new T.InstancedBufferAttribute(orbit, 4));
-      mesh.name = "gulls";
-      mesh.userData.whole = true;
-      mesh.computeBoundingSphere();
-      mesh.boundingSphere!.radius += 40;
-      return [mesh];
-    });
+        mesh.name = "gulls";
+        mesh.userData.whole = true;
+        mesh.computeBoundingSphere();
+        mesh.boundingSphere!.radius += 40;
+        return [mesh];
+      }),
+    () => {
+      const geometry = model.clone();
+      geometry.setAttribute(
+        "orbit",
+        new T.InstancedBufferAttribute(new Float32Array(4), 4),
+      );
+      return [sampleOf(geometry, material)];
+    },
+  );
 }

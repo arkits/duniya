@@ -301,12 +301,16 @@ export function createFilm(
   /**
    * Behind the loading screen: the same for the whole scene, what is hidden or
    * far off included, and then draw a bit of all of it (warm-up.ts).
+   * @param samples makes one of each thing that only turns up later
    */
-  render.rehearse = async (textures: Iterable<T.Texture>) => {
+  render.rehearse = async (
+    textures: Iterable<T.Texture>,
+    samples: () => T.Object3D[] = () => [],
+  ) => {
     const reach = frugal ? 2000 : Infinity;
     await precompile(renderer, scene, camera, frame, reach);
     if (frugal) return;
-    warmUp.admit(...scene.children);
+    warmUp.admit(...scene.children, ...samples());
     warmUp.upload(textures);
     budget = LOADING;
     const end = performance.now() + 20000; // a lost context never gets ready

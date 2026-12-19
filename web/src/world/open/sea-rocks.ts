@@ -34,10 +34,13 @@ function boulder(shore: Shore, row: number, i: number) {
     ],
   };
 }
-export const boulders = (shore: Shore) =>
-  Array.from({ length: ROWS * PER_ROW }, (_, k) =>
-    boulder(shore, Math.floor(k / PER_ROW), k % PER_ROW),
-  );
+export const BOULDERS = ROWS * PER_ROW;
+/** All of them, or some: they take a while. */
+export const boulders = (shore: Shore, from = 0, to = BOULDERS) =>
+  Array.from({ length: Math.min(to, BOULDERS) - from }, (_, i) => {
+    const k = from + i;
+    return boulder(shore, Math.floor(k / PER_ROW), k % PER_ROW);
+  });
 
 /** The faces of a boulder that look up or down: y = a + b u + c v. */
 interface Hull {

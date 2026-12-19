@@ -111,25 +111,27 @@ export function railway(w: Workshop, tile: Tile) {
     built = true;
     const a = local(frameAt(z)),
       b = local(frameAt(z + PIECE));
-    put(ribbon(a, b, bed), 0, 0, 0, stone, BALLAST);
-    for (const r of rails) {
-      const foot = [
-        [r - 0.036, -0.15],
-        [r - 0.036, 0],
-        [r + 0.036, 0],
-        [r + 0.036, -0.15],
-      ];
-      put(ribbon(a, b, foot.slice(1, 3)), 0, 0.002, 0, steel);
-      if (fine) put(ribbon(a, b, foot), 0, 0, 0, rust);
-    }
-    if (!fine) continue;
-    const length = Math.hypot(b.x - a.x, PIECE),
-      n = Math.round(length / SLEEPER);
-    for (let k = 0; k < n; k++) {
-      const f = local(frameAt(z + ((k + 0.5) * PIECE) / n));
-      for (const t of TRACKS)
-        beam(f, t, -0.17, 0, 2.6, 0.1, 0.25, k % 5 ? wood : 0x7d756b);
-    }
+    w.later(() => {
+      put(ribbon(a, b, bed), 0, 0, 0, stone, BALLAST);
+      for (const r of rails) {
+        const foot = [
+          [r - 0.036, -0.15],
+          [r - 0.036, 0],
+          [r + 0.036, 0],
+          [r + 0.036, -0.15],
+        ];
+        put(ribbon(a, b, foot.slice(1, 3)), 0, 0.002, 0, steel);
+        if (fine) put(ribbon(a, b, foot), 0, 0, 0, rust);
+      }
+      if (!fine) return;
+      const length = Math.hypot(b.x - a.x, PIECE),
+        n = Math.round(length / SLEEPER);
+      for (let k = 0; k < n; k++) {
+        const f = local(frameAt(z + ((k + 0.5) * PIECE) / n));
+        for (const t of TRACKS)
+          beam(f, t, -0.17, 0, 2.6, 0.1, 0.25, k % 5 ? wood : 0x7d756b);
+      }
+    });
   }
   // Cantilever masts on the side away from the platform.
   for (let z = FIRST + 12; z < LAST; z += MAST) {
@@ -147,7 +149,7 @@ export function railway(w: Workshop, tile: Tile) {
       beam(f, t, 5.36, 0, 0.13, 0.32, 0.13, cream);
     }
   }
-  if (fine) wires(w, tile, inside);
+  if (fine) w.later(() => wires(w, tile, inside));
   for (const [z, way] of [
     [FIRST, -1],
     [LAST, 1],

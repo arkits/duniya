@@ -3392,7 +3392,7 @@ for (const end = performance.now() + 2500; performance.now() < end;) {
   // oxlint-disable-next-line no-await-in-loop
   await new Promise((resolve) => setTimeout(resolve));
 }
-await render.rehearse(open.textures);
+await render.rehearse(open.textures, open.samples);
 open.admitBy(render.admit);
 // One at a time, and those elsewhere once the player has been there.
 if (smallTextures) setInterval(() => void releaseCanvas(renderer), 2000);

@@ -167,7 +167,16 @@ export function createWarmUp(
     const { material } = o;
     let { geometry } = o,
       proxy: any;
-    // Skid marks and the like, before there are any: lend it a triangle.
+    // Skid marks, sparks and the like, before there are any: lend it a
+    // triangle, or one instance.
+    if ((geometry as T.InstancedBufferGeometry).instanceCount === 0) {
+      const { attributes, index } = geometry;
+      geometry = Object.assign(new T.InstancedBufferGeometry(), {
+        attributes,
+        index,
+        instanceCount: 1,
+      });
+    }
     if (geometry.drawRange.count === 0) {
       const { attributes, index, morphAttributes } = geometry;
       geometry = Object.assign(new T.BufferGeometry(), {

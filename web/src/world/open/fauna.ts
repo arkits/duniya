@@ -8,6 +8,7 @@ import { windTime } from "../../render/breeze.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { approaches } from "./approaches.ts";
 import { districts } from "./district-layout.ts";
+import { sampleOf, withSamples } from "./samples.ts";
 import { TILE } from "./geo.ts";
 import { pier } from "./pier-layout.ts";
 import { groundAt } from "./tile.ts";
@@ -743,52 +744,62 @@ export function createFauna() {
   }
   const matrix = new T.Matrix4(),
     tone = new T.Color();
-  return (tile: Tile) => {
-    const groups = new Map<Species, T.Matrix4[]>(),
-      coats = new Map<Species, number[]>();
-    for (const a of animals) {
-      const s =
-        approaches.get(a.site) ??
-        (a.site === pier.id ? pier : districts.find((s) => s.id === a.site)!);
-      const cos = Math.cos(s.yaw),
-        sin = Math.sin(s.yaw);
-      const x = s.x + a.u * cos + a.v * sin,
-        z = s.z - a.u * sin + a.v * cos;
-      if (Math.floor(x / TILE) !== tile.tx || Math.floor(z / TILE) !== tile.tz)
-        continue;
-      const base = "y" in s ? s.y : groundAt(tile, x, z);
-      const y =
-        a.lift == null
-          ? Math.max(
-              groundAt(tile, x, z),
-              a.site === "powai" ? base : -Infinity,
-            )
-          : base + a.lift + 0.025 * a.v;
-      if (!groups.has(a.kind)) {
-        groups.set(a.kind, []);
-        coats.set(a.kind, []);
+  return withSamples(
+    (tile: Tile) => {
+      const groups = new Map<Species, T.Matrix4[]>(),
+        coats = new Map<Species, number[]>();
+      for (const a of animals) {
+        const s =
+          approaches.get(a.site) ??
+          (a.site === pier.id ? pier : districts.find((s) => s.id === a.site)!);
+        const cos = Math.cos(s.yaw),
+          sin = Math.sin(s.yaw);
+        const x = s.x + a.u * cos + a.v * sin,
+          z = s.z - a.u * sin + a.v * cos;
+        if (
+          Math.floor(x / TILE) !== tile.tx ||
+          Math.floor(z / TILE) !== tile.tz
+        )
+          continue;
+        const base = "y" in s ? s.y : groundAt(tile, x, z);
+        const y =
+          a.lift == null
+            ? Math.max(
+                groundAt(tile, x, z),
+                a.site === "powai" ? base : -Infinity,
+              )
+            : base + a.lift + 0.025 * a.v;
+        if (!groups.has(a.kind)) {
+          groups.set(a.kind, []);
+          coats.set(a.kind, []);
+        }
+        groups.get(a.kind)!.push(
+          matrix
+            .makeRotationY(s.yaw + a.yaw)
+            .scale(new T.Vector3(a.size, a.size, a.size))
+            .setPosition(x - tile.ox, y, z - tile.oz)
+            .clone(),
+        );
+        coats.get(a.kind)!.push(a.coat);
       }
-      groups.get(a.kind)!.push(
-        matrix
-          .makeRotationY(s.yaw + a.yaw)
-          .scale(new T.Vector3(a.size, a.size, a.size))
-          .setPosition(x - tile.ox, y, z - tile.oz)
-          .clone(),
-      );
-      coats.get(a.kind)!.push(a.coat);
-    }
-    return [...groups].map(([kind, list]) => {
-      const { geometry, material } = model(kind);
-      const mesh = new T.InstancedMesh(geometry, material, list.length);
-      list.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        mesh.setColorAt(i, tone.setHex(coats.get(kind)![i]));
+      return [...groups].map(([kind, list]) => {
+        const { geometry, material } = model(kind);
+        const mesh = new T.InstancedMesh(geometry, material, list.length);
+        list.forEach((m, i) => {
+          mesh.setMatrixAt(i, m);
+          mesh.setColorAt(i, tone.setHex(coats.get(kind)![i]));
+        });
+        mesh.name = "animal-" + kind;
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        mesh.boundingSphere!.radius += 0.5;
+        return mesh;
       });
-      mesh.name = "animal-" + kind;
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      mesh.boundingSphere!.radius += 0.5;
-      return mesh;
-    });
-  };
+    },
+    () =>
+      (Object.keys(makers) as Species[]).map((kind) => {
+        const { geometry, material } = model(kind);
+        return sampleOf(geometry, material, { tinted: true, shadow: true });
+      }),
+  );
 }

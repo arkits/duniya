@@ -889,6 +889,8 @@ export async function createOpenWorld(
     },
     /** Everything the map is painted with. */
     textures: [...kit.textures, pumps.atlas],
+    /** One of each rare thing on it, to prepare behind the loading screen. */
+    samples: kit.samples,
     prime: (x: number, z: number) => streamer.prime(x, z),
     arrival({ name, x, z }: XZ & { name: string }): Viewpoint | null {
       if (name === pier.name)

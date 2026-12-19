@@ -2,6 +2,7 @@
 // and wind of the street trees, so a thicket costs a few draws per tile.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { sampleOf, withSamples } from "./samples.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { SUN_OFFSET } from "../../render/atmosphere.ts";
 import { planting, type Plant } from "./planting.ts";
@@ -170,54 +171,69 @@ export function createFlora(
     hedge: [[shrub, sprigs, true]],
     shaft: [[shaft(), beam(), false]],
   };
+  const depthOf = (material: T.Material) =>
+    material === palmLeaves || material === culmMaterial
+      ? windDepth
+      : undefined;
   const matrix = new T.Matrix4(),
     place = new T.Vector3(),
     turn = new T.Quaternion(),
     scale = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
     tone = new T.Color();
-  return (tile: Tile) => {
-    const all = planting(tile),
-      meshes: T.InstancedMesh[] = [];
-    for (const [kind, layers] of Object.entries(kinds)) {
-      const list = all.filter(
-        (p, i) => p.kind === kind && !(low && kind === "fern" && i % 2),
-      );
-      if (!list.length) continue;
-      for (const [geometry, material, shadow] of layers) {
-        const mesh = new T.InstancedMesh(geometry, material, list.length);
-        list.forEach((p, i) => {
-          const hedge = kind === "hedge";
-          mesh.setMatrixAt(
-            i,
-            matrix.compose(
-              place.set(p.x - tile.ox, p.y, p.z - tile.oz),
-              // Every beam keeps the direction of the sun.
-              turn.setFromAxisAngle(up, kind === "shaft" ? 0 : p.yaw),
-              hedge
-                ? scale.set(p.size * 1.75, p.size * 1.85, p.size * 1.75)
-                : scale.setScalar(p.size),
-            ),
-          );
-          if (material === palmLeaves)
-            tone.setRGB(0.42 + 0.3 * p.tone, 0.66 + 0.3 * p.tone, 0.3);
-          // Red above the palette of the ordinary trees asks for pink bracts.
-          else if (kind === "bloom") tone.setRGB(0.3, 0.2, 0.05);
-          else if (hedge)
-            tone.setRGB(0.07 + 0.03 * p.tone, 0.14 + 0.04 * p.tone, 0.03);
-          else tone.setRGB(1, 1, 1);
-          mesh.setColorAt(i, tone);
-        });
-        mesh.name = "planting-" + kind;
-        mesh.castShadow = shadow;
-        mesh.receiveShadow = kind !== "shaft";
-        if (material === palmLeaves || material === culmMaterial)
-          mesh.customDepthMaterial = windDepth;
-        mesh.computeBoundingSphere();
-        mesh.boundingSphere!.radius += 0.6;
-        meshes.push(mesh);
+  return withSamples(
+    (tile: Tile) => {
+      const all = planting(tile),
+        meshes: T.InstancedMesh[] = [];
+      for (const [kind, layers] of Object.entries(kinds)) {
+        const list = all.filter(
+          (p, i) => p.kind === kind && !(low && kind === "fern" && i % 2),
+        );
+        if (!list.length) continue;
+        for (const [geometry, material, shadow] of layers) {
+          const mesh = new T.InstancedMesh(geometry, material, list.length);
+          list.forEach((p, i) => {
+            const hedge = kind === "hedge";
+            mesh.setMatrixAt(
+              i,
+              matrix.compose(
+                place.set(p.x - tile.ox, p.y, p.z - tile.oz),
+                // Every beam keeps the direction of the sun.
+                turn.setFromAxisAngle(up, kind === "shaft" ? 0 : p.yaw),
+                hedge
+                  ? scale.set(p.size * 1.75, p.size * 1.85, p.size * 1.75)
+                  : scale.setScalar(p.size),
+              ),
+            );
+            if (material === palmLeaves)
+              tone.setRGB(0.42 + 0.3 * p.tone, 0.66 + 0.3 * p.tone, 0.3);
+            // Red above the palette of the ordinary trees asks for pink bracts.
+            else if (kind === "bloom") tone.setRGB(0.3, 0.2, 0.05);
+            else if (hedge)
+              tone.setRGB(0.07 + 0.03 * p.tone, 0.14 + 0.04 * p.tone, 0.03);
+            else tone.setRGB(1, 1, 1);
+            mesh.setColorAt(i, tone);
+          });
+          mesh.name = "planting-" + kind;
+          mesh.castShadow = shadow;
+          mesh.receiveShadow = kind !== "shaft";
+          mesh.customDepthMaterial = depthOf(material);
+          mesh.computeBoundingSphere();
+          mesh.boundingSphere!.radius += 0.6;
+          meshes.push(mesh);
+        }
       }
-    }
-    return meshes;
-  };
+      return meshes;
+    },
+    () =>
+      Object.values(kinds).flatMap((layers) =>
+        layers.map(([geometry, material, shadow]) =>
+          sampleOf(geometry, material, {
+            tinted: true,
+            shadow,
+            depth: depthOf(material),
+          }),
+        ),
+      ),
+  );
 }
