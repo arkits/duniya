@@ -122,13 +122,17 @@ export function shotEffects(scene: T.Scene) {
 }
 
 // Recorded takes of a .45 pistol and a 9 mm submachine gun, with their
-// reloads. scripts/gunfire.py bakes them.
+// reloads (scripts/gunfire.py bakes them), and of bullets going into people
+// and cars (scripts/sounds.py).
 const recordings = {
   pistol: ["pistol-1", "pistol-2", "pistol-3", "pistol-4"],
   smg: ["smg-1", "smg-2", "smg-3", "smg-4", "smg-5"],
   "pistol-reload": ["pistol-reload"],
   "smg-reload": ["smg-reload"],
+  flesh: ["bullet-body-1", "bullet-body-2", "bullet-body-3", "bullet-body-4"],
+  car: ["bullet-car-1", "bullet-car-2", "bullet-car-3", "bullet-car-4"],
 };
+const HITS: Record<string, number> = { flesh: 0.9, car: 0.75 }; // how loud
 
 // Decode ahead of the first click: an offline context needs no gesture.
 function loadRecordings() {
@@ -355,14 +359,15 @@ export function shotAudio() {
         recorded(slot + "-reload", 0.32, 0.03)) as GainNode | null;
     },
     /**
-     * A bullet striking something. kind: "flesh" | "glass" | "break" |
-     * "metal" | "wall" | "ground" | "pottery" | "fruit" | "casing".
+     * A bullet striking something. kind: "flesh" | "car" | "glass" |
+     * "break" | "metal" | "wall" | "ground" | "pottery" | "fruit" | "casing".
      */
     impact(kind: string, pan = 0, gain = 1) {
       if (!ctx || gain < 0.02) return;
       const now = ctx.currentTime + 0.001;
       const out = placed(pan, gain, kind === "casing" ? 0.08 : 0.3);
       const p = jitter(0.15);
+      if (HITS[kind] && recorded(kind, HITS[kind], 0.12, out)) return;
       if (kind === "flesh") {
         layer(hiss(0.6), out, now, {
           gain: 0.7,
@@ -414,7 +419,7 @@ export function shotAudio() {
             decay: 0.35,
             filters: [filter("bandpass", 5200, 1.2)],
           });
-      } else if (kind === "metal") {
+      } else if (kind === "metal" || kind === "car") {
         layer(hiss(1.2), out, now, {
           gain: 0.5,
           attack: 0.0004,

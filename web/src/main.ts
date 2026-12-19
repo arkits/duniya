@@ -1236,6 +1236,27 @@ function flashCruiser(now: number) {
   livery?.update(now, cruiser.live);
   cruiser.inside = root === active && firstPerson.inCabin(active);
 }
+// The police or the CID after the player, and knowing where they are.
+const pursuing = (c: Cop) =>
+  c.live &&
+  force.spotted &&
+  c.kind !== "army" &&
+  !c.leaving &&
+  !c.lost &&
+  !c.root.userData.fire;
+// The nearest of those, who have the loudspeaker. They use it parked as well.
+function hailer() {
+  if (arrest || dying || currentArena) return null;
+  let nearest: T.Vector3 | null = null,
+    reach = 110; // m
+  for (const c of cops) {
+    const d = c.root.position.distanceTo(camera.position);
+    if (d > reach || !pursuing(c)) continue;
+    nearest = c.root.position;
+    reach = d;
+  }
+  return nearest;
+}
 // How a siren reaches the player. Crews switch it off when they park, or when
 // they no longer know where to hurry to. The army has none.
 function heard(c: Cop) {
@@ -1244,14 +1265,7 @@ function heard(c: Cop) {
     distance = Math.hypot(dx, dz),
     right = camera.matrixWorld.elements;
   return {
-    on:
-      c.live &&
-      force.spotted &&
-      c.kind !== "army" &&
-      !c.parked &&
-      !c.leaving &&
-      !c.lost &&
-      !c.root.userData.fire,
+    on: pursuing(c) && !c.parked,
     distance,
     pan: (dx * right[0] + dz * right[2]) / Math.max(6, distance),
   };
@@ -2591,6 +2605,7 @@ const cityMap = createCityMap({
     driving: () => !!active,
   },
   onOpen() {
+    audio.swish("map-open");
     mapHadMouse = mouseLocked();
     document.exitPointerLock?.();
     wheel.hide(false);
@@ -2599,6 +2614,7 @@ const cityMap = createCityMap({
     drag = false;
   },
   onClose({ travelling }: { travelling: boolean }) {
+    audio.swish("map-close");
     // Opened from the pause menu: step back to it, unless a pin sent us off.
     if (mapFromPause && !travelling) {
       mapFromPause = false;
@@ -2629,7 +2645,10 @@ const pause = createPauseMenu({
   where: () => $("place").querySelector("strong")?.textContent,
   canRestart: () => !currentArena && !seized(),
   canTravel: () => !seized(),
-  onResume: () => captureMouse(),
+  onResume() {
+    audio.swish("menu-close");
+    captureMouse();
+  },
   onMap() {
     mapFromPause = true;
     cityMap.show();
@@ -2658,6 +2677,7 @@ function openPause() {
   blockHeld = false;
   keys.clear();
   drag = false;
+  audio.swish("menu-open");
   pause.show();
 }
 const loaded = () => !$("load") || $("load").classList.contains("done");
@@ -2812,6 +2832,8 @@ function teleport(code: string) {
   render.resetHistory("teleport");
 }
 onkeydown = (e) => {
+  // Any key at all: the recordings take a moment to load.
+  audio.unlock();
   if (bust) return;
   if (cityMap.open) {
     e.preventDefault();
@@ -2848,7 +2870,6 @@ onkeydown = (e) => {
     if (!e.repeat && wheelReady()) wheel.show();
     return;
   }
-  audio.unlock();
   // In cuffs: nothing but the menus until the arrest plays out.
   if (arrest || dying) return;
   if (!e.repeat && places[e.code]) travel(e.code);
@@ -2997,6 +3018,7 @@ onpointerdown = () => (drag = !mouseLocked() && !paused());
 onpointerup = () => (drag = false);
 // Mouse button changes still arrive while the other button is held.
 canvas.addEventListener("mousedown", (e) => {
+  audio.unlock();
   if (arrest || bust) return;
   if (wheel.open) {
     if (e.button === 0) wheel.hide(true);
@@ -3006,7 +3028,6 @@ canvas.addEventListener("mousedown", (e) => {
     captureMouse();
     return;
   }
-  audio.unlock();
   if (e.button === 2) {
     blockHeld = true; // with a gun drawn it raises the sights instead
     sidearms.focus(true);
@@ -4018,6 +4039,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
         }
       : surroundings.around(dt, pos),
     rail: currentArena ? null : surroundings.rail(dt, pos),
+    hailer: hailer(),
     earned: fares.state.earned,
   });
   for (const h of [player, ...people])

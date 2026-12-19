@@ -1,14 +1,14 @@
 # Recorded sounds
 
-The engines, horns, crashes, blows, footsteps and place sounds in `public/audio` were generated with ElevenLabs Sound Effects v3 from the prompts below. The gunshots are field recordings (see the [credits](../public/credits.txt)), and the sirens are synthesised.
+The engines, horns, crashes, blows, footsteps, bullet hits, menu and place sounds in `public/audio` were generated with ElevenLabs Sound Effects v3 from the prompts below. The gunshots are field recordings (see the [credits](../public/credits.txt)), and the sirens are synthesised.
 
 `src/gameplay/city-audio.ts` decides what is heard, and `src/gameplay/recordings.ts` lists the files. Until a recording has loaded, or if it fails to, `src/gameplay/street-audio.ts` plays a synthesised one for blows, crashes, splashes and explosions.
 
 ## Adding or replacing a sound
 
 1. Generate takes and save them as `<sound>-<take>.mp3` in one folder.
-2. Add the sound to the tables at the top of `scripts/sounds.py`, then run `python3 scripts/sounds.py <folder>` from `web/`. It needs the takes of every sound, numpy and ffmpeg.
-3. Add it to `TAKES` or `LOOPS` in `src/gameplay/recordings.ts`.
+2. Add the sound to the tables at the top of `scripts/sounds.py`, then run `python3 scripts/sounds.py <folder> <sound>` from `web/`. It needs numpy and ffmpeg. Without a sound it bakes them all, and needs the takes of every one.
+3. Add it to `TAKES` or `LOOPS` in `src/gameplay/recordings.ts`. The bullet hits are listed in `src/render/shot-effects.ts` instead, with the gunshots.
 
 ## Prompts
 
@@ -68,3 +68,26 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 | `amb-street` 1, 2 | Busy main road in the next block, constant wash of cars, motorbikes and heavy buses, soft distant honking, engine drone, wordless instrumental traffic recording without any people |
 | `amb-beach`       | Gentle sea waves rolling onto a flat sandy beach, soft wash and fizz, light breeze, no birds                                                                                        |
 | `amb-rain`        | Heavy monsoon rain pouring on a city street, steady dense downpour, gusty wind, no thunder                                                                                          |
+| `menu-open`       | Quick airy swoosh of rushing air sweeping downward from bright to dark, smooth user interface transition, breathy filtered noise, no bass, no impact, no music                      |
+| `menu-close`      | Short light airy whoosh rising in pitch, quick smooth swipe away, game menu closing, clean, dry, no impact, no music                                                                |
+| `map-open`        | Large paper map whipped open in one quick motion, airy whoosh with a crisp paper flutter, close-mic, dry, no music                                                                  |
+| `map-close`       | Large paper map folded shut in one quick motion, short whoosh ending in a soft paper slap, close-mic, dry, no music                                                                 |
+| `bullet-body`     | Single bullet hitting a clothed body, deep heavy meaty thud with a short wet smack, one single hit, no gunshot, no voice, dry, close-mic                                            |
+| `bullet-car`      | Single bullet punching through a car door panel, heavy dull low thunk of thick sheet metal, one single hit, no ringing, no ricochet, no gunshot, dry, close-mic                     |
+
+## Police loudspeaker
+
+In a chase, the nearest police vehicle that sees the player calls them out every 7 to 14 seconds (`hails()` in `city-audio.ts`). Drivers hear `police-driver` or `police-anyone`, and people on foot only `police-anyone`.
+
+The lines were generated with Eleven v4, each starting with `[shouting]` and the English ones also with `[strong Indian accent]`. `loudspeaker()` in `scripts/sounds.py` makes them sound like the horn on a car roof. Voice A is Reyaansh (`8u3JpiL51GZL3tLVsceU`) and voice B is Raqib (`QCoV0Kn148gUghevEKxC`).
+
+| Files                | Voice | Line                                        | Meaning                                            |
+| -------------------- | ----- | ------------------------------------------- | -------------------------------------------------- |
+| `police-driver` 1, 5 | A     | Mumbai Police! Pull over, asshole!          |                                                    |
+| `police-driver` 2    | A     | मुंबई पुलिस! गाड़ी साइड में ले, चल!                | Mumbai Police! Pull the car over, come on!         |
+| `police-driver` 3    | B     | ए हीरो! बहुत हो गया तेरा ड्रामा! गाड़ी रोक!     | Hey, hero! Enough of your drama! Stop the car!     |
+| `police-driver` 4    | B     | Mumbai Police! Stop the vehicle! Right now! |                                                    |
+| `police-anyone` 1, 5 | A, B  | मुंबई पुलिस! तू गया साले!                        | Mumbai Police! You're done for, you bastard!       |
+| `police-anyone` 2    | A     | अबे रुक! भाग के जाएगा कहाँ?                     | Oi, stop! Where will you run to?                   |
+| `police-anyone` 3    | B     | पूरी मुंबई पुलिस तेरे पीछे है, साले!                 | The whole Mumbai Police is after you, you bastard! |
+| `police-anyone` 4    | A     | मुंबई पुलिस! हाथ ऊपर! हिलना मत!                | Mumbai Police! Hands up! Don't move!               |

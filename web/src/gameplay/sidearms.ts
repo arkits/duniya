@@ -401,7 +401,7 @@ export function createSidearms({
       // A magazine into the player's car leaves it running.
       const dent = mine ? power + 2.1 : 2.4;
       damageVehicle(ref, dent, dir.x, dir.z, point.x, point.z);
-      audio.impact("metal", pan, gain);
+      audio.impact("car", pan, gain);
       // A parked two-wheeler goes over when shot (traffic ones have riders).
       if (ref.userData.bike && !movers.some((m) => m.root === ref)) {
         const yaw = ref.rotation.y;
@@ -588,7 +588,12 @@ export function createSidearms({
       if (met && gone > reach - (own ? 3 : 0.6)) {
         const dir = shot.velocity.clone().normalize(),
           at = from.clone().addScaledVector(dir, reach);
-        if (met(at, dir) === "flesh") bleed(at, dir, false);
+        const struck = met(at, dir);
+        if (struck === "flesh") {
+          bleed(at, dir, false);
+          // The player's own body: as close as it gets.
+          audio.impact("flesh", 0, 1);
+        } else if (struck === "metal" && !car) audio.impact("car", 0, 0.8);
         shot.life = 0;
       } else if (hit && !car) impact(hit, shot, false);
       if (!shot.life) foes.splice(i, 1);

@@ -8,6 +8,7 @@
 //   audio.horn(vehicle, inside)              when the player presses it
 //   audio.smash(stuff, strength, place)      also "tree", "pole" and their falls
 //   audio.whoosh()                           as the busted screen clears
+//   audio.swish("menu-open")                 the pause menu or map comes or goes
 //   audio.mute(on)                           silence all of it, synth included
 //
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
@@ -56,12 +57,15 @@ export interface Moment {
   sand: boolean; // under the walker's feet
   around: Surroundings; // 0..1 each
   rail: XZ | null; // the nearest railway
+  /** The police vehicle calling the player out, while one is after them. */
+  hailer: Point | null;
   earned: number; // ₹ from fares
 }
 
 const VOICES = 5; // traffic engines heard at once, besides the player's
 const EARSHOT = 55; // m to the furthest of them
 const TRACKSIDE = 35; // m
+const CAUGHT_UP = 1.5; // s of a chase before the police say anything
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 
@@ -551,26 +555,38 @@ export function cityAudio<S extends Synth>(synth: S) {
     at: Point;
     reach: number;
     gain: number;
+    /** A loudspeaker: the rush of the street does not drown it. */
+    loud: boolean;
     level: GainNode;
     pan: StereoPannerNode;
     filter: BiquadFilterNode;
   }
   const far = new Set<Far>();
-  /** Play a take at a spot that stays put while the player moves. */
+  /** Play a take at a spot that stays put while the player moves, or that
+   * moves itself. */
   function beyond(
     name: Sound,
     at: Point,
-    { reach, gain, delay = 0 }: { reach: number; gain: number; delay?: number },
+    {
+      reach,
+      gain,
+      delay = 0,
+      loud = false,
+    }: { reach: number; gain: number; delay?: number; loud?: boolean },
   ) {
     const take = recordings.take(name);
     if (!take) return;
     const level = ctx!.createGain(),
       pan = ctx!.createStereoPanner(),
       filter = ctx!.createBiquadFilter(),
-      one = { at, reach, gain, level, pan, filter };
+      one = { at, reach, gain, loud, level, pan, filter };
     filter.type = "lowpass";
     level.gain.value = 0;
-    take.source.connect(filter).connect(level).connect(pan).connect(outdoors);
+    take.source
+      .connect(filter)
+      .connect(level)
+      .connect(pan)
+      .connect(loud ? running : outdoors);
     take.source.playbackRate.value = between(0.94, 1.06);
     take.source.onended = () => {
       pan.disconnect();
@@ -583,7 +599,19 @@ export function cityAudio<S extends Synth>(synth: S) {
   let train = between(8, 25), // s until the next
     caw = between(4, 12),
     pass = between(1, 4),
-    honk = between(3, 10);
+    honk = between(3, 10),
+    hail = CAUGHT_UP;
+  /** The police call the player out over the loudspeaker, now and then. */
+  function hails({ hailer, active, dt }: Moment) {
+    hail -= dt;
+    if (!hailer) hail = Math.max(hail, CAUGHT_UP);
+    if (!hailer || hail > 0) return;
+    hail = between(7, 14);
+    // "Pull over" is no use to somebody on foot.
+    const name =
+      active && Math.random() < 0.6 ? "police-driver" : "police-anyone";
+    beyond(name, hailer, { reach: 45, gain: 0.9, loud: true });
+  }
   /** Somewhere a to b metres from the player. */
   function about({ x, y, z }: Point, a: number, b: number, up = 0) {
     const turn = 2 * Math.PI * Math.random(),
@@ -633,11 +661,21 @@ export function cityAudio<S extends Synth>(synth: S) {
         { reach: 18, gain: 0.35 },
       );
     }
-    for (const { at, reach, gain, level, pan, filter } of far) {
-      const [side, near] = m.ear(at, reach);
-      level.gain.setTargetAtTime(gain * near * passing, now, 0.1);
+    hails(m);
+    for (const { at, reach, gain, loud, level, pan, filter } of far) {
+      const [side, near] = m.ear(at, reach),
+        windows = loud && m.inside;
+      level.gain.setTargetAtTime(
+        gain * near * (windows ? 0.7 : loud ? 1 : passing),
+        now,
+        0.1,
+      );
       pan.pan.setTargetAtTime(side, now, 0.1);
-      filter.frequency.setTargetAtTime(900 + 13000 * near, now, 0.1);
+      filter.frequency.setTargetAtTime(
+        windows ? 2200 : 900 + 13000 * near,
+        now,
+        0.1,
+      );
     }
   }
 
@@ -693,6 +731,11 @@ export function cityAudio<S extends Synth>(synth: S) {
     },
     whoosh() {
       play("whoosh", { gain: 0.7 });
+    },
+    /** A screen comes up or goes away. */
+    swish(name: "menu-open" | "menu-close" | "map-open" | "map-close") {
+      // One held back by the browser would come out with the next.
+      if (ctx?.state === "running") play(name, { gain: 0.4 });
     },
     /**
      * The player's own horn. `inside` is as in Moment.

@@ -138,6 +138,7 @@ async function withAudio(run, ok = true) {
     sand: false,
     around: { street: 0, beach: 0, rain: 0 },
     rail: null,
+    hailer: null,
     earned: 0,
   };
   try {
@@ -235,6 +236,41 @@ test("the whoosh plays once", () =>
   withAudio(({ audio, heard }) => {
     audio.whoosh();
     assert.deepEqual(heard(), ["whoosh"]);
+  }));
+
+test("the menu and the map are heard coming and going", () =>
+  withAudio(({ audio, heard }) => {
+    const all = ["menu-open", "menu-close", "map-open", "map-close"];
+    for (const name of all) audio.swish(name);
+    assert.deepEqual(heard(), all);
+  }));
+
+test("the police call the player out, one line at a time", () =>
+  withAudio(async ({ frame, heard }) => {
+    const suv = { x: 20, y: 0, z: 0 };
+    await frame({ dt: 1 });
+    assert.deepEqual(heard(), []);
+    // Not the moment they turn up.
+    await frame({ hailer: suv, dt: 0.5 });
+    assert.deepEqual(heard(), []);
+    await frame({ dt: 0.5 });
+    assert.deepEqual(heard(), ["police-anyone"]);
+    // Nothing for several seconds, longer than any line.
+    for (let t = 0; t < 6; t++) await frame({ dt: 0.5 });
+    assert.deepEqual(heard(), []);
+    for (let t = 0; t < 9; t++) await frame({ dt: 0.5 });
+    assert.deepEqual(heard(), ["police-anyone"]);
+    await frame({ hailer: null });
+    for (let t = 0; t < 30; t++) await frame({ dt: 1 });
+    assert.deepEqual(heard(), []);
+  }));
+
+test("a driver is told to pull over", () =>
+  withAudio(async ({ frame, heard }) => {
+    Math.random = () => 0.3;
+    const cart = car({ riderPose: "cart" });
+    await frame({ active: cart, hailer: { x: 9, y: 0, z: 0 }, dt: 1 });
+    assert.deepEqual(heard(), ["police-driver"]);
   }));
 
 test("the synthesised sounds stay when the recordings do not load", () =>

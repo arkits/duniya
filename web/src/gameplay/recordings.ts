@@ -38,6 +38,12 @@ export const TAKES = {
   passing: 8,
   "steps-pavement": 8,
   "steps-sand": 8,
+  "menu-open": 1,
+  "menu-close": 1,
+  "map-open": 2,
+  "map-close": 2,
+  "police-driver": 5,
+  "police-anyone": 5,
 };
 /** The period of each loop, s. */
 export const LOOPS = {

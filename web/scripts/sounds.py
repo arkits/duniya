@@ -3,7 +3,9 @@
 Needs numpy and ffmpeg. <takes> is a folder of generated MP3s named
 <sound>-<take>.mp3. The prompts are in docs/sounds.md.
 
-  python3 scripts/sounds.py <takes>
+  python3 scripts/sounds.py <takes> [sound...]
+
+Named sounds are the only ones baked, and the only ones that need takes.
 
 Single sounds are trimmed to their start and levelled. Walks are cut into
 single steps. Loops get MARGIN of themselves on both ends, because browsers
@@ -77,10 +79,24 @@ SINGLE = {
     "crow": ([1, 2, 3, 4], 1.5),
     "crows": ([1, 2], 3.5),
     "train-horn": ([1, 2, 3], 2.5),
+    "menu-open": ([3], 0.7),
+    "menu-close": ([3], 0.6),
+    "map-open": ([1, 4], 0.6),
+    "map-close": ([2, 3], 0.6),
+    "bullet-body": ([1, 2, 3, 4], 0.45),
+    "bullet-car": ([1, 2, 3, 4], 0.4),
+}
+# What the police shout, as the takes that go through the loudspeaker.
+SHOUTS = {
+    "police-driver": ["pull-over-1", "side-1", "hero-2", "stop-1", "pull-over-2"],
+    "police-anyone": ["gaya-1", "ruk-1", "poori-2", "haath-1", "gaya-3"],
 }
 # Starts give way to the engine's own loop, so they fade out slowly.
 STARTS = {"bike-start": [4, 6], "scooter-start": [4, 5]}
 TRAINS = [1, 2, 3]
+# Where the quiet before these is cut, so that they answer at once.
+PROMPT = {"menu-open", "menu-close", "map-open", "map-close"}
+PROMPT |= {"bullet-body", "bullet-car"}
 STEREO = {"whoosh"}  # single sounds that move across; the rest are mono
 # Seconds before and after the loudest moment of a step.
 STEPS = {"steps-pavement": (0.05, 0.22), "steps-sand": (0.14, 0.24)}
@@ -127,6 +143,45 @@ def single(x, longest, floor=0.04):
     loud = np.flatnonzero(abs(x).max(1) > floor * peak)
     start = max(0, loud[0] - int(0.002 * RATE))
     return fade(x[start : start + int(longest * RATE)] * 0.85 / peak, 0.001, 0.06)
+
+
+def carried(x):
+    """Less of the bass that laptops and phones cannot play, so that the rest
+    of a thud is louder."""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)[:, None]
+    gain = 0.35 + 0.65 * f**4 / (f**4 + 130**4)
+    return np.fft.irfft(np.fft.rfft(x, axis=0) * gain, len(x), axis=0)
+
+
+def loudspeaker(x):
+    """A voice from the horn on a police car's roof: no bass or top, driven
+    until it breaks up, and thrown back by the buildings."""
+    x = np.concatenate([x[:, 0], np.zeros(int(0.6 * RATE))])
+    n = len(x)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+
+    def band(x, low, high):
+        passed = 1 / np.sqrt(
+            (1 + (low / np.maximum(f, 1)) ** 8) * (1 + (f / high) ** 8)
+        )
+        return np.fft.irfft(np.fft.rfft(x) * passed, n)
+
+    x = band(x, 420, 3800)
+    # The amplifier evens out the words, and leaves the gaps between them.
+    level = np.sqrt(np.convolve(x**2, np.ones(1920) / 1920, "same"))
+    x = x / np.maximum(level, 0.18 * level.max())
+    x = np.tanh(1.6 * x)
+    # What a horn of this size rings at.
+    ring = 1 + sum(
+        g * np.exp(-0.5 * ((f - hz) / (0.09 * hz)) ** 2)
+        for hz, g in ((760, 0.7), (1650, 1.1), (2700, 0.9))
+    )
+    x = band(np.fft.irfft(np.fft.rfft(x) * ring, n), 420, 3600)
+    echo = np.zeros(n)
+    for after, gain in ((0.09, 0.22), (0.17, 0.15), (0.29, 0.1), (0.43, 0.05)):
+        k = int(after * RATE)
+        echo[k:] += gain * x[:-k]
+    return (x + band(echo, 420, 1800))[:, None]
 
 
 def steps(x, before, after):
@@ -273,38 +328,52 @@ TYRES = (
 )
 
 
-def main(takes):
+def main(takes, *only):
     takes = Path(takes)
-    for name, take in ENGINES.items():
+
+    def asked(table):
+        return [(k, v) for k, v in table.items() if not only or k in only]
+
+    for name, take in asked(ENGINES):
         save(name, loop(load(takes / f"{name}-{take}.mp3", 1), 0.14), "96k")
-    for name, take in PLACES.items():
+    for name, take in asked(PLACES):
         # Waves come and go. A city hums: swelling, it would sound like the sea.
         how = {"amb-beach": (1.5,), "amb-rain": (0.8,)}.get(name, (0.3, 0.35))
         x = breathe(load(takes / f"{take}.mp3", 2), 3, *how)
         save(name, loop(x, 0.1), "96k")
-    for i, (engine, *drive) in enumerate(PASSING, 1):
-        x = load(takes / f"{engine}-{ENGINES[engine]}.mp3", 1)
-        save(f"passing-{i}", going_by(x, *drive, i), "64k")
-    save("wind", loop(hiss(12, *WIND, 1), 0.1), "96k")
-    save("road", loop(hiss(8, *ROAD, 2), 0.1), "96k")
-    for name, take in (("skid", 1), ("scrape", 2)):
+    for _, passing in asked({"passing": PASSING}):
+        for i, (engine, *drive) in enumerate(passing, 1):
+            x = load(takes / f"{engine}-{ENGINES[engine]}.mp3", 1)
+            save(f"passing-{i}", going_by(x, *drive, i), "64k")
+    for name, (seconds, shape, seed) in asked(
+        {"wind": (12, WIND, 1), "road": (8, ROAD, 2)}
+    ):
+        save(name, loop(hiss(seconds, *shape, seed), 0.1), "96k")
+    for name, take in asked({"skid": 1, "scrape": 2}):
         y = steady(load(takes / f"{name}-{take}.mp3", 1))
         save(name, loop(y, 0.14), "96k")
         print(f"{name} loop: {len(y) / RATE:.3f} s")
-    for name, (kept, longest) in SINGLE.items():
+    for name, (kept, longest) in asked(SINGLE):
         for i, take in enumerate(kept, 1):
-            channels = 2 if name in STEREO else 1
-            x = single(load(takes / f"{name}-{take}.mp3", channels), longest)
-            save(f"{name}-{i}", x, "96k")
-    for name, kept in STARTS.items():
+            x = load(takes / f"{name}-{take}.mp3", 2 if name in STEREO else 1)
+            if name == "bullet-body":
+                x = carried(x)
+            floor = 0.12 if name in PROMPT else 0.04
+            save(f"{name}-{i}", single(x, longest, floor), "96k")
+    for name, kept in asked(SHOUTS):
+        for i, take in enumerate(kept, 1):
+            x = loudspeaker(load(takes / f"{take}.mp3", 1))
+            save(f"{name}-{i}", single(x, 4.5), "64k")
+    for name, kept in asked(STARTS):
         for i, take in enumerate(kept, 1):
             x = single(load(takes / f"{name}-{take}.mp3", 1), 2, 0.12)
             save(f"{name}-{i}", fade(x, 0, 0.7), "96k")
-    for i, take in enumerate(TRAINS, 1):
-        # All of it: a train is heard long before it is loud.
-        x = load(takes / f"train-{take}.mp3", 1)
-        save(f"train-{i}", fade(x * 0.85 / abs(x).max(), 0.5, 1), "64k")
-    for name, (before, after) in STEPS.items():
+    for _, kept in asked({"train": TRAINS}):
+        for i, take in enumerate(kept, 1):
+            # All of it: a train is heard long before it is loud.
+            x = load(takes / f"train-{take}.mp3", 1)
+            save(f"train-{i}", fade(x * 0.85 / abs(x).max(), 0.5, 1), "64k")
+    for name, (before, after) in asked(STEPS):
         cut = []
         for take in (1, 2):
             cut += steps(load(takes / f"{name}-{take}.mp3", 1), before, after)
@@ -313,4 +382,4 @@ def main(takes):
             save(f"{name}-{i}", x, "96k")
 
 
-main(sys.argv[1])
+main(*sys.argv[1:])

@@ -16,7 +16,8 @@ Gun Reload Sounds by SpringySpringo (CC0)
 https://opengameart.org/content/gun-reload-sounds
 audio/smg-reload.mp3 is retimed.
 
-Engines, horns, crashes, blows, footsteps and place sounds generated with ElevenLabs Sound Effects v3
+Engines, horns, crashes, blows, footsteps, bullet hits, menu and place sounds generated with ElevenLabs Sound Effects v3
+Police loudspeaker voices generated with ElevenLabs Eleven v4
 https://elevenlabs.io
 The other files in audio/ are cut and levelled by scripts/sounds.py.
 
