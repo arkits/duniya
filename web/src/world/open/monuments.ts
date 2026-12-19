@@ -27,6 +27,7 @@ import { courts, forecourt, GARLAND } from "./forecourts.ts";
 import { airfield } from "./airfield.ts";
 import { airportBuilders } from "./airport.ts";
 import { aircraftBuilders } from "./aircraft.ts";
+import { buildCricket, cricketColour } from "./cricket.ts";
 import { terminus } from "./csmt.ts";
 import { powai } from "./pier.ts";
 import { ACROSS } from "./rail-net-mesh.ts";
@@ -279,6 +280,7 @@ export const monumentShader = {
       vec2 grille=fract(vec2(atan(vLocal.x,vLocal.z)*34.38,vLocal.y*2.9))-.5;
       paint*=.77-.68*(1.-smoothstep(.29,.46,abs(grille.x)+abs(grille.y)));
     }
+    ${cricketColour}
     diffuseColor.rgb=paint*(.86+.22*patina)*(.68+.32*smoothstep(0.,2.,vLocal.y));
     glow=finish==${LAMP}.?vColor.rgb*1.7:vec3(0.);
     if(finish==${BEACON}.){
@@ -1524,10 +1526,11 @@ export function createMonuments(
     const meshes: T.Mesh[] = [];
     for (const s of tile.landmarks ?? []) {
       if (s.wetland) continue;
-      const key = s.id + fine;
+      const key = (s.cricket ?? s.id) + fine;
       if (!geometries.has(key)) {
         const tools = workshop(fine);
-        builders[s.id as keyof typeof builders](tools);
+        if (s.cricket) buildCricket(tools, s.cricket);
+        else builders[s.id as keyof typeof builders](tools);
         const geometry = yield* tools.geometry();
         geometries.set(key, geometry);
         if (fine) stocked.set(key, tools.stalls);

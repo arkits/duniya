@@ -16,6 +16,12 @@ import {
   domestic,
   international,
 } from "./airport-layout.ts";
+import {
+  cricketGrounds,
+  cricketWalls,
+  gradeGround,
+  shadeTrees,
+} from "./cricket-layout.ts";
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.ts";
 import {
   inDistrict,
@@ -177,6 +183,7 @@ export function hillHeight(
 }
 
 export const LANDMARKS = [
+  ...cricketGrounds,
   site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
     pitch: -0.095,
     yard: 19,
@@ -397,6 +404,13 @@ export function foundations(s: Site): Box[] {
     for (let i = 0; i < 8; i++)
       box(x, z, r * 1.97, r * 0.41, h, (Math.PI * i) / 8);
   }
+  if (s.cricket) {
+    cricketWalls(s.cricket, (x, z, w, d, top, angle = 0, bottom) =>
+      box(x, z, w, d, top, s.yaw + angle, bottom),
+    );
+    return boxes;
+  }
+
   airportWalls(s, box);
   districtWalls(s.id, (u, v, w, d, top, seat) => {
     box(u, v, w, d, top);
@@ -515,7 +529,10 @@ export function prepareLandmarks(tile: Tile): Tile {
     ...s,
     y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
   }));
-  for (const s of tile.landmarks) gradeCourt(tile, s);
+  for (const s of tile.landmarks) {
+    if (s.cricket) gradeGround(tile, s, s.cricket);
+    else gradeCourt(tile, s);
+  }
   layTarmac(tile);
   layNet(tile);
   layRails(tile);
@@ -531,7 +548,11 @@ export function prepareLandmarks(tile: Tile): Tile {
 // A double row frames the walk in. Assign each planting to the tile under
 // its roots, since the approach may start on the other side of a tile seam.
 export function gardenTrees(tile: Tile): Tree[] {
-  const trees = [...districtTrees(tile), ...plantedTrees(tile)];
+  const trees = [
+    ...districtTrees(tile),
+    ...plantedTrees(tile),
+    ...shadeTrees(tile),
+  ];
   if (atTerminus(tile))
     for (const side of [-1, 1])
       trees.push({

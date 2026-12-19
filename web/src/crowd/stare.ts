@@ -106,6 +106,7 @@ const FIXED = new Set([
   "photographer",
   "poser",
   "football",
+  "cricket",
   "feeder",
   "observer",
 ]);

@@ -16,6 +16,7 @@
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import { paintCricket } from "./cricket-layout.ts";
 import { paintAirport, paintStands } from "./airfield.ts";
 import { airportDistance } from "./airport-layout.ts";
 import { csmtFloor, inTerminus } from "./csmt-layout.ts";
@@ -801,6 +802,7 @@ export async function createOpenWorld(
     if (airport) paintAirport(c);
     plans.paint(c, a, b, e, f, unit);
     if (airport) paintStands(c);
+    paintCricket(c, a, b, e, f);
     if (!railway) {
       railway = new Path2D();
       points.forEach(([x], i) => railway!.lineTo(x, FIRST + i * STEP));

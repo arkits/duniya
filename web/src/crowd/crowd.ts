@@ -6,6 +6,7 @@ import {
   shoeCentre,
   sitOnKerb,
 } from "./kerb-seat.ts";
+import { createCricket, cricketFrames } from "./cricket.ts";
 import { beachFootball, footballFrames } from "./beach-football.ts";
 import { feedingFrames, feedingProps } from "./feeding.ts";
 import type { Feeder } from "./feeding.ts";
@@ -347,7 +348,8 @@ const BODY_COLOR =
  float skinM=bare*smoothstep(.15,.4,chroma)*(1.-hairM);
  bool police=bit(mask,128.)>.5;
  bool footballKit=vExtra.x>.5 && kind==6.;
- if(footballKit)kind=0.;
+ bool cricketKit=kind==7. || kind==8.,batting=kind==8.;
+ if(footballKit||cricketKit)kind=0.;
  float shirtFold=bit(mask,131072.)>.5?1.:clamp(fold,.71,1.25);
  vec3 top=(police?vColor.rgb:weave(vColor.rgb,kind,garment,vExtra.z))*shirtFold*.95;
  vec3 bottom=vBottom.rgb*fold*.95;
@@ -442,6 +444,18 @@ const BODY_COLOR =
    vec3 shin=mix(handTone,mix(stripe,vColor.rgb,step(.207,garment.y)),sock);
    c=mix(shin,fabric,hem);
  }
+ if(cricketKit){
+   // Shirt yoke and side piping, white trainers, batting gloves and pads.
+   vec3 white=vec3(.84,.846,.79)*fold;
+   shoe=white;
+   float stripe=abs(garment.y-1.38+.27*abs(garment.x));
+   if(topW>.5 && (stripe<.013 || (abs(garment.z)<.024 && abs(garment.x)>.12)))c=white;
+   if(batting){
+     if(vZone.y>.4 && garment.y<.966)c=white;
+     if(legW>.5 && garment.y>.12 && garment.y<.59 && garment.z>-.02)
+       c=white*(.88+.12*cos(garment.x*188.));
+   }
+ }
  c=mix(c,shoe,footW);
  if(bit(mask,64.)>.5){
   // Wrapped waistband underneath the fitted pallu, over the trouser bow.
@@ -486,6 +500,12 @@ const GARMENT_HIDE = `
   if(device && oPose.w>=2.)on=(piece==8.)==hasCamera()?1.:0.;
   if(on<.5)transformed=vec3(0.,-50.,0.);
   else {
+   if(piece==3. && oStyle.y>=7.){
+     float crown=smoothstep(1.807,1.915,capRest.y);
+     transformed.x-=capRest.x*crown*.31;
+     transformed.y-=crown*.033;
+     transformed.z-=(capRest.z-.025)*crown*.27;
+   }
    bool head=piece==3.||(piece==7.&&gAttr.w>.5);
    vec3 rest=device?vec3(-.234,.9,.16):fruit?vec3(.234,.9,.16):capRest;
    // Move the pouch, flap and clasp as a single rigid object at the waist.
@@ -2170,6 +2190,26 @@ export async function populate(
       }
     }
   }
+  let cricketBatch: Batch;
+  const cricket =
+    street &&
+    createCricket(scene, (x, z, yaw, bat, stadium) => {
+      const who = person({ role: "cricket", female: false, child: false });
+      Object.assign(who.o, {
+        kind: "uniform",
+        mask: PIECES.tee | (stadium ? PIECES.cap : 0),
+        pattern: bat ? 8 : 7,
+        sleeve: 0,
+        top: bat ? 0x238aff : stadium ? 0xffb214 : 0xe45131,
+        bottom: bat ? 0x154698 : stadium ? 0x193567 : 0xeee5cd,
+        drape: bat ? 0x122d5c : 0xb9381c,
+      });
+      return spawn(street, x, z, yaw, POSE.talk, who, {
+        role: "cricket",
+        free: true,
+        gap: 0,
+      })!;
+    });
   const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
   const markets = new Set(["dharavi", "borivali", "bandraStation"]);
   const heading = { x: 0, z: -1 };
@@ -2496,6 +2536,15 @@ export async function populate(
       feedingBatch = gestureBatch(feedingFrames(frames[0]), feeders.length);
     if (model === 0 && football)
       footballBatch = gestureBatch(footballFrames(frames[0]), pairs.length * 2);
+    if (model === 0 && cricket) {
+      const { bodies, clothes } = cricketFrames(frames[0], garments[0]);
+      cricketBatch = gestureBatch(
+        bodies,
+        cricket.capacity,
+        garments[0],
+        clothes,
+      );
+    }
     const brawl = fightFrames(frames[0], garments[0], model === 1);
     fightBatch[model] = gestureBatch(
       brawl.bodies,
@@ -3039,6 +3088,7 @@ export async function populate(
       view && !driving && !sim.player.down ? gazeOf(view, pos) : null,
     );
     const active = sim.update(dt, pos, driving);
+    cricket?.update(dt, pos);
     for (const [a, fall] of falls) {
       if (
         a.mode !== "fallen" ||
@@ -3122,17 +3172,21 @@ export async function populate(
         brawl.n < brawl.mesh.instanceMatrix.count;
       const onKerb = !fall && a.kerbDrop != null && a.pose === POSE.sit;
       const onBench = onKerb && a.role === "bench";
-      const b = onBench
-        ? benchBatch[a.model]
-        : onKerb
-          ? kerbBatch
-          : kicking
-            ? footballBatch
-            : feeding
-              ? feedingBatch
-              : brawling
-                ? brawl
-                : (fall?.batch ?? level?.[a.detail]);
+      const cricketer = cricket?.playing.get(a);
+      const playing = cricketer && !cricketer.running;
+      const b = playing
+        ? cricketBatch
+        : onBench
+          ? benchBatch[a.model]
+          : onKerb
+            ? kerbBatch
+            : kicking
+              ? footballBatch
+              : feeding
+                ? feedingBatch
+                : brawling
+                  ? brawl
+                  : (fall?.batch ?? level?.[a.detail]);
       if (!b) continue;
       const i = fall ? 0 : (b as Batch).n++;
       if (!fall) (b as Batch).nearest = Math.min((b as Batch).nearest, lens);
@@ -3408,6 +3462,10 @@ export async function populate(
         w[1] = hand > 0 ? a.guard * thrown : 0;
         w[2] = hand < 0 ? a.guard * thrown : 0;
         b.mesh.setMorphAt(i, fists);
+      } else if (playing) {
+        b.attrs.oBuild.setXYZW(i, 0, 0, 0, 0);
+        b.attrs.oPose.setXYZW(i, a.portraitId, 0, 0, -2);
+        b.mesh.setMorphAt(i, cricketer);
       } else if (kicking) {
         b.attrs.oPose.setW(i, -2);
         b.mesh.setMorphAt(i, a.kick);
@@ -3417,6 +3475,10 @@ export async function populate(
         b.attrs.oBuild.setXYZW(i, 0, 0, 0, 0);
         food!.pose(a as Agent & Feeder, dummy.matrix, b.mesh, i, dt);
       } else animate(b as Batch, i, a);
+      if (cricketer?.bat) {
+        const swing = cricket!.bat(cricketer, dummy.matrix);
+        if (cricketer.running) b.attrs.oPose.setW(i, -3 + swing);
+      }
       if (!fall) a.lastPose = a.pose;
       // The helmet goes with a whole pose, not with one on the way.
       if (!rider) {
@@ -3425,7 +3487,13 @@ export async function populate(
           : (b as Batch);
         const alone = blends.draw(a, b, body, garment, i, dt, {
           near: lens < BLEND_RANGE ** 2,
-          span: fall ? 0.14 : a.seated !== a.wasSeated ? 0.5 : 0.32,
+          span: cricketer
+            ? 0.1
+            : fall
+              ? 0.14
+              : a.seated !== a.wasSeated
+                ? 0.5
+                : 0.32,
         });
         if (alone) {
           if (fall) b.mesh.visible = b.cloth.visible = false;

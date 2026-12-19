@@ -70,11 +70,14 @@ export interface Viewpoint extends XZ {
   yaw: number;
   pitch?: number;
 }
+export type Cricket = "bowl" | "pavilion" | "maidan";
+
 /** A landmark or a district scene, ready to build. */
 export interface Site extends Point {
   id: string;
   name: string;
   yaw: number;
+  cricket?: Cricket;
   yard?: number;
   approach?: number;
   wetland?: number;

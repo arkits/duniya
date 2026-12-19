@@ -9,7 +9,8 @@ import { bodyBuild, pickBodyType } from "./body-types.ts";
 //   bottom  trousers, jeans, salwar or pyjama
 //   drape   sari, dupatta or cap colour
 //   mask    garment pieces and body bands (see PIECES)
-//   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds, 6 football kit
+//   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds,
+//           6 football kit, 7 cricket fielders, 8 cricket batters
 //   sleeve  0 short sleeves (bare forearms), 1 full sleeves
 //   shoe    0 dark leather .. 1 light sandals
 //   skin    0 wheatish .. 1 deep brown

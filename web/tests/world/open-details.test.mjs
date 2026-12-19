@@ -719,7 +719,12 @@ test("furniture blocks movement while all ten map arrivals stay clear", async (t
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.length, 12);
+  assert.equal(open.landmarks.filter((s) => !s.cricket).length, 12);
+  assert.equal(open.landmarks.filter((s) => s.cricket === "maidan").length, 4);
+  assert.equal(
+    open.landmarks.filter((s) => s.cricket && s.cricket !== "maidan").length,
+    2,
+  );
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);
@@ -761,6 +766,30 @@ test("landmark pins face clear walks, solid exteriors and a flock over water", a
         open.clear({ x: p.x + d * dir.x, z: p.z + d * dir.z }, 0.4),
         name + " at " + d,
       );
+    }
+    if (site.cricket) {
+      const c = Math.cos(site.yaw),
+        s = Math.sin(site.yaw);
+      const at = (x, z) => ({
+        x: site.x + x * c + z * s,
+        z: site.z - x * s + z * c,
+      });
+      const stadium = site.cricket !== "maidan";
+      const level = open.height(site.x, site.z);
+      // Leave a clear path through the gate, with level turf on both sides of the wicket.
+      for (let z = -site.approach; z <= site.yard; z++) {
+        const point = at(0, z);
+        assert.ok(open.clear(point, 0.4), name + " at " + z);
+        if (Math.abs(z) <= site.approach)
+          assert.equal(open.height(point.x, point.z), level, name);
+      }
+      for (let x = -site.approach; x <= site.approach; x += 4) {
+        const q = at(x, 0);
+        assert.ok(open.clear(q, 0.4), name);
+        assert.equal(open.height(q.x, q.z), level, name);
+      }
+      assert.ok(!open.clear(stadium ? at(50, 50) : at(0, -37), 0.3), name);
+      continue;
     }
     assert.equal(open.clear(site, 0.3), false, name);
     const hit = open.ray(
