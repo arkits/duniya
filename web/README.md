@@ -35,6 +35,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | X and Space in the water   | Dive and come back up. WASD and Shift swim, and under water you go where you look                                                                             |
 | Arrow keys                 | Drive and steer while in a vehicle                                                                                                                            |
 | P                          | Take a [photo](#photos)                                                                                                                                       |
+| N                          | Turn the sound off or on, in the game or the pause menu. The choice is kept for next time                                                                     |
 | R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                               |
 
 ### Phones and tablets

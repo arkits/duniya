@@ -315,6 +315,15 @@ body.touch #fares .hint kbd::after {
 body.touch #pause h2 {
   font-size: 46px;
 }
+/* Every item has to fit on a phone held sideways. */
+@media (max-height: 480px) {
+  body.touch #pause h2 {
+    margin-bottom: 14px;
+  }
+  body.touch #pause nav button {
+    padding-block: 7px;
+  }
+}
 body.touch #pause .earned {
   margin-bottom: 12px;
 }

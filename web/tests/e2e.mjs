@@ -121,6 +121,14 @@ try {
     await travel("1", "Fort District");
     await p.waitForSelector("#enter:not(:empty)");
   }
+  // N and the pause menu switch the same sound setting.
+  const soundItem = p.locator('#pause [data-id="sound"]');
+  await p.keyboard.press("n");
+  await p.locator("#photo .on", { hasText: "Sound off" }).waitFor();
+  await p.keyboard.press("Escape");
+  await soundItem.filter({ hasText: "Sound: off" }).click();
+  await soundItem.filter({ hasText: "Sound: on" }).waitFor();
+  await p.keyboard.press("Escape");
   // A photo is kept, shows up in the gallery and can be deleted.
   await p.keyboard.press("p");
   await p.locator("#photo .on", { hasText: "Photo saved" }).waitFor();

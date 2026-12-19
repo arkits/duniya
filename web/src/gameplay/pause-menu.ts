@@ -1,7 +1,7 @@
 // Pause menu (Esc). The city freezes behind a dimmed, blurred veil. Items:
-// resume, the city map, photos, a controls card, settings, and a guarded
-// restart.
-// Arrow keys or W/S move, Enter picks, Esc steps back out.
+// resume, the city map, photos, a controls card, settings, a sound switch and
+// a guarded restart.
+// Arrow keys or W/S move, Enter picks, N switches the sound, Esc steps back out.
 
 /** Setting, label, its choices (a switch without) and a note. */
 import type { createGraphics } from "../render/graphics.ts";
@@ -16,7 +16,13 @@ type GraphicsRow = [
 
 const STORE = "duniya.settings";
 const REPO = "github.com/arkits/duniya";
-export const defaults = { sensitivity: 1, invertY: false, showFps: true };
+export const defaults = {
+  sensitivity: 1,
+  invertY: false,
+  showFps: true,
+  sound: true,
+};
+export type Settings = typeof defaults;
 
 /** Settings from storage, falling back to defaults for anything missing. */
 export function loadSettings(storage = globalThis.localStorage) {
@@ -27,16 +33,13 @@ export function loadSettings(storage = globalThis.localStorage) {
       out.sensitivity = Math.min(2.5, Math.max(0.25, saved.sensitivity));
     if (typeof saved.invertY === "boolean") out.invertY = saved.invertY;
     if (typeof saved.showFps === "boolean") out.showFps = saved.showFps;
+    if (typeof saved.sound === "boolean") out.sound = saved.sound;
     return out;
   } catch {
     return { ...defaults };
   }
 }
-function saveSettings(settings: {
-  sensitivity: number;
-  invertY: boolean;
-  showFps: boolean;
-}) {
+function saveSettings(settings: Settings) {
   try {
     localStorage.setItem(STORE, JSON.stringify(settings));
   } catch {
@@ -86,6 +89,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
       ["1", "Back to the Fort taxi"],
       ["2–4", "Travel"],
       ["P", "Take a photo"],
+      ["N", "Sound on / off"],
       ["Esc", "Pause"],
     ],
   ],
@@ -166,8 +170,13 @@ const ITEMS = [
   ["photos", "Photos"],
   ["controls", "Controls"],
   ["settings", "Settings"],
+  ["sound", "Sound"],
   ["restart", "Restart at Fort"],
 ];
+
+/** N, in the menu and in the game. Ctrl+N and Cmd+N open a window. */
+export const isSoundKey = (e: KeyboardEvent) =>
+  e.code === "KeyN" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
 
 export function createPauseMenu({
   hud,
@@ -193,11 +202,7 @@ export function createPauseMenu({
   onMap: () => void;
   onPhotos: () => void;
   onRestart: () => void;
-  onSettings: (s: {
-    sensitivity: number;
-    invertY: boolean;
-    showFps: boolean;
-  }) => void;
+  onSettings: (s: Settings) => void;
   graphics: ReturnType<typeof createGraphics>;
   onReload: () => void;
 }) {
@@ -274,6 +279,7 @@ export function createPauseMenu({
     ),
     repo = find(".repo"),
     restartLabel = root.querySelector('[data-id="restart"] span')!,
+    soundLabel = root.querySelector('[data-id="sound"] span')!,
     slider = find('[name="sensitivity"]') as HTMLInputElement,
     sliderOut = root.querySelector("output")!,
     invert = find('[name="invertY"]') as HTMLInputElement,
@@ -296,6 +302,7 @@ export function createPauseMenu({
     sliderOut.textContent = settings.sensitivity.toFixed(2) + "×";
     invert.checked = settings.invertY;
     fps.checked = settings.showFps;
+    soundLabel.textContent = `Sound: ${settings.sound ? "on" : "off"}`;
     for (const [key, , choices] of GRAPHICS)
       for (const input of inputsFor(key))
         input.checked = choices
@@ -308,6 +315,12 @@ export function createPauseMenu({
     syncInputs();
     saveSettings(settings);
     onSettings?.(settings);
+  }
+  /** @returns whether the sound is on now */
+  function toggleSound() {
+    settings.sound = !settings.sound;
+    changed();
+    return settings.sound;
   }
   slider.addEventListener("input", () => {
     settings.sensitivity = Number(slider.value);
@@ -336,7 +349,8 @@ export function createPauseMenu({
   for (const b of root.querySelectorAll(".close"))
     b.addEventListener("click", closePanel);
   root.querySelector(".reset")!.addEventListener("click", () => {
-    Object.assign(settings, defaults);
+    // The sound is switched in the menu, not in this panel.
+    Object.assign(settings, defaults, { sound: settings.sound });
     graphics.reset();
     changed();
   });
@@ -370,6 +384,7 @@ export function createPauseMenu({
       onPhotos();
     } else if (id === "controls" || id === "settings")
       setPanel(panel === id ? null : id);
+    else if (id === "sound") toggleSound();
     else if (id === "restart") {
       if (performance.now() < armed) {
         hide(true);
@@ -421,6 +436,7 @@ export function createPauseMenu({
     },
     show,
     hide,
+    toggleSound,
     /** Keyboard while paused. */
     key(e: KeyboardEvent) {
       if (e.code === "Escape") {
@@ -446,7 +462,7 @@ export function createPauseMenu({
         pick("map");
       } else if (e.code === "KeyP") {
         pick("photos");
-      }
+      } else if (isSoundKey(e)) toggleSound();
     },
   };
 }

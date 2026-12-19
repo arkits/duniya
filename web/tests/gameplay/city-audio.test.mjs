@@ -55,6 +55,7 @@ test("drivers honk at whoever stands in front of them", () => {
 class FakeAudio {
   static last;
   currentTime = 0;
+  destination = {};
   state = "running";
   started = [];
   constructor() {
@@ -78,7 +79,10 @@ class FakeAudio {
       ratio: param(),
       attack: param(),
       release: param(),
-      connect: (to) => to,
+      connect: (to) => {
+        if (to === this.destination) this.master = made;
+        return to;
+      },
       disconnect() {},
       start: () => void started.push(made),
       stop: () => void (made.stopped = true),
@@ -114,6 +118,7 @@ async function withAudio(run, ok = true) {
   const synth = [];
   const audio = cityAudio({
     unlock() {},
+    mute: (on) => synth.push(on ? "muted" : "unmuted"),
     punch: () => synth.push("punch"),
     smash: (stuff) => synth.push(stuff),
     boom: () => synth.push("boom"),
@@ -157,6 +162,34 @@ async function withAudio(run, ok = true) {
     console.warn = warn;
   }
 }
+
+test("muting shuts the recordings and the synth, and lifts again", () =>
+  withAudio(({ audio, synth }) => {
+    const { master } = FakeAudio.last;
+    assert.equal(master.gain.value, 1);
+    audio.mute(true);
+    assert.equal(master.gain.value, 0);
+    audio.mute(false);
+    assert.equal(master.gain.value, 1);
+    assert.deepEqual(synth, ["muted", "unmuted"]);
+  }));
+
+test("sound muted before the first gesture stays muted", () => {
+  const { AudioContext, fetch } = globalThis;
+  globalThis.AudioContext = FakeAudio;
+  globalThis.fetch = async (url) => ({
+    ok: true,
+    arrayBuffer: async () => url,
+  });
+  try {
+    const audio = cityAudio({ unlock() {}, mute() {} });
+    audio.mute(true);
+    audio.unlock();
+    assert.equal(FakeAudio.last.master.gain.value, 0);
+  } finally {
+    Object.assign(globalThis, { AudioContext, fetch });
+  }
+});
 
 test("recordings take over from the synthesised sounds", () =>
   withAudio(({ audio, synth, heard }) => {

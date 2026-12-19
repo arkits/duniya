@@ -13,7 +13,7 @@ import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
 import { pinPrompt } from "./gameplay/prompt-chip.ts";
 import { cuffPose, fightPose } from "./player/fight-pose.ts";
-import { createPauseMenu } from "./gameplay/pause-menu.ts";
+import { createPauseMenu, isSoundKey } from "./gameplay/pause-menu.ts";
 import { createGallery } from "./gameplay/gallery.ts";
 import {
   createPhotoNotice,
@@ -2605,7 +2605,10 @@ const pause = createPauseMenu({
   },
   onPhotos: () => void gallery.show(),
   onRestart: restart,
-  onSettings: (s) => ($("fps").hidden = !s.showFps),
+  onSettings(s) {
+    $("fps").hidden = !s.showFps;
+    audio.mute(!s.sound);
+  },
 });
 // Under arrest or on the way to hospital: there is no getting out of that.
 const seized = () => !!(arrest || dying || bust);
@@ -2786,6 +2789,14 @@ onkeydown = (e) => {
   }
   if (pause.open) return pause.key(e);
   if (gallery.open) return gallery.key(e);
+  if (isSoundKey(e)) {
+    const on = pause.toggleSound();
+    photoNotice.show(
+      on ? "Sound on" : "Sound off",
+      `Press N to turn it ${on ? "off" : "on"}`,
+    );
+    return;
+  }
   if (e.code === "Escape") {
     e.preventDefault();
     if (wheel.open) wheel.hide(false);

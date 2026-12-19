@@ -8,6 +8,7 @@
 //   audio.horn(vehicle, inside)              when the player presses it
 //   audio.smash(stuff, strength, place)      also "tree", "pole" and their falls
 //   audio.whoosh()                           as the busted screen clears
+//   audio.mute(on)                           silence all of it, synth included
 //
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
 // frames stop (pause menu, hidden tab) the loops fade by themselves.
@@ -28,6 +29,7 @@ type Ear = (at: Point, reach: number) => Place;
 /** The sounds that recordings replace. */
 interface Synth {
   unlock(): void;
+  mute(on: boolean): void;
   punch(strength?: number): void;
   smash(stuff: string, strength: number, place?: Place): void;
   boom(place?: Place): void;
@@ -146,6 +148,8 @@ export function inTheWay(car: Vehicle, at: XZ) {
 
 export function cityAudio<S extends Synth>(synth: S) {
   let ctx: AudioContext | undefined,
+    master: GainNode | undefined, // shut while muted
+    muted = false,
     out: AudioNode,
     running: GainNode, // all loops; closes when the frames stop
     outdoors: BiquadFilterNode, // what the places come through
@@ -163,7 +167,9 @@ export function cityAudio<S extends Synth>(synth: S) {
       limiter.ratio.value = 12;
       limiter.attack.value = 0.002;
       limiter.release.value = 0.12;
-      limiter.connect(ctx.destination);
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 1;
+      limiter.connect(master).connect(ctx.destination);
       out = limiter;
       running = ctx.createGain();
       running.gain.value = 0;
@@ -178,6 +184,11 @@ export function cityAudio<S extends Synth>(synth: S) {
       recordings.fetchAll();
     }
     if (ctx.state === "suspended") void ctx.resume();
+  }
+  function mute(on: boolean) {
+    synth.mute(on);
+    muted = on;
+    master?.gain.setTargetAtTime(on ? 0 : 1, ctx!.currentTime, 0.02);
   }
 
   /** Play a take. False while it has not loaded: use the synthesised one. */
@@ -634,6 +645,7 @@ export function cityAudio<S extends Synth>(synth: S) {
   return {
     ...synth,
     unlock,
+    mute,
     punch(strength = 0.5) {
       const heavy = strength > 0.6;
       if (

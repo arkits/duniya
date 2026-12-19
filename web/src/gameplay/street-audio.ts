@@ -14,6 +14,7 @@
 //   audio.boom([pan, gain])        an explosion; distant ones are duller
 //   audio.sirens(patrol)           every frame: what each patrol SUV's siren
 //                                  is doing (gameplay/siren.ts)
+//   audio.mute(on)                 silence it all, before unlock() or after
 
 import { createSirens } from "./siren.ts";
 
@@ -29,7 +30,7 @@ export const rounded = (v: number) => {
     ? v
     : Math.sign(v) * (KNEE + room * Math.tanh((a - KNEE) / room));
 };
-function limiter(ctx: AudioContext): AudioNode {
+function limiter(ctx: AudioContext, to: AudioNode): AudioNode {
   // A shaper's curve spans -1..1: bring everything into it first.
   const into = ctx.createGain(),
     shaper = ctx.createWaveShaper(),
@@ -38,12 +39,17 @@ function limiter(ctx: AudioContext): AudioNode {
   for (let i = 0; i < curve.length; i++)
     curve[i] = rounded(LOUDEST * ((2 * i) / (curve.length - 1) - 1));
   shaper.curve = curve;
-  into.connect(shaper).connect(ctx.destination);
+  into.connect(shaper).connect(to);
   return into;
 }
 
 export function streetAudio() {
-  let ctx: AudioContext, bus: AudioNode, noise: AudioBuffer, sirens;
+  let ctx: AudioContext,
+    master: GainNode, // shut while muted
+    muted = false,
+    bus: AudioNode,
+    noise: AudioBuffer,
+    sirens;
   function burst(
     now: number,
     {
@@ -126,7 +132,10 @@ export function streetAudio() {
       if (!globalThis.AudioContext) return;
       if (!ctx) {
         ctx = new AudioContext();
-        bus = limiter(ctx);
+        master = ctx.createGain();
+        master.gain.value = muted ? 0 : 1;
+        master.connect(ctx.destination);
+        bus = limiter(ctx, master);
         noise = ctx.createBuffer(
           1,
           Math.floor(ctx.sampleRate * 0.3),
@@ -137,6 +146,10 @@ export function streetAudio() {
           samples[i] = Math.random() * 2 - 1;
       }
       if (ctx.state === "suspended") void ctx.resume();
+    },
+    mute(on: boolean) {
+      muted = on;
+      master?.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.02);
     },
     punch(strength = 0.5) {
       if (!ctx) return;

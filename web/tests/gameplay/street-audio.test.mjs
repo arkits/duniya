@@ -61,6 +61,10 @@ test("everything goes through the limiter", () => {
     globalThis.AudioContext = before;
   }
   const out = links.filter(([, to]) => to === "speakers");
-  assert.deepEqual(out, [["limiter", "speakers"]]);
+  assert.deepEqual(out, [["gain", "speakers"]]);
+  assert.deepEqual(
+    links.filter(([from]) => from === "limiter"),
+    [["limiter", "gain"]],
+  );
   assert.ok(links.length > 40);
 });
