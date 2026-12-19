@@ -493,6 +493,17 @@ export const MODELS: Record<string, Spec> = {
   },
   // Loaded: everything has to be thought of one corner in advance.
   Punjab: { ...LORRY, accel: 3.2, top: 23, turnIn: 3.2, voice: 0.94 },
+  // A full tank puts the weight high above the rear axle.
+  WaterTanker: {
+    ...LORRY,
+    accel: 2.8,
+    top: 21,
+    brake: 5.8,
+    hardBrake: 7.8,
+    turnIn: 3.5,
+    voice: 0.89,
+    ride: { roll: 0.093, pitch: 0.041, spring: 38, damping: 5, rough: 0.004 },
+  },
   // The same truck with an empty bed: livelier, and the back skips about.
   Konkan: {
     ...LORRY,

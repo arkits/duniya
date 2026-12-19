@@ -45,6 +45,7 @@ const names = [
   "Bolero",
   "Punjab",
   "Konkan",
+  "WaterTanker",
   "MarutiOmni",
   "Padmini",
   "Ambulance",
@@ -77,7 +78,10 @@ test("fleet GLB has distinct enclosed vehicles with usable axle pivots", () => {
     );
     if (name === "Ambulance") assert.ok(Math.abs(length - 5.585) < 0.1);
     else assert.ok(u.truck ? length > 6.5 : length < 4.6);
-    assert.equal(Boolean(u.truck), name === "Punjab" || name === "Konkan");
+    assert.equal(
+      Boolean(u.truck),
+      ["Punjab", "Konkan", "WaterTanker"].includes(name),
+    );
     if (!u.truck) {
       assert.ok(panelsOf(root).doorFR, name);
       assert.equal(
@@ -117,9 +121,12 @@ test("fleet GLB has distinct enclosed vehicles with usable axle pivots", () => {
 test("the mixed rotation preserves legacy vehicles and shares geometry across paint variants", async () => {
   const { trafficModel } = await load();
   const tempo = {};
-  const pool = Array.from({ length: 90 }, () => trafficModel(tempo));
+  const slots = (names.length + 1) * 3;
+  const pool = Array.from({ length: slots * 2 }, () => trafficModel(tempo));
+  // At minimum density and detail, 40 slots include 13 small vehicles and 3 patrols.
+  assert.ok(pool.slice(0, 24).some((o) => o?.scene?.name === "WaterTanker"));
   assert.equal(pool.filter((o) => o === tempo).length, 3);
-  assert.equal(pool.filter((o) => !o).length, 45);
+  assert.equal(pool.filter((o) => !o).length, slots);
   for (const name of names) {
     const copies = pool.filter((o) => o?.scene?.name === name);
     assert.equal(copies.length, 3);
@@ -147,6 +154,17 @@ test("truck door, mass, road clearance and acceleration use the full size body",
   const keys = new Set(["KeyW"]);
   const accelerate = (car) => drive(car, 0, 0.1, keys, () => true);
   assert.ok(accelerate(truck) < accelerate(nano));
+});
+
+test("the loaded water tanker carries its painted tank behind the cab", () => {
+  const tanker = clone("WaterTanker");
+  const tank = tanker.getObjectByName("WaterTank");
+  assert.ok(tank.material.map);
+  const high = new Box3().setFromObject(tank);
+  assert.ok(high.max.y > 3 && high.max.z > 3);
+  assert.ok(massOf(tanker).mass > 2 * massOf(clone("Konkan")).mass);
+  assert.equal(doorSpot(tanker).z, tanker.userData.doorZ);
+  assert.ok(specFor(tanker).accel < specFor(clone("Punjab")).accel);
 });
 
 test("open vehicles have measured clearances, no car doors and their own driving speeds", () => {

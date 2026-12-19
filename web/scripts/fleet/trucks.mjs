@@ -19,9 +19,9 @@ const vermilion = [0xbf341d, 0.1, 0.52],
   wood = [0x824225, 0.06, 0.72],
   rope = [0xb09a69, 0.04, 0.89];
 
-function chassis({ box, rod, root, sign }, front, flat) {
+function chassis({ box, rod, root }, front, flat, tanker) {
   const rear = 1.914;
-  wheels(root, "truck", 0.907, 0.455, [front, rear]);
+  wheels(root, tanker ? "tanker" : "truck", 0.907, 0.455, [front, rear]);
   for (const s of sides) {
     box(vinyl, s * 0.48, 0.756, 0, 0.174, 0.21, 6.58);
     for (const z of [front, rear]) {
@@ -76,7 +76,6 @@ function chassis({ box, rod, root, sign }, front, flat) {
   for (let j = -4; j <= 4; j++)
     box(j % 2 ? gold : vermilion, j * 0.222, 0.323, 3.265, 0.207, 0.106, 0.021);
   box(vinyl, 0, 0.785, 3.275, 2.21, 0.288, 0.13, 0.03);
-  sign("plate" + (flat ? 6 : 5), 0, 0.795, 3.346, 0.528, 0.132);
   for (const s of sides) {
     box("brake", s * 0.812, 0.791, 3.355, 0.232, 0.146, 0.053, 0.026);
     box(amber, s * 0.989, 0.791, 3.355, 0.106, 0.146, 0.052, 0.019);
@@ -218,9 +217,10 @@ function cab(kit, flat) {
   const w = flat ? 1.047 : 0.973,
     base = flat ? 1.638 : 1.621,
     top = flat ? 2.586 : 2.53;
-  const accent = flat ? turquoise : vermilion;
+  const tanker = kit.root.name === "WaterTanker";
+  const accent = tanker ? [0x963518, 0.19, 0.45] : flat ? turquoise : vermilion;
   const axle = flat ? -2.205 : -2.448;
-  chassis(kit, axle, flat);
+  chassis(kit, axle, flat, tanker);
   box("paint", 0, 1.305, mid, w * 2, 0.684, back - nose, 0.067);
   box("paint", 0, 2.091, back - 0.053, w * 2, 1.026, 0.108, 0.051);
   box("paint", 0, top, mid, 2 * w + 0.083, 0.172, back - nose + 0.154, 0.073);
@@ -350,15 +350,6 @@ function cab(kit, flat) {
     0.101,
   );
   box(accent, 0, top + 0.114, nose - 0.03, 2 * w + 0.138, 0.36, 0.157, 0.034);
-  sign(
-    "banner" + Number(flat),
-    0,
-    top + 0.114,
-    nose - 0.113,
-    2 * w + 0.061,
-    0.282,
-    pi,
-  );
   for (let i = -4; i <= 4; i++)
     disc(
       i === 0 ? lens : amber,
@@ -432,7 +423,6 @@ function cab(kit, flat) {
   disc(accent, 0, gy, z - 0.099, 0.089, 0.012);
   box(vinyl, 0, 0.675, -3.122, 1.867, 0.24, 0.337);
   box(vinyl, 0, 0.583, -3.321, 2.243, 0.297, 0.181, 0.043);
-  sign("plate" + (flat ? 6 : 5), 0, 0.567, -3.417, 0.553, 0.138, pi);
   for (const s of sides) {
     for (let j = 0; j < 4; j++)
       box(
@@ -446,7 +436,35 @@ function cab(kit, flat) {
       );
     ring(steel, s * 0.388, 0.499, -3.437, 0.077, 0.016);
   }
+  // The Blender model carries its own painted boards and matching plates.
+  if (tanker) return;
+  const plate = flat ? "plate6" : "plate5";
+  sign(plate, 0, 0.795, 3.346, 0.528, 0.132);
+  sign(plate, 0, 0.567, -3.417, 0.553, 0.138, pi);
+  sign(
+    "banner" + Number(flat),
+    0,
+    top + 0.114,
+    nose - 0.113,
+    2 * w + 0.061,
+    0.282,
+    pi,
+  );
   sign("goods", 0, flat ? 1.516 : 1.487, z - 0.04, 0.61, 0.121, pi);
+}
+
+export function waterTanker(tank) {
+  const kit = body("WaterTanker", 0xca501f, {
+    model: "WaterTanker",
+    truck: true,
+    halfWidth: 1.123,
+    wheelbase: 4.119,
+    mass: 13720,
+    doorZ: -2.188,
+  });
+  cab(kit, true);
+  kit.root.add(tank);
+  return kit.finish();
 }
 
 export function trucks() {

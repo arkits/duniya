@@ -69,7 +69,8 @@ export function finishVehicles(
           weather(shader, m.userData.grime ?? 0);
         m.customProgramCacheKey = () => "weathered";
       }
-      if (m.name === "FleetSigns") m.map.anisotropy = 8;
+      if (m.name === "FleetSigns" || o.name === "WaterTank")
+        m.map.anisotropy = 8;
       if (m.name === "FleetGlass") {
         m.depthWrite = false;
         m.forceSinglePass = true;

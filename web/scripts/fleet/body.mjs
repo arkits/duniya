@@ -215,6 +215,7 @@ export function wheel(style, dual) {
   const key = style + dual;
   if (rims.has(key)) return rims.get(key);
   const pieces = [];
+  const lorry = style === "truck" || style === "tanker";
   function spin(mat, points) {
     pieces.push(
       tinted(
@@ -271,6 +272,16 @@ export function wheel(style, dual) {
     [0.34, 0.29],
     [0, 0.29],
   ]);
+  if (style === "tanker")
+    spin(
+      [0x069ed0, 0.3, 0.31],
+      [
+        [0.673, 0.305],
+        [0.667, 0.325],
+        [0.608, 0.325],
+        [0.602, 0.314],
+      ],
+    );
   const split = style === "split" || style === "trail";
   if (style === "alloy" || split) {
     spin(rubber, [
@@ -324,15 +335,14 @@ export function wheel(style, dual) {
       [0, 0.426],
     ]);
   else {
-    spin(style === "truck" ? vinyl : steel, [
+    spin(lorry ? vinyl : steel, [
       [0.32, 0.285],
       [0.32, 0.32],
       [0.19, 0.33],
       [0.17, 0.39],
       [0, 0.39],
     ]);
-    const n =
-      style === "truck" ? 8 : style === "nano" ? 3 : style === "trail" ? 5 : 4;
+    const n = lorry ? 8 : style === "nano" ? 3 : style === "trail" ? 5 : 4;
     for (let i = 0; i < n; i++)
       pieces.push(
         tinted(
@@ -352,7 +362,7 @@ export function wheels(root, style, track, r, axles) {
   for (const z of axles)
     for (const s of sides) {
       const mesh = new T.Mesh(
-        wheel(style, style === "truck" && z > 0),
+        wheel(style, (style === "truck" || style === "tanker") && z > 0),
         shared.trim,
       );
       mesh.scale.set(s * r, r, r);

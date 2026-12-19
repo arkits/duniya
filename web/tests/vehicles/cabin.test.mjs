@@ -154,6 +154,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Tempo",
     "Punjab",
     "Konkan",
+    "WaterTanker",
   ]) {
     const active = vehicle(false);
     if (["Taxi", "Omni", "Tempo"].includes(name)) active.userData.cabin = name;

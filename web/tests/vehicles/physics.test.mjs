@@ -166,6 +166,7 @@ const FLEET = {
   Scorpio: 2.68,
   Punjab: 4.362,
   Konkan: 4.119,
+  WaterTanker: 4.119,
   MarutiOmni: 2.175,
   Padmini: 2.34,
   Ambulance: 3.35,

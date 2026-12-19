@@ -255,7 +255,9 @@ function consolePanel(
         ? "PUNJAB ROADWAYS"
         : p.model === "Konkan"
           ? "KONKAN EXPRESS"
-          : "S A H Y A D R I";
+          : p.model === "WaterTanker"
+            ? "JALDHARA WATER"
+            : "S A H Y A D R I";
     text(plate, label, 0, 2, 43);
   }
   if (p.model === "Ambulance") {

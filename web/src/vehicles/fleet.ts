@@ -52,6 +52,7 @@ export function regionalFleet(scene: Object3D) {
     "Punjab",
     "Esteem",
     "Bolero",
+    "WaterTanker",
     "Nano",
     "Ambassador",
     "Thar",

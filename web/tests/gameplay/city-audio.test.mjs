@@ -31,6 +31,7 @@ test("vehicles have the engine they should", () => {
   assert.equal(engineOf(car({ riderPose: "cart" })), null);
   assert.equal(engineOf(car({ riderPose: "tractor" })), "truck");
   assert.equal(engineOf(car({ model: "Punjab" })), "truck");
+  assert.equal(engineOf(car({ model: "WaterTanker" })), "truck");
 });
 
 test("burnt, wrecked and drowned engines are silent", () => {

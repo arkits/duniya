@@ -1,12 +1,13 @@
 // node web/scripts/fleet.mjs — a single GLB with independently
 // cloneable vehicle roots, a shared sign atlas and shared wheel geometry.
-import { writeFileSync } from "node:fs";
-import { createCanvas, ImageData } from "@napi-rs/canvas";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createCanvas, ImageData, loadImage } from "@napi-rs/canvas";
 import { Scene } from "three";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { passengerCars } from "./fleet/cars.mjs";
 import { modelCars } from "./fleet/shell.ts";
-import { trucks } from "./fleet/trucks.mjs";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { trucks, waterTanker } from "./fleet/trucks.mjs";
 import { tractor } from "./fleet/tractor.mjs";
 import { bullockCart } from "./fleet/cart.mjs";
 import { passengerOmni } from "./fleet/van.mjs";
@@ -14,6 +15,20 @@ import { padmini } from "./fleet/padmini.mjs";
 import { ambulance } from "./fleet/ambulance.mjs";
 import { cruiser } from "./fleet/cruiser.mjs";
 
+// The Blender body keeps its painted tank, plumbing and signs in one draw.
+globalThis.self = globalThis;
+globalThis.createImageBitmap = async (blob) => {
+  const image = await loadImage(Buffer.from(await blob.arrayBuffer()));
+  const { width, height } = image;
+  const ctx = createCanvas(width, height).getContext("2d");
+  ctx.drawImage(image, 0, 0);
+  return ctx.getImageData(0, 0, width, height);
+};
+const file = readFileSync(new URL("./fleet/water-tank.glb", import.meta.url));
+const tank = await new GLTFLoader().parseAsync(
+  file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
+  "",
+);
 const scene = new Scene();
 for (const root of [
   ...passengerCars(),
@@ -25,6 +40,7 @@ for (const root of [
   padmini(),
   ambulance(),
   cruiser(),
+  waterTanker(tank.scene.getObjectByName("WaterTank")),
 ]) {
   root.position.x = scene.children.length * 3.4;
   scene.add(root);

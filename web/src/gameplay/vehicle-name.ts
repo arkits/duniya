@@ -30,6 +30,7 @@ const BADGES: Record<string, Badge> = {
   Tractor: { maker: "Kisan", name: "Tractor", face: "rugged" },
   Avenger: { maker: "Bajaj", name: "Avenger", face: "heritage" },
   Punjab: { maker: "Goods carrier", name: "Punjab Roadways", face: "painted" },
+  WaterTanker: { maker: "Jaldhara", name: "Water Tanker", face: "painted" },
   Konkan: { maker: "Goods carrier", name: "Konkan Express", face: "painted" },
   BullockCart: { maker: "Bail gaadi", name: "Bullock Cart", face: "painted" },
 };

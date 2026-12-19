@@ -910,6 +910,7 @@ const cars = [
   vehicle(78.45, 66, pi, false, regional.parked.Thar),
   vehicle(65.62, 54, 0, false, regional.parked.Scorpio),
   vehicle(65.9, 66, 0, false, regional.parked.Punjab),
+  vehicle(65.9, -134, 0, false, regional.parked.WaterTanker),
   vehicle(137.9, -42, 0, false, regional.parked.Konkan),
 ];
 // Replace the decorative kerb bikes with usable ones on the road side

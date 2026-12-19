@@ -64,6 +64,7 @@ for (const name of ["kabir", "mira"]) {
         "Nano",
         "Punjab",
         "Konkan",
+        "WaterTanker",
         "Tempo",
         "Ambulance",
       ]) {

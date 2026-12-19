@@ -180,6 +180,13 @@ const layouts: Record<
   },
 };
 
+layouts.WaterTanker = {
+  ...layouts.Konkan,
+  seat: 0x463730,
+  trim: 0xb3421c,
+  accent: 0x36bcbc,
+  badge: "JALDHARA",
+};
 layouts.MarutiOmni = {
   ...layouts.Omni,
   seat: 0x37414a,
