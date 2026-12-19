@@ -35,6 +35,12 @@ const ZOOM_FOV = 18; // fully zoomed in with the mouse wheel
 // Under an auto's hood, over the handlebar and through the windscreen. The
 // seated head is too close to the lining to look out from.
 const AUTO_EYE = new T.Vector3(0, 1.48, -0.3);
+// Bonnets that fall away too steeply to see from the usual height: lower and
+// nearer the windscreen, in car space.
+const LOW_HOOD: Record<string, Vec3> = {
+  Swift: [0, 1.18, -1.12],
+  WagonR: [0, 1.22, -1.14],
+};
 const ray = new T.Raycaster(),
   down = new T.Vector3();
 
@@ -46,6 +52,8 @@ const ray = new T.Raycaster(),
  */
 function hoodEye(car: Vehicle) {
   if (car.userData.hoodEye) return car.userData.hoodEye;
+  const low = LOW_HOOD[car.userData.model ?? ""];
+  if (low) return (car.userData.hoodEye = new T.Vector3(...low));
   car.updateWorldMatrix(true, true);
   // Glass counts: without it the probe falls through the windscreen to the
   // cabin floor. Other transparent meshes are decals and shadows.

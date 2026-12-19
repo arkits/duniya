@@ -67,6 +67,7 @@ test("the hood camera rides in the open just above every car, van and lorry", as
     const car = model.clone();
     car.position.set(40, 2, -7);
     car.rotation.set(0.1, 2.2, 0, "YXZ");
+    car.updateMatrixWorld(true);
     const camera = new T.PerspectiveCamera(),
       fp = createFirstPerson(camera);
     fp.toggle(car);
@@ -91,6 +92,9 @@ test("the hood camera rides in the open just above every car, van and lorry", as
       assert.equal(gap(0, 0, -1), Infinity, at + " has the car ahead");
       const below = gap(0, -1, 0);
       assert.ok(below > 0.15 && below < 0.6, at + " floats at " + below);
+      // The short, steep bonnets still show at the foot of the picture.
+      if (name === "Swift" || name === "WagonR")
+        assert.ok(gap(0, -Math.tan(0.56), -1) < 1, at + " shows no bonnet");
     });
   }
 });
