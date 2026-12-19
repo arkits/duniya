@@ -52,7 +52,8 @@ body.touch #health {
     animation: none;
   }
 }
-/* The end of a life is told the way an arrest is (busted.css). */
+/* The end of a life is told the way an arrest is (busted.css), in red
+   (post/busted.ts). */
 #wasted {
   display: none;
   position: absolute;
@@ -62,7 +63,7 @@ body.touch #health {
   font: 700 min(13vw, 27vh) / 1 var(--ui-font);
   letter-spacing: -0.02em;
   text-transform: uppercase;
-  color: #c9382b;
+  color: #ddd9d8;
   filter: drop-shadow(0 2px 4px #08122188);
 }
 body.busted.wasted #busted svg {

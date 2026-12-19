@@ -2089,13 +2089,13 @@ function showBusted(now: number, wasted = false) {
   document.body.classList.toggle("wasted", wasted);
   document.body.classList.add("busted");
   $("busted").style.setProperty("--blackout", "0");
-  render.busted(0);
+  render.busted(0, wasted);
 }
 
 function holdBusted(now: number) {
   const seconds = (now - bust!.start) / 1000;
   if (seconds < 3.2) {
-    render.busted(bust!.still ? 0 : seconds);
+    render.busted(bust!.still ? 0 : seconds, bust!.wasted);
     $("busted").style.setProperty(
       "--blackout",
       String(T.MathUtils.smoothstep(seconds, 2.55, 3.1)),

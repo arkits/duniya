@@ -286,9 +286,9 @@ export function createFilm(
     shadows: undefined,
     aa: resolveAAMode(options.aa, quality),
   });
-  render.busted = (seconds: number) => {
+  render.busted = (seconds: number, wasted: boolean) => {
     bustedPass ??= createBustedPass(renderer);
-    bustedPass(resolved, seconds);
+    bustedPass(resolved, seconds, wasted);
   };
   /**
    * For another set of lights. Resolves when everything around can draw without
