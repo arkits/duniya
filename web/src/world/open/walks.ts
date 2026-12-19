@@ -1,6 +1,7 @@
 // Dedicated walking routes and station footpaths. Pedestrians double back short of
 // the end of the pier, parapets or last stall. Use local metres along and
 // across the path so a pair can share a route and still walk abreast.
+import { csmt, islands } from "./csmt-layout.ts";
 import { bandra } from "./footbridges.ts";
 import { approaches } from "./approaches.ts";
 import { districts } from "./district-layout.ts";
@@ -27,6 +28,17 @@ export const walks = [
   // returns from the shrine, with room for friends to walk abreast.
   path("hajiAli", -0.61, 9, 129, 0.71),
   path("hajiAli", 0.61, 10, 128, 0.71),
+  // Along the sheltered taxi rank, the forecourt and the two platforms.
+  ...[23.4, 17, ...islands.map((v) => v + 2)].map((v) => ({
+    id: "csmt",
+    x: csmt.x - v,
+    z: csmt.z,
+    sin: 0,
+    cos: 1,
+    start: -122,
+    end: v === 23.4 ? 24 : -39,
+    spread: 1.4,
+  })),
   path("planetarium", 0, 17, 43, 1.92),
   path("basilica", 0, 20, 69, 2.58),
   path("bandraStation", 0, 11, 44, 2.7),

@@ -1,6 +1,14 @@
 // Survey points in geographic space, dimensions in game metres. The regular
 // sight pins snap to a street. The grounds here need their own viewpoints, some
 // way from the end of the road (scripts/mumbai/access-roads.mjs).
+import {
+  csmt,
+  csmtFloor,
+  inTerminus,
+  gradeTerminus,
+  overlapsTerminus,
+  terminusWalls,
+} from "./csmt-layout.ts";
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.ts";
 import {
   inDistrict,
@@ -201,6 +209,12 @@ export const LANDMARKS = [
     // Square to the railway, and to the way in from the street.
     yaw: Math.atan2(-41, 15),
   }),
+  site("csmt", "Chhatrapati Shivaji Maharaj Terminus", csmt.lat, csmt.lon, {
+    yaw: csmt.yaw,
+    view: [-34, 26],
+    pitch: -0.3,
+    yard: 21,
+  }),
   site("kanheri", "Kanheri Caves", 19.20833, 72.90639, {
     pitch: -0.087,
     yard: 26,
@@ -219,6 +233,9 @@ function atBandra(x: number, z: number) {
     s = Math.sin(bandra.yaw);
   return { u: dx * c - dz * s, v: dx * s + dz * c };
 }
+const atTerminus = (tile: Tile) =>
+  tile.tx === Math.floor(csmt.x / TILE) &&
+  tile.tz === Math.floor(csmt.z / TILE);
 type Ground = Tile | null;
 /** Level of the station's paving. The earth under it slopes to the tracks. */
 const stationLevel = (tile: Tile) =>
@@ -227,8 +244,9 @@ const stationLevel = (tile: Tile) =>
 export function madeGround(tile: Ground, x: number, z: number) {
   return platform(tile, x, z) ?? railAt(x, z)?.bed ?? quayside(x, z);
 }
-/** Paving or platform of Bandra station over a point, or null. */
+/** Paving or platform at either station, or null. */
 export function platform(tile: Ground, x: number, z: number) {
+  if (tile && atTerminus(tile)) return csmtFloor(x, z);
   const at = tile && atBandra(x, z),
     paving = at && stationFloor(at.u, at.v);
   return paving == null ? null : stationLevel(tile!) + paving;
@@ -278,6 +296,8 @@ export function inGrounds(
   r = 0,
   building: Footprint | null = null,
 ) {
+  if (building ? overlapsTerminus(building, r) : inTerminus(x, z, r))
+    return true;
   const at = atBandra(x, z);
   if ((at && onRailway(at.u, at.v, r)) || onRails(x, z, r, building))
     return true;
@@ -354,6 +374,9 @@ export function foundations(s: Site): Box[] {
       bridgeWalls(box, (u, v, w, d, top, bottom) =>
         box(u, v, w, d, top, s.yaw, bottom, true),
       );
+      break;
+    case "csmt":
+      terminusWalls(box, ceiling);
       break;
     case "kanheri":
       caveWalls(box, ceiling);
@@ -438,6 +461,7 @@ export function prepareLandmarks(tile: Tile): Tile {
     Math.floor(station.z / TILE) === tile.tz
   )
     prepareYard(tile);
+  if (atTerminus(tile)) gradeTerminus(tile);
   tile.landmarks = LANDMARKS.filter(
     (s) =>
       Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
@@ -460,8 +484,26 @@ export function prepareLandmarks(tile: Tile): Tile {
 // its roots, since the approach may start on the other side of a tile seam.
 export function gardenTrees(tile: Tile): Tree[] {
   const trees = [...districtTrees(tile), ...plantedTrees(tile)];
+  if (atTerminus(tile))
+    for (const side of [-1, 1])
+      trees.push({
+        x: csmt.x - 19,
+        z: csmt.z + side * 22,
+        y: csmt.level,
+        palm: true,
+        bedYaw: 0,
+        size: 3.8,
+        tone: 0.45,
+        wild: false,
+      });
   for (const s of LANDMARKS) {
-    if (s.wetland || s === island || s.id === "bandraStation") continue;
+    if (
+      s.wetland ||
+      s === island ||
+      s.id === "bandraStation" ||
+      s.id === "csmt"
+    )
+      continue;
     const woodland = s === hill || s.id === "kanheri";
     if (
       Math.abs(s.x - tile.ox - TILE / 2) > TILE / 2 + 125 ||

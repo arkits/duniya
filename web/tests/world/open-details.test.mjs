@@ -22,6 +22,18 @@ import {
   handcarts,
   cartVisitors,
 } from "../../src/world/open/district-layout.ts";
+import {
+  csmt,
+  end,
+  lines,
+  islands,
+  platformEnd,
+  platformTop,
+  ramp,
+  taxiRank,
+  trackAt,
+  trains,
+} from "../../src/world/open/csmt-layout.ts";
 import { BRIDGE, STATION, TRAIN } from "../../src/world/open/bandra-bridges.ts";
 import { LAST, lineAt, railAt } from "../../src/world/open/rail-track.ts";
 import { FIRST, crossings } from "../../src/world/open/rail-line.ts";
@@ -707,7 +719,7 @@ test("furniture blocks movement while all ten map arrivals stay clear", async (t
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.length, 9);
+  assert.equal(open.landmarks.length, 10);
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);
@@ -761,6 +773,63 @@ test("landmark pins face clear walks, solid exteriors and a flock over water", a
       name + " at " + hit,
     );
   }
+});
+
+test("CSMT has a clear taxi lane, solid trains and walkable ramps above level track beds", async (t) => {
+  const open = await loadMap(t);
+  await open.prime(csmt.x, csmt.z);
+  open.update(csmt.x, csmt.z);
+  const tile = open.streamer.tileAt(csmt.x, csmt.z);
+  const at = (u, v) => ({ x: csmt.x - v, z: csmt.z + u });
+  const cars = [];
+  const parking = createStreetParking(
+    open,
+    [],
+    cars,
+    (kind) => Object.assign(new T.Group(), { kind }),
+    {
+      reserved: taxiRank.map((b) => ({ ...b, kind: 1 })),
+      shares: [1, 0],
+    },
+  );
+  parking.update(at(-72, 31), null, []);
+  for (const bay of taxiRank) {
+    assert.ok(
+      cars.some(
+        (car) =>
+          car.kind === 1 &&
+          Math.hypot(bay.x - car.position.x, bay.z - car.position.z) < 0.01,
+      ),
+    );
+    assert.ok(open.clear(bay, 1, true));
+    assert.ok(Math.abs(open.height(bay.x, bay.z) - bay.y) < 0.001);
+  }
+  for (let u = -125; u <= 30; u++)
+    assert.ok(open.clear(at(u, 31), 1.3, true), "taxi lane at " + u);
+  for (const { u, v } of trains) {
+    assert.ok(!open.clear(at(u, v), 0.3));
+    assert.ok(!open.clear(at(u, v), 1, true));
+  }
+  for (const v of islands) {
+    for (let k = 0; k <= ramp; k++) {
+      const p = at(platformEnd - k, v + 2);
+      assert.ok(
+        Math.abs(
+          open.height(p.x, p.z) - (csmt.level + (platformTop * k) / ramp),
+        ) < 0.001,
+      );
+      assert.ok(open.clear({ ...p, y: open.height(p.x, p.z) }, 0.3));
+      if (k > 0) assert.ok(!open.clear(p, 1, true));
+    }
+  }
+  for (const i of lines.keys())
+    for (let u = end; u <= -33; u += 2) {
+      const p = at(u, trackAt(i, u));
+      assert.ok(Math.abs(groundAt(tile, p.x, p.z) - csmt.level) < 0.001);
+      assert.ok(!open.streets.surfaceAt(p.x, p.z));
+      if (u < -144 && u > end + 3)
+        assert.ok(open.clear(p, 1), "track " + i + " at " + u);
+    }
 });
 
 test("shore and hill plants follow terrain and keep off pavements at both detail levels", () => {
@@ -1440,7 +1509,7 @@ test("market fabrics have anchored and loose edges in the merged meshes", () => 
 
 test("no landmark is built in one go", () => {
   const build = createMonuments(new T.MeshStandardMaterial());
-  for (const id of ["hajiAli", "borivali", "pagoda", "dharavi"]) {
+  for (const id of ["hajiAli", "borivali", "pagoda", "dharavi", "csmt"]) {
     const site = [...LANDMARKS, ...districts].find((s) => s.id === id);
     const steps = build({ landmarks: [site], ox: 0, oz: 0 }, true);
     let count = 0;

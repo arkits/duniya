@@ -16,6 +16,7 @@
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import { csmtFloor, inTerminus } from "./csmt-layout.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import { inShader } from "../../render/texture-budget.ts";
 import * as T from "three";
@@ -529,6 +530,7 @@ export async function createOpenWorld(
       z > BOUNDS.z1 - edge
     )
       return false;
+    if (drive && csmtFloor(x, z, r) !== null) return false;
     const tile = streamer.tileAt(x, z);
     // Hold everyone at the edge of what has arrived, so nobody ends up
     // standing inside a building that loads around them.
@@ -717,7 +719,10 @@ export async function createOpenWorld(
     for (const site of scenes)
       if (Math.hypot(x - site.x, z - site.z) < 48) return site.name;
     for (const site of LANDMARKS)
-      if (Math.hypot(x - site.x, z - site.z) < site.approach + 8)
+      if (
+        (site.id === "csmt" && inTerminus(x, z)) ||
+        Math.hypot(x - site.x, z - site.z) < site.approach + 8
+      )
         return site.name;
     if (Math.hypot(x - label.x, z - label.z) < 12) return label.text;
     let best = null,

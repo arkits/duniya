@@ -280,21 +280,26 @@ function platform({ box, put, fine }: Workshop) {
   box(0, 0.016, edge + 0.82, end * 2, 0.014, 0.13, 0xc79a3a);
 }
 
-function localTrain(w: Workshop) {
+export function localTrain(
+  w: Workshop,
+  centre: number,
+  v0: number,
+  rail: number,
+  stripe: number,
+) {
   // Its wheels are drawn 0.17 m above the rails' foot.
-  const down = STATION.rail - 0.17,
-    v0 = TRAIN.v,
+  const down = rail - 0.17,
     { fine } = w;
-  const box: Workshop["box"] = (x, y, ...rest) => w.box(x, y + down, ...rest);
+  const box: Workshop["box"] = (x, y, ...rest) =>
+    w.box(centre + x, y + down, ...rest);
   const put: Workshop["put"] = (g, x, y, ...rest) =>
-    w.put(g, x, y + down, ...rest);
-  const lilac = 0x894c88,
-    ivory = 0xdad5c6;
+    w.put(g, centre + x, y + down, ...rest);
+  const ivory = 0xdad5c6;
   for (let i = -2; i <= 2; i++) {
     const x = i * 19.45;
     box(x, 0.64, v0, 18.86, 0.6, 2.72, iron);
     box(x, 2.17, v0, 19.04, 2.73, 3.09, ivory);
-    box(x, 1.26, v0, 19.08, 0.89, 3.114, lilac);
+    box(x, 1.26, v0, 19.08, 0.89, 3.114, stripe);
     put(
       new T.CylinderGeometry(1, 1, 19.07, 16)
         .rotateZ(Math.PI / 2)
@@ -364,7 +369,7 @@ function localTrain(w: Workshop) {
 export function bandraPlatforms(w: Workshop) {
   for (const side of [-1, 1]) w.later(() => bridge(w, side));
   w.later(() => platform(w));
-  w.later(() => localTrain(w));
+  w.later(() => localTrain(w, 0, TRAIN.v, STATION.rail, 0x894c88));
   if (!w.fine) return;
   const { bar, cable } = props(w);
   // The poles stand on the platform edge, their lines framing the roof.

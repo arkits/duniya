@@ -173,11 +173,14 @@ export function createStreetParking(
   {
     low = false,
     ranks = [],
+    reserved = [],
     shares = ONE,
     far,
   }: {
     low?: boolean;
     ranks?: RankBay[];
+    /** Hand-placed queue of a particular model, e.g. the CSMT taxis. */
+    reserved?: (Bay & { kind: number })[];
     /** How common each kind of car is at the kerb. */
     shares?: readonly number[];
     /** Draw cars of a kind at these places, until called again. */
@@ -198,6 +201,7 @@ export function createStreetParking(
       rank: true,
       kind: shares.length + (r.green ? 1 : 0),
     })),
+    ...reserved.map((b) => ({ ...b })),
     ...parkingBays(open.streets, stops).map((b) => ({
       ...b,
       kind: pickKind(

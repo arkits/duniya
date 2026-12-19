@@ -40,8 +40,8 @@ export function props({ box, put, ring, stall, ware, fine }: Workshop) {
       y,
       z + 0.05 * Math.cos(angle),
       0xffffff,
-      // The last row of the sheet comes after the other finishes.
-      id < 16 ? 10 + id : 24 + id,
+      // The last two rows share the finish space with masonry and paving.
+      id < 16 ? 10 + id : id < 20 ? 24 + id : 28 + id,
     );
   }
   function lantern(x: number, y: number, z: number, h: number, lit = false) {
