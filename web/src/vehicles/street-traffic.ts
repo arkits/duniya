@@ -30,6 +30,8 @@ const BEHIND = 230; // m at which the furthest do, unless it is down the road
 const SLACK = 40; // m further off at which they are recycled
 const VIEW = 0.5; // cosine of the angle to the side that counts as in view
 const TRIES = 10; // places to consider for one vehicle
+const AHEAD = 150; // m from the edge of a hand-built place that these begin at
+const JUMP = 60; // m in one step: not driven but put there
 const PATIENCE = 5; // s blocked by another mover before easing past it
 const LINE = 2.6; // m from a car's middle to the stop line, at rest
 const BRAKING = 3.2; // m/s², for a light that changes
@@ -570,7 +572,33 @@ export function createStreetTraffic(
   }
 
   for (const car of traffic) car.root.userData.streetMover = true;
-  let idle = true;
+  let before: XZ | null = null,
+    surveyed: XZ | null = null,
+    close = false;
+  /**
+   * Whether streets of this map are round the corner. The ones past the edge of
+   * a hand-built place fill up before the player can see down them, so driving
+   * out of it is not an arrival.
+   */
+  function nearby(pos: XZ) {
+    if (open.covers(pos.x, pos.z)) return true;
+    if (
+      !surveyed ||
+      Math.hypot(pos.x - surveyed.x, pos.z - surveyed.z) > AHEAD / 10
+    ) {
+      surveyed = { x: pos.x, z: pos.z };
+      close = false;
+      for (let k = 0; k < 16 && !close; k++) {
+        const angle = (k * Math.PI) / 4,
+          reach = k < 8 ? AHEAD : AHEAD / 2;
+        close = open.covers(
+          pos.x + Math.sin(angle) * reach,
+          pos.z + Math.cos(angle) * reach,
+        );
+      }
+    }
+    return close;
+  }
   /**
    * @param others parked cars, police vans and the player's car
    * @param look unit view direction, to spawn out of sight
@@ -584,11 +612,18 @@ export function createStreetTraffic(
     sirens: Object3D[] = [],
   ) {
     dt = Math.min(dt, 0.1);
-    // Nothing to do while the player is well inside the hand-built city.
-    const here = open.covers(pos.x, pos.z);
-    if (!here && idle) return;
-    const arriving = here && idle;
-    idle = !here && !traffic.some((c) => c.live);
+    // Nothing to do far from any street of this map.
+    const here = nearby(pos);
+    if (!here && !traffic.some((c) => c.live)) return;
+    const arriving =
+      here &&
+      (!before || Math.hypot(pos.x - before.x, pos.z - before.z) > JUMP);
+    // Not there yet until the ground is.
+    const loading =
+      arriving &&
+      open.covers(pos.x, pos.z) &&
+      !open.streamer.tileAt(pos.x, pos.z)?.ready;
+    before = loading || !here ? null : { x: pos.x, z: pos.z };
     const obstacles: Obstacle[] = [{ position: pos }];
     for (const c of traffic) if (c.live) obstacles.push(c.root);
     for (const o of others)
@@ -641,7 +676,7 @@ export function createStreetTraffic(
   /** Clear the streets; the next update fills them as on arrival. */
   function reset() {
     for (const car of traffic) retire(car);
-    idle = true;
+    before = null;
   }
   return { traffic, update, takeover, reset };
 }

@@ -180,7 +180,7 @@ import type { Beacon } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
-import { farVehicle, unharmed } from "./vehicles/far-vehicle.ts";
+import { farVehicle, unharmed, vehicleSight } from "./vehicles/far-vehicle.ts";
 import { farFigure } from "./crowd/far-figure.ts";
 import { createTraffic } from "./vehicles/traffic.ts";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.ts";
@@ -1156,6 +1156,12 @@ function patrolCar() {
   root.userData.livery = livery;
   return root;
 }
+const unseen = new T.Sphere(new T.Vector3(), 4);
+/** Whether buildings hid a vehicle there in the last frame. */
+function outOfSight(x: number, y: number, z: number) {
+  unseen.center.set(x, y + 1, z);
+  return wasHidden(unseen, camera.position);
+}
 const {
   traffic,
   update: updateTraffic,
@@ -1178,16 +1184,15 @@ const {
   cruise: [5, 9],
   patrols: [14, 26],
   patrol: patrolCar,
+  visible: vehicleSight(),
+  spawn: [60, 175],
+  hidden: outOfSight,
 });
-const unseen = new T.Sphere(new T.Vector3(), 4);
 const streetTraffic = createStreetTraffic(open, throughVehicle, {
   count: resolveQuality() === "low" ? 12 : 26,
   patrols: resolveQuality() === "low" ? 1 : 2,
   patrol: patrolCar,
-  hidden(x, y, z) {
-    unseen.center.set(x, y + 1, z);
-    return wasHidden(unseen, camera.position);
-  },
+  hidden: outOfSight,
 });
 // Everything that drives itself: the Fort grid and the streets of the streamed
 // map.
@@ -2306,7 +2311,9 @@ const road = {
   height: (x: number, z: number) => coast.height(x, z),
   clear: (x: number, z: number, r: number) => coast.clear({ x, z }, r),
 };
-// The footpaths of the streamed map (crowd/street-crowd.ts).
+const inFort = (x: number, z: number) =>
+  !distanceOut(x, z) && !open.covers(x, z);
+// The footpaths of the streamed map and of Fort (crowd/street-crowd.ts).
 const street = {
   live: true,
   open: {
@@ -2314,13 +2321,22 @@ const street = {
     yard: open.yard,
     covers: open.covers,
     coverAt: open.coverAt,
-    ready: (x: number, z: number) => !!open.streamer.tileAt(x, z)?.ready,
+    ready: (x: number, z: number) =>
+      inFort(x, z) || !!open.streamer.tileAt(x, z)?.ready,
     clear: (x: number, z: number, r: number) => street.clear(x, z, r),
+    fort: inFort,
   },
   count: resolveQuality() === "low" ? 48 : 104,
-  height: (x: number, z: number) => (open.covers(x, z) ? open.height(x, z) : 0),
+  height: (x: number, z: number) =>
+    open.covers(x, z)
+      ? open.height(x, z)
+      : inFort(x, z)
+        ? groundHeight(x, z)
+        : 0,
   // Off the asphalt: they walk round corners rather than across the traffic.
   clear(x: number, z: number, r: number) {
+    if (inFort(x, z))
+      return groundHeight(x, z) > 0.05 && clearFootpath(x, z, r);
     const on = open.streets.surfaceAt(x, z);
     return (!on || on.kerb) && open.clear({ x, z }, r);
   },
@@ -3732,7 +3748,8 @@ function stepTraffic(dt: number, pos: T.Vector3) {
   // The Fort grid rests while nobody is near enough to see.
   const onFoot = stepFugitives(dt, pos),
     units = force.live.map((c) => c.root);
-  const out = currentArena ? 0 : distanceOut(pos.x, pos.z);
+  const out = currentArena ? 0 : distanceOut(pos.x, pos.z),
+    look = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
   if (out < 500)
     updateTraffic(
       dt,
@@ -3741,6 +3758,7 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       units.length ? cars.concat(units) : cars,
       active,
       onFoot,
+      look,
     );
   open.signals.tick(dt);
   streetTraffic.update(
@@ -3750,7 +3768,7 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       units,
       force.foot.members.filter(force.foot.out).map((m) => m.h.root),
     ),
-    { x: -Math.sin(yaw), z: -Math.cos(yaw) },
+    look,
     force.sirens.map((c) => c.root).concat(blaring() ? cruiser.root : []),
   );
 }

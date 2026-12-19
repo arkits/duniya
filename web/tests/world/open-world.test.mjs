@@ -534,3 +534,35 @@ test("no vehicle appears in plain view before it is out of sight", () => {
   }
   assert.ok(appeared > 20, `${appeared} appeared`);
 });
+
+test("the streets outside Fort are busy before the player drives out", () => {
+  // Along the middle of each street that leaves Fort, at 40 km/h.
+  for (const [x, z, dx, dz] of [
+    [100, 0, 1, 0],
+    [100, -84, 1, 0],
+    [144, 100, 0, 1],
+    [72, -100, 0, -1],
+  ]) {
+    const t = createStreetTraffic(open, make, { count: 26 }),
+      was = new Map(),
+      look = { x: dx, z: dz };
+    let met = 0;
+    for (let k = 0; k < 900; k++) {
+      const far = Math.max(0, k - 60) * 0.37,
+        pos = { x: x + dx * far, y: 0, z: z + dz * far };
+      t.update(1 / 30, pos, [], look);
+      for (const c of t.traffic) {
+        const p = c.root.position,
+          old = was.get(c),
+          away = Math.hypot(p.x - pos.x, p.z - pos.z),
+          ahead = (p.x - pos.x) * dx + (p.z - pos.z) * dz;
+        was.set(c, c.live ? { x: p.x, z: p.z } : null);
+        if (!c.live) continue;
+        if (k > 600 && away < 250) met++;
+        if (!old && k > 1 && ahead > away * 0.55)
+          assert.ok(away > 415, `appeared ${Math.round(away)} m ahead`);
+      }
+    }
+    assert.ok(met > 300, `${met} near the street from ${x}, ${z}`);
+  }
+});

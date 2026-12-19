@@ -20,6 +20,8 @@ interface Obstacle extends XZ {
   owner: GridCar | null;
 }
 type TrafficOptions = Partial<typeof DEFAULTS> & {
+  /** Whether buildings hide a vehicle that stands there. */
+  hidden?: (x: number, y: number, z: number) => boolean;
   random?: () => number;
   /** May traffic heading `d` enter the junction at (x, z) now? */
   greenLight?: (x: number, z: number, d: number, clock: number) => boolean;
@@ -61,8 +63,8 @@ export const DEFAULTS = {
   hardBrake: 13, // what a car may actually use when it has to
   look: 32, // max look-ahead along the path, m
   margin: 1.4, // gap kept to whatever is ahead, m
-  visible: 150, // matches the old traffic draw distance
-  cull: 175, // beyond this, a car is recycled
+  visible: 150, // draw distance
+  cull: 175, // beyond this, a car out of view is recycled
   spawn: [95, 150], // respawn ring around the player
   firstSpawn: [20, 150], // initial fill (hidden behind the loading screen)
   stuckTime: 14, // recycle a car stopped this long if the player is far
@@ -80,6 +82,8 @@ const DIRS = [
 ];
 const leftOf = (d: number) => (d + 3) % 4; // left-hand traffic: lanes sit left of travel
 const opposite = (d: number) => (d + 2) % 4;
+const JUMP = 60; // m in one step: the player was put there
+const VIEW = 0.5; // cosine of the angle to the side that counts as in view
 
 function seeded(seed: number) {
   let s = seed >>> 0;
@@ -174,7 +178,22 @@ export function createTraffic(
     turns: Map<string, Turn> = new Map(),
     occupants: Map<string, Set<GridCar>> = new Map(); // junction key -> Set of cars inside / reserved
   let clock = 0,
-    started = false;
+    started = false,
+    before: XZ | null = null,
+    eye: XZ = { x: 0, z: 0 },
+    gaze: XZ | null = null; // which way the player looks, if that matters
+  /** Whether the player could watch a car come or go at (x, z). */
+  function watched(x: number, z: number) {
+    if (!gaze) return false;
+    const dx = x - eye.x,
+      dz = z - eye.z,
+      far = Math.hypot(dx, dz);
+    return (
+      far < cfg.visible &&
+      dx * gaze.x + dz * gaze.z > far * VIEW &&
+      !cfg.hidden?.(x, 0, z)
+    );
+  }
 
   const hasNode = (i: number, j: number) =>
     i >= 0 && i < X.length && j >= 0 && j < Z.length;
@@ -607,6 +626,7 @@ export function createTraffic(
     pos: XZ,
     cars: Vehicle[],
     [minR, maxR]: number[],
+    arriving = false,
   ) {
     if (pos.x < X[0] - maxR - J || pos.x > X[X.length - 1] + maxR + J)
       return false;
@@ -617,6 +637,7 @@ export function createTraffic(
       const p = seg.curve.at(s, tmp),
         dist = Math.hypot(p.x - pos.x, p.z - pos.z);
       if (dist < minR || dist > maxR || inKeepOut(p.x, p.z)) continue;
+      if (!arriving && watched(p.x, p.z)) continue;
       const clear =
         traffic.every(
           (o) =>
@@ -729,14 +750,21 @@ export function createTraffic(
   }
 
   // people: optional [{x, z, r}] (physics.people) to yield to on the road.
+  // look: optional unit view direction, to come and go out of sight.
   function update(
     dt: number,
     pos: XZ,
     cars: Vehicle[] = [],
     active: Vehicle | null = null,
     people: Walker[] | null = null,
+    look: XZ | null = null,
   ) {
     dt = Math.min(dt, 0.1);
+    eye = pos;
+    gaze = look;
+    const jumped =
+      !before || Math.hypot(pos.x - before.x, pos.z - before.z) > JUMP;
+    before = { x: pos.x, z: pos.z };
     clock += dt;
     cfg.updateLights?.(clock);
     gatherObstacles(pos, cars, active, people);
@@ -750,7 +778,16 @@ export function createTraffic(
           i < (cfg.nearCount ?? 6) && cfg.nearSpawn
             ? cfg.nearSpawn
             : cfg.firstSpawn,
+          true,
         );
+      gatherObstacles(pos, cars, active, people);
+    } else if (jumped && look) {
+      // Put down somewhere else in the grid: it was busy all along.
+      for (const car of traffic) {
+        const { x, z } = car.root.position;
+        if (car.live && Math.hypot(x - pos.x, z - pos.z) < cfg.cull) continue;
+        if (!trySpawn(car, pos, cars, cfg.firstSpawn, true)) hide(car);
+      }
       gatherObstacles(pos, cars, active, people);
     }
 
@@ -764,7 +801,8 @@ export function createTraffic(
       const p = car.root.position,
         dist = Math.hypot(p.x - pos.x, p.z - pos.z);
       const stale = (car.stuck > cfg.stuckTime || car.wreck) && dist > 45;
-      if (dist > cfg.cull || stale) {
+      // Nobody vanishes while the player watches.
+      if ((dist > cfg.cull || stale) && !watched(p.x, p.z)) {
         if (!trySpawn(car, pos, cars, cfg.spawn)) hide(car);
       } else car.root.visible = dist < cfg.visible;
     }
@@ -773,6 +811,7 @@ export function createTraffic(
   function reset() {
     for (const car of traffic) hide(car);
     started = false;
+    before = null;
   }
 
   // Carjacking: hand this car's body to the caller where it stands and give

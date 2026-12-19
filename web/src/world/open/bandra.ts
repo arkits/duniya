@@ -362,9 +362,9 @@ function localTrain(w: Workshop) {
 }
 
 export function bandraPlatforms(w: Workshop) {
-  for (const side of [-1, 1]) bridge(w, side);
-  platform(w);
-  localTrain(w);
+  for (const side of [-1, 1]) w.later(() => bridge(w, side));
+  w.later(() => platform(w));
+  w.later(() => localTrain(w));
   if (!w.fine) return;
   const { bar, cable } = props(w);
   // The poles stand on the platform edge, their lines framing the roof.

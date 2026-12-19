@@ -305,7 +305,7 @@ export function harbour(w: Workshop) {
   box(0, 0.42, quay - 0.6, width * 2, 0.3, 0.7, 0xd0a02c);
   for (let x = -width + 6; x < width; x += 12)
     box(x, -1.54, quay - 1.4, 1.3, 3.2, 0.9, 0x24231f);
-  for (const [i, s] of ships.entries()) ship(w, s, i);
+  for (const [i, s] of ships.entries()) w.later(() => ship(w, s, i));
   // Containers in blocks behind the crane rails.
   for (const [b, { u, v, du, dv }] of containers.entries())
     for (let x = 0; x < 3; x++)

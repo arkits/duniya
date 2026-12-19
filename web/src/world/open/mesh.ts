@@ -30,6 +30,7 @@ import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paving } from "./road-mesh.ts";
 import { CAST, moulding } from "./deck-mesh.ts";
 import { finish } from "./steps.ts";
+import type { Steps } from "./steps.ts";
 import { MODELS } from "./wires.ts";
 import { poleModels } from "./pole-mesh.ts";
 import {
@@ -1719,11 +1720,11 @@ export function createKit({
       false,
       list,
     );
-  function trees(
+  function* trees(
     tile: Tile,
     fine: boolean,
     grove: Tree[] = tile.trees,
-  ): (T.InstancedMesh | null)[] {
+  ): Steps<(T.InstancedMesh | null)[]> {
     if (fine) {
       // Split dense woodland so off-camera trees can be culled. A single
       // tile-wide batch can otherwise fill even a 40 m shadow pass.
@@ -1736,10 +1737,13 @@ export function createKit({
           if (!cells.has(key)) cells.set(key, []);
           cells.get(key)!.push(t);
         }
-        return [...cells.values()].flatMap((list) => {
-          const parts = trees(tile, true, list),
+        const all: (T.InstancedMesh | null)[] = [];
+        for (const list of cells.values()) {
+          yield;
+          const parts = yield* trees(tile, true, list),
             leaves = parts.find((m) => m?.geometry === crown);
-          if (!leaves) return parts;
+          all.push(...parts);
+          if (!leaves) continue;
           // Past the mist line a solid clump passes for a crown and costs a
           // fraction of its overlapping leaf cards.
           const clump = clumps(
@@ -1754,8 +1758,9 @@ export function createKit({
             x: (Math.floor(x / GROVE) + 0.5) * GROVE,
             z: (Math.floor(z / GROVE) + 0.5) * GROVE,
           });
-          return [...parts, clump];
-        });
+          all.push(clump);
+        }
+        return all;
       }
       const palms = grove.filter((t) => t.palm);
       const broadleaf = grove.filter((t) => !t.palm);
@@ -1934,9 +1939,9 @@ export function createKit({
       yield;
       parts.push(houses(tile, fine), skyline(tile, fine));
       yield;
-      parts.push(...monuments(tile, fine));
+      parts.push(...(yield* monuments(tile, fine)));
       yield;
-      parts.push(...trees(tile, fine));
+      parts.push(...(yield* trees(tile, fine)));
       yield;
       // Culled by a close-fitting box (render/culling.ts). Their spheres are as
       // tall as the tile is wide, which puts every street in every puddle.

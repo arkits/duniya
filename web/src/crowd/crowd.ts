@@ -3275,6 +3275,7 @@ export async function populate(
         a.shopping &&
         (!a.street ||
           markets.has(a.route?.walk?.id) ||
+          a.route?.beat ||
           (a.route?.street && localStreet(a.route.street))) &&
         !fall &&
         a.mood.state === "calm" &&

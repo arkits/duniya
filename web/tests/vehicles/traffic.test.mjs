@@ -234,6 +234,32 @@ test("far cars are recycled near the player", () => {
     if (!t.live) assert.ok(!t.root.visible && t.root.position.y < -100);
 });
 
+test("nothing comes or goes in front of the player", () => {
+  const sim = createTraffic(vehicle, { count: 34, visible: 420 }),
+    was = new Map();
+  let recycled = 0;
+  for (let k = 0; k < 6000; k++) {
+    // Up and down the middle avenue, looking the way they go.
+    const leg = Math.floor(k / 1000) % 2,
+      along = (k % 1000) * 0.3,
+      pos = { x: 70, z: leg ? -150 + along : 150 - along },
+      look = { x: 0, z: leg ? 1 : -1 };
+    sim.update(1 / 30, pos, [], null, null, look);
+    for (const t of sim.traffic) {
+      const p = t.root.position,
+        old = was.get(t),
+        seen = (q) =>
+          (q.z - pos.z) * look.z > 0.55 * Math.hypot(q.x - pos.x, q.z - pos.z);
+      was.set(t, { x: p.x, z: p.z, live: t.live });
+      if (k < 2 || !old || Math.hypot(p.x - old.x, p.z - old.z) < 15) continue;
+      recycled++;
+      assert.ok(!(t.live && seen(p)), "appeared in plain view");
+      assert.ok(!(old.live && seen(old)), "vanished in plain view");
+    }
+  }
+  assert.ok(recycled > 5, `${recycled} recycled`);
+});
+
 test("a car on fire gives up the junction it had reserved", () => {
   const sim = createTraffic(vehicle, {
     count: 30,

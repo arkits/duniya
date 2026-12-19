@@ -1,4 +1,4 @@
-// Pedestrians on the streamed map. A fixed pool of residents lives within
+// Pedestrians on the streamed map and the pavements of Fort. A fixed pool of residents lives within
 // sight of the player: whoever falls behind is placed again further along, so
 // the cost is the same in Colaba and in Borivali. Plain logic over the crowd
 // simulation (crowd-ai.ts), no three.js.
@@ -19,6 +19,12 @@ import {
   walkPoint,
   followWalk,
 } from "../world/open/walks.ts";
+import {
+  beatPoint,
+  beatsNear,
+  followBeat,
+  STRIP,
+} from "../world/fort-walks.ts";
 import { freshen, POSE } from "./crowd-ai.ts";
 import type { Prop, Yard } from "../physics/props.ts";
 import type { Agent } from "../types/crowd.ts";
@@ -41,6 +47,8 @@ interface StreetCrowdOptions {
     yard?: Pick<Yard, "near">;
     ready(x: number, z: number): boolean;
     clear(x: number, z: number, r: number): boolean;
+    /** Whether a point is in Fort, which has no streets of this map. */
+    fort?(x: number, z: number): boolean;
   };
   walkers: Agent[];
   circles: Agent[][];
@@ -53,6 +61,7 @@ const EDGE = [86, 102]; // m, where they are placed while the player can see
 const BEHIND = 34; // m, nearest placement outside the view
 const SURVEY = 15; // m moved before the streets around are looked up again
 const PER_FRAME = 5; // placements tried each frame
+const COMPANY = 3; // people within 7 m that are enough for a stretch of Fort
 // How busy the footpaths are by street class. Few people walk by a highway.
 const BUSY = [1, 0.85, 0.4];
 const QUIET: Record<number, number> = {
@@ -93,7 +102,12 @@ export function createStreetCrowd({
     for (const a of party.members) {
       a.street = true;
       a.guide = party.walk
-        ? () => (a.route.walk ? followWalk(a.route) : paths.next(a.route))
+        ? () =>
+            a.route.walk
+              ? followWalk(a.route)
+              : a.route.beat
+                ? followBeat(a.route)
+                : paths.next(a.route)
         : null;
     }
   }
@@ -138,7 +152,8 @@ export function createStreetCrowd({
     open.clear(x, z, 0.3) &&
     !occupied.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 0.8);
 
-  // Part of the surroundings on the streamed map. Near a hand-built place only
+  const fort = open.fort ?? (() => false);
+  // Part of the surroundings there are footpaths for. Near a waterfront only
   // that share of the pool is out, or everyone would crowd into the rest.
   function shareOf(pos: XZ) {
     let all = 0,
@@ -147,13 +162,16 @@ export function createStreetCrowd({
       for (let v = -EDGE[1]; v <= EDGE[1]; v += EDGE[1] / 5) {
         if (Math.hypot(u, v) > EDGE[1]) continue;
         all++;
-        if (open.covers(pos.x + u, pos.z + v)) on++;
+        const x = pos.x + u,
+          z = pos.z + v;
+        if (open.covers(x, z) || fort(x, z)) on++;
       }
     return on / all;
   }
 
   // Pieces of street within reach of where the player last was.
   let pieces: Segment[] = [],
+    pavements: ReturnType<typeof beatsNear> = [],
     nearby: (typeof walks)[number][] = [],
     surveyed: XZ | null = null,
     room = 0; // parties there is space for
@@ -164,6 +182,7 @@ export function createStreetCrowd({
     pieces = [];
     room = Math.ceil(shareOf(pos) * parties.length);
     nearby = walks.filter((w) => Math.hypot(w.x - pos.x, w.z - pos.z) < 132);
+    pavements = open.fort ? beatsNear(pos.x, pos.z, EDGE[1] + SURVEY) : [];
     const reach = EDGE[1] + SURVEY + 15,
       i1 = Math.floor((pos.x + reach) / TILE),
       j1 = Math.floor((pos.z + reach) / TILE);
@@ -176,6 +195,25 @@ export function createStreetCrowd({
         }
   }
 
+  function fortRoute() {
+    const { beat, k, from, to } =
+      pavements[Math.floor(rnd() * pavements.length)];
+    return {
+      beat,
+      k,
+      t: from + rnd() * (to - from),
+      off: STRIP[0] + rnd() * (STRIP[1] - STRIP[0]),
+      dir: rnd() < 0.5 ? 1 : -1,
+    };
+  }
+  // The market round the first junction has people of its own.
+  const crowded = (q: XZ) => {
+    let near = 0;
+    for (const b of occupied)
+      if ((b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 49 && ++near >= COMPANY)
+        return true;
+    return false;
+  };
   function streetRoute() {
     if (!pieces.length) return null;
     const { street, k } = pieces[Math.floor(rnd() * pieces.length)],
@@ -257,6 +295,10 @@ export function createStreetCrowd({
           hikers += p.members.length;
       if (!party.walk || hikers + party.members.length > 10) return false;
     }
+    const beaten =
+      !walk &&
+      pavements.length > 0 &&
+      rnd() * (pavements.length + pieces.length) < pavements.length;
     const route = walk
       ? {
           walk,
@@ -264,9 +306,13 @@ export function createStreetCrowd({
           off: 0.8 + rnd() * 1.45,
           dir: rnd() < 0.5 ? 1 : -1,
         }
-      : streetRoute();
+      : beaten
+        ? fortRoute()
+        : streetRoute();
     if (!route) return false;
-    const point = (walk ? walkPoint : paths.point) as (r: typeof route) => XZ;
+    const point = (walk ? walkPoint : beaten ? beatPoint : paths.point) as (
+      r: typeof route,
+    ) => XZ;
     const eligible = (q: XZ) => {
       const dx = q.x - pos.x,
         dz = q.z - pos.z,
@@ -275,23 +321,32 @@ export function createStreetCrowd({
       return (
         far <= EDGE[1] &&
         far >= (arriving ? 7 : seen ? EDGE[0] : BEHIND) &&
-        open.covers(q.x, q.z)
+        (beaten || open.covers(q.x, q.z))
       );
     };
     const q = point(route);
     if (!eligible(q)) return false;
+    if (beaten && crowded(q)) return false;
     if (
       !walk &&
+      !beaten &&
       rnd() >
         BUSY[(route as PathRoute).street.class] *
           (QUIET[open.coverAt(q.x, q.z)!] ?? 1)
     )
       return false;
     const { members } = party;
-    if (!party.walk && !walk && members.length === 2 && !members[0].mood.young)
+    if (
+      !party.walk &&
+      !walk &&
+      !beaten &&
+      members.length === 2 &&
+      !members[0].mood.young
+    )
       serve(party, q, eligible);
     if (!party.walk && !party.stall) {
-      if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
+      if (beaten) route.off = (STRIP[0] + STRIP[1]) / 2;
+      else if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
       const c = point(route);
       // The two market streams meet the east-west path here. Leave room
       // for walkers on all three approaches, including the outermost friend.
@@ -331,11 +386,17 @@ export function createStreetCrowd({
               ? centre + (2 * k - 1) * half
               : walk
                 ? 0.75 + k * 0.8
-                : 0.55 + k * 0.84,
+                : beaten
+                  ? STRIP[0] + k * (STRIP[1] - STRIP[0])
+                  : 0.55 + k * 0.84,
       }));
       const spots = routes.map((r) => point(r));
       if (!spots.every(({ x, z }) => free(x, z))) return false;
-      const ahead = point({ ...route, s: route.s + route.dir * 2 }),
+      const ahead = point(
+          "t" in route
+            ? { ...route, t: route.t + route.dir * 2 }
+            : { ...route, s: route.s + route.dir * 2 },
+        ),
         yaw = Math.atan2(ahead.x - q.x, ahead.z - q.z),
         pace = members[0].speed;
       members.forEach((a, k) => {

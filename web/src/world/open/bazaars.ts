@@ -69,7 +69,7 @@ export function dharavi(w: Workshop) {
   const walls = [0xcba87f, 0xa26249, 0xad9685, 0xd3c6ab, 0x888482];
   const cloth = [0xc2784c, 0xf2c877, 0x4b8791, 0xad4d44, 0x5874a8, 0xe0cebd];
   for (const s of [-1, 1]) {
-    for (const [i, z] of windows.entries()) {
+    const shop = (i: number, z: number) => {
       const k = i + (s > 0 ? 5 : 0),
         h = 6.8 + ((k * 7) % 4) * 1.28;
       box(
@@ -126,7 +126,7 @@ export function dharavi(w: Workshop) {
       }
       if (!fine) {
         inside();
-        continue;
+        return;
       }
       w.stall(() => {
         // Thrown back by a shot, the stock hits this wall.
@@ -330,7 +330,8 @@ export function dharavi(w: Workshop) {
             end + 0.076,
             iron,
           );
-    }
+    };
+    for (const [i, z] of windows.entries()) w.later(() => shop(i, z));
   }
   for (const { x, z, i, beach } of handcarts)
     if (!beach) cart(x, -0.029, z, i, false);
@@ -536,7 +537,7 @@ export function borivali(w: Workshop) {
       box(west + ((i + 0.5) * length) / 20, 6.03, 0, 0.18, 0.24, 3.8, iron);
     box(centre, 9.97, 0, length + 1, 0.13, 0.24, steel);
   }
-  for (const s of [-1, 1]) {
+  const way = (s: number) => {
     const x = 17.4 * s;
     box(x, 2.89, 0, 1.3, 7.5, 2.6, stone);
     box(x, 5.68, 0, 3.66, 0.77, 3.64, stone);
@@ -599,7 +600,8 @@ export function borivali(w: Workshop) {
     );
     box(x, 0.76, 15.78, 3.65, 1.22, 0.11, blue);
     board(s === 1 ? 1 : 0, x, 0.78, 15.89, 3.34);
-  }
+  };
+  for (const s of [-1, 1]) w.later(() => way(s));
   for (const side of [-1, 1])
     for (const i of [0, 1])
       board(i + 1, i * 9 - 6, 7.4, side * 2, 6.74, side < 0 ? Math.PI : 0);
