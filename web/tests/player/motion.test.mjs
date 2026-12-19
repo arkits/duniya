@@ -47,7 +47,11 @@ test("the shipped commuter skeleton falls at the hips and restores its pose", as
   const start = hips.position.clone();
   const rig = fallRig(scene, 1, 0, 7);
   assert.ok(rig);
-  for (let i = 0; i < 60; i++) rig.update(1 / 60, 1);
+  const motion = { vx: 7, vz: 0 };
+  for (let i = 0; i < 60; i++) {
+    rig.travel(1 / 60, motion);
+    rig.update(1 / 60, 1);
+  }
   assert.ok(hips.getWorldPosition(new T.Vector3()).y < 0.45);
   rig.restore();
   assert.ok(hips.position.equals(start));

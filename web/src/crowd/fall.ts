@@ -1,5 +1,7 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
-import { ragdoll, standingJoints, segment } from "../physics/ragdoll.ts";
+import { getUp } from "../physics/get-up.ts";
+import { pieces, ragdoll, standingJoints, sweep } from "../physics/ragdoll.ts";
+import { bend, bind } from "./skin.ts";
 import type { BufferGeometry } from "three";
 import type {
   CrowdModel,
@@ -7,8 +9,6 @@ import type {
   ShotHit,
   ThrownPose,
 } from "../types/crowd.ts";
-
-const ramp = MathUtils.smoothstep;
 
 // Joints of another baked pose: carry each rest joint along with the skin
 // around it. The frames share their vertices.
@@ -69,11 +69,11 @@ function handTransform(prop: HandProp, forearm: Matrix4) {
   m.premultiply(forearm.clone().makeRotationFromQuaternion(rot));
   return m.setPosition(palm.sub(centre.clone().applyMatrix4(m)));
 }
-// The baked scans have no skeleton at runtime. Only a fallen resident
-// leaves the shared batch. Bind its scan and clothing to the same links.
+// Only a fallen resident leaves the shared batch, for one of their own.
 // shot (optional): { point, dx, dz, power } in the resident's own frame
 // (scan units, +z the way they face): see physics/ragdoll.ts.
-// pose (optional): { start, lift, dx, dz } when they were not standing.
+// pose (optional): the joints to fall from and which way, { start, lift, dx,
+// dz, shove }, when it is not straight back from standing.
 export function createFall(
   model: CrowdModel,
   speed: number,
@@ -89,118 +89,78 @@ export function createFall(
   const body = model.frames[0],
     garment = model.garments[0];
   const batch = makeBatch(body.clone(), garment.clone());
+  const limp = sweep(doll);
+  const prop: HandProp | undefined = garment.userData.handProp;
   const p = new Vector3(),
-    q = new Vector3(),
-    r = new Vector3(),
-    n = new Vector3(),
-    m = new Vector3(),
-    l = new Vector3();
-  // The links only turn and move, so the normals turn with them: working them
-  // out again from the triangles took ten times as long.
-  const turn = (v: Vector3, { elements: e }: Matrix4) => {
-    const { x, y, z } = v;
-    return v.set(
-      e[0] * x + e[4] * y + e[8] * z,
-      e[1] * x + e[5] * y + e[9] * z,
-      e[2] * x + e[6] * y + e[10] * z,
-    );
-  };
-  function deform(
-    src: BufferGeometry,
-    dst: BufferGeometry,
-    torso: Matrix4,
-    head: Matrix4,
-    limbs: Matrix4[][],
-  ) {
-    const pos = src.attributes.position,
-      zone = src.attributes.zone;
-    const out = dst.attributes.position,
-      facing = src.attributes.normal,
-      turned = dst.attributes.normal;
-    const prop = src.userData.handProp;
-    const carry = prop && handTransform(prop, limbs[0][1]);
-    for (let i = 0; i < pos.count; i++) {
-      p.fromBufferAttribute(pos, i);
-      l.fromBufferAttribute(facing, i);
-      if (carry && i >= prop.start) {
-        p.applyMatrix4(carry);
-        out.setXYZ(i, p.x, p.y, p.z);
-        turn(l, carry);
-        turned.setXYZ(i, l.x, l.y, l.z);
-        continue;
-      }
-      const h = p.y / height,
-        x = Math.abs(p.x) / height;
-      const [arm, fore, thigh, shin] = limbs[+(p.x > 0)];
-      q.copy(p).applyMatrix4(torso);
-      turn(n.copy(l), torso);
-      if (h > 0.8) {
-        const up = ramp(h, 0.81, 0.88);
-        q.lerp(r.copy(p).applyMatrix4(head), up);
-        n.lerp(turn(l, head), up);
-      } else {
-        const hand = zone
-          ? ramp(x, 0.082, 0.112) *
-            ramp(h, 0.37, 0.44) *
-            (1 - ramp(h, 0.71, 0.81))
-          : 0;
-        const leg =
-          (zone ? zone.getZ(i) + zone.getW(i) : 1) * (1 - ramp(h, 0.47, 0.56));
-        if (leg > 0 || hand > 0) {
-          const upper = hand > leg ? arm : thigh,
-            lower = hand > leg ? fore : shin;
-          const mix = hand > leg ? ramp(h, 0.6, 0.69) : ramp(h, 0.23, 0.34);
-          r.copy(p).applyMatrix4(upper);
-          p.applyMatrix4(lower).lerp(r, mix);
-          const limb = Math.min(1, Math.max(hand, leg));
-          q.lerp(p, limb);
-          turn(m.copy(l), upper);
-          n.lerp(turn(l, lower).lerp(m, mix), limb);
-        }
-      }
-      out.setXYZ(i, q.x, Math.max(0, q.y), q.z);
-      n.normalize();
-      turned.setXYZ(i, n.x, n.y, n.z);
+    n = new Vector3();
+  function carry(prop: HandProp, forearm: Matrix4) {
+    const { position, normal } = batch.cloth.geometry.attributes;
+    const m = handTransform(prop, forearm);
+    for (let i = prop.start; i < position.count; i++) {
+      p.fromBufferAttribute(garment.attributes.position, i).applyMatrix4(m);
+      n.fromBufferAttribute(garment.attributes.normal, i).transformDirection(m);
+      position.setXYZ(i, p.x, p.y, p.z);
+      normal.setXYZ(i, n.x, n.y, n.z);
     }
-    out.needsUpdate = turned.needsUpdate = true;
   }
   let time = 0,
-    weight = 1,
-    stale = true; // moved since it was last drawn
+    stale = true, // moved since it was last drawn
+    rising: ReturnType<typeof getUp> | null = null,
+    points = limp.points;
   const skull = new Matrix4();
   return {
     batch,
     /** Moves anything worn on the standing head along with the drawn one. */
     skull,
-    /** Simulated joint positions in the resident's frame (scan units). */
-    points: doll.points,
+    /** Joint positions in the resident's frame (scan units). */
+    get points() {
+      return points;
+    },
+    /** Whether the simulation says where the body goes. */
+    get loose() {
+      return !!doll.world;
+    },
     /** Jump to where the fall ends (a body found already lying there). */
     settle() {
-      for (; time < 2.55; time += 1 / 60) doll.step(1 / 60);
+      const v = doll.velocity();
+      for (; time < 2.55; time += 1 / 60) limp.step(1 / 60, v);
     },
-    update(dt: number, remaining: number) {
-      if (time > 2.6 && remaining > 0.85) return;
+    dispose: doll.dispose,
+    /**
+     * Fall on for dt. `velocity` (the resident's frame, scan units) is what the
+     * world has left them with; it comes back as what the fall makes of it.
+     */
+    fall(dt: number, velocity: Vector3) {
+      if (!doll.world || rising) return;
       time += dt;
-      doll.step(dt);
-      weight = ramp(remaining, 0, 0.85);
+      limp.step(dt, velocity);
       stale = true;
+    },
+    /**
+     * Get up, t from 0 to 1. Returns how far to turn the resident before the
+     * first of these is drawn.
+     */
+    rise(t: number) {
+      let turn = 0;
+      if (!rising) {
+        doll.dispose();
+        rising = getUp(rest, points);
+        turn = rising.yaw;
+      }
+      points = rising.pose(t);
+      stale = true;
+      return turn;
     },
     /** Bends the meshes to where the fall has got to, if they will be seen. */
     pose() {
       if (!stale) return;
       stale = false;
-      const matrix = (a: string, b: string) => segment(doll, a, b, weight);
-      const torso = matrix("hips", "neck"),
-        head = matrix("neck", "head");
-      skull.copy(head);
-      const limbs = ["R", "L"].map((s) => [
-        matrix(s + "Shoulder", s + "Elbow"),
-        matrix(s + "Elbow", s + "Wrist"),
-        matrix(s + "Hip", s + "Knee"),
-        matrix(s + "Knee", s + "Ankle"),
-      ]);
-      deform(body, batch.mesh.geometry, torso, head, limbs);
-      deform(garment, batch.cloth.geometry, torso, head, limbs);
+      const now = pieces(rest, points);
+      skull.copy(now.head);
+      bend(body, batch.mesh.geometry, bind(body, height), now);
+      const cloth = batch.cloth.geometry;
+      bend(garment, cloth, bind(garment, height), now, prop?.start);
+      if (prop) carry(prop, now.RFore);
     },
   };
 }

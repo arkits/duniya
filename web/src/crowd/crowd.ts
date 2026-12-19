@@ -37,6 +37,9 @@ import {
   sharedPanels,
 } from "./detail.ts";
 import { bakedJoints, createFall } from "./fall.ts";
+import { bind } from "./skin.ts";
+import { BLEND_RANGE, createPoseBlends } from "./pose-blend.ts";
+import { RISE } from "../physics/get-up.ts";
 import { segment, standingJoints } from "../physics/ragdoll.ts";
 import { skullPoses } from "./skull.ts";
 import {
@@ -1062,6 +1065,8 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
 
 interface Batch extends PoseBatch {
   pose: number;
+  body: T.BufferGeometry;
+  garment: T.BufferGeometry;
   n: number; // bodies drawn this frame
   keys: number; // frames it blends between
   nearest: number; // m² from the camera to the closest of them
@@ -2228,45 +2233,122 @@ export async function populate(
       a.needsUpdate = true;
     }
   };
+  // Somebody on their own, with geometries nobody else is drawn from.
+  function makeFigure(
+    modelId: number,
+    body: T.BufferGeometry,
+    garment: T.BufferGeometry,
+  ): PoseBatch {
+    const model = models[modelId];
+    body.morphAttributes = {};
+    garment.morphAttributes = {};
+    const mesh = new T.InstancedMesh(body, model.mat, 1);
+    const cloth = new T.InstancedMesh(garment, model.gMat, 1);
+    const attrs = instanced(body, 1);
+    for (const [k, v] of Object.entries(attrs)) garment.setAttribute(k, v);
+    mesh.setColorAt(0, new T.Color());
+    cloth.instanceColor = mesh.instanceColor;
+    cloth.instanceMatrix = mesh.instanceMatrix;
+    mesh.customDepthMaterial = model.depth;
+    cloth.customDepthMaterial = model.gDepth;
+    for (const m of [mesh, cloth]) {
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      scene.add(m);
+    }
+    return { mesh, cloth, attrs };
+  }
+  const blends = createPoseBlends((model, body, cloth) => {
+    const figure = makeFigure(model, body, cloth);
+    figure.mesh.name = "Moving resident";
+    figure.cloth.name = "Moving clothing";
+    return figure;
+  });
   const falls = new Map<Agent, ReturnType<typeof createFall>>();
+  const jointsOf: Joints[][] = [];
+  // Where the joints of somebody on their feet or in a seat are, in their own
+  // frame, as they were last drawn.
+  function stanceOf(a: Agent) {
+    const pose =
+      a.lastPose === POSE.walk
+        ? POSE.walk + (Math.round(a.phase) % 8)
+        : a.lastPose;
+    const joints = ((jointsOf[a.model] ??= [])[pose] ??= bakedJoints(
+      models[a.model],
+      pose,
+    ));
+    const lean = Math.hypot(a.tiltX, a.tiltZ);
+    tiltAxis.set(a.tiltZ, 0, -a.tiltX).normalize();
+    tiltAxis.applyAxisAngle(up, -a.yaw);
+    const out: Joints = {};
+    for (const name in joints) {
+      const p = (out[name] = joints[name].clone());
+      if (lean > 1e-3) p.applyAxisAngle(tiltAxis, lean);
+      // Off the bench or the kerb they were sitting on.
+      if (isSeated(a.lastPose)) p.y += a.lift / a.scale;
+    }
+    return out;
+  }
   function makeFall(a: Agent) {
-    const model = models[a.model];
+    const c = Math.cos(a.yaw),
+      s = Math.sin(a.yaw),
+      shove = Math.hypot(a.kx, a.kz);
+    // The way they were pushed, whichever way they were facing.
+    const way =
+      shove > 0.3
+        ? {
+            dx: (c * a.kx - s * a.kz) / shove,
+            dz: (s * a.kx + c * a.kz) / shove,
+            shove: shove / (a.scale * a.girth),
+          }
+        : {};
+    const start = a.lying ?? (a.lastPose != null ? stanceOf(a) : null);
     const fall = createFall(
-      model,
+      models[a.model],
       a.fallSpeed!,
       (body, garment) => {
-        body.morphAttributes = {};
-        garment.morphAttributes = {};
-        const mesh = new T.InstancedMesh(body, model.mat, 1);
-        const cloth = new T.InstancedMesh(garment, model.gMat, 1);
-        mesh.name = "Fallen resident";
-        cloth.name = "Fallen clothing";
-        const attrs = instanced(body, 1);
-        for (const [k, v] of Object.entries(attrs)) garment.setAttribute(k, v);
-        mesh.setColorAt(0, a.look3.top);
-        cloth.instanceColor = mesh.instanceColor;
-        cloth.instanceMatrix = mesh.instanceMatrix;
-        mesh.customDepthMaterial = model.depth;
-        cloth.customDepthMaterial = model.gDepth;
-        for (const m of [mesh, cloth]) {
-          m.castShadow = m.receiveShadow = true;
-          m.frustumCulled = false;
-          scene.add(m);
-        }
-        return { mesh, cloth, attrs };
+        const figure = makeFigure(a.model, body, garment);
+        figure.mesh.name = "Fallen resident";
+        figure.cloth.name = "Fallen clothing";
+        return figure;
       },
       a.dead ? a.shot : null,
-      a.thrown ?? (a.lying && { start: a.lying }) ?? undefined,
+      { start, ...way, ...a.thrown },
     );
+    a.tiltX = a.tiltZ = a.tiltVX = a.tiltVZ = 0;
     // The player walked away and came back: the body is where it fell.
     if (a.dead && a.settled) fall.settle();
     return fall;
+  }
+  const glide = new T.Vector3();
+  // The body goes where the fall takes it, as far as the walls allow
+  // (crowd-ai.ts). On the way up again they come round to face ahead.
+  function fallOn(a: Agent, fall: ReturnType<typeof createFall>, dt: number) {
+    if (!a.dead && a.timer <= RISE) {
+      a.limp = false;
+      a.yaw += fall.rise(1 - a.timer / RISE);
+      return;
+    }
+    const c = Math.cos(a.yaw),
+      s = Math.sin(a.yaw),
+      w = a.scale * a.girth;
+    glide.set(c * a.kx - s * a.kz, 0, s * a.kx + c * a.kz).divideScalar(w);
+    const loose = fall.loose;
+    fall.fall(Math.min(dt, 0.1), glide);
+    if (loose) {
+      a.kx = (c * glide.x + s * glide.z) * w;
+      a.kz = (c * glide.z - s * glide.x) * w;
+    }
+    a.limp = fall.loose;
   }
   // Motorcycle riders who came off and are about on foot, at most this many.
   const THROWN = movers.length ? 6 : 0;
   const batches: Batch[] = [];
   if (agents.some((a) => a.model === officer))
     models.push(policeModel(models[0]));
+  // Worked out now, not in the middle of the first accident.
+  for (const { frames, garments, height } of models)
+    for (const scan of [frames[0], garments[0]]) bind(scan, height);
   const updateDetail = await createCrowdDetail(commuters);
   const passengerFrames: T.BufferGeometry[][] = [];
   const drivers = movers;
@@ -2357,6 +2439,8 @@ export async function populate(
         cloth,
         pose,
         attrs,
+        body,
+        garment,
         n: 0,
         keys,
         nearest: 0,
@@ -2661,6 +2745,7 @@ export async function populate(
     if (fall) bury(a, fall);
   }
   function bury(a: Agent, fall: ReturnType<typeof createFall>) {
+    fall.dispose();
     for (const mesh of [fall.batch.mesh, fall.batch.cloth]) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
@@ -2970,6 +3055,7 @@ export async function populate(
       b.n = 0;
       b.nearest = Infinity;
     }
+    blends.begin();
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
@@ -2996,7 +3082,7 @@ export async function populate(
       let fall = falls.get(a);
       if (a.mode === "fallen") {
         if (!fall) falls.set(a, (fall = makeFall(a)));
-        fall.update(dt, a.timer);
+        fallOn(a, fall, dt);
         if (a.dead && !a.settled) a.settled = (a.downFor += dt) > 2.6;
       }
       if (d > 104 ** 2 || a.site?.deck?.() === false) continue;
@@ -3014,7 +3100,7 @@ export async function populate(
       // Keep the landscape grip while the group checks its last shot.
       const reviewing = a.role === "photographer" && a.pose === POSE.phone;
       const level = batchOf[a.model][reviewing ? POSE.photo : a.pose];
-      a.detail = levelFor(lens, a.detail);
+      if (!blends.has(a)) a.detail = levelFor(lens, a.detail);
       const feeding =
         !fall && a.feed && a.mode === "idle" && a.pose === POSE.talk;
       const kicking =
@@ -3045,8 +3131,7 @@ export async function populate(
       dummy.position.set(x, a.y + 0.006, z);
       dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
       yawQ.setFromAxisAngle(up, a.yaw);
-      const tx = fall ? 0 : a.tiltX,
-        tz = fall ? 0 : a.tiltZ;
+      const { tiltX: tx, tiltZ: tz } = a;
       const lean = Math.hypot(tx, tz);
       if (lean > 1e-5) {
         tiltAxis.set(tz / lean, 0, -tx / lean);
@@ -3060,7 +3145,7 @@ export async function populate(
         a.mode === "slot" && a.group!.members.length === 2
           ? a.group!.members[1 - a.slot!]
           : null;
-      if (fall) a.extra[3] = 0;
+      if (fall) a.extra[3] = T.MathUtils.damp(a.extra[3], 0, 20, dt);
       else if (a.pose !== POSE.walk || a.glanceAt || companion) {
         // Head turns towards whoever they are watching, else idles about.
         const phase = elapsed * (0.5 + 0.04 * a.gesture) + a.gesture;
@@ -3250,8 +3335,8 @@ export async function populate(
         nod = T.MathUtils.lerp(nod, a.heedPitch, heed);
         turn = T.MathUtils.lerp(turn, a.heedTwist, heed);
       }
-      a.pitch = fall ? 0 : T.MathUtils.damp(a.pitch ?? 0, nod, 12, dt);
-      a.twist = fall ? 0 : T.MathUtils.damp(a.twist ?? 0, turn, 16, dt);
+      a.pitch = T.MathUtils.damp(a.pitch ?? 0, fall ? 0 : nod, 12, dt);
+      a.twist = T.MathUtils.damp(a.twist ?? 0, fall ? 0 : turn, 16, dt);
       if (focus) a.extra[3] *= Math.exp(-8 * dt);
       const idling = a.extra[3];
       if (heed) a.extra[3] = T.MathUtils.lerp(idling, a.heedYaw, heed);
@@ -3323,6 +3408,22 @@ export async function populate(
         b.attrs.oBuild.setXYZW(i, 0, 0, 0, 0);
         food!.pose(a as Agent & Feeder, dummy.matrix, b.mesh, i, dt);
       } else animate(b as Batch, i, a);
+      if (!fall) a.lastPose = a.pose;
+      // The helmet goes with a whole pose, not with one on the way.
+      if (!rider) {
+        const { body, garment } = fall
+          ? { body: b.mesh.geometry, garment: b.cloth.geometry }
+          : (b as Batch);
+        const alone = blends.draw(a, b, body, garment, i, dt, {
+          near: lens < BLEND_RANGE ** 2,
+          span: fall ? 0.14 : a.seated !== a.wasSeated ? 0.5 : 0.32,
+        });
+        if (alone) {
+          if (fall) b.mesh.visible = b.cloth.visible = false;
+          else (b as Batch).n--;
+        }
+      }
+      a.wasSeated = a.seated;
       if (rider) wearHelmet(a, fall, dummy.matrix);
       a.wasTalking = a.pose < 3;
       if (d < 52 ** 2) {

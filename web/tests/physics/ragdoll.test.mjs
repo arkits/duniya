@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ragdoll, standingJoints, segment } from "../../src/physics/ragdoll.ts";
+import { Vector3 } from "three";
+import { getUp } from "../../src/physics/get-up.ts";
+import {
+  ragdoll,
+  standingJoints,
+  segment,
+  sweep,
+} from "../../src/physics/ragdoll.ts";
 import { createSim } from "../../src/crowd/crowd-ai.ts";
 
 test("falls conserve limb lengths, settle on the ground and blend to rest", () => {
@@ -55,4 +62,92 @@ test("a gentle brush cannot invalidate a walker's active destination", () => {
   sim.update(1 / 60, { x: 20, z: 20 });
   assert.equal(a.mode, "goto");
   assert.equal(a.goal.z, 4);
+});
+
+test("somebody shoved lands where they were pushed, off the spot they stood on", () => {
+  const rest = standingJoints(1.76);
+  for (const [dx, dz] of [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-0.6, 0.8],
+  ]) {
+    const body = sweep(
+      ragdoll(rest, dx, dz, 5, null, { start: rest, shove: 4 }),
+    );
+    const v = new Vector3(4 * dx, 0, 4 * dz),
+      at = new Vector3();
+    let upright = 0;
+    for (let i = 0; i < 150; i++) {
+      at.addScaledVector(body.step(1 / 60, v), 1 / 60);
+      if (body.points.head.y > 1.2) upright = i / 60;
+    }
+    assert.ok(body.settled);
+    const along = at.x * dx + at.z * dz;
+    assert.ok(along > 0.8 && along < 4, "carried along: " + along);
+    assert.ok(Math.abs(at.x * dz - at.z * dx) < 0.6, "and not aside");
+    assert.ok(upright > 0.1 && upright < 0.6, "topples first: " + upright);
+    for (const p of Object.values(body.points)) assert.ok(p.y < 0.5);
+    // The joints stay around where they stand, not around where they stood.
+    assert.ok(Math.hypot(body.points.hips.x, body.points.hips.z) < 0.4);
+  }
+});
+test("a wall stops a shoved body", () => {
+  const rest = standingJoints(1.76);
+  const body = sweep(ragdoll(rest, 0, 1, 5, null, { start: rest, shove: 4 }));
+  const v = new Vector3(0, 0, 4);
+  let z = 0;
+  for (let i = 0; i < 150; i++) {
+    body.step(1 / 60, v);
+    if (z + v.z / 60 > 0.4) v.z = 0;
+    z += v.z / 60;
+  }
+  assert.ok(z <= 0.4);
+  assert.ok(Math.abs(body.points.hips.z) < 0.5);
+});
+test("people get up from however they lie without playing the fall backwards", () => {
+  const rest = standingJoints(1.76);
+  for (const [dx, dz] of [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+  ]) {
+    const body = sweep(ragdoll(rest, dx, dz, 5, null, { shove: 4 }));
+    const v = new Vector3(4 * dx, 0, 4 * dz);
+    for (let i = 0; i < 150; i++) body.step(1 / 60, v);
+    const lying = body.points,
+      up = getUp(rest, lying);
+    // It starts exactly as they lie and ends standing, facing ahead.
+    const turned = (p) =>
+      p.clone().applyAxisAngle(new Vector3(0, 1, 0), -up.yaw);
+    const first = up.pose(0),
+      last = up.pose(1);
+    for (const name in rest) {
+      assert.ok(first[name].distanceTo(turned(lying[name])) < 0.03, name);
+      assert.ok(last[name].distanceTo(rest[name]) < 0.001, name);
+    }
+    let before = first,
+      propped = 0;
+    for (let i = 1; i <= 126; i++) {
+      const p = up.pose(i / 126);
+      for (const name in rest) {
+        assert.ok(p[name].y > -0.02, `${name} under the road: ${p[name].y}`);
+        const step = p[name].distanceTo(before[name]);
+        assert.ok(step < 0.16, `${name} jumps ${step} at ${i}`);
+      }
+      for (const [a, b] of [
+        ["LHip", "LKnee"],
+        ["RKnee", "RAnkle"],
+        ["LElbow", "LWrist"],
+      ])
+        assert.ok(
+          Math.abs(p[a].distanceTo(p[b]) - rest[a].distanceTo(rest[b])) < 0.01,
+          a + b,
+        );
+      // A hand on the ground with the chest already off it.
+      if (Math.min(p.LWrist.y, p.RWrist.y) < 0.12 && p.neck.y > 0.4) propped++;
+      before = p;
+    }
+    assert.ok(propped > 5, "never leans on a hand: " + propped);
+  }
 });

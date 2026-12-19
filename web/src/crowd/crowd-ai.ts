@@ -41,6 +41,7 @@ import type {
   ThrownPose,
   WalkGroup,
 } from "../types/crowd.ts";
+import { RISE } from "../physics/get-up.ts";
 import { toMapX, toMapZ } from "../world/sites.ts";
 import type { XZ } from "../types/vehicles.ts";
 import {
@@ -144,6 +145,8 @@ export function freshen(a: Agent, x: number, z: number, yaw: number) {
     thrown: null,
     lying: null,
     light: false,
+    limp: false,
+    land: null,
     goal: null,
     target: null,
     look: null,
@@ -416,11 +419,13 @@ export function createSim({ rnd = Math.random } = {}) {
       p.face = yawTo(p, ph.x, ph.z);
     }
   }
+  // Arrived, but not facing the right way yet.
+  const turning = (a: Agent) => Math.cos(a.face - a.yaw) < 0.95 && !a.look;
   function tickPhoto(g: PhotoGroup, dt: number) {
     if (g.members.some((m) => BUSY.has(m.mode))) return;
     const ph = g.photographer;
     if (g.stage === "gather" || g.stage === "back") {
-      if (g.members.some((m) => m.mode === "goto")) return;
+      if (g.members.some((m) => m.mode === "goto" || turning(m))) return;
       if (g.stage === "gather") {
         g.stage = "look";
         g.timer = 2.5 + rnd() * 2;
@@ -888,14 +893,11 @@ export function createSim({ rnd = Math.random } = {}) {
       // Give up eventually if something blocks the way for good.
       const late = g.t > 30 + g.d! * 4;
       if (dist(a, g.x, g.z) < 0.22 || late) {
-        if (!late) {
-          a.x = g.x;
-          a.z = g.z;
-        }
+        if (!late) a.land = { x: g.x, z: g.z };
         a.goal = null;
         a.mode = g.then!;
         if (g.pose != null) a.rest = a.pose = g.pose;
-        if (g.yaw != null) a.face = a.yaw = g.yaw;
+        if (g.yaw != null) a.face = g.yaw;
         return;
       }
       const left = dist(a, g.x, g.z),
@@ -980,6 +982,7 @@ export function createSim({ rnd = Math.random } = {}) {
       if ((a.timer -= dt) <= 0) {
         // Up again: a moment to steady, then carry on.
         a.mode = "stagger";
+        a.light = true;
         a.timer = 0.6;
         a.thrown = null;
       }
@@ -1126,6 +1129,15 @@ export function createSim({ rnd = Math.random } = {}) {
         );
       }
     }
+    // The last centimetres to a seat or a counter, turning to face the way
+    // they will sit or stand.
+    if (a.land && !BUSY.has(a.mode) && a.mode !== "goto") {
+      const left = dist(a, a.land.x, a.land.z),
+        step = Math.min(1, (0.7 * dt) / (left || 1));
+      a.x += (a.land.x - a.x) * step;
+      a.z += (a.land.z - a.z) * step;
+      if (step === 1) a.land = null;
+    } else a.land = null;
     // Knock-back slides with friction and stops at walls.
     if (a.kx || a.kz) {
       const nx = a.x + a.kx * dt,
@@ -1135,7 +1147,8 @@ export function createSim({ rnd = Math.random } = {}) {
         a.z = nz;
       } else a.kx = a.kz = 0;
       // Nothing to rub against until a thrown rider lands.
-      const f = Math.exp(-(a.aloft! > 0 ? 0.2 : 4.5) * dt);
+      // Whoever draws the fall may slow the body down itself (a.limp).
+      const f = a.limp ? 1 : Math.exp(-(a.aloft! > 0 ? 0.2 : 4.5) * dt);
       a.kx *= f;
       a.kz *= f;
       if (a.kx * a.kx + a.kz * a.kz < 0.004) a.kx = a.kz = 0;
@@ -1176,9 +1189,11 @@ export function createSim({ rnd = Math.random } = {}) {
     }
     if (MOVING.has(a.mode)) {
       // Walk while actually moving; stand rather than freeze mid-stride.
+      // Nor fall in and out of step with every inch gained in a queue.
+      a.going = a.moving ? (a.going ?? 0) + dt : 0;
       if (a.moving) {
         a.still = 0;
-        a.pose = POSE.walk;
+        if (a.going > 0.1) a.pose = POSE.walk;
       } else if (
         (a.still += dt) > 0.25 ||
         a.pose !== POSE.walk ||
@@ -1206,7 +1221,7 @@ export function createSim({ rnd = Math.random } = {}) {
       a.gz = a.z;
       a.gy = a.ground(a.x, a.z);
     }
-    a.y = a.gy + (a.seated ? a.lift : 0);
+    a.y = a.gy + (a.seated && a.mode !== "fallen" ? a.lift : 0);
   }
 
   function track(pos: XZ & { y?: number }, dt: number) {
@@ -1284,8 +1299,8 @@ export function createSim({ rnd = Math.random } = {}) {
     const v = Math.min(speed, 9);
     if (a.dead || a.mode === "fallen") {
       // A body only slides, and is slower to get up.
-      if (!a.dead && !a.thrown && a.timer > 0.85)
-        a.timer = Math.max(a.timer, 1.8);
+      if (!a.dead && !a.thrown && a.timer > RISE)
+        a.timer = Math.max(a.timer, RISE + 1);
       a.kx += nx * v * 0.4;
       a.kz += nz * v * 0.4;
       return;
@@ -1313,13 +1328,12 @@ export function createSim({ rnd = Math.random } = {}) {
       (v > 2.6 && rnd() < (v - 2.6) / 1.6 + (reeling ? 0.4 : 0)) ||
       (reeling && v > 1.5 && rnd() < 0.45);
     if (floored) {
-      // Knocked over backwards, facing whatever hit them.
+      // Knocked over, the way they were pushed (fall.ts).
       a.fallSpeed = v;
       a.light = false;
       a.mode = "fallen";
-      a.timer = 2.2 + v * 0.25 + rnd();
+      a.timer = RISE + 1.5 + v * 0.2 + rnd();
       a.pose = POSE.lounge;
-      a.yaw = Math.atan2(-nx, -nz);
       a.look = null;
     } else if (
       v > 0.45 &&
@@ -1367,7 +1381,7 @@ export function createSim({ rnd = Math.random } = {}) {
       // Already on the ground: it only keeps them there.
       a.kx += nx * speed * 0.3;
       a.kz += nz * speed * 0.3;
-      if (a.timer > 0.85) a.timer = Math.max(a.timer, 1.8);
+      if (a.timer > RISE) a.timer = Math.max(a.timer, RISE + 1);
       return alarm(a.x, a.z, a);
     }
     impact(a, nx, nz, speed);
@@ -1449,7 +1463,7 @@ export function createSim({ rnd = Math.random } = {}) {
     a.fallSpeed = v;
     a.light = false;
     a.mode = "fallen";
-    a.timer = 3.2 + v * 0.2 + rnd();
+    a.timer = RISE + 2.3 + v * 0.2 + rnd();
     a.pose = POSE.lounge;
     a.seated = isSeated(a.pose);
     a.look = a.glanceAt = a.goal = a.target = null;

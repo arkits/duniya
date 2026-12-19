@@ -227,7 +227,8 @@ export interface Agent extends Point {
   detour: number;
   stuck: number;
   crowd: number;
-  still: number;
+  still: number; // s without a step forward
+  going?: number; // s on the move
   kx: number;
   kz: number;
   vx: number;
@@ -259,6 +260,8 @@ export interface Agent extends Point {
   thrown?: ThrownPose | null;
   aloft?: number;
   fallSpeed?: number;
+  limp?: boolean; // the fall itself says how fast they slide
+  land?: XZ | null; // the spot they are stepping onto
   phoneT?: number;
   away?: number;
   regard?: Regard | null;

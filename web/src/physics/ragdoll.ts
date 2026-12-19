@@ -1,10 +1,12 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import RAPIER, { GROUND, VEHICLE, groups } from "./rapier.ts";
+import { RISE, getUp, trunk } from "./get-up.ts";
 import type { Object3D } from "three";
 import type {
   ColliderDesc,
   RevoluteImpulseJoint,
   RigidBody,
+  Vector,
   World,
 } from "@dimforge/rapier3d-compat";
 import type { ShotHit } from "../types/crowd.ts";
@@ -20,17 +22,20 @@ export interface Doll {
   rest: Joints;
   points: Joints;
   rotations: Record<string, Quaternion>;
-  /** Apply a change in the rider's world sweep to all the linked bodies. */
+  /** Apply a change in the world sweep to all the linked bodies. */
   carry(delta: Vector3): void;
+  /** Centre of mass. */
   center: Vector3;
+  /** How fast the centre of mass is moving, m/s. */
+  velocity(): Vector3;
   dispose(): void;
   step(dt: number): void;
   /** Null once it has come to rest. */
   world: World | null;
 }
 
-// Metres in the character's frame. A rider's centre of mass drives the
-// horizontal sweep. The city contact solver checks that sweep against walls.
+// Metres in the character's frame. The centre of mass drives the horizontal
+// sweep. The city contact solver checks that sweep against walls.
 const V = Vector3;
 export function standingJoints(height: number) {
   const joints: Joints = {
@@ -103,6 +108,9 @@ for (const s of ["L", "R"])
   );
 const MASS = 70;
 const TONE = 2; // how slowly a knee folds
+// Somebody shoved is still trying to stay up: their legs hold for a moment, so
+// that they topple over their feet before anything gives way.
+const BRACED = { time: 0.42, stiffness: 420, damping: 26 };
 
 // How far a limb may swing on the trunk: the cone's axis in the doll's frame
 // (x toward its own left, +z ahead) and half angle (rad).
@@ -114,7 +122,8 @@ const CONES: Record<string, { axis: Vec3; half: number }> = {
 
 // start (optional): the pose the body falls from, joint positions as in rest
 // (a rider still bent over the bars, someone already lying down); lift is an
-// upward speed for the whole body, m/s.
+// upward speed for the whole body, m/s; shove is the speed (m/s) the body as a
+// whole leaves with, the feet dragging behind.
 export function ragdoll(
   rest: Joints,
   dx: number,
@@ -125,11 +134,18 @@ export function ragdoll(
     start = null,
     lift = 0,
     rider = false,
-  }: { start?: Joints | null; lift?: number; rider?: boolean } = {},
+    shove = 0,
+  }: {
+    start?: Joints | null;
+    lift?: number;
+    rider?: boolean;
+    shove?: number;
+  } = {},
 ) {
   const points: Joints = {},
     speeds: Joints = {};
   const plan = hit && shotPlan(rest, hit, start);
+  const along = new V(dx, 0, dz);
   // A leg shot topples the trunk back towards the shooter.
   if (plan?.leg) {
     dx = -plan.dx;
@@ -137,6 +153,9 @@ export function ragdoll(
   }
   const power = Math.min(9, speed);
   const from = start ?? rest;
+  // Nobody braces themselves on a seat or the ground.
+  const upright = from.hips.y > 0.8 * rest.hips.y;
+  const crown = Math.max(from.head.y, 0.01);
   // Over the handlebars, one shoulder leads. Carry the bike's horizontal
   // momentum into the contacts so a planted limb can turn the trunk.
   const lean = rider ? from.LShoulder.y - from.RShoulder.y : 0;
@@ -150,13 +169,18 @@ export function ragdoll(
     const tip = /Wrist|Ankle/.test(name);
     const arm = /Elbow|Wrist/.test(name);
     const side = name[0] === "L" ? 1 : -1;
-    const push = power * ((p.y - from.hips.y) * 0.39 + (arm ? 0.32 : 0));
+    // Shoved, the soles stick to the road and the chest runs ahead of them.
+    const drag = MathUtils.lerp(0.82, 1.1, MathUtils.clamp(p.y / crown, 0, 1));
+    // The soles rubbing on the road do the rest.
+    const topple = shove ? 0.3 : 1;
+    const push =
+      power * topple * ((p.y - from.hips.y) * 0.39 + (arm ? 0.32 : 0));
     const spread = power * side * (arm ? 0.23 : tip ? 0.09 : 0.012);
     const v = new V(
       dx * push - dz * spread,
       lift + (arm ? 0.14 * power : 0),
       dz * push + dx * spread,
-    );
+    ).addScaledVector(along, shove * drag);
     if (rider) {
       const radius = p.clone().sub(from.hips);
       v.set(dx * speed, lift, dz * speed).add(roll.clone().cross(radius));
@@ -203,10 +227,12 @@ export function ragdoll(
 
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const parts: Record<string, Part> = {};
+  const braced: RevoluteImpulseJoint[] = [];
   const rotations: Record<string, Quaternion> = {};
   const center = new V();
   const doll: Doll = {
     center,
+    velocity,
     carry,
     rest,
     points,
@@ -220,7 +246,7 @@ export function ragdoll(
   if (!rider) falling.add(doll);
   if (falling.size > MAX_DOLLS) finish(falling.values().next().value!);
   build();
-  if (rider) readCenter();
+  readCenter();
 
   function carry(delta: Vector3) {
     if (!doll.world || !delta.lengthSq()) return;
@@ -230,14 +256,21 @@ export function ragdoll(
     }
   }
   function readCenter() {
-    center.set(0, 0, 0);
+    averaged(center, (body) => body.worldCom());
+  }
+  function velocity() {
+    const v = new V();
+    return doll.world ? averaged(v, (body) => body.linvel()) : v;
+  }
+  function averaged(out: Vector3, of: (body: RigidBody) => Vector) {
+    out.set(0, 0, 0);
     let mass = 0;
     for (const { body } of Object.values(parts)) {
       const m = body.mass();
-      center.addScaledVector(body.worldCom(), m);
+      out.addScaledVector(of(body), m);
       mass += m;
     }
-    center.divideScalar(mass);
+    return out.divideScalar(mass);
   }
 
   // Every body keeps the doll's own axes: a point of it lies at its rest
@@ -283,7 +316,7 @@ export function ragdoll(
     // The trunk, turned the way its spine and shoulders point.
     const up = rest.neck.clone().sub(rest.hips),
       spine = up.length();
-    const turn = frame(from).multiply(frame(rest).invert());
+    const turn = trunk(from).multiply(trunk(rest).invert());
     const middle = rest.hips.clone().addScaledVector(up, 0.5),
       at = from.hips.clone().lerp(from.neck, 0.5);
     const across = rest.LShoulder.distanceTo(rest.RShoulder);
@@ -405,15 +438,6 @@ export function ragdoll(
       );
     }
   }
-  // Axes of a trunk: up the spine, across the shoulders, ahead.
-  function frame(p: Joints) {
-    const y = p.neck.clone().sub(p.hips).normalize(),
-      x = p.LShoulder.clone().sub(p.RShoulder);
-    const z = x.cross(y).normalize();
-    return new Quaternion().setFromRotationMatrix(
-      new Matrix4().makeBasis(y.clone().cross(z), y, z),
-    );
-  }
   // How a limb is turned. Two points say nothing about its twist, but a bent
   // knee or elbow does: the hinge lies square to both bones.
   function facing(a: string, b: string, name: string) {
@@ -484,6 +508,10 @@ export function ragdoll(
       hinge.setContactsEnabled(false);
       // Muscles give way slowly.
       hinge.configureMotorVelocity(0, name.endsWith("Fore") ? 1 : TONE);
+      if (shove && upright && !plan && name.endsWith("Shin")) {
+        hinge.configureMotorPosition(0.12, BRACED.stiffness, BRACED.damping);
+        braced.push(hinge);
+      }
       return;
     }
     world
@@ -522,11 +550,9 @@ export function ragdoll(
       .setContactsEnabled(false);
   }
   function read() {
-    if (rider) {
-      readCenter();
-      for (const name in rotations)
-        rotations[name].copy(parts[name].body.rotation());
-    }
+    readCenter();
+    for (const name in rotations)
+      rotations[name].copy(parts[name].body.rotation());
     for (const name of TORSO)
       place(
         rider && (name === "hips" || name.endsWith("Hip")) ? "pelvis" : "torso",
@@ -543,6 +569,8 @@ export function ragdoll(
     const span = Math.min(0.1, dt),
       n = Math.ceil(span * 120 - 1e-6);
     elapsed += dt;
+    if (elapsed > BRACED.time)
+      for (const knee of braced.splice(0)) knee.configureMotorVelocity(0, TONE);
     world.timestep = span / n;
     for (let i = 0; i < n; i++) world.step();
     read();
@@ -580,16 +608,95 @@ export function segment(
   return new Matrix4().makeRotationFromQuaternion(q).setPosition(offset);
 }
 
+/** The rigid pieces a figure is drawn from, and the one each hangs on. */
+const PIECES: [string, string, string, string][] = [
+  ["head", "trunk", "neck", "head"],
+  ...["R", "L"].flatMap((s): [string, string, string, string][] => [
+    [s + "Arm", "trunk", s + "Shoulder", s + "Elbow"],
+    [s + "Fore", s + "Arm", s + "Elbow", s + "Wrist"],
+    [s + "Thigh", "trunk", s + "Hip", s + "Knee"],
+    [s + "Shin", s + "Thigh", s + "Knee", s + "Ankle"],
+  ]),
+];
+
+/**
+ * Transforms from the standing figure to `points` for the trunk, the head and
+ * each limb (PIECES). Every piece takes the twist of the one it hangs on, so
+ * that somebody lying on their back has their knees and their chest up.
+ */
+export function pieces(rest: Joints, points: Joints) {
+  const out: Record<string, Matrix4> = {},
+    turns: Record<string, Quaternion> = {};
+  const put = (name: string, q: Quaternion, a: string) => {
+    turns[name] = q;
+    out[name] = new Matrix4()
+      .makeRotationFromQuaternion(q)
+      .setPosition(points[a].clone().sub(rest[a].clone().applyQuaternion(q)));
+  };
+  put("trunk", trunk(points).multiply(trunk(rest).invert()), "hips");
+  for (const [name, parent, a, b] of PIECES) {
+    const q = turns[parent].clone();
+    const from = rest[b].clone().sub(rest[a]).normalize().applyQuaternion(q),
+      to = points[b].clone().sub(points[a]).normalize();
+    put(name, new Quaternion().setFromUnitVectors(from, to).multiply(q), a);
+  }
+  return out;
+}
+
+/**
+ * Moves somebody along with their fall. The caller owns where they stand and
+ * checks it against the walls; the doll says how fast they are going. `step`
+ * takes the velocity they were left with (in the doll's frame) and returns the
+ * new one, and `points` are the joints around where they stand.
+ */
+export function sweep(doll: Doll) {
+  const first = doll.center.clone(),
+    last = first.clone(),
+    drift = doll.velocity().setY(0);
+  const points: Joints = {};
+  for (const name in doll.points) points[name] = doll.points[name].clone();
+  let settled = false;
+  return {
+    points,
+    step(dt: number, v: Vector3) {
+      // Stopped by a wall or struck again on the way.
+      doll.carry(v.clone().setY(0).sub(drift));
+      const { hips, neck } = doll.points;
+      const y = hips.y + neck.y;
+      doll.step(dt);
+      const x = doll.center.x - first.x,
+        z = doll.center.z - first.z;
+      for (const name in points)
+        points[name].copy(doll.points[name]).sub({ x, y: 0, z } as Vector3);
+      drift.copy(doll.center).sub(last).setY(0).divideScalar(dt);
+      last.copy(doll.center);
+      settled =
+        !doll.world ||
+        (Math.max(hips.y, neck.y) < 0.45 &&
+          Math.abs(hips.y + neck.y - y) < 0.55 * dt &&
+          drift.lengthSq() < 0.04);
+      return v.copy(drift);
+    },
+    /** Lying still. */
+    get settled() {
+      return settled;
+    },
+  };
+}
+
 // The Fort commuters have individual Mixamo rigs. Capture their current pose
-// on impact and drive the real bones, in hierarchy order, until locomotion resumes.
+// on impact and drive the real bones, in hierarchy order, until they are back
+// on their feet (get-up.ts).
 // hit (optional): { point: world Vector3, dx, dz: world unit direction,
-// power: m/s } places the bullet's impulse on the skeleton.
+// power: m/s } places the bullet's impulse on the skeleton. start (optional):
+// the joints around root when they are not standing as the skeleton has them.
 export function fallRig(
   root: Object3D,
   dx: number,
   dz: number,
   speed: number,
   hit: ShotHit | null = null,
+  start: Joints | null = null,
 ) {
   const bones: Record<string, string> = {
     hips: "Hips",
@@ -620,64 +727,95 @@ export function fallRig(
       .setFromMatrixPosition(bone.matrixWorld)
       .applyMatrix4(inverse);
   }
-  const c = Math.cos(root.rotation.y),
-    s = Math.sin(root.rotation.y);
-  const local = (x: number, z: number): [number, number] => [
-    c * x - s * z,
-    s * x + c * z,
-  ];
-  const shot = hit && {
-    point: hit.point.clone().applyMatrix4(inverse),
-    dx: local(hit.dx, hit.dz)[0],
-    dz: local(hit.dx, hit.dz)[1],
-    power: hit.power,
-  };
-  const doll = ragdoll(rest, ...local(dx, dz), speed, shot);
-  const links = [
-    ["hips", "neck"],
-    ["neck", "head"],
-  ];
-  for (const k of ["L", "R"])
-    for (const [a, b] of [
-      ["Shoulder", "Elbow"],
-      ["Elbow", "Wrist"],
-      ["Hip", "Knee"],
-      ["Knee", "Ankle"],
-    ])
-      links.push([k + a, k + b]);
-  const poses = links.map(([a]): [Object3D, Quaternion] => [
-    rig[a],
-    rig[a].quaternion.clone(),
+  const facing = root.getWorldQuaternion(new Quaternion()),
+    size = root.getWorldScale(new V()).y;
+  const local = (x: number, z: number) =>
+    new V(x, 0, z).applyQuaternion(facing.clone().invert());
+  const way = local(dx, dz);
+  const blow = hit && local(hit.dx, hit.dz);
+  const doll = ragdoll(
+    rest,
+    way.x,
+    way.z,
+    hit ? 2.6 : speed,
+    hit && {
+      point: hit.point.clone().applyMatrix4(inverse),
+      dx: blow!.x,
+      dz: blow!.z,
+      power: hit.power,
+    },
+    { start, shove: speed / size },
+  );
+  const body = sweep(doll);
+  const own = trunk(rest).invert();
+  const links = PIECES.map(([, , a, b]) => [a, b]);
+  const poses = Object.values(rig).map((bone): [Object3D, Quaternion] => [
+    bone,
+    bone.quaternion.clone(),
   ]);
   const origin = rig.hips.position.clone();
+  let rise: ReturnType<typeof getUp> | null = null,
+    points = body.points;
   function restore() {
     for (const [bone, q] of poses) bone.quaternion.copy(q);
     rig.hips.position.copy(origin);
   }
+  function turn(bone: Object3D, q: Quaternion) {
+    const parent = bone.parent!.getWorldQuaternion(new Quaternion());
+    bone.quaternion.premultiply(
+      parent.clone().invert().multiply(q).multiply(parent),
+    );
+  }
+  function follow(to: Joints) {
+    restore();
+    root.updateWorldMatrix(true, true);
+    rig.hips.position.copy(
+      rig.hips.parent!.worldToLocal(root.localToWorld(to.hips.clone())),
+    );
+    root.getWorldQuaternion(facing);
+    turn(
+      rig.hips,
+      facing
+        .clone()
+        .multiply(trunk(to))
+        .multiply(own)
+        .multiply(facing.clone().invert()),
+    );
+    for (const [a, b] of links) {
+      const src = rig[a].getWorldPosition(new V());
+      const from = rig[b].getWorldPosition(new V()).sub(src).normalize();
+      const way = to[b].clone().sub(to[a]).transformDirection(root.matrixWorld);
+      turn(rig[a], new Quaternion().setFromUnitVectors(from, way));
+    }
+  }
   return {
     restore,
     dispose: doll.dispose,
-    update(dt: number, weight: number) {
-      restore();
-      doll.step(dt);
-      root.updateWorldMatrix(true, true);
-      const goal = rest.hips.clone().lerp(doll.points.hips, weight);
-      rig.hips.position.copy(
-        rig.hips.parent!.worldToLocal(root.localToWorld(goal)),
-      );
-      for (const [a, b] of links) {
-        const bone = rig[a];
-        const src = bone.getWorldPosition(new V());
-        const from = rig[b].getWorldPosition(new V()).sub(src).normalize();
-        const to = doll.points[b]
-          .clone()
-          .sub(doll.points[a])
-          .transformDirection(root.matrixWorld);
-        const q = new Quaternion().setFromUnitVectors(from, to);
-        const parent = bone.parent!.getWorldQuaternion(new Quaternion());
-        q.premultiply(parent.clone().invert()).multiply(parent);
-        bone.quaternion.premultiply(new Quaternion().slerp(q, weight));
+    riseTime: RISE,
+    /** Fall on, at the velocity the world has left them with. */
+    travel(dt: number, motion: { vx: number; vz: number }) {
+      if (rise) return;
+      const v = local(motion.vx, motion.vz).divideScalar(size);
+      body.step(dt, v).multiplyScalar(size).applyQuaternion(facing);
+      motion.vx = v.x;
+      motion.vz = v.z;
+    },
+    get settled() {
+      return body.settled;
+    },
+    /** weight is 1 on the ground and falls to 0 as they get up. */
+    update(_dt: number, weight: number) {
+      if (weight < 1 && !rise) {
+        doll.dispose();
+        rise = getUp(rest, body.points);
+        root.rotation.y += rise.yaw;
       }
+      points = rise ? rise.pose(1 - weight) : body.points;
+      follow(points);
+    },
+    /** The joints as they are now, around where root stands. */
+    get points() {
+      return points;
     },
   };
 }

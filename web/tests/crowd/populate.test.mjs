@@ -174,7 +174,8 @@ test("the wooden lathi follows the palm through gestures, strides and falls", as
     cloth: { geometry: gear },
   }));
   for (let step = 0; step < 24; step++) {
-    fall.update(1 / 30, 1);
+    if (step < 12) fall.fall(1 / 30, new T.Vector3(0, 0, -4));
+    else fall.rise((step - 12) / 12);
     fall.pose();
     check(fall.batch.mesh.geometry, fall.batch.cloth.geometry);
   }
