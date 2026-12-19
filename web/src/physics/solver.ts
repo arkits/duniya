@@ -77,7 +77,7 @@ import { setVelocity } from "../vehicles/physics.ts";
 import type { Flotation } from "./flotation.ts";
 import type { createBreakables } from "./breakables.ts";
 import type { Object3D } from "three";
-import type { Cuboid } from "@dimforge/rapier3d-compat";
+import type { Collider, Cuboid } from "@dimforge/rapier3d-compat";
 import type { Hull } from "./hull.ts";
 import type { RigidBody } from "./rigid.ts";
 import type { Agent, CrowdApi } from "../types/crowd.ts";
@@ -107,6 +107,8 @@ const KNOCK_SPIN = 0.45; // rad/s
 const PED_COOLDOWN = 0.45; // s between reported hits on one person
 const PED_RANGE = 90; // m around the focus where people are simulated
 const LOADED = 0.3; // s without its weight before a load counts as a new one
+const CAUGHT = 0.25, // s a fallen bike is pushed along before it slips aside
+  SHED = 18; // m/s² it does that with, against the grip of the bumper
 const HEAVY = 25, // kg and
   FELLING = 2.5; // m/s at which a piece of something knocks people down
 const THROW = 10; // m/s at most that an explosion gives a vehicle
@@ -169,6 +171,8 @@ interface Body extends RigidBody {
   sent: { vx: number; vz: number; w: number; x: number; z: number };
   swing: XZ; // how its centre moved beyond its own velocity (m/s)
   loaded: number; // when something last lay on it
+  caught: number; // s a fallen bike has been on the bumper of a car
+  caughtAt: number; // when it last was
   good: XZ | null; // last place clear of static geometry
   touched: boolean;
   fresh: boolean; // no pose from last frame to go by
@@ -297,6 +301,8 @@ export function createPhysics({
         sent: { vx: 0, vz: 0, w: 0, x: 0, z: 0 }, // as last read back
         swing: { x: 0, z: 0 },
         loaded: -Infinity,
+        caught: 0,
+        caughtAt: -Infinity,
         good: null, // last place clear of static geometry
         touched: false,
         fresh: true, // no pose from last frame to go by
@@ -360,6 +366,7 @@ export function createPhysics({
       h.rb.setGravityScale(loose ? 1 : 0, false);
       h.driven.setEnabled(!loose);
       h.thrown.setEnabled(loose);
+      h.skirt?.setEnabled(!loose);
       b.mode = mode;
     }
     if (!loose) h.driven.setCollisionGroups(dynamic ? UPRIGHT : IDLE);
@@ -417,6 +424,7 @@ export function createPhysics({
       b.hull = vehicleBody(space, b.root);
       owners.set(b.hull.driven.handle, b as Placed);
       owners.set(b.hull.thrown.handle, b as Placed);
+      if (b.hull.skirt) owners.set(b.hull.skirt.handle, b as Placed);
     }
     const { rb } = b.hull;
     if (!rb.isEnabled()) rb.setEnabled(true);
@@ -881,56 +889,96 @@ export function createPhysics({
   // against the road and walls.
   function readContacts(on: Placed[]) {
     for (const b of on) {
-      const col = b.mode === THROWN ? b.hull.thrown : b.hull.driven;
-      space.world.contactPairsWith(col, (other) => {
-        const o = owners.get(other.handle);
-        if (o && o.hull.rb.handle < b.hull.rb.handle) return; // seen from o
-        space.world.contactPair(col, other, (manifold, flipped) => {
-          let push = 0,
-            deep = false;
-          for (let i = 0; i < manifold.numContacts(); i++)
-            push += manifold.contactImpulse(i);
-          const n = manifold.numSolverContacts();
-          for (let i = 0; i < n; i++)
-            if (manifold.solverContactDist(i) < -0.005) deep = true;
-          if (!(push > 0) && !deep) return;
-          b.touched = true;
-          if (o) o.touched = true;
-          if (!(push > 0) || !n) return;
-          // The road carrying its weight is not a blow.
-          if (!o && push * b.invMass < JOLT) return;
-          manifold.normal(dir);
-          const s = flipped ? 1 : -1; // into b
-          const key =
-            b.hull.rb.handle + ":" + (o ? o.hull.rb.handle : "static");
-          let hit = strikes.get(key);
-          if (!hit)
-            strikes.set(
-              key,
-              (hit = {
-                a: b,
-                b: o,
-                push: 0,
-                nx: 0,
-                ny: 0,
-                nz: 0,
-                x: 0,
-                y: 0,
-                z: 0,
-              }),
-            );
-          hit.push += push;
-          hit.nx += s * dir.x * push;
-          hit.ny += s * dir.y * push;
-          hit.nz += s * dir.z * push;
-          for (let i = 0; i < n; i++) {
-            manifold.solverContactPoint(i, near);
-            hit.x += (near.x * push) / n;
-            hit.y += (near.y * push) / n;
-            hit.z += (near.z * push) / n;
-          }
-        });
+      const { thrown, driven, skirt } = b.hull;
+      for (const col of b.mode === THROWN ? [thrown] : [driven, skirt])
+        if (col) readPairs(b, col);
+    }
+  }
+  function readPairs(b: Placed, col: Collider) {
+    space.world.contactPairsWith(col, (other) => {
+      const o = owners.get(other.handle);
+      if (o && o.hull.rb.handle < b.hull.rb.handle) return; // seen from o
+      space.world.contactPair(col, other, (manifold, flipped) => {
+        let push = 0,
+          deep = false;
+        for (let i = 0; i < manifold.numContacts(); i++)
+          push += manifold.contactImpulse(i);
+        const n = manifold.numSolverContacts();
+        for (let i = 0; i < n; i++)
+          if (manifold.solverContactDist(i) < -0.005) deep = true;
+        if (!(push > 0) && !deep) return;
+        b.touched = true;
+        if (o) o.touched = true;
+        if (!(push > 0) || !n) return;
+        // The road carrying its weight is not a blow.
+        if (!o && push * b.invMass < JOLT) return;
+        manifold.normal(dir);
+        const s = flipped ? 1 : -1; // into b
+        const key = b.hull.rb.handle + ":" + (o ? o.hull.rb.handle : "static");
+        let hit = strikes.get(key);
+        if (!hit)
+          strikes.set(
+            key,
+            (hit = {
+              a: b,
+              b: o,
+              push: 0,
+              nx: 0,
+              ny: 0,
+              nz: 0,
+              x: 0,
+              y: 0,
+              z: 0,
+            }),
+          );
+        hit.push += push;
+        hit.nx += s * dir.x * push;
+        hit.ny += s * dir.y * push;
+        hit.nz += s * dir.z * push;
+        for (let i = 0; i < n; i++) {
+          manifold.solverContactPoint(i, near);
+          hit.x += (near.x * push) / n;
+          hit.y += (near.y * push) / n;
+          hit.z += (near.z * push) / n;
+        }
       });
+    });
+  }
+
+  // A car cannot steer out from behind a bike it has on its bumper, and would
+  // push it along for as long as the throttle is down. Let it work its way to
+  // the nearer side instead.
+  function shed(dt: number) {
+    for (const { a, b } of strikes.values()) {
+      if (!b) continue;
+      const [bike, car] = a.root.userData.tip ? [a, b] : [b, a];
+      if (
+        bike.mode !== THROWN ||
+        !bike.root.userData.tip ||
+        car.mode === THROWN ||
+        car.free ||
+        bike.caughtAt === clock
+      )
+        continue;
+      // Contact comes and goes as it bounces along.
+      const since = bike.caughtAt > clock - 0.25 ? bike.caught : 0;
+      bike.caughtAt = clock;
+      bike.caught = since + dt;
+      const over = bike.caught - CAUGHT;
+      if (over <= 0) continue;
+      const c = Math.cos(car.yaw),
+        s = Math.sin(car.yaw),
+        { rb } = bike.hull;
+      space.at(rb, tra);
+      rb.linvel(lin);
+      // Its own left or right, along the car's, and where it is going already.
+      const aside = (tra.x - car.x) * c - (tra.z - car.z) * s,
+        drift = (lin.x - car.vx) * c - (lin.z - car.vz) * s,
+        side = aside + 0.3 * drift < 0 ? -1 : 1,
+        push = side * SHED * Math.min(1, over / 0.3) * dt;
+      lin.x += c * push;
+      lin.z -= s * push;
+      rb.setLinvel(lin, true);
     }
   }
 
@@ -1084,6 +1132,7 @@ export function createPhysics({
       },
       after: () => readContacts(on),
     });
+    shed(dt);
     for (const b of on) {
       if (!b.touched && !b.free && b.mode !== THROWN) continue;
       const { rb } = b.hull;
@@ -1125,6 +1174,7 @@ export function createPhysics({
     if (b.hull) {
       owners.delete(b.hull.driven.handle);
       owners.delete(b.hull.thrown.handle);
+      if (b.hull.skirt) owners.delete(b.hull.skirt.handle);
       space.world.removeRigidBody(b.hull.rb);
     }
     bodies.delete(b.root);

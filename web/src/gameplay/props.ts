@@ -23,6 +23,7 @@ import RAPIER, {
   GROUND,
   PARKED,
   PART,
+  FALLEN,
   VEHICLE,
   WALL,
   groups,
@@ -53,7 +54,7 @@ const key = (x: number, z: number) =>
 
 // The carts stand inside the walls that keep people and cars off them, so a
 // piece meets walls only once it is out in the open.
-const ON_CART = FRUIT | CART | GROUND | VEHICLE | PARKED | PART,
+const ON_CART = FRUIT | CART | GROUND | VEHICLE | FALLEN | PARKED | PART,
   OUT = ON_CART | WALL;
 const BED = 0.05; // m: half the thickness of a cart bed
 
@@ -150,7 +151,7 @@ export function createProps(
       space.world.createCollider(
         desc
           .setFriction(0.6)
-          .setCollisionGroups(groups(CART, FRUIT | PART | VEHICLE)),
+          .setCollisionGroups(groups(CART, FRUIT | PART | VEHICLE | FALLEN)),
         body,
       );
     fix(

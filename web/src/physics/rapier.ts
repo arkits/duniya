@@ -24,6 +24,7 @@ export const GROUND = 1,
   PART = 8, // bumpers and doors torn off a car
   FRUIT = 16,
   PARKED = 64, // vehicles at rest or keeping to a lane
+  FALLEN = 128, // two-wheelers on their side
   CART = 32; // cart beds and the fruit still stacked on them
 export const groups = (is: number, hits: number) => ((is << 16) | hits) >>> 0;
 

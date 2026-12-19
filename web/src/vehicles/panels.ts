@@ -36,6 +36,7 @@ import RAPIER, {
   GROUND,
   PARKED,
   PART,
+  FALLEN,
   VEHICLE,
   WALL,
   groups,
@@ -97,7 +98,7 @@ const DEBRIS_LIFE = 40; // s a fallen panel stays on the road
 const MAX_DEBRIS = 24;
 const FREE = 0.4; // s before a part can touch vehicles: it starts inside one
 const STILL = PART | GROUND | WALL,
-  ALL = STILL | VEHICLE | PARKED | FRUIT;
+  ALL = STILL | VEHICLE | FALLEN | PARKED | FRUIT;
 
 const hanging: Set<Panel> = new Set(); // panel records swinging on a car
 const debris: Debris[] = []; // { group, velocity, spin, life, age, scale, body, reach }

@@ -8,6 +8,7 @@
 
 import RAPIER, {
   CART,
+  FALLEN,
   FRUIT,
   GROUND,
   PARKED,
@@ -34,6 +35,8 @@ export interface Hull {
   rb: RigidBody;
   driven: Collider;
   thrown: Collider;
+  /** What fallen bikes meet of a car on its wheels, down into the road. */
+  skirt: Collider | null;
   /** Height of the centre of mass. */
   hc: number;
   /** Contact points of the tyres in the body's frame. */
@@ -45,7 +48,12 @@ export interface Hull {
 const LIGHT = PART | FRUIT;
 export const IDLE = groups(PARKED, VEHICLE | LIGHT),
   UPRIGHT = groups(VEHICLE, VEHICLE | PARKED | LIGHT | WALL),
-  THROWN = groups(VEHICLE, VEHICLE | PARKED | LIGHT | WALL | GROUND | CART);
+  THROWN = groups(
+    VEHICLE,
+    VEHICLE | PARKED | FALLEN | LIGHT | WALL | GROUND | CART,
+  ),
+  THROWN_BIKE = groups(FALLEN, THROWN & 0xffff),
+  SKIRT = groups(VEHICLE, FALLEN);
 
 /** Half width at the sills, height, and height of the centre of mass. */
 export function rollShape(root: Vehicle) {
@@ -90,12 +98,12 @@ function bodyHull(root: Vehicle, m: Mass) {
 }
 
 // The upright prism, with the corners cut like the capsule's round ends.
-function drivenHull(m: Mass, H: number) {
+function drivenHull(m: Mass, H: number, bottom = 0.2) {
   const L = m.half + m.radius,
     r = m.radius,
     cut = r * 0.42,
     out: number[] = [];
-  for (const y of [0.2, H]) {
+  for (const y of [bottom, H]) {
     ring(out, r, y, -L + cut, L - cut);
     ring(out, r - cut, y, -L, L);
   }
@@ -142,8 +150,16 @@ export function vehicleBody(space: Space, root: Vehicle): Hull {
   );
   const thrown = part(
     RAPIER.ColliderDesc.convexHull(bodyHull(root, m))!,
-    THROWN,
+    bike ? THROWN_BIKE : THROWN,
   );
+  // On its wheels a car does not move up or down. It would ride up on a bike
+  // lying in front of it and pin that, and itself, to the road.
+  const skirt = bike
+    ? null
+    : part(
+        RAPIER.ColliderDesc.convexHull(drivenHull(m, Math.max(H, 1.1), -0.7))!,
+        SKIRT,
+      );
   // Sheet metal slides; bars and pegs catch.
   thrown.setFriction(bike ? 0.6 : 0.25);
   thrown.setRestitution(0);
@@ -154,5 +170,5 @@ export function vehicleBody(space: Space, root: Vehicle): Hull {
     for (const x of [-1, 1])
       for (const z of [-1, 1]) wheels.push({ x: x * w * 0.84, z: z * base });
   }
-  return { rb, driven, thrown, hc, wheels };
+  return { rb, driven, thrown, skirt, hc, wheels };
 }

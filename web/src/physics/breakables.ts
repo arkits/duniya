@@ -39,6 +39,7 @@ import RAPIER, {
   FRUIT,
   PARKED,
   PART,
+  FALLEN,
   VEHICLE,
   WALL,
   groups,
@@ -82,7 +83,7 @@ const HOLED = 6; // m/s a vehicle has to send it off at to hole it
 const BULLET = 16; // N·s of wear per m/s of shot power
 const BULLETPROOF = 1000; // N·s of hold that bullets make no difference to
 const STILL = PART | GROUND | WALL,
-  ALL = STILL | VEHICLE | PARKED | FRUIT;
+  ALL = STILL | VEHICLE | FALLEN | PARKED | FRUIT;
 
 export interface Velocity extends XZ {
   w: number; // rad/s of yaw

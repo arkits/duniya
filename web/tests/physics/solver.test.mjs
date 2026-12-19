@@ -111,6 +111,30 @@ test("ramming a parked car shoves it forward and costs the rammer speed", () => 
   assert.ok(Math.abs(parked.rotation.y) < 0.2, "straight hit, little spin");
 });
 
+test("a scooter run over does not stay caught on the bumper", () => {
+  for (const speed of [4, 8, 13, 20])
+    for (const yaw of [0, 0.5, Math.PI])
+      for (const off of [-0.25, 0, 0.25]) {
+        const me = vehicle(0, 0, 0, { half: 0.85, halfWidth: 0.75 }),
+          scooter = vehicle(off, -5, yaw, {
+            half: 0.55,
+            bike: true,
+            scooter: true,
+          }),
+          sim = setup({ cars: [me, scooter] }),
+          { bodies } = sim.physics;
+        let caught = 0;
+        const v = play(sim, me, speed, 6, ["KeyW"], () => {
+          if (bodies.get(me)?.touched) caught += DT;
+        });
+        const how = `${speed} m/s, ${yaw} rad, ${off} m`;
+        assert.ok(scooter.userData.tip, how);
+        assert.ok(caught < 1, `${how}: on it for ${caught} s`);
+        assert.ok(v > 14, `${how}: only doing ${v} m/s`);
+        assert.ok(me.position.z < scooter.position.z - 20, how);
+      }
+});
+
 test("a car spinning against a parked one does not pick up speed from it", () => {
   for (const side of [1.9, 2, 2.1, 2.3])
     for (const z of [-1.5, 0, 1.5])

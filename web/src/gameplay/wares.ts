@@ -28,6 +28,7 @@ import RAPIER, {
   GROUND,
   PARKED,
   PART,
+  FALLEN,
   VEHICLE,
   WALL,
   groups,
@@ -91,7 +92,7 @@ const SLIP = 0.14; // s: before it would have sunk into the counter
 const BRITTLE = 2.6; // m/s lost at once that breaks a clay pot
 // Stalls stand inside the walls that keep people and cars off them, so a ware
 // meets walls only once it is out in the open.
-const ON_STALL = FRUIT | CART | GROUND | VEHICLE | PARKED | PART,
+const ON_STALL = FRUIT | CART | GROUND | VEHICLE | FALLEN | PARKED | PART,
   OUT = ON_STALL | WALL;
 
 /** kg per m3 of the space it takes up, hollows and air included. */
