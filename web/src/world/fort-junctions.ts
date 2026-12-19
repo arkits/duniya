@@ -115,19 +115,6 @@ export { signalAspect };
 const avenues = AVENUES.slice(1),
   streets = STREETS;
 
-export function greenLight(
-  x: number,
-  z: number,
-  direction: number,
-  seconds: number,
-) {
-  return (
-    !avenues.includes(x) ||
-    !streets.includes(z) ||
-    signalAspect(direction % 2, seconds) === 2
-  );
-}
-
 // The Unreal exporter supplies its own canvas and bakes all three lens
 // colours. In the browser only update instance colours on phase changes.
 // `yard` (yard.ts) makes the signals breakable.

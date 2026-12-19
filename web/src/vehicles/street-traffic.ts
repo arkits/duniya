@@ -1,16 +1,17 @@
-// Traffic on the open world's streets. A small pool of vehicles lives within
-// sight of the player and is recycled as they move, so the cost is the same
-// in Colaba and in Borivali.
+// Traffic on every street of the city, the Fort's included. A small pool of
+// vehicles lives within sight of the player and is recycled as they move, so
+// the cost is the same in Colaba and in Borivali.
 //
-// createStreetTraffic(open, make, opts) -> { traffic, update, takeover, reset }
-//   open    createOpenWorld() result
+// createStreetTraffic(open, make, opts) -> { traffic, resize, update, takeover, reset }
+//   open    createOpenWorld() result, or the parts of it named below
 //   make    (x, z, yaw, small) => Object3D (main.ts vehicle())
-//   traffic entries match traffic.ts, including the
+//   traffic entries { root, v, live }, with the
 //   knocked / rejoin / wreck hand-over with physics/solver.ts
 //
 // Vehicles keep left. Each one steers toward a point a little way ahead on
 // its lane, which rounds the corners where one street leads into the next.
 // They wait at red lights, and behind whoever is waiting there.
+import { distanceOut } from "../world/open/geo.ts";
 import { FILL, PARAPET, localStreet } from "../world/open/streets.ts";
 import { DROP, PLINTH } from "../world/open/decks.ts";
 import { extraLength } from "./fleet.ts";
@@ -18,21 +19,23 @@ import { repair } from "./damage.ts";
 import { settleOn } from "./suspension.ts";
 import { breakerPace } from "../world/road-bumps.ts";
 import { vehicleSight } from "./far-vehicle.ts";
+import { lowDetail } from "../render/culling.ts";
+import type { Density } from "../render/graphics.ts";
 import type { Heading, MakeVehicle, StreetCar } from "../types/traffic.ts";
 import type { OpenWorld, Streets } from "../types/open-world.ts";
 import type { Signal, Street, StreetPoint } from "../types/streets.ts";
-import type { Vehicle, XZ } from "../types/vehicles.ts";
+import type { Point, Vehicle, XZ } from "../types/vehicles.ts";
 import type { Object3D, Vector3 } from "three";
 
 /** Something to stop for: a vehicle, or the player on foot. */
-type Obstacle = Pick<Vehicle, "position"> & Partial<Pick<Vehicle, "userData">>;
+type Obstacle = { position: Point } & Partial<Pick<Vehicle, "userData">>;
 
 const SPAWN = 85; // m from the player that the nearest vehicles appear at
 const BEHIND = 230; // m at which the furthest do, unless it is down the road
 const SLACK = 40; // m further off at which they are recycled
 const VIEW = 0.5; // cosine of the angle to the side that counts as in view
 const TRIES = 10; // places to consider for one vehicle
-const AHEAD = 150; // m from the edge of a hand-built place that these begin at
+const AHEAD = 150; // m from the edge of a waterfront that these begin at
 const JUMP = 60; // m in one step: not driven but put there
 const PATIENCE = 5; // s blocked by another mover before easing past it
 const LINE = 2.6; // m from a car's middle to the stop line, at rest
@@ -40,6 +43,10 @@ const BRAKING = 3.2; // m/s², for a light that changes
 const CRUISE = [9, 12, 17]; // m/s by street class
 const PULL = 45; // m a change of lanes is spread over
 const HOLD = 15; // m before and after a ramp that it is over with
+const POOL: Record<Density, number> = { low: 60, medium: 85, high: 110 };
+/** Vehicles for a density. Where less is in sight, fewer keep it as busy. */
+export const trafficCount = (density: Density) =>
+  Math.round(POOL[density] * (lowDetail() ? 2 / 3 : 1));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Lane offset from the centre line, positive to the right of travel. */
@@ -94,7 +101,7 @@ export function easedOffset(
   );
 }
 
-/** Whether a street stops at its far end, as the ones into Fort do. */
+/** Whether a street stops at its far end. */
 function blind(streets: Streets, street: Street, dir: number) {
   return streets.ways(dir > 0 ? street.b : street.a).length < 2;
 }
@@ -165,17 +172,25 @@ export function createStreetTraffic(
   const { streets, signals, bumps } = open,
     // From here on one can appear in plain view, and dissolves into it.
     sight = vehicleSight();
+  /** Whether there are streets to drive on there: not on the waterfronts. */
+  const served = (x: number, z: number) =>
+    open.covers(x, z) || !distanceOut(x, z);
+  /** Whether the ground there has loaded. The Fort's always has. */
+  const ready = (x: number, z: number) =>
+    !distanceOut(x, z) || !!open.streamer.tileAt(x, z)?.ready;
   const traffic: StreetCar[] = [],
     p = {} as StreetPoint,
     q = {} as StreetPoint;
 
-  for (let i = 0; i < count; i++) {
-    const police = !!patrol && i % 3 === 2 && Math.floor(i / 3) < patrols,
+  function add() {
+    const i = traffic.length,
+      police = !!patrol && i % 3 === 2 && Math.floor(i / 3) < patrols,
       small = i % 3 === 1;
     const root = police ? patrol() : make(0, 0, 0, small);
     root.visible = false;
     root.position.y = -1000;
-    traffic.push({
+    root.userData.streetMover = true;
+    const car: StreetCar = {
       root,
       small,
       police,
@@ -193,8 +208,22 @@ export function createStreetTraffic(
       blocked: 0,
       // A patrol takes its time.
       pace: police ? 0.72 : 0.85 + rand() * 0.3,
-    });
+    };
+    traffic.push(car);
+    return car;
   }
+  /**
+   * Have this many on the streets. New ones arrive as any other does, and
+   * those too many go once nobody is looking.
+   * @returns the entries that were added
+   */
+  function resize(size: number) {
+    count = size;
+    const added: StreetCar[] = [];
+    while (traffic.length < count) added.push(add());
+    return added;
+  }
+  resize(count);
 
   function retire(car: StreetCar) {
     car.live = car.knocked = car.rejoin = car.wreck = false;
@@ -208,6 +237,15 @@ export function createStreetTraffic(
   const settle = ({ root }: StreetCar, dt?: number) =>
     settleOn(root, open.height, bumps ?? null, dt);
 
+  /** Whether the player could see a vehicle come or go there. */
+  function watched(x: number, y: number, z: number, pos: XZ, look: XZ) {
+    const away = Math.hypot(x - pos.x, z - pos.z);
+    return (
+      away < SPAWN * 0.8 ||
+      (away < sight && inView(x, z, pos, look) && !hidden(x, y, z))
+    );
+  }
+
   function spawn(car: StreetCar, pos: XZ, look: XZ, near: boolean) {
     // Try a few points on the streets around the player.
     for (let tries = 0; tries < TRIES; tries++) {
@@ -218,7 +256,7 @@ export function createStreetTraffic(
         x = pos.x + Math.sin(angle) * reach,
         z = pos.z + Math.cos(angle) * reach;
       let found = null as { street: Street; s: number } | null;
-      streets.query(x, z, (street, _d, _y, at) => {
+      streets.roads(x, z, (street, _d, _y, at) => {
         if (street.length > 40) found = { street, s: at };
       });
       // A flyover carries about as much as the street it is over.
@@ -243,14 +281,11 @@ export function createStreetTraffic(
         sx = p.x - p.dz * off,
         sz = p.z + p.dx * off;
       const away = Math.hypot(sx - pos.x, sz - pos.z);
-      if (!open.covers(sx, sz) || !open.streamer.tileAt(sx, sz)?.ready)
-        continue;
+      if (!served(sx, sz) || !ready(sx, sz)) continue;
       if (
         !near &&
-        (away < SPAWN * 0.8 ||
-          (inView(sx, sz, pos, look)
-            ? away < sight && !hidden(sx, p.y, sz)
-            : away > BEHIND))
+        (watched(sx, p.y, sz, pos, look) ||
+          (away > BEHIND && !inView(sx, sz, pos, look)))
       )
         continue;
       if (
@@ -532,7 +567,7 @@ export function createStreetTraffic(
       car.dir = next.dir;
       car.s = next.dir > 0 ? over : next.street.length - over;
     }
-    if (!open.covers(root.position.x, root.position.z)) return retire(car);
+    if (!served(root.position.x, root.position.z)) return retire(car);
     settle(car, dt);
   }
 
@@ -545,7 +580,7 @@ export function createStreetTraffic(
       up = streets.deckAt(x, z, y);
     if (up) found = { street: up.street, d: up.d, s: up.s };
     else
-      streets.query(x, z, (street, d, _y, at) => {
+      streets.roads(x, z, (street, d, _y, at) => {
         if (!found || d < found.d) found = { street, d, s: at };
       });
     if (
@@ -568,17 +603,16 @@ export function createStreetTraffic(
     car.next = car.from = car.was = null;
   }
 
-  for (const car of traffic) car.root.userData.streetMover = true;
   let before: XZ | null = null,
     surveyed: XZ | null = null,
     close = false;
   /**
-   * Whether streets of this map are round the corner. The ones past the edge of
-   * a hand-built place fill up before the player can see down them, so driving
-   * out of it is not an arrival.
+   * Whether there are streets round the corner. The ones past the edge of a
+   * waterfront fill up before the player can see down them, so driving out of
+   * it is not an arrival.
    */
   function nearby(pos: XZ) {
-    if (open.covers(pos.x, pos.z)) return true;
+    if (served(pos.x, pos.z)) return true;
     if (
       !surveyed ||
       Math.hypot(pos.x - surveyed.x, pos.z - surveyed.z) > AHEAD / 10
@@ -588,7 +622,7 @@ export function createStreetTraffic(
       for (let k = 0; k < 16 && !close; k++) {
         const angle = (k * Math.PI) / 4,
           reach = k < 8 ? AHEAD : AHEAD / 2;
-        close = open.covers(
+        close = served(
           pos.x + Math.sin(angle) * reach,
           pos.z + Math.cos(angle) * reach,
         );
@@ -600,6 +634,7 @@ export function createStreetTraffic(
    * @param others parked cars, police vans and the player's car
    * @param look unit view direction, to spawn out of sight
    * @param sirens patrol vehicles to make way for
+   * @param people on foot, to wait for where they stand in the road
    */
   function update(
     dt: number,
@@ -607,19 +642,17 @@ export function createStreetTraffic(
     others: Object3D[],
     look: XZ,
     sirens: Object3D[] = [],
+    people: XZ[] = [],
   ) {
     dt = Math.min(dt, 0.1);
-    // Nothing to do far from any street of this map.
+    // Nothing to do far from any street.
     const here = nearby(pos);
     if (!here && !traffic.some((c) => c.live)) return;
     const arriving =
       here &&
       (!before || Math.hypot(pos.x - before.x, pos.z - before.z) > JUMP);
     // Not there yet until the ground is.
-    const loading =
-      arriving &&
-      open.covers(pos.x, pos.z) &&
-      !open.streamer.tileAt(pos.x, pos.z)?.ready;
+    const loading = arriving && served(pos.x, pos.z) && !ready(pos.x, pos.z);
     before = loading || !here ? null : { x: pos.x, z: pos.z };
     const obstacles: Obstacle[] = [{ position: pos }];
     for (const c of traffic) if (c.live) obstacles.push(c.root);
@@ -629,19 +662,24 @@ export function createStreetTraffic(
         Math.abs(o.position.z - pos.z) < sight + SLACK
       )
         obstacles.push(o);
+    for (const { x, z } of people)
+      streets.roads(x, z, (street, d, y) => {
+        if (d < street.half) obstacles.push({ position: { x, y, z } });
+      });
     let spawned = 0;
-    for (const car of traffic) {
+    for (const [i, car] of traffic.entries()) {
       if (!car.live) {
-        if (here && (arriving || spawned < 1)) {
+        if (i < count && here && (arriving || spawned < 1)) {
           spawned++;
           spawn(car, pos, look, arriving);
         }
         continue;
       }
-      const { x, z } = car.root.position;
+      const { x, y, z } = car.root.position;
       if (
         Math.hypot(x - pos.x, z - pos.z) >
-        (inView(x, z, pos, look) ? sight : BEHIND) + SLACK
+          (inView(x, z, pos, look) ? sight : BEHIND) + SLACK ||
+        (i >= count && !watched(x, y, z, pos, look))
       ) {
         retire(car);
         continue;
@@ -675,5 +713,5 @@ export function createStreetTraffic(
     for (const car of traffic) retire(car);
     before = null;
   }
-  return { traffic, update, takeover, reset };
+  return { traffic, resize, update, takeover, reset };
 }

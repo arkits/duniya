@@ -1,14 +1,12 @@
-// Taxi stops and routes across the streamed map, joined to the Fort grid
-// (fares.ts) through the gaps in its perimeter. Plain data, no three.js.
+// Taxi stops and routes across the city. Plain data, no three.js.
 //
 //   const city = createFareMap({ streets, covers, places, free, dry })
 //   city.stops                 kerbside stops, named for street and area
 //   city.from(point)(stop)     metres by road
 //   city.route(a, b)           { pts: [[x, z]], len }
-// Points on the streets of the map go on with their height and the street's id.
+// Points on the streets go on with their height and the street's id.
 import { createStreetGraph } from "../world/open/street-graph.ts";
 import { atCrossing } from "../world/open/streets.ts";
-import { GATES } from "./pursuit-route.ts";
 import type { StreetPoint } from "../types/streets.ts";
 import type { FareRoute, FareStop, StreetPlace } from "../types/streets.ts";
 import type { Streets } from "../types/open-world.ts";
@@ -27,7 +25,6 @@ export function createFareMap({
   streets,
   covers, // (x, z) => is the streamed map in charge there
   places, // [{ name, x, z }]
-  grid, // (a, b) => route on the Fort grid, { pts, len }
   free = () => true, // (stop) => nothing solid in the way, as far as is known
   dry = () => true, // (x, z) => land under the street rather than sea
 }: {
@@ -37,7 +34,6 @@ export function createFareMap({
     z: number,
   ) => boolean;
   places: (XZ & { name: string })[];
-  /** A route on the Fort grid. */ grid: (a: XZ, b: XZ) => FareRoute;
   /** Nothing solid in the way, as far as is known? */ free?: (
     stop: FareStop,
   ) => boolean;
@@ -51,7 +47,7 @@ export function createFareMap({
     places.reduce((a, b) => (dist(b, q) < dist(a, q) ? b : a)).name;
 
   const stops: FareStop[] = [];
-  for (const street of streets.streets) {
+  for (const street of [...streets.streets, ...streets.fort]) {
     // Nobody hails a taxi from the expressway or a flyover.
     if (street.class > 1 || RAISED.test(street.name)) continue;
     if (street.length < 2 * CORNER + 20) continue;
@@ -65,7 +61,7 @@ export function createFareMap({
           x = p.x - p.dz * w,
           z = p.z + p.dx * w;
         if (atCrossing(street, s, 6)) continue;
-        if (!covers(x, z) || !dry(x, z)) continue;
+        if (!street.fort && (!covers(x, z) || !dry(x, z))) continue;
         // Clear of side streets for a car's length either way.
         if (
           [-9, 0, 9].some((d) =>
@@ -85,47 +81,20 @@ export function createFareMap({
           street,
           s,
           d: street.half - KERB,
-          open: true,
           name: street.name || "Main road",
           area: area({ x, z }),
         });
       }
   }
 
-  const open = (q: Spot) => q.open ?? covers(q.x, q.z);
   const place = (q: Spot): StreetPlace | null =>
     q.street ? (q as StreetPlace) : graph.locate(q, 4000);
-  // The gaps as places on the network, and the length of each passage.
-  const gates = GATES.map(({ inner, outer }) => ({
-    inner,
-    outer,
-    at: graph.locate(outer),
-    through: dist(inner, outer),
-  }));
 
-  /** Metres by road from a point to any stop, here or in the Fort. */
+  /** Metres by road from a point to any stop. */
   function from(a: Spot): (b: Spot) => number {
-    if (open(a)) {
-      const start = place(a),
-        reach = start && graph.from(start);
-      if (!reach) return () => Infinity;
-      return (b) =>
-        open(b)
-          ? reach(place(b))
-          : Math.min(
-              ...gates.map(
-                (g) => reach(g.at) + g.through + grid(g.inner, b).len,
-              ),
-            );
-    }
-    const ways = gates.map((g) => ({
-      lead: grid(a, g.inner).len + g.through,
-      reach: graph.from(g.at!),
-    }));
-    return (b) =>
-      open(b)
-        ? Math.min(...ways.map((w) => w.lead + w.reach(place(b))))
-        : grid(a, b).len;
+    const start = place(a),
+      reach = start && graph.from(start);
+    return (b) => (reach ? reach(place(b)) : Infinity);
   }
 
   function along(a: Spot, b: Spot) {
@@ -152,39 +121,12 @@ export function createFareMap({
   }
 
   function route(a: Spot, b: Spot): FareRoute {
-    const out = open(a),
-      away = open(b);
-    if (!out && !away) return grid(a, b);
-    let pts;
-    if (out && away) pts = along(a, b);
-    else {
-      // Through whichever gap makes the shortest trip.
-      const [inside, outside] = out ? [b, a] : [a, b],
-        there = place(outside),
-        reach = there && graph.from(there);
-      if (!reach)
-        return {
-          pts: [
-            [a.x, a.z],
-            [b.x, b.z],
-          ],
-          len: dist(a, b),
-        };
-      const cost = (g: {
-          inner: XZ;
-          outer: XZ;
-          at: StreetPlace | null;
-          through: number;
-        }) => grid(inside, g.inner).len + g.through + reach(g.at),
-        gate = gates.reduce((g, h) => (cost(h) < cost(g) ? h : g));
-      pts = grid(inside, gate.inner).pts.concat(along(gate.outer, outside));
-      if (out) pts.reverse();
-    }
+    const pts = along(a, b);
     let len = 0;
     for (let k = 1; k < pts.length; k++)
       len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
     return { pts, len };
   }
 
-  return { stops, from, route, free, covers, area, locate: graph.locate };
+  return { stops, from, route, free, area, locate: graph.locate };
 }

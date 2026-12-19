@@ -1,15 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as T from "three";
-import {
-  fitJunctions,
-  greenLight,
-  signalAspect,
-} from "../../src/world/fort-junctions.ts";
+import { fitJunctions, signalAspect } from "../../src/world/fort-junctions.ts";
 import { ownInstances, ownersOf } from "../../src/physics/props.ts";
-import { createTraffic } from "../../src/vehicles/traffic.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+import { createSignals } from "../../src/world/open/signals.ts";
 
-test("all forty approaches have paired heads in step with traffic permissions", () => {
+const streets = createStreets(
+  JSON.parse(
+    readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),
+  ),
+);
+
+test("all forty approaches have paired heads in step with what traffic stops for", () => {
   const scene = new T.Scene(),
     posts = [];
   const makeCanvas = () => ({
@@ -21,6 +25,16 @@ test("all forty approaches have paired heads in step with traffic permissions", 
   });
   const lights = fitJunctions(scene, posts, makeCanvas, true);
   assert.equal(posts.length, 40);
+  const signals = createSignals(streets),
+    ahead = streets.fort.flatMap((street) =>
+      [1, -1].flatMap((dir) => signals.ahead(street, dir) ?? []),
+    );
+  assert.equal(ahead.length, 40);
+  // Each line is painted across the lane on the left, as the post stands.
+  for (const light of ahead) {
+    const [x, , z] = streets.nodes[light.node];
+    assert.ok(Math.abs(Math.hypot(light.x - x, light.z - z) - 10.99) < 1e-3);
+  }
   const color = new T.Color();
   for (const [t, ns, ew] of [
     [0, 0, 2],
@@ -32,6 +46,7 @@ test("all forty approaches have paired heads in step with traffic permissions", 
     [32, 0, 2],
   ]) {
     lights(t);
+    signals.clock.value = t;
     for (const axis of [0, 1]) {
       const expected = axis ? ew : ns;
       const head = scene.children.find(
@@ -46,42 +61,10 @@ test("all forty approaches have paired heads in step with traffic permissions", 
           i % 3 === expected,
         );
       }
-      for (const d of [axis, axis + 2]) {
-        assert.equal(greenLight(72, 0, d, t), expected === 2);
-        assert.equal(greenLight(0, 0, d, t), true);
-      }
+      for (const light of ahead)
+        if (light.axis === axis) assert.equal(signals.aspect(light), expected);
     }
   }
-});
-
-test("an older red queue does not block green traffic, and both approaches advance", () => {
-  let seconds = 0;
-  const simulation = createTraffic(() => new T.Group(), {
-    count: 26,
-    avenues: [0, 72, 144],
-    streets: [-84, 0, 84],
-    seed: 1911,
-    greenLight,
-    updateLights: (t) => (seconds = t),
-    stuckTime: 40,
-  });
-  const entered = [0, 0];
-  const last = new Map();
-  for (let k = 0; k < 60 * 35; k++) {
-    simulation.update(1 / 60, { x: 66, z: 22 });
-    for (const car of simulation.traffic) {
-      const t = car.turn;
-      if (t && t.node === "1,1" && last.get(car) !== t) {
-        assert.ok(greenLight(72, 0, t.din, seconds));
-        entered[t.din % 2]++;
-      }
-      last.set(car, t);
-    }
-  }
-  assert.ok(
-    entered.every((n) => n > 0),
-    String(entered),
-  );
 });
 
 test("taking the kerbs out of a batch leaves the other boxes to their owners", () => {

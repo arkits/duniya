@@ -34,6 +34,7 @@ test("options follow the device until the player chooses", () => {
   });
   assert.equal(low.values.aa, "fxaa");
   assert.equal(low.values.shadows, "low");
+  assert.equal(low.values.traffic, "medium");
   const storage = memory();
   const high = createGraphics({ quality: "high", device: "high", storage });
   assert.equal(high.values.aa, "taa");

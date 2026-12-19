@@ -9,7 +9,8 @@ import type { Leg, Street, StreetPlace } from "../../types/streets.ts";
 import type { Streets } from "../../types/open-world.ts";
 
 export function createStreetGraph(streets: Streets) {
-  const size = streets.nodes.length;
+  const size = streets.nodes.length,
+    ground = [...streets.streets, ...streets.fort];
   const links = streets.nodes.map((_, node) =>
     streets.ways(node).map((street) => ({
       street,
@@ -25,12 +26,12 @@ export function createStreetGraph(streets: Streets) {
     const up = q.y === undefined ? null : streets.deckAt(q.x, q.z, q.y);
     if (up) return { street: up.street, s: up.s, d: up.d };
     let best: { street: Street; s: number; d: number } | null = null;
-    streets.query(q.x, q.z, (street, d, _y, s) => {
+    streets.roads(q.x, q.z, (street, d, _y, s) => {
       if (!best || d - street.half < best.d - best.street.half)
         best = { street, s, d };
     });
     if (best) return best;
-    const far = streets.nearest(q.x, q.z, reach);
+    const far = streets.nearest(q.x, q.z, reach, ground);
     return far && { street: far.street, s: far.s, d: far.distance };
   }
 

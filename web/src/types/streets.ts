@@ -23,6 +23,8 @@ export interface MapData {
     deck?: boolean;
     /** m each side of the middle that a flyover's ramps and piers take up. */
     core?: number;
+    /** In the Fort, which world.ts draws. */
+    fort?: boolean;
   }[];
   [layer: string]: any;
 }
@@ -43,6 +45,8 @@ export interface Street {
   span: boolean;
   /** A flyover: a road over other streets, with no footpaths. */
   deck: boolean;
+  /** In the Fort, which world.ts draws. Traffic treats it like any other. */
+  fort: boolean;
   /** Of a street below one: m each side of its middle that ramps and piers take. */
   core: number;
   /** m along a flyover that its piers stand at. */
@@ -82,21 +86,18 @@ export interface StreetPoint extends Point {
 export interface FareStop extends XZ {
   name: string;
   area: string;
-  /** On the Fort grid: the axis its road runs along. */
-  axis?: "x" | "z";
-  // On the streamed map.
-  open?: boolean;
-  y?: number;
-  dx?: number;
-  dz?: number;
-  slope?: number;
-  street?: Street;
-  s?: number;
-  d?: number;
+  y: number;
+  /** The direction of its street, and how steeply that climbs. */
+  dx: number;
+  dz: number;
+  slope: number;
+  street: Street;
+  s: number;
+  d: number;
 }
 /** A way by road. */
 export interface FareRoute {
-  /** x, z, and on the streamed map the height and the id of the street. */
+  /** x, z, and on a street its height and id. */
   pts: number[][];
   len: number;
 }

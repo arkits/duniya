@@ -135,7 +135,7 @@ export interface Vehicle extends Object3D {
   userData: VehicleData;
 }
 
-/** A vehicle that drives itself: Fort, sea link and street traffic, police. */
+/** A vehicle that drives itself: traffic and the police. */
 export interface TrafficEntry {
   root: Vehicle;
   v?: number; // m/s along its lane

@@ -16,7 +16,7 @@
 //     it against static geometry and other cars (roadClear) and slides. When a
 //     car (not a wall) stops it, drive() records the velocity it arrived with
 //     (userData.physics.hitV).
-//   * AI traffic follows its lanes: traffic.ts and street-traffic.ts move it,
+//   * AI traffic follows its lanes: street-traffic.ts moves it,
 //     police.ts drives the patrol SUVs.
 //   * This solver then plays the same frame again in Rapier. Driven cars start
 //     from last frame's pose with the velocity they were given, upright and
@@ -1575,7 +1575,7 @@ export function createPhysics({
       if (
         Math.abs(p.x - focus.x) > RANGE ||
         Math.abs(p.z - focus.z) > RANGE ||
-        p.y < -100 // traffic.ts hides dead cars far below
+        p.y < -100 // street-traffic.ts hides pooled cars far below
       ) {
         // Left behind in the water: it has gone down by the time one returns.
         if (root.userData.afloat) {

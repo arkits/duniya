@@ -16,10 +16,8 @@
 //   const pursuit = createPursuit(cops, { drive, roadClear, settle, aim })
 //   pursuit.update(dt, target)             steer every live SUV at target
 //
-//   waypoint(from, to)                     next point to aim for on the grid
 //   steerKeys(state, car, aim, final, dt)  Set of key codes for drive()
 
-import { AVENUES, STREETS } from "../world/fort-plan.ts";
 import type { Aim, Cop, Force, Stance } from "../types/people.ts";
 import type { drive as driveVehicle } from "../vehicles/physics.ts";
 import type { RoadClear, Vehicle, XZ } from "../types/vehicles.ts";
@@ -28,8 +26,8 @@ interface PursuitOptions {
   drive: typeof driveVehicle;
   roadClear: RoadClear;
   settle?: (car: Vehicle, dt: number) => void;
-  /** The way to the player. */
-  aim?: (cop: Cop, target: XZ, dt: number) => Aim;
+  /** The way to the player (pursuit-route.ts). */
+  aim: (cop: Cop, target: XZ, dt: number) => Aim;
 }
 
 export const MAX_STARS = 5;
@@ -104,91 +102,6 @@ export function createWanted() {
     },
   };
   return state;
-}
-
-// ---- Routing on the Fort grid (world.ts roads) ----
-export const GRID = {
-  avenues: AVENUES,
-  streets: STREETS,
-  half: 7, // half the carriageway width
-};
-
-const nearestOf = (v: number, list: number[]) =>
-  list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
-const dist = (a: XZ, b: XZ) => Math.hypot(a.x - b.x, a.z - b.z);
-
-/** Inside the grid's outer roads (with a carriageway of slack)? */
-export function onGrid(p: XZ, grid = GRID) {
-  const { avenues: X, streets: Z, half } = grid;
-  return (
-    p.x > X[0] - half &&
-    p.x < X[X.length - 1] + half &&
-    p.z > Z[0] - half &&
-    p.z < Z[Z.length - 1] + half
-  );
-}
-
-// Crossing street between two points on avenues (or avenue between two
-// points on streets): the shortest dog-leg, nearest the start on a tie.
-function via(from: number, to: number, list: number[]) {
-  let best = list[0],
-    cost = Infinity;
-  for (const s of list) {
-    const c = Math.abs(from - s) + Math.abs(s - to) + Math.abs(from - s) * 1e-3;
-    if (c < cost) {
-      cost = c;
-      best = s;
-    }
-  }
-  return best;
-}
-
-/**
- * The next point a van should drive at to reach `to` from `from` along
- * the grid: straight at the target when they share a road or are close,
- * otherwise the junction where the van must turn. Targets off the grid
- * (Sea Link, the coast road) are reached through the nearest junction on
- * the western avenue.
- */
-export function waypoint(from: XZ, to: XZ, grid = GRID): Aim {
-  const { avenues: X, streets: Z, half } = grid;
-  if (dist(from, to) < 22) return { x: to.x, z: to.z, final: true };
-  const inFrom = onGrid(from, grid),
-    inTo = onGrid(to, grid);
-  if (inFrom !== inTo) {
-    // Leave or join the grid through the junction nearest the outside end.
-    const out = inTo ? from : to,
-      gate = { x: nearestOf(out.x, X), z: nearestOf(out.z, Z) };
-    if (dist(from, gate) < 12) return { x: to.x, z: to.z, final: !inTo };
-    return inFrom
-      ? { ...waypoint(from, gate, grid), final: false }
-      : { x: gate.x, z: gate.z, final: false };
-  }
-  if (!inTo) return { x: to.x, z: to.z, final: true };
-  const av = nearestOf(from.x, X),
-    st = nearestOf(from.z, Z),
-    tav = nearestOf(to.x, X),
-    tst = nearestOf(to.z, Z);
-  const fromAv = Math.abs(from.x - av) < half,
-    fromSt = Math.abs(from.z - st) < half,
-    // A player on the footpath still counts as on that road.
-    toAv = Math.abs(to.x - tav) < half + 5,
-    toSt = Math.abs(to.z - tst) < half + 5;
-  if ((fromAv && toAv && av === tav) || (fromSt && toSt && st === tst))
-    return { x: to.x, z: to.z, final: true };
-  if (!fromAv && !fromSt) return { x: to.x, z: to.z, final: true };
-  if (fromAv && (!fromSt || !toAv)) {
-    // Along this avenue to the street the target is on (or a crossing one).
-    const z = toSt ? tst : via(from.z, to.z, Z);
-    if (Math.abs(from.z - z) < half)
-      return { x: toAv ? tav : to.x, z, final: false };
-    return { x: av, z, final: false };
-  }
-  // On a street: along it to the target's avenue (or a crossing one).
-  const x = toAv ? tav : via(from.x, to.x, X);
-  if (Math.abs(from.x - x) < half)
-    return { x, z: toSt ? tst : to.z, final: false };
-  return { x, z: st, final: false };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -276,12 +189,7 @@ export function steerKeys(
 const HALT: Set<string> = new Set(["Space"]);
 export function createPursuit(
   cops: Cop[],
-  {
-    drive,
-    roadClear,
-    settle = (_car, _dt) => {},
-    aim: aimFor = (c, target, _dt) => waypoint(c.root.position, target),
-  }: PursuitOptions,
+  { drive, roadClear, settle = (_car, _dt) => {}, aim: aimFor }: PursuitOptions,
 ) {
   for (const c of cops)
     Object.assign(c, { speed: 0, stuck: 0, back: 0, lastSpeed: 0 });

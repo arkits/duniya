@@ -5,7 +5,6 @@
 //   const course = planner.plan(player, target)
 //   follow(course, player, s)   -> { s, off } metres along it and beside it
 //   nextTurn(course, s)         -> { s, angle, street } or undefined
-import { AVENUES, FORT, STREETS } from "../world/fort-plan.ts";
 import type { Streets } from "../types/open-world.ts";
 import type { FareStop } from "../types/streets.ts";
 import type { Street } from "../types/streets.ts";
@@ -23,7 +22,7 @@ export interface Turn {
   street: string;
 }
 interface CoursePoint extends XZ {
-  /** Unknown in the Fort, which is flat. */
+  /** Unknown off the road. */
   y?: number;
   street?: Street;
   s: number; // m from the start
@@ -38,11 +37,6 @@ const SPAN = 12; // m either side of a corner its angle is taken over
 const BEND = 0.52; // radians: less than this is straight on
 const AHEAD = 260; // m along the course the player is looked for
 const BEHIND = 80;
-
-export const inFort = ({ x, z }: XZ) =>
-  x > FORT.x0 && x < FORT.x1 && z > FORT.z0 && z < FORT.z1;
-const closest = (list: number[], v: number) =>
-  list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 
 /** The index of the stretch that holds a point `s` along. */
 function stretch({ points }: Course, s: number) {
@@ -128,29 +122,24 @@ export function createPlanner({
   streets,
   city,
 }: {
-  streets: Pick<Streets, "along" | "streets" | "ways">;
+  streets: Pick<Streets, "along" | "streets" | "fort" | "ways">;
   city: Pick<ReturnType<typeof createFareMap>, "route" | "locate">;
 }) {
-  const byId = new Map(streets.streets.map((street) => [street.id, street]));
+  const byId = new Map(
+    [...streets.streets, ...streets.fort].map((street) => [street.id, street]),
+  );
 
   /** The nearest place on a street, or null out of reach of any. */
   function snap(at: XZ & { y?: number }): Stop | null {
-    if (inFort(at)) {
-      const x = closest(AVENUES, at.x),
-        z = closest(STREETS, at.z);
-      return Math.abs(at.x - x) <= Math.abs(at.z - z)
-        ? { x, z: at.z, open: false }
-        : { x: Math.max(AVENUES[0], at.x), z, open: false };
-    }
     const place = city.locate(at, 4000);
     if (!place) return null;
     const { x, y, z } = streets.along(place.street, place.s);
-    return { ...place, x, y, z, open: true };
+    return { ...place, x, y, z };
   }
 
   /** Whether more than one way leads on from where two streets join. */
   function junction(a?: Street, b?: Street) {
-    if (!a || !b) return true; // the Fort turns only at its crossings
+    if (!a || !b) return true; // on to the road, or off it
     const node = [a.a, a.b].find((n) => n === b.a || n === b.b);
     return node !== undefined && streets.ways(node).length > 2;
   }

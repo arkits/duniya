@@ -120,16 +120,19 @@ import {
 import { createStreetParking } from "./vehicles/street-parking.ts";
 import { taxiRank } from "./world/open/csmt-layout.ts";
 import { bandraRank } from "./world/open/bandra-autos.ts";
-import { createStreetTraffic } from "./vehicles/street-traffic.ts";
+import {
+  createStreetTraffic,
+  trafficCount,
+} from "./vehicles/street-traffic.ts";
 import { makeRoadClear } from "./vehicles/collisions.ts";
 import { dressFort } from "./world/fort-frontages.ts";
-import { fitJunctions, greenLight } from "./world/fort-junctions.ts";
+import { fitJunctions } from "./world/fort-junctions.ts";
 import { ROWS } from "./world/fort-plan.ts";
 import { roadWear } from "./world/road-wear.ts";
 import { architecture } from "./world/architecture.ts";
 import { createFareMap } from "./gameplay/fare-map.ts";
 import { createGps } from "./gameplay/gps.ts";
-import { createFares, district, route as gridRoute } from "./gameplay/fares.ts";
+import { createFares } from "./gameplay/fares.ts";
 import {
   pickJack,
   doorSpot,
@@ -185,9 +188,8 @@ import type { Beacon } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
-import { farVehicle, unharmed, vehicleSight } from "./vehicles/far-vehicle.ts";
+import { farVehicle, unharmed } from "./vehicles/far-vehicle.ts";
 import { farFigure } from "./crowd/far-figure.ts";
-import { createTraffic } from "./vehicles/traffic.ts";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.ts";
 import { scooterModel, scooterPaint } from "./world/scooter.ts";
 import {
@@ -234,7 +236,7 @@ import {
   yard,
   fronts,
 } from "./world/world.ts";
-import type { GridCar, PathPoint } from "./types/traffic.ts";
+import type { StreetCar } from "./types/traffic.ts";
 import type { Arena } from "./types/arenas.ts";
 import type { Regard } from "./types/crowd.ts";
 import type { Viewpoint } from "./types/open-world.ts";
@@ -882,7 +884,7 @@ const cars = [
   vehicle(65.54, 26, 0, true),
   vehicle(65.7, -18, 0, true),
   vehicle(65.5, 35, 0),
-  vehicle(78.5, -84, pi),
+  vehicle(78.5, -131, pi),
   vehicle(65.6, 9, 0),
   vehicle(78.55, 36, 0, true, bike),
   vehicle(65.65, 30.5, Math.PI, true, bike),
@@ -1172,43 +1174,18 @@ function outOfSight(x: number, y: number, z: number) {
   unseen.center.set(x, y + 1, z);
   return wasHidden(unseen, camera.position);
 }
-const {
-  traffic,
-  update: updateTraffic,
-  reset: resetTraffic,
-  takeover: takeoverTraffic,
-  lanes: trafficLanes,
-} = createTraffic(throughVehicle, {
-  avenues: roads,
-  greenLight,
-  updateLights,
-  stuckTime: 32,
-  count: 34,
-  seed: 2026, // leaves the first stretch ahead of the parked taxi clear
-  nearSpawn: [4.3, 40],
-  nearCount: 15,
-  spacing: 5.1,
-  parkClearance: 3.9,
-  spawnAttempts: 160,
-  firstSpawn: [7, 95],
-  cruise: [5, 9],
-  patrols: [14, 26],
-  patrol: patrolCar,
-  visible: vehicleSight(),
-  spawn: [60, 175],
-  hidden: outOfSight,
-});
-const streetTraffic = createStreetTraffic(open, throughVehicle, {
-  count: resolveQuality() === "low" ? 12 : 26,
-  patrols: resolveQuality() === "low" ? 1 : 2,
-  patrol: patrolCar,
-  hidden: outOfSight,
-});
-// Everything that drives itself: the Fort grid and the streets of the streamed
-// map.
-const movers: TrafficEntry[] = (traffic as TrafficEntry[]).concat(
-  streetTraffic.traffic,
+const streetTraffic = createStreetTraffic(
+  { ...open, height: groundAt },
+  throughVehicle,
+  {
+    count: trafficCount(graphics.values.traffic),
+    patrols: 3,
+    patrol: patrolCar,
+    hidden: outOfSight,
+  },
 );
+// Everything that drives itself.
+const movers: TrafficEntry[] = [...streetTraffic.traffic];
 // What the police come in after a crime (gameplay/police-force.ts). They join
 // the movers so the contact solver, collisions, the camera and the crowd treat
 // them like any other moving vehicle.
@@ -1542,30 +1519,16 @@ function hurt(amount: number) {
   if (!active && !physics.knocks.state(player.root)?.down)
     physics.knocks.hit(player.root, -Math.sin(facing), -Math.cos(facing), 5);
 }
-// Road points the police can appear at, every 8 m along the city's lanes.
-const copSpawns: Stance[] = [];
-for (const seg of trafficLanes)
-  for (let s = 6; s < seg.len - 6; s += 8) {
-    const q = seg.curve.at(s, {} as PathPoint);
-    copSpawns.push({ x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz) });
-  }
 const pursuitRoute = createPursuitRoute(open);
-// All of those around `pos`. Off the Fort grid they come along the streets;
-// near its edge, either.
-const policeRoads = (pos: XZ) =>
-  distanceOut(pos.x, pos.z) > 0
-    ? copSpawns.concat(
-        pursuitRoute.spawns(pos, (x, z) => !!open.streamer.tileAt(x, z)?.ready),
-      )
-    : copSpawns;
 const fareMap = createFareMap({
   streets: open.streets,
   covers: open.covers,
-  places: open.map.places,
-  grid: gridRoute,
+  // The map's own point for it is out in the streets east of it.
+  places: [...open.map.places, { name: "Fort", x: 72, z: 0 }],
   // A tile that has not arrived yet has nothing to say against a stop.
   free: ({ x, z }) =>
-    !open.streamer.tileAt(x, z)?.ready || open.clear({ x, z }, 1.1, true),
+    (open.covers(x, z) && !open.streamer.tileAt(x, z)?.ready) ||
+    coast.clear({ x, z }, 1.1, true),
   dry: open.dry,
 });
 const fares = createFares(scene, {
@@ -1588,7 +1551,6 @@ const gps = createGps({
     const site = locationAt(at.x, at.z),
       area = fareMap.area(at);
     if (site) return { name: SITE_NAMES[site], area };
-    if (!stop.open) return { name: district(at.x), area: "Fort" };
     // Far from any street it is the neighbourhood that says where it is.
     const street =
       Math.hypot(at.x - stop.x, at.z - stop.z) < 120 && stop.street?.name;
@@ -1903,11 +1865,7 @@ function carjack(entry: TrafficEntry): Vehicle {
   const { police } = entry;
   const stolen = police
     ? force.seize(entry, rides[(entry as Cop).kind ?? "police"]!())
-    : (
-        (traffic.includes(entry as GridCar)
-          ? takeoverTraffic
-          : streetTraffic.takeover) as (car: TrafficEntry) => Vehicle
-      )(entry);
+    : streetTraffic.takeover(entry as StreetCar);
   stolen.userData.stolen = true;
   force.crime(police ? 2 : 1);
   stolen.visible = true;
@@ -2373,7 +2331,14 @@ const street = {
   },
 };
 const updateCrowd = await track(
-  populate(scene, { ...sites, fort, road, street }, shadow, movers, walkers),
+  populate(
+    scene,
+    { ...sites, fort, road, street },
+    shadow,
+    movers,
+    walkers,
+    trafficCount("high") + cops.length,
+  ),
 );
 placeCommuters(walkers, updateCrowd.agents, clearFootpath);
 const resetCommuters = rememberCommutes(walkers);
@@ -2468,7 +2433,8 @@ const force: ReturnType<typeof createPoliceForce> = createPoliceForce({
   roadClear,
   settle,
   aim: pursuitRoute.aim,
-  roads: policeRoads,
+  roads: (pos) =>
+    pursuitRoute.spawns(pos, (x, z) => !!open.streamer.tileAt(x, z)?.ready),
   cars,
   movers,
   repair,
@@ -2477,14 +2443,7 @@ const force: ReturnType<typeof createPoliceForce> = createPoliceForce({
   patrols: movers.filter((t) => t.police && !cops.includes(t as Cop)),
   callIn(car, body) {
     repair(body);
-    const root = (
-      (traffic.includes(car as GridCar)
-        ? takeoverTraffic
-        : streetTraffic.takeover) as (
-        car: TrafficEntry,
-        body: Vehicle,
-      ) => Vehicle
-    )(car, body);
+    const root = streetTraffic.takeover(car as StreetCar, body);
     for (const { userData } of [root, body]) delete userData.physics;
     body.userData.livery.update(0, false);
     return root;
@@ -2950,7 +2909,6 @@ function resetWorld() {
     repair(root);
     delete root.userData.physics;
   }
-  resetTraffic();
   streetTraffic.reset();
   for (const f of fugitives) f.root.visible = false;
   updateCrowd.reset();
@@ -3230,7 +3188,11 @@ function hud(pos: XZ) {
     (open.covers(pos.x, pos.z)
       ? open.street(pos.x, pos.z, (active?.position ?? p).y) ||
         open.place(pos.x, pos.z)
-      : district(pos.x));
+      : pos.x < 23
+        ? "Marine Drive"
+        : pos.x < 114
+          ? "Fort District"
+          : "Mill Road");
   if ($("street").textContent !== streetLabel)
     $("street").textContent = streetLabel;
   $("hud").classList.toggle(
@@ -3452,6 +3414,8 @@ graphics.onChange((values, keys) => {
     );
   if (keys.includes("shadows")) relit = true;
   if (keys.includes("scale")) pinScale();
+  if (keys.includes("traffic"))
+    movers.push(...streetTraffic.resize(trafficCount(values.traffic)));
 });
 // The stick gives any direction on foot; pedals and steering are keys.
 function readInput() {
@@ -3811,22 +3775,10 @@ function findVehicle() {
   if (jack) nearest = jack.root;
 }
 function stepTraffic(dt: number, pos: T.Vector3) {
-  // The Fort grid rests while nobody is near enough to see.
   const onFoot = stepFugitives(dt, pos),
     units = force.live.map((c) => c.root);
-  const out = currentArena ? 0 : distanceOut(pos.x, pos.z),
-    look = { x: -Math.sin(yaw), z: -Math.cos(yaw) };
-  if (out < 500)
-    updateTraffic(
-      dt,
-      pos,
-      // Traffic pulls over for the police vans rather than driving through them.
-      units.length ? cars.concat(units) : cars,
-      active,
-      onFoot,
-      look,
-    );
   open.signals.tick(dt);
+  updateLights(open.signals.clock.value);
   streetTraffic.update(
     dt,
     pos,
@@ -3834,8 +3786,9 @@ function stepTraffic(dt: number, pos: T.Vector3) {
       units,
       force.foot.members.filter(force.foot.out).map((m) => m.h.root),
     ),
-    look,
+    { x: -Math.sin(yaw), z: -Math.cos(yaw) },
     force.sirens.map((c) => c.root).concat(blaring() ? cruiser.root : []),
+    onFoot,
   );
 }
 // A hard enough hit, shove or long scrape throws the rider off.

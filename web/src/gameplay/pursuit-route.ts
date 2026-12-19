@@ -1,13 +1,11 @@
-// How a patrol SUV finds the player: along the streets of the streamed map,
-// through the gaps in the Fort's perimeter, or over the Fort grid
-// (police.ts waypoint()). Plain data, no three.js.
+// How a patrol SUV finds the player: along the streets, which in the Fort are
+// the same as anywhere. Plain data, no three.js.
 //
 //   const route = createPursuitRoute({ streets, covers })
 //   route.aim(car, target, dt)   -> { x, z, final, speed } for steerKeys()
 //   route.spawns(pos, ready)     -> [{ x, z, yaw }] on the streets around
-import { EXITS, FORT, TILE, tileKey } from "../world/open/geo.ts";
+import { TILE, tileKey } from "../world/open/geo.ts";
 import { createStreetGraph } from "../world/open/street-graph.ts";
-import { GRID, waypoint } from "./police.ts";
 import type { Leg, StreetPoint } from "../types/streets.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { Aim, Cop, RoutePoint, Stance } from "../types/people.ts";
@@ -26,20 +24,6 @@ type Spot = XZ & { y?: number };
 /** Not one on a flyover and the other under it. */
 const level = (a: Spot, b: Spot) =>
   a.y === undefined || b.y === undefined || Math.abs(a.y - b.y) < 3.5;
-
-// Each gap as the junction inside and a point on the street outside.
-export const GATES = EXITS.map(([x0, x1, z0, z1]) => {
-  if (x1 === FORT.x1) {
-    const z = (z0 + z1) / 2;
-    return { inner: { x: GRID.avenues.at(-1)!, z }, outer: { x: x1 + 12, z } };
-  }
-  const x = (x0 + x1) / 2,
-    s = Math.sign(z0);
-  return {
-    inner: { x, z: s * GRID.streets.at(-1)! },
-    outer: { x, z: s * (FORT.z1 + 12) },
-  };
-});
 
 export function createPursuitRoute({
   streets,
@@ -145,48 +129,13 @@ export function createPursuitRoute({
     return { x: points[k].x, z: points[k].z, final: false, speed: here.v };
   }
 
-  const gateFor = (from: XZ, to: XZ, side: "in" | "out") => {
-    const key = side === "in" ? "outer" : "inner";
-    return GATES.reduce((a, b) =>
-      dist(from, b[key]) + dist(b[key], to) <
-      dist(from, a[key]) + dist(a[key], to)
-        ? b
-        : a,
-    );
-  };
-  const steady = (aim: XZ): Aim => ({
-    x: aim.x,
-    z: aim.z,
-    final: false,
-    speed: 10,
-  });
-
   return {
     plan,
     aim(car: Cop, target: Spot, dt: number): Aim {
-      const q = car.root.position,
-        outside = covers(q.x, q.z),
-        away = covers(target.x, target.z);
-      if (dist(q, target) < CLOSE && level(q, target))
-        return { x: target.x, z: target.z, final: true };
-      if (outside && away) return follow(car, target, dt);
-      if (!outside && !away) return waypoint(q, target);
-      if (outside) {
-        // Back into the Fort: to the gap, then through it.
-        const gate = gateFor(q, target, "in");
-        return dist(q, gate.outer) < 16
-          ? steady(gate.inner)
-          : follow(car, gate.outer, dt);
-      }
-      const gate = gateFor(q, target, "out"),
-        { inner, outer } = gate,
-        l = dist(inner, outer),
-        ux = (outer.x - inner.x) / l,
-        uz = (outer.z - inner.z) / l,
-        along = (q.x - inner.x) * ux + (q.z - inner.z) * uz,
-        off = Math.abs((q.x - inner.x) * uz - (q.z - inner.z) * ux);
-      if (along > -10 && off < 12) return steady(outer);
-      return { ...waypoint(q, inner), final: false };
+      const q = car.root.position;
+      return dist(q, target) < CLOSE && level(q, target)
+        ? { x: target.x, z: target.z, final: true }
+        : follow(car, target, dt);
     },
     /** Street points within a tile or so, facing the player. */
     spawns(
@@ -201,10 +150,11 @@ export function createPursuitRoute({
           for (const { street, k } of [
             ...streets.inTile(tileKey(cx + i, cz + j)),
             ...streets.decksIn(tileKey(cx + i, cz + j)),
+            ...streets.fortIn(tileKey(cx + i, cz + j)),
           ]) {
             const x = street.x[k],
               z = street.z[k];
-            if (!covers(x, z) || !ready(x, z)) continue;
+            if (!street.fort && (!covers(x, z) || !ready(x, z))) continue;
             let dx = street.x[k + 1] - x,
               dz = street.z[k + 1] - z;
             if (dx * (pos.x - x) + dz * (pos.z - z) < 0) [dx, dz] = [-dx, -dz];

@@ -8,7 +8,6 @@ import { createFareMap } from "../../src/gameplay/fare-map.ts";
 import {
   createPlanner,
   follow,
-  inFort,
   nextTurn,
   pointAt,
 } from "../../src/gameplay/gps-course.ts";
@@ -22,7 +21,6 @@ const inert = new Proxy(function () {}, {
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => inert }),
 };
-const { route } = await import("../../src/gameplay/fares.ts");
 const { moveAt } = await import("../../src/gameplay/gps.ts");
 delete globalThis.document;
 
@@ -34,7 +32,6 @@ const city = createFareMap({
   streets,
   covers: isOpen,
   places: map.places,
-  grid: route,
 });
 const planner = createPlanner({ streets, city });
 const TAXI = { x: 76.74, z: 31 };
@@ -60,10 +57,12 @@ test("there is a way by road to every sight, the waterfronts and the sea", () =>
         const t = d / (b.s - a.s),
           x = a.x + (b.x - a.x) * t,
           z = a.z + (b.z - a.z) * t;
-        // Fort is a grid of its own, and the gaps in its edge are short.
-        if (inFort({ x, z }) || b.s < 400) continue;
-        const gap = streets.nearest(x, z, 60);
-        assert.ok(gap, `${end.name}: off the road at ${x | 0}, ${z | 0}`);
+        let on = false;
+        streets.roads(x, z, (street, d) => (on ||= d < street.half));
+        assert.ok(
+          on || k < 2 || k > points.length - 2,
+          `${end.name}: off the road at ${x | 0}, ${z | 0}`,
+        );
       }
     }
     assert.ok(length > 50 && length < 20000, `${end.name}: ${length} m`);
@@ -82,7 +81,8 @@ test("corners in the Fort are called out to the right side", () => {
   // North up Maharshi Karve Road's neighbour, then east along a cross street.
   const course = planTo({ x: 110, z: -84 }),
     turn = nextTurn(course, 0);
-  assert.ok(Math.abs(turn.s - (31 + 84)) < 1, `corner at ${turn.s}`);
+  assert.ok(Math.abs(turn.s - (31 + 84)) < 6, `corner at ${turn.s}`);
+  assert.equal(turn.street, "Mahatma Gandhi Road");
   assert.deepEqual(moveAt(turn.angle), { move: "turn", right: true });
   assert.equal(nextTurn(course, turn.s + 10), undefined);
 

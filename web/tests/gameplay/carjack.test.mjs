@@ -11,7 +11,6 @@ import {
   RUN,
   GONE,
 } from "../../src/gameplay/carjack.ts";
-import { createTraffic } from "../../src/vehicles/traffic.ts";
 
 function vehicle(x, z, angle, small = false) {
   const root = new T.Group();
@@ -95,40 +94,4 @@ test("a fugitive slides along a wall instead of stopping", () => {
   for (let t = 0; t < 3; t += 1 / 30) stepFugitive(f, 1 / 30, clear, null);
   assert.ok(f.x < 4);
   assert.ok(Math.abs(f.z) > 3, `moved along the wall: z ${f.z}`);
-});
-
-test("city traffic hands over a car and keeps its pool full", () => {
-  const made = [];
-  const sim = createTraffic(
-    (...a) => {
-      const r = vehicle(...a);
-      made.push(r);
-      return r;
-    },
-    {
-      count: 8,
-      keepOut: [],
-      firstSpawn: [5, 120],
-      spawn: [60, 150],
-      cull: 400,
-    },
-  );
-  const pos = new T.Vector3(72, 0, 0);
-  for (let i = 0; i < 20; i++) sim.update(1 / 30, pos, []);
-  const car = sim.traffic.find((c) => c.live),
-    old = car.root,
-    at = old.position.clone();
-  const stolen = sim.takeover(car);
-  assert.equal(stolen, old);
-  assert.ok(stolen.position.equals(at), "stolen car stays where it was");
-  assert.notEqual(car.root, old);
-  assert.equal(made.length, 9);
-  assert.equal(car.live, false);
-  for (const set of sim.occupants.values()) assert.ok(!set.has(car));
-  for (let i = 0; i < 300; i++) sim.update(1 / 30, pos, [stolen]);
-  assert.ok(car.live, "the fresh body respawns");
-  assert.ok(
-    stolen.position.equals(at),
-    "traffic no longer moves the stolen car",
-  );
 });

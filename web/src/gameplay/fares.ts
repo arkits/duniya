@@ -11,11 +11,8 @@
 // during a job cancels it; leaving the vehicle cancels it too. Nothing is
 // shown on foot.
 //
-// With options.city (fare-map.ts) passengers also wait along the streets of
-// the streamed map, and some trips cross between it and the Fort.
+// Passengers wait along the streets all over the city (fare-map.ts).
 import * as T from "three";
-import { roads, canMove } from "../world/world.ts";
-import { COLUMNS, ROWS, STREETS } from "../world/fort-plan.ts";
 import { fmtDist, onRim } from "./map-marks.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { createFareMap } from "./fare-map.ts";
@@ -26,8 +23,10 @@ import type { Object3D } from "three";
 type Spot = XZ & Partial<FareStop>;
 /** Which stops to choose between. */
 interface Search {
-  min?: number;
-  max?: number;
+  min: number;
+  max: number;
+  /** The furthest fit to fall back on. */
+  limit?: number;
   vehicles?: Object3D[];
   /** The player's own vehicle. */
   except?: Object3D | null;
@@ -47,7 +46,7 @@ interface Job {
   bumps: number;
 }
 interface FareOptions {
-  city?: ReturnType<typeof createFareMap> | null;
+  city: ReturnType<typeof createFareMap>;
   hud?: HTMLElement;
   /** Where the F key is listened for. */
   target?: Pick<Window, "addEventListener" | "removeEventListener">;
@@ -55,9 +54,6 @@ interface FareOptions {
   blocked?: () => boolean;
 }
 
-const CROSS = STREETS;
-const BLOCK_Z = ROWS.map((j) => 84 * j + 42);
-const BLOCK_X = COLUMNS.map((i) => 72 * i + 36);
 const COLOR = { pickup: "#ffa94d", ride: "#5ad8c6" };
 const RADIUS = 5.6; // stopping distance from a marker centre
 const STOPPED = 0.8; // m/s
@@ -67,48 +63,6 @@ const RATES = {
   taxi: { label: "KAALI-PEELI", base: 32, perM: 0.12 },
   auto: { label: "AUTO", base: 26, perM: 0.1 },
 };
-const LANDMARKS = [
-  "Irani Café",
-  "Chai Tapri",
-  "Koliwada Steps",
-  "Mill Gate",
-  "Flower Market",
-  "Bus Depot",
-  "Dhobi Lane",
-  "Post Office",
-  "Cinema Hall",
-  "College Gate",
-  "Mandir Steps",
-  "Chemist Corner",
-  "Bakery",
-  "Fish Market",
-  "Textile Mill",
-  "Kirana Store",
-  "Gymkhana",
-  "Vada Pav Stall",
-  "Tailor Lane",
-  "Police Chowki",
-  "Paan Shop",
-  "Lodge",
-  "Hospital Gate",
-  "Bank Corner",
-  "Maidan",
-  "Bhaji Market",
-  "Mithai Shop",
-  "Book Stall",
-  "Juice Centre",
-  "Barber Shop",
-  "Garage",
-  "Chawl No. 7",
-  "Udupi Hotel",
-  "Ration Shop",
-  "Lottery Kiosk",
-  "Tuition Class",
-  "Dairy",
-  "Hardware Store",
-  "Mobile Shop",
-  "Dargah Gate",
-];
 const PASSENGERS = [
   "Priya",
   "Mr. Desai",
@@ -127,76 +81,6 @@ const PASSENGERS = [
 ];
 const GRUMBLES = ["Arre, dhyaan se!", "Bhai, slowly!", "My chai!", "Careful!"];
 
-export const district = (x: number) =>
-  x < 23 ? "Marine Drive" : x < 114 ? "Fort District" : "Mill Road";
-
-// Curbside stops on every street segment, clear of intersections, buildings,
-// lamp posts and palms. axis is the direction the street runs.
-export const STOPS = (() => {
-  const out = [] as (FareStop & { id: number })[];
-  roads.forEach((r, ri) =>
-    BLOCK_Z.forEach((zc, bi) =>
-      [-1, 1].forEach((side) =>
-        out.push({
-          x: r + side * 5,
-          z: zc + ((ri + bi + (side > 0 ? 1 : 0)) % 2 ? 14 : -14),
-          axis: "z",
-        } as (typeof out)[number]),
-      ),
-    ),
-  );
-  CROSS.forEach((c, ci) =>
-    BLOCK_X.forEach((xc, bi) => {
-      const side = (ci + bi) % 2 ? 1 : -1;
-      out.push({
-        x: xc + side * 12,
-        z: c + side * 5,
-        axis: "x",
-      } as (typeof out)[number]);
-    }),
-  );
-  out.forEach((s, i) => {
-    s.id = i;
-    s.name = LANDMARKS[(i * 7) % LANDMARKS.length];
-    s.area = district(s.x);
-  });
-  return out;
-})();
-
-const nearest = (list: number[], v: number) =>
-  list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
-const argmin = (list: number[], f: (k: number) => number) =>
-  list.reduce((a, b) => (f(b) < f(a) ? b : a));
-function lane(p: Spot) {
-  const r = nearest(roads, p.x),
-    c = nearest(CROSS, p.z);
-  return { v: Math.abs(p.x - r) <= Math.abs(p.z - c), r, c };
-}
-
-// Street-grid route between two points: axis-aligned legs that follow the
-// avenues (x = roads) and cross streets (z = CROSS).
-export function route(a: Spot, b: Spot): FareRoute {
-  const A = lane(a),
-    B = lane(b),
-    pts = [[a.x, a.z]];
-  if (A.v && B.v) {
-    if (A.r !== B.r) {
-      const c = argmin(CROSS, (k) => Math.abs(a.z - k) + Math.abs(b.z - k));
-      pts.push([a.x, c], [b.x, c]);
-    }
-  } else if (A.v) pts.push([a.x, b.z]);
-  else if (B.v) pts.push([b.x, a.z]);
-  else if (A.c !== B.c) {
-    const r = argmin(roads, (k) => Math.abs(a.x - k) + Math.abs(b.x - k));
-    pts.push([r, a.z], [r, b.z]);
-  }
-  pts.push([b.x, b.z]);
-  let len = 0;
-  for (let i = 1; i < pts.length; i++)
-    len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return { pts, len };
-}
-
 // Vehicles resting out of play are hidden, and traffic will move along.
 const vehiclesIn = (scene: T.Scene) =>
   scene.children.filter(
@@ -204,55 +88,25 @@ const vehiclesIn = (scene: T.Scene) =>
       o.userData?.half !== undefined && o.visible && !o.userData.streetMover,
   );
 
-// A stop is free when no other vehicle is parked across it. Traffic in the
-// inner lanes passes 2.8 m away and does not count.
+// A stop is free when no other vehicle is parked across it.
 export function stopFree(
   stop: FareStop,
   vehicles: Object3D[],
   except?: Object3D | null,
 ) {
-  if (stop.open)
-    return !vehicles.some((o) => {
-      if (o === except) return false;
-      const x = o.position.x - stop.x,
-        z = o.position.z - stop.z;
-      return (
-        Math.abs(x * stop.dz! - z * stop.dx!) < 2.6 &&
-        Math.abs(x * stop.dx! + z * stop.dz!) < 8
-      );
-    });
-  if (!canMove(stop, 1.3)) return false;
   return !vehicles.some((o) => {
     if (o === except) return false;
-    const along = stop.axis === "z" ? "z" : "x",
-      across = along === "z" ? "x" : "z";
+    const x = o.position.x - stop.x,
+      z = o.position.z - stop.z;
     return (
-      Math.abs(o.position[across] - stop[across]) < 2.6 &&
-      Math.abs(o.position[along] - stop[along]) < 8
+      Math.abs(x * stop.dz - z * stop.dx) < 2.6 &&
+      Math.abs(x * stop.dx + z * stop.dz) < 8
     );
   });
 }
 
 const pick = <P>(list: P[]) => list[Math.floor(Math.random() * list.length)];
 const rupees = (n: number) => "₹" + Math.round(n);
-
-export function chooseStop(
-  from: Spot,
-  { min, max, vehicles = [], except, avoid }: Search = {},
-): FareStop | null {
-  const options = STOPS.filter(
-    (s) => s !== avoid && stopFree(s, vehicles, except),
-  ).map((s) => ({ s, d: route(from, s).len }));
-  const fit = options.filter((o) => o.d >= min! && o.d <= max!);
-  if (fit.length) {
-    fit.sort((a, b) => a.d - b.d);
-    // Bias towards closer stops for pickups (small max), spread for drops.
-    return pick(fit.slice(0, Math.max(4, Math.ceil(fit.length / 2)))).s;
-  }
-  const far = options.filter((o) => o.d >= Math.min(min!, 25));
-  far.sort((a, b) => Math.abs(a.d - min!) - Math.abs(b.d - min!));
-  return far[0]?.s ?? null;
-}
 
 // Road distances trips are drawn from, with how often each is picked. An
 // auto-rickshaw is slow, so it is not asked to cross the city.
@@ -261,7 +115,6 @@ const TRIPS = [
   { min: 900, max: 2400, share: 0.35 },
   { min: 2400, max: 6000, share: 0.15, taxi: true },
 ];
-const LOCAL = 0.5; // share of Fort passengers who stay in the Fort
 const FARTHEST = 900; // m to the furthest pickup worth offering
 
 /**
@@ -271,30 +124,18 @@ const FARTHEST = 900; // m to the furthest pickup worth offering
 export function chooseCityStop(
   city: Pick<ReturnType<typeof createFareMap>, "from" | "stops" | "free">,
   from: Spot,
-  {
-    min,
-    max,
-    limit = max,
-    vehicles = [],
-    except,
-    avoid,
-  }: Search & {
-    min: number;
-    max: number;
-    /** The furthest fit to fall back on. */ limit?: number;
-  },
+  { min, max, limit = max, vehicles = [], except, avoid }: Search,
 ): FareStop | null {
   const reach = city.from(from),
     fit: FareStop[] = [],
     other: { s: FareStop; d: number }[] = [];
-  for (const s of city.stops.concat(STOPS)) {
+  for (const s of city.stops) {
     if (s === avoid) continue;
     const d = reach(s);
     if (d >= min && d <= max) fit.push(s);
     else if (d >= min && d <= limit) other.push({ s, d });
   }
-  const free = (s: FareStop) =>
-    stopFree(s, vehicles, except) && (!s.open || city.free(s));
+  const free = (s: FareStop) => stopFree(s, vehicles, except) && city.free(s);
   while (fit.length) {
     const [s] = fit.splice(Math.floor(Math.random() * fit.length), 1);
     if (free(s)) return s;
@@ -463,10 +304,9 @@ function makeHud(parent?: HTMLElement) {
   };
 }
 
-export function createFares(scene: T.Scene, options: FareOptions = {}) {
+export function createFares(scene: T.Scene, options: FareOptions) {
   const target = options.target ?? globalThis.window;
-  const city = options.city ?? null;
-  const wayTo = city ? city.route : route;
+  const { city } = options;
   const marker = makeMarker();
   scene.add(marker.group);
   const ui = makeHud(options.hud);
@@ -488,18 +328,13 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
 
   function request() {
     if (!vehicle || job) return false;
-    const near = {
+    const pickup = chooseCityStop(city, vehicle.position, {
       min: 40,
       max: 230,
       limit: FARTHEST,
       vehicles: vehiclesIn(scene),
       except: vehicle,
-    };
-    const { position } = vehicle;
-    // In the Fort and on the bay the passengers are the Fort's own.
-    const pickup = city?.covers(position.x, position.z)
-      ? chooseCityStop(city, position, near)
-      : chooseStop(position, near);
+    });
     if (!pickup) {
       say("<span>No passengers nearby</span>", 2);
       return false;
@@ -523,33 +358,24 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
   }
 
   function destination() {
-    const want = {
+    const trips = TRIPS.filter((t) => kind === "taxi" || !t.taxi);
+    let roll = Math.random() * trips.reduce((sum, t) => sum + t.share, 0);
+    const { min, max } = trips.find((t) => (roll -= t.share) < 0) ?? trips[0];
+    return chooseCityStop(city, job!.pickup, {
+      min,
+      max,
+      limit: max * 2,
       vehicles: vehiclesIn(scene),
       except: vehicle,
       avoid: job!.pickup,
-    };
-    if (city && (job!.pickup.open || Math.random() > LOCAL)) {
-      const trips = TRIPS.filter((t) => kind === "taxi" || !t.taxi);
-      let roll = Math.random() * trips.reduce((sum, t) => sum + t.share, 0);
-      const { min, max } = trips.find((t) => (roll -= t.share) < 0) ?? trips[0];
-      const dest = chooseCityStop(city, job!.pickup, {
-        ...want,
-        min,
-        max,
-        limit: max * 2,
-      });
-      if (dest) return dest;
-    }
-    return job!.pickup.open
-      ? null
-      : chooseStop(job!.pickup, { ...want, min: 170, max: 520 });
+    });
   }
 
   function board() {
     const dest = destination();
     if (!dest) return cancel("Passenger changed their mind");
     planned = null;
-    const len = wayTo(job!.pickup, dest).len;
+    const len = city.route(job!.pickup, dest).len;
     Object.assign(job!, {
       stage: "ride",
       dest,
@@ -566,7 +392,8 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
         job!.passenger +
         " is in · to " +
         dest.name +
-        (dest.open ? ", " + dest.area : "") +
+        ", " +
+        dest.area +
         "</span>",
       2.2,
     );
@@ -698,11 +525,10 @@ export function createFares(scene: T.Scene, options: FareOptions = {}) {
         const at = vehicle.position;
         // Searching the whole city every frame would be waste.
         if (
-          !city ||
           planned?.stop !== stop ||
           Math.hypot(at.x - planned.x, at.z - planned.z) > REPLAN
         ) {
-          path = wayTo(at, stop);
+          path = city.route(at, stop);
           planned = { stop, x: at.x, z: at.z };
         }
         const near = Math.hypot(

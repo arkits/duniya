@@ -4,7 +4,6 @@ import * as T from "three";
 import {
   createWanted,
   createPursuit,
-  waypoint,
   headingError,
   steerKeys,
   pickSpawn,
@@ -78,42 +77,6 @@ test("the stars stay until nobody has seen the player for long enough", () => {
   assert.equal(w.update(1, true), null);
 });
 
-test("waypoints follow the grid and turn at the right junction", () => {
-  // Same avenue: straight at the player.
-  assert.deepEqual(waypoint({ x: 72, z: -100 }, { x: 74, z: 30 }), {
-    x: 74,
-    z: 30,
-    final: true,
-  });
-  // Avenue to a street: turn at their junction.
-  assert.deepEqual(waypoint({ x: 72, z: -150 }, { x: 120, z: 84 }), {
-    x: 72,
-    z: 84,
-    final: false,
-  });
-  // Avenue to another avenue: dog-leg through a street between them.
-  const w = waypoint({ x: 0, z: -240 }, { x: 144, z: 40 });
-  assert.equal(w.x, 0);
-  assert.ok(w.z >= -252 && w.z <= 40);
-  // At that junction: along the street to the player's avenue.
-  assert.deepEqual(waypoint({ x: 1, z: w.z }, { x: 144, z: 40 }), {
-    x: 144,
-    z: w.z,
-    final: false,
-  });
-  // Off the grid (Sea Link): out through the western avenue first.
-  const out = waypoint({ x: 144, z: 100 }, { x: -300, z: 2 });
-  assert.equal(out.final, false);
-  assert.ok(out.x === 0 || out.x === 144);
-  assert.deepEqual(waypoint({ x: 2, z: 1 }, { x: -300, z: 2 }), {
-    x: -300,
-    z: 2,
-    final: true,
-  });
-  // Close enough: straight at them whatever the roads.
-  assert.equal(waypoint({ x: 40, z: 40 }, { x: 50, z: 50 }).final, true);
-});
-
 test("steering turns towards the aim, backs out when stuck", () => {
   const car = new T.Group(); // faces -z
   const state = { speed: 0, stuck: 0, back: 0 };
@@ -152,7 +115,11 @@ test("a van drives down an open avenue and pulls up beside the player", () => {
   root.userData.half = 1.19;
   root.position.set(72, 0, 120);
   const cop = { root, live: true, v: 0, half: 1.19 };
-  const pursuit = createPursuit([cop], { drive, roadClear: () => true });
+  const pursuit = createPursuit([cop], {
+    drive,
+    roadClear: () => true,
+    aim: (_cop, to) => ({ ...to, final: true }),
+  });
   const target = { x: 72, z: -60 };
   let top = 0;
   for (let i = 0; i < 60 * 20; i++) {
@@ -163,28 +130,6 @@ test("a van drives down an open avenue and pulls up beside the player", () => {
   assert.ok(top > 15, `top ${top}`);
   assert.ok(d < 8 && d > 2, `stopped ${d} m away`);
   assert.ok(cop.v < 1);
-});
-
-test("a van turns the corner at a junction to reach a street", () => {
-  const root = new T.Group();
-  root.userData.half = 1.19;
-  root.position.set(72, 0, 150);
-  const cop = { root, live: true, v: 0, half: 1.19 };
-  // Only the carriageways are drivable.
-  const road = (q) =>
-    [0, 72, 144].some((x) => Math.abs(q.x - x) < 7) ||
-    [-84, 0, 84].some((z) => Math.abs(q.z - z) < 7);
-  const pursuit = createPursuit([cop], {
-    drive,
-    roadClear: (car, q) => road(q),
-  });
-  const target = { x: 130, z: 0 };
-  for (let i = 0; i < 60 * 30; i++) pursuit.update(1 / 60, target);
-  const d = Math.hypot(root.position.x - target.x, root.position.z - target.z);
-  assert.ok(
-    d < 10,
-    `ended ${d} m away at ${root.position.x}, ${root.position.z}`,
-  );
 });
 
 test("vans spawn out of sight, behind the camera and clear of traffic", () => {

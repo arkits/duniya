@@ -1078,6 +1078,8 @@ export async function populate(
   shadow: (w: number, d: number) => T.Mesh<T.BufferGeometry, T.Material>,
   movers: TrafficEntry[],
   commuters: Commuter[] = [],
+  /** The most vehicles there will ever be in `movers`. */
+  fleet = movers.length,
 ) {
   const models = await Promise.all(
     ["a46bc9", "acf520"].map((id) =>
@@ -2537,7 +2539,7 @@ export async function populate(
     n: number;
   };
   const riderBatch = (geometry: T.BufferGeometry, name: string): Riders => {
-    const size = Math.max(1, drivers.length);
+    const size = Math.max(1, fleet);
     const mesh = new T.InstancedMesh(geometry, models[0].mat, size);
     mesh.name = name;
     weighKeys(mesh);
@@ -2578,23 +2580,30 @@ export async function populate(
     if (PLAIN_UNIFORM[kind]) return "driver";
     return auto || (taxi && bodyColor == null) ? "driver" : null;
   };
-  const riderLooks: RiderLook[] = drivers.map((entry, i): RiderLook => ({
-    pose: POSE.ride,
-    portraitId: chooseFace(false, false, (i * 0.618034) % 1),
-    look3: outfit({
-      ...dress(rnd, { role: uniformFor(entry) }),
-      ...PLAIN_UNIFORM[entry.kind],
-    }),
-    extra: [0, 0, rnd(), 0],
-  }));
-  for (const [i, r] of riderLooks.entries()) {
-    const type = pickBodyType((i * 0.754877 + 0.31) % 1);
-    r.build = bodyBuild(type, r.extra[2]).map((value: number) => value * 0.62);
-    r.look3.c[0] &= PIECES.uniform; // no loose garments are drawn
-    r.extra[1] = hairGrey(r.portraitId, 0);
-    r.bodyType = type;
-    r.bodySeed = r.extra[2];
+  const riderLooks: RiderLook[] = [];
+  /** Whoever drives the vehicle `i` of the list, which may have grown. */
+  function riderLook(i: number) {
+    if (riderLooks[i]) return riderLooks[i];
+    const entry = drivers[i],
+      type = pickBodyType((i * 0.754877 + 0.31) % 1),
+      portraitId = chooseFace(false, false, (i * 0.618034) % 1),
+      look3 = outfit({
+        ...dress(rnd, { role: uniformFor(entry) }),
+        ...PLAIN_UNIFORM[entry.kind],
+      }),
+      bodySeed = rnd();
+    look3.c[0] &= PIECES.uniform; // no loose garments are drawn
+    return (riderLooks[i] = {
+      pose: POSE.ride,
+      portraitId,
+      look3,
+      extra: [0, hairGrey(portraitId, 0), bodySeed, 0],
+      build: bodyBuild(type, bodySeed).map((value: number) => value * 0.62),
+      bodyType: type,
+      bodySeed,
+    });
   }
+  for (const i of drivers.keys()) riderLook(i);
   const seat = new T.Matrix4(),
     ridePose = new T.Matrix4();
   const [helmet, visor] = ridingHelmet().children.map(
@@ -2602,7 +2611,7 @@ export async function populate(
       const mesh = new T.InstancedMesh(
         geometry,
         material,
-        Math.max(1, drivers.length + THROWN),
+        Math.max(1, fleet + THROWN),
       );
       mesh.name = "Traffic " + name;
       mesh.castShadow = mesh.receiveShadow = true;
@@ -2807,7 +2816,7 @@ export async function populate(
       const { root } = entry;
       const fell = root.userData.tip && mounted.get(entry) === root;
       mounted.delete(entry);
-      if (fell) throwRider(entry, riderLooks[i % riderLooks.length], pos);
+      if (fell) throwRider(entry, riderLook(i), pos);
       if (
         !seated(entry) ||
         !root.visible ||
@@ -2835,7 +2844,7 @@ export async function populate(
       const b = (bike ? riders : motorists)[Math.min(1, entry.riderDetail)];
       b.mesh.setMatrixAt(b.n, ridePose);
       b.mesh.setMorphAt(b.n, keys as unknown as T.Mesh);
-      write(b.attrs, b.mesh, b.n++, riderLooks[i % riderLooks.length]);
+      write(b.attrs, b.mesh, b.n++, riderLook(i));
       if (bike) {
         mounted.set(entry, root);
         helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));

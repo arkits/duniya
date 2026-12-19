@@ -1,7 +1,7 @@
 // Carjacking: take a vehicle out of traffic and send its driver running.
 //
 // Plain functions with no three.js import. Vehicles are { position: {x, z},
-// rotation: {y}, userData } roots; traffic entries are traffic.ts or
+// rotation: {y}, userData } roots; traffic entries are
 // street-traffic.ts entries ({ root, v, live, knocked, wreck }).
 //
 //   pickJack(movers, pos, reach)     nearest entry the player can take, or null

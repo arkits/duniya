@@ -6,8 +6,11 @@ const STORE = "duniya.graphics";
 
 /** How much world detail is built, also the general quality level. */
 export type Detail = "low" | "high";
+/** How many vehicles are about (vehicles/street-traffic.ts). */
+export type Density = "low" | "medium" | "high";
 export interface GraphicsOptions {
   detail: Detail;
+  traffic: Density;
   scale: "auto" | number;
   aa: "taa" | "fxaa" | "off";
   shadows: "high" | "low" | "off";
@@ -21,6 +24,7 @@ export interface GraphicsOptions {
 export const CHOICES: Readonly<Record<string, (string | number | boolean)[]>> =
   Object.freeze({
     detail: ["low", "high"],
+    traffic: ["low", "medium", "high"],
     scale: ["auto", 1, 0.85, 0.7, 0.5],
     aa: ["taa", "fxaa", "off"],
     shadows: ["high", "low", "off"],
@@ -50,6 +54,7 @@ export function loadGraphics(storage?: Storage): Partial<GraphicsOptions> {
 export function graphicsDefaults(quality: Detail): GraphicsOptions {
   return {
     detail: quality,
+    traffic: "medium",
     scale: "auto",
     aa: quality === "high" ? "taa" : "fxaa",
     shadows: quality,

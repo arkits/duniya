@@ -4,6 +4,8 @@
 // drives round it or draws it takes the measurements from here. Plain data in
 // metres: x points east and z south.
 
+import type { MapData } from "../types/streets.ts";
+
 /** x of the streets that run north to south. The first is Marine Drive. */
 export const AVENUES = [0, 72, 144];
 /** z of the streets that cross them. */
@@ -77,3 +79,83 @@ export const EXITS: readonly Gap[] = Object.freeze([
   ),
   ...STREETS.map((z): Gap => [KERB.x - 0.6, FORT.x1, z - gap, z + gap]),
 ]);
+
+/** m from the middle of a junction to the stop line painted there. */
+export const STOP = 10.99;
+// Half of what the rows of parked cars leave free: a lane each way.
+const FREE = 5.75;
+const STEP = 8; // m between the points of a road
+
+/**
+ * These streets as part of the network of the streamed map (open/streets.ts),
+ * numbered on from its `nodes` and joined to the ones its streets into the
+ * Fort end at. Each takes the name of the one it runs on into, the avenues to
+ * the north and the rest to the east.
+ */
+export function fortRoads({
+  nodes,
+  roads: outside,
+}: Pick<MapData, "nodes" | "roads">) {
+  const added: number[][] = [],
+    roads: MapData["roads"] = [];
+  const crossing = (x: number, z: number) => {
+    const at = AVENUES.indexOf(x) * STREETS.length + STREETS.indexOf(z);
+    added[at] = [x, 0, z];
+    return nodes.length + at;
+  };
+  /** Where a street of the map ends, or -1. */
+  const end = (x: number, z: number) =>
+    nodes.findIndex(
+      (n) => Math.abs(n[0] - x) < 0.5 && Math.abs(n[2] - z) < 0.5,
+    );
+  /** The name of the street at such an end. */
+  const name = (at: number) =>
+    outside.find((r) => r.a === at || r.b === at)?.n ?? -1;
+  function road(
+    n: number,
+    a: number,
+    b: number,
+    x: number,
+    z: number,
+    u: number,
+    v: number,
+  ) {
+    if (a < 0 || b < 0) return;
+    const steps = Math.ceil(Math.hypot(u - x, v - z) / STEP),
+      p = Array.from({ length: steps + 1 }, (_, k) => [
+        x + ((u - x) * k) / steps,
+        0,
+        z + ((v - z) * k) / steps,
+      ]).flat();
+    // Marine Drive and the other avenues are the wider streets outside.
+    roads.push({ a, b, c: x === u ? 1 : 0, n, half: FREE, fort: true, p });
+  }
+  AVENUES.forEach((x, i) =>
+    STREETS.forEach((z, j) => {
+      const here = crossing(x, z),
+        u = AVENUES[i + 1] ?? FORT.x1,
+        v = STREETS[j + 1] ?? FORT.z1,
+        north = end(x, FORT.z0);
+      road(
+        name(end(FORT.x1, z)),
+        here,
+        i < AVENUES.length - 1 ? crossing(u, z) : end(u, z),
+        x,
+        z,
+        u,
+        z,
+      );
+      road(
+        name(north),
+        here,
+        j < STREETS.length - 1 ? crossing(x, v) : end(x, v),
+        x,
+        z,
+        x,
+        v,
+      );
+      if (!j) road(name(north), north, here, x, FORT.z0, x, z);
+    }),
+  );
+  return { nodes: added, roads };
+}

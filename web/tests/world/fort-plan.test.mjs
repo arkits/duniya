@@ -111,16 +111,17 @@ test("the map's buildings fill the blocks and keep off the streets", () => {
   }
 });
 
-test("traffic outside never turns into a street that ends at the Fort's edge", () => {
+test("traffic never turns into a dead end, and the Fort's streets are none", () => {
   let joins = 0;
   for (const street of streets.streets)
     for (const [dir, node, far] of [
       [1, street.a, street.b],
       [-1, street.b, street.a],
     ]) {
-      if (streets.at(far).length > 1 || streets.at(node).length < 3) continue;
+      if (streets.ways(far).length > 1 || streets.ways(node).length < 3)
+        continue;
       joins++;
-      for (const from of streets.at(node)) {
+      for (const from of streets.ways(node)) {
         if (from === street) continue;
         const p = streets.along(from, from.b === node ? from.length : 0),
           way = from.b === node ? 1 : -1;
@@ -139,5 +140,14 @@ test("traffic outside never turns into a street that ends at the Fort's edge", (
         }
       }
     }
-  assert(joins >= EXITS.length, `${joins} dead ends`);
+  assert(joins > 0, `${joins} dead ends`);
+  // 22 stretches between its crossings and one through each gap, where it
+  // meets the street outside.
+  assert.equal(streets.fort.length, 22 + EXITS.length);
+  for (const street of streets.fort)
+    for (const node of [street.a, street.b]) {
+      const ways = streets.ways(node);
+      assert(ways.length > 1, `${streets.nodes[node]} leads nowhere`);
+      assert(streets.at(node).every((s) => !s.fort));
+    }
 });

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import * as T from "three";
 import { SIGHTS, isOpen } from "../../src/world/open/geo.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
+import { AVENUES, HALF, STOP, STREETS } from "../../src/world/fort-plan.ts";
 import { createFareMap } from "../../src/gameplay/fare-map.ts";
 
 // world.ts builds a canvas texture at import time; give it an inert canvas.
@@ -14,7 +15,7 @@ const inert = new Proxy(function () {}, {
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => inert }),
 };
-const { createFares, chooseCityStop, route, stopFree, STOPS } =
+const { createFares, chooseCityStop, stopFree } =
   await import("../../src/gameplay/fares.ts");
 delete globalThis.document; // fares.ts then skips its HUD and textures
 
@@ -26,7 +27,6 @@ const city = createFareMap({
   streets,
   covers: isOpen,
   places: map.places,
-  grid: route,
 });
 const onStreet = (sight) => {
   const { street, s } = streets.nearest(sight.x, sight.z, 900),
@@ -38,11 +38,24 @@ test("stops line the streets all over the map", () => {
   assert.ok(city.stops.length > 2000, `${city.stops.length} stops`);
   assert.ok(new Set(city.stops.map((s) => s.area)).size > 80);
   for (const s of city.stops) {
-    assert.ok(isOpen(s.x, s.z));
     assert.ok(s.name && s.area);
     assert.doesNotMatch(s.name, /flyover|bridge/i);
+    if (s.street.fort) continue;
+    assert.ok(isOpen(s.x, s.z));
     const on = streets.surfaceAt(s.x, s.z);
     assert.ok(on && !on.kerb, `${s.name} is off the asphalt`);
+  }
+});
+
+test("every block of the Fort has stops on both sides of its streets", () => {
+  const inFort = city.stops.filter((s) => s.street.fort);
+  // A stretch between two crossings has a stop on each side.
+  assert.equal(inFort.length, 2 * 22);
+  for (const s of inFort) {
+    const across = Math.min(...AVENUES.map((x) => Math.abs(s.x - x))),
+      up = Math.min(...STREETS.map((z) => Math.abs(s.z - z)));
+    assert.ok(Math.min(across, up) < HALF - 1.3, "on the carriageway");
+    assert.ok(Math.max(across, up) > STOP + 5, "clear of the crossing");
   }
 });
 
@@ -72,7 +85,8 @@ test("routes join the two stops along the asphalt", () => {
 
 test("routes cross between the Fort and the map both ways", () => {
   const far = city.stops.filter((_, k) => k % 211 === 0);
-  for (const a of STOPS.filter((_, k) => k % 9 === 0))
+  for (const a of city.stops.filter((s) => s.street.fort && s.s < 35)) {
+    const reach = city.from(a);
     for (const b of far) {
       const out = city.route(a, b),
         back = city.route(b, a);
@@ -81,8 +95,9 @@ test("routes cross between the Fort and the map both ways", () => {
       assert.deepEqual(back.pts[0], [b.x, b.z]);
       assert.deepEqual(back.pts.at(-1), [a.x, a.z]);
       assert.ok(Math.abs(out.len - back.len) < 40);
-      assert.ok(Math.abs(out.len - city.from(a)(b)) < 60);
+      assert.ok(Math.abs(out.len - reach(b)) < 60);
     }
+  }
 });
 
 test("a vehicle far from any street still gets a route", () => {

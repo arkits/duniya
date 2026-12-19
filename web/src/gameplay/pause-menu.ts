@@ -115,7 +115,16 @@ const GRAPHICS: [
       ["low", "Low"],
       ["high", "High"],
     ],
-    "Traffic, crowds, textures and how far the city is drawn",
+    "Crowds, textures and how far the city is drawn",
+  ],
+  [
+    "traffic",
+    "Traffic density",
+    [
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["high", "High"],
+    ],
   ],
   [
     "scale",

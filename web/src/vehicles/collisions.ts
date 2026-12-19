@@ -28,7 +28,7 @@
 // vehicles are capsules too, so car-vs-car is segment-to-segment distance.
 //
 //   cars     array of Object3D (parked/player cars; may include `car`)
-//   traffic  array of { root, live?, half? } (traffic.ts entries)
+//   traffic  array of { root, live?, half? } (street-traffic.ts entries)
 //   canMove  ({x,z}, r) => boolean
 //   canStand ({x,z,y}, r) => boolean, optional: the same for someone on
 //            foot. A car knocked onto a footpath, where it can't normally

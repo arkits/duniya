@@ -5,8 +5,13 @@
 // Flyovers are a second level, kept apart from the streets on the ground: they
 // are in `decks`, not in `streets`, and only those who say how high their feet
 // are find themselves on one.
+//
+// The streets of the Fort are a part of the network for whoever drives, in
+// `ways` and `roads`. The Fort has its own ground, so `streets` and the questions
+// about the surface leave them out.
 import { BOUNDS, FOOTPATH, ROAD_HALF, TILE, tileKey, isOpen } from "./geo.ts";
 import { drivewayKerb } from "./petrol.ts";
+import { fortRoads } from "../fort-plan.ts";
 import { kerbLeft } from "./rail-track.ts";
 import type {
   MapData,
@@ -57,10 +62,14 @@ export function createStreets(map: MapData) {
   const cells: Map<number, Segment[]> = new Map(); // cell -> segments
   const byTile: Map<string, Segment[]> = new Map(); // tile -> streets with a piece in it
   const deckCells: typeof cells = new Map(),
-    decksByTile: typeof byTile = new Map();
-  const at: Street[][] = map.nodes.map(() => []), // on the ground
-    ways: Street[][] = map.nodes.map(() => []); // with the flyovers
-  const all = map.roads.map((r, id) => {
+    decksByTile: typeof byTile = new Map(),
+    fortCells: typeof cells = new Map(),
+    fortByTile: typeof byTile = new Map();
+  const hand = fortRoads(map),
+    nodes = map.nodes.concat(hand.nodes);
+  const at: Street[][] = nodes.map(() => []), // on the ground
+    ways: Street[][] = nodes.map(() => []); // with the flyovers and the Fort
+  const all = [...map.roads, ...hand.roads].map((r, id) => {
     const n = r.p.length / 3,
       street = {
         id,
@@ -70,6 +79,7 @@ export function createStreets(map: MapData) {
         half: r.half ?? ROAD_HALF[r.c],
         span: !!r.span,
         deck: !!r.deck,
+        fort: !!r.fort,
         core: r.core ?? 0,
         piers: [],
         name: map.names[r.n] ?? "",
@@ -94,12 +104,12 @@ export function createStreets(map: MapData) {
           );
     }
     street.length = street.s[n - 1];
-    for (const list of street.deck ? [ways] : [at, ways]) {
+    for (const list of street.deck || street.fort ? [ways] : [at, ways]) {
       list[r.a].push(street);
       if (r.b !== r.a) list[r.b].push(street);
     }
-    const here = street.deck ? deckCells : cells,
-      tiles = street.deck ? decksByTile : byTile;
+    const here = street.deck ? deckCells : street.fort ? fortCells : cells,
+      tiles = street.deck ? decksByTile : street.fort ? fortByTile : byTile;
     for (let k = 0; k < n - 1; k++) {
       const seg = { street, k };
       street.segments.push(seg);
@@ -123,8 +133,9 @@ export function createStreets(map: MapData) {
     }
     return street;
   });
-  const streets = all.filter((street) => !street.deck),
-    decks = all.filter((street) => street.deck);
+  const streets = all.filter((street) => !street.deck && !street.fort),
+    decks = all.filter((street) => street.deck),
+    fort = all.filter((street) => street.fort);
 
   // Streets meet on one level, and their meshes run on a little into each other.
   // A layer that no street nearby shares keeps two of them out of one plane.
@@ -176,6 +187,12 @@ export function createStreets(map: MapData) {
       }
     }
     if (street) fn(street, Math.sqrt(best), y, s);
+  }
+
+  /** The same for whoever drives there, which includes the Fort's. */
+  function roads(x: number, z: number, fn: Visit) {
+    query(x, z, fn);
+    query(x, z, fn, fortCells);
   }
 
   /** True when a point lies on the asphalt of any street but `except`. */
@@ -388,11 +405,11 @@ export function createStreets(map: MapData) {
     return out;
   }
 
-  /** Nearest point on any street within `reach`, or null. */
-  function nearest(x: number, z: number, reach = 400) {
+  /** Nearest point on any street of `among` within `reach`, or null. */
+  function nearest(x: number, z: number, reach = 400, among = streets) {
     let best = null,
       least = reach;
-    for (const street of streets)
+    for (const street of among)
       for (let k = 0; k < street.n; k++) {
         const d = Math.hypot(street.x[k] - x, street.z[k] - z);
         if (d < least) {
@@ -540,18 +557,22 @@ export function createStreets(map: MapData) {
     streets,
     /** The flyovers. */
     decks,
+    /** The Fort's. */
+    fort,
     deckAt,
     deckNear,
     district,
     places: map.places,
-    nodes: map.nodes,
+    nodes,
     /** The streets on the ground that meet at a node. */
     at: (node: number) => at[node],
-    /** The same with the flyovers that land there. */
+    /** The same with the flyovers that land there and the streets of the Fort. */
     ways: (node: number) => ways[node],
     inTile: (k: string) => byTile.get(k) ?? [],
     decksIn: (k: string) => decksByTile.get(k) ?? [],
+    fortIn: (k: string) => fortByTile.get(k) ?? [],
     query,
+    roads,
     paved,
     surfaceAt,
     survey,

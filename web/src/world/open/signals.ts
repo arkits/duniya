@@ -3,6 +3,7 @@
 // three.js, so traffic and the tests share it; mesh.ts draws them.
 import { isOpen, TILE, tileKey } from "./geo.ts";
 import { atGrade } from "./streets.ts";
+import { STOP } from "../fort-plan.ts";
 import { CYCLE, signalAspect } from "../signal-cycle.ts";
 import type { Streets } from "../../types/open-world.ts";
 import type { Signal, Street } from "../../types/streets.ts";
@@ -108,6 +109,29 @@ export function createSignals(streets: Streets) {
       lights.set(signal.street, ends);
     }
   }
+
+  // The Fort's, at each of its crossroads. fort-junctions.ts draws them.
+  for (const street of streets.fort)
+    for (const dir of [1, -1]) {
+      const node = dir > 0 ? street.b : street.a;
+      if (streets.ways(node).length < 4) continue;
+      const stop = dir > 0 ? street.length - STOP : STOP,
+        { x, y, z, dx, dz } = streets.along(street, stop),
+        ends = lights.get(street) ?? [];
+      ends[dir > 0 ? 0 : 1] = {
+        x,
+        y,
+        z,
+        yaw: Math.atan2(-dx * dir, -dz * dir),
+        street,
+        dir,
+        stop,
+        node,
+        axis: dx ? 1 : 0,
+        offset: 0,
+      };
+      lights.set(street, ends);
+    }
 
   const clock = { value: 0 };
   return {

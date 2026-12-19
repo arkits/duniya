@@ -4,13 +4,21 @@ import fs from "node:fs";
 import * as T from "three";
 import { crossing, station } from "../../src/world/open/station-layout.ts";
 import { depotWalk, walks } from "../../src/world/open/walks.ts";
-import { FORT, SIGHTS, isOpen } from "../../src/world/open/geo.ts";
+import { SIGHTS, isOpen } from "../../src/world/open/geo.ts";
+import {
+  AVENUES,
+  EXITS,
+  FORT,
+  HALF,
+  KERB,
+  STREETS,
+} from "../../src/world/fort-plan.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { createFootpaths } from "../../src/world/open/footpaths.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { createSim } from "../../src/crowd/crowd-ai.ts";
-import { GATES, createPursuitRoute } from "../../src/gameplay/pursuit-route.ts";
-import { createPursuit, onGrid } from "../../src/gameplay/police.ts";
+import { createPursuitRoute } from "../../src/gameplay/pursuit-route.ts";
+import { createPursuit } from "../../src/gameplay/police.ts";
 import { makeRoadClear } from "../../src/vehicles/collisions.ts";
 import { drive } from "../../src/vehicles/physics.ts";
 
@@ -143,10 +151,12 @@ test("the pool keeps up with a drive and nobody appears in plain view", () => {
 });
 
 test("crossing between the hand-built city and the streamed map replaces nobody in view", () => {
-  for (const { outer } of GATES) {
-    const ox = outer.x > FORT.x1 ? 1 : 0,
-      oz = ox ? 0 : Math.sign(outer.z);
-    const edge = { x: outer.x - ox * 12, z: outer.z - oz * 12 };
+  for (const [x0, x1, z0, z1] of EXITS) {
+    const ox = x1 === FORT.x1 ? 1 : 0,
+      oz = ox ? 0 : Math.sign(z0);
+    const edge = ox
+      ? { x: x1, z: (z0 + z1) / 2 }
+      : { x: (x0 + x1) / 2, z: oz * FORT.z1 };
     const { sim, step } = crowd(),
       was = new Map();
     const at = (d) => ({ x: edge.x + ox * d, z: edge.z + oz * d });
@@ -214,13 +224,13 @@ const roadClear = makeRoadClear({
   canMove: ({ x, z }, r) =>
     isOpen(x, z)
       ? !!streets.surfaceAt(x, z)
-      : onGrid({ x, z }) ||
-        GATES.some(
-          ({ inner, outer }) =>
-            x > Math.min(inner.x, outer.x) - 11 + r &&
-            x < Math.max(inner.x, outer.x) + 11 - r &&
-            z > Math.min(inner.z, outer.z) - 11 + r &&
-            z < Math.max(inner.z, outer.z) + 11 - r,
+      : (Math.abs(x) < KERB.x - r &&
+          Math.abs(z) < KERB.z - r &&
+          (AVENUES.some((at) => Math.abs(x - at) < HALF - r) ||
+            STREETS.some((at) => Math.abs(z - at) < HALF - r))) ||
+        EXITS.some(
+          ([x0, x1, z0, z1]) =>
+            x > x0 - r && x < x1 + r && z > z0 - r && z < z1 + r,
         ),
 });
 function chase(from, to, seconds) {
@@ -279,6 +289,26 @@ test("a van reaches the player through real streets", () => {
   }
 });
 
+test("a van takes the corners of the Fort like any others", () => {
+  for (const [from, to] of [
+    [
+      { x: 72, z: 150 },
+      { x: 130, z: 0 },
+    ],
+    [
+      { x: 0, z: -150 },
+      { x: 144, z: 120 },
+    ],
+    [
+      { x: 140, z: 168, yaw: Math.PI / 2 },
+      { x: 4, z: -130 },
+    ],
+  ]) {
+    const run = chase(from, to, 60);
+    assert.ok(run.t < 60, `stopped ${run.d.toFixed(0)} m short`);
+  }
+});
+
 test("a chase passes in and out of the Fort", () => {
   const outside = { x: 72, z: -420 },
     q = streets.nearest(outside.x, outside.z, 300),
@@ -290,6 +320,9 @@ test("a chase passes in and out of the Fort", () => {
 });
 
 test("vans are offered spawns on the streets around, facing the player", () => {
+  assert.ok(
+    route.spawns({ x: 72, z: 0 }).filter((p) => !isOpen(p.x, p.z)).length > 50,
+  );
   const pos = onStreet(SIGHTS[3]),
     list = route.spawns(pos);
   assert.ok(list.length > 20);
