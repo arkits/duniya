@@ -1,6 +1,6 @@
 # Mumbai landmarks
 
-Press **M** and select a pin. The nine sites have proportions adapted to the compressed city. Kanheri has a walkable hall. The other buildings are exterior models. The paths, planting and viewpoints are original arrangements for the game. The lookout sits on a tidal inlet near Bhandup. Waders feed near the hides as a second flock circles overhead.
+Press **M** and select a pin. The sites have proportions adapted to the compressed city. Kanheri has a walkable hall. The other buildings are exterior models. The paths, planting and viewpoints are original arrangements for the game. The lookout sits on a tidal inlet near Bhandup. Waders feed near the hides as a second flock circles overhead.
 
 | Area                        | What to look for                                                                                                                                                                                                        | Reference                                                                                                                                        |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -15,6 +15,12 @@ Press **M** and select a pin. The nine sites have proportions adapted to the com
 | Bhandup                     | Watch flamingos from the timber viewing deck overlooking Thane Creek.                                                                                                                                                   | [Sanctuary management plan, birdwatching sites](https://rsis.ramsar.org/RISapp/files/4831683/documents/IN2490_mgt220404__TCFS_MPlan.pdf#page=82) |
 
 Compare each pin with its [landmark mock](mocks/mumbai/README.md#landmarks). See the [nine neighbourhood references](mocks/mumbai/README.md#neighbourhoods) for the district pins, including the Carter Road walk, Dharavi market lane and Powai boathouse.
+
+## Mumbai airport
+
+Leave the Western Express Highway at Airport Flyover for the Terminal 1 loop. For Terminal 2, take Sahar Elevated Road. At the airport signs the middle ramp climbs to departures, with arrivals lanes at ground level. The two terminal pins face the forecourts.
+
+The [MMRDA road plan](https://www.mmrda.maharashtra.gov.in/en/projects/infrastructure/sahar-elevated-road/overview) and [SOM terminal design](https://www.som.com/projects/chhatrapati-shivaji-international-airport--terminal-2/) informed the approaches, four concourses and flared canopy supports. The [airport layout](../src/world/open/airport-layout.ts) uses the two mapped runway axes. The terminal loops, taxiways, stands and buildings fit the compressed city. Eight static aircraft with fictional liveries occupy the stands.
 
 ## Placement
 

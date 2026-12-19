@@ -719,7 +719,7 @@ test("furniture blocks movement while all ten map arrivals stay clear", async (t
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.length, 10);
+  assert.equal(open.landmarks.length, 12);
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);

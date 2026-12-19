@@ -16,6 +16,8 @@
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import { paintAirport, paintStands } from "./airfield.ts";
+import { airportDistance } from "./airport-layout.ts";
 import { csmtFloor, inTerminus } from "./csmt-layout.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
 import { inShader } from "../../render/texture-budget.ts";
@@ -724,6 +726,7 @@ export async function createOpenWorld(
         Math.hypot(x - site.x, z - site.z) < site.approach + 8
       )
         return site.name;
+    if (airportDistance(x, z) >= 0) return "Mumbai Airport";
     if (Math.hypot(x - label.x, z - label.z) < 12) return label.text;
     let best = null,
       least = Infinity;
@@ -793,7 +796,10 @@ export async function createOpenWorld(
       f - e,
     );
     // Under the streets, which are drawn wider than life when zoomed out.
+    const airport = a < 2030 && b > 800 && e < -5320 && f > -6100;
+    if (airport) paintAirport(c);
     plans.paint(c, a, b, e, f, unit);
+    if (airport) paintStands(c);
     if (f > FIRST && e < LAST) {
       if (!railway) {
         railway = new Path2D();

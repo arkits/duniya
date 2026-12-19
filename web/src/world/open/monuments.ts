@@ -24,6 +24,9 @@ import { bandraPlatforms, bookingArch, stationClock } from "./bandra.ts";
 import { seaWalls } from "./causeway.ts";
 import { TILE } from "./geo.ts";
 import { courts, forecourt, GARLAND } from "./forecourts.ts";
+import { airfield } from "./airfield.ts";
+import { airportBuilders } from "./airport.ts";
+import { aircraftBuilders } from "./aircraft.ts";
 import { terminus } from "./csmt.ts";
 import { powai } from "./pier.ts";
 import { BALLAST, railway } from "./railway.ts";
@@ -75,10 +78,18 @@ export const monumentShader = {
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
-    if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)||(finish>=48.&&finish<56.)){
+    if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)||(finish>=48.&&finish<60.)){
       float id=finish<26.?finish-10.:finish<48.?finish-24.:finish-28.;
-      vec2 cell=vec2(mod(id,4.),6.-floor(id*.25));
-      paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,1./7.)).rgb;
+      vec2 cell=vec2(mod(id,4.),7.-floor(id*.25));
+      paint=texture2D(boards,(cell+.01+vBoard*.98)*vec2(.25,1./8.)).rgb;
+    }else if(finish==60.||finish==61.){
+      vec2 q=vLocal.xz;
+      vec2 edge=abs(fract(q/8.)-.5);
+      float close=1.-smoothstep(.09,.35,fwidth(q.x)+fwidth(q.y));
+      float joint=smoothstep(.493,.5,max(edge.x,edge.y));
+      float grit=oNoise(q*18.);
+      paint*=.79+.26*patina+.16*close*(grit-.5);
+      if(finish==60.)paint*=.93+.13*oHash(floor(q/8.))-.35*close*joint;
     }else if(finish==27.){
       paint*=.9+.1*sin(27.*vLocal.x);
       paint=mix(paint,vec3(.84,.72,.53),.52*(1.-smoothstep(.016,.032,abs(vBoard.y-.09))));
@@ -300,14 +311,14 @@ function workshop(fine: boolean) {
       open.expandByPoint(corner.fromArray(position, i * 3));
     stock.note({ start: from, count: count - from, round });
   }
-  // Boards occupy finishes 10–25, 40–43 and 48–55. Pack U into
+  // Boards occupy finishes 10–25, 40–43 and 48–59. Pack U into
   // the fractional part of the finish to keep the shared vertex format.
   const packed = (finish: number) =>
     (finish >= 10 && finish < 26) ||
     finish === 28 ||
     finish === 31 ||
     (finish >= 40 && finish < 44) ||
-    (finish >= 48 && finish < 56);
+    (finish >= 48 && finish < 60);
   function paint(from: number, finish: number, u: (i: number) => number) {
     const pack = packed(finish);
     for (let i = from; i < count; i++) {
@@ -1390,6 +1401,8 @@ function gilbert({ box, ring, put, orbit, fine, later }: Workshop) {
 
 const builders = {
   ...districtBuilders,
+  ...airportBuilders,
+  ...aircraftBuilders,
   csmt: terminus,
   powai,
   bandraStation(w: Workshop) {
@@ -1445,16 +1458,21 @@ export function createMonuments(
         fixed: fixed.map((run) => ({ mesh, run })),
       });
   }
-  /** The railway through a tile, or null: kept with the sites once built. */
-  function* rails(tile: Tile, fine: boolean): Steps<T.Mesh | null> {
-    const key = "railway " + tile.tx + " " + tile.tz + " " + fine;
+  /** Linear features are split at tile boundaries and cached with the sites. */
+  function* stretch(
+    tile: Tile,
+    fine: boolean,
+    name: string,
+    draw: typeof airfield,
+  ): Steps<T.Mesh | null> {
+    const key = name + " " + tile.tx + " " + tile.tz + " " + fine;
     if (!geometries.has(key)) {
       const tools = workshop(fine);
-      if (!railway(tools, tile)) return null;
+      if (!draw(tools, tile)) return null;
       geometries.set(key, yield* tools.geometry());
     }
     const mesh = new T.Mesh(geometries.get(key), material);
-    mesh.name = "Western line";
+    mesh.name = name;
     mesh.receiveShadow = true;
     mesh.castShadow = fine;
     return mesh;
@@ -1509,7 +1527,9 @@ export function createMonuments(
           mesh.customDepthMaterial = fabricDepth;
         meshes.push(mesh);
       }
-    const line = yield* rails(tile, fine);
+    const field = yield* stretch(tile, fine, "Mumbai airfield", airfield);
+    if (field) meshes.push(field);
+    const line = yield* stretch(tile, fine, "Western line", railway);
     if (line) meshes.push(line);
     return meshes;
   }

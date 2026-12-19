@@ -2,7 +2,7 @@
 // them would run into each other, so the longest go first and the rest only
 // where they leave room for a row of houses between.
 import { inDistrict } from "../../src/world/open/district-layout.ts";
-import { inGrounds } from "../../src/world/open/landmarks.ts";
+import { excludesRoad } from "../../src/world/open/landmarks.ts";
 
 const APART = 62; // m between two that run alongside each other
 const BESIDE = 46; // m from a larger street, the same
@@ -114,7 +114,7 @@ export function sideStreets(lesser, larger, rise) {
       if (
         laid.beside(x, z, dx, dz, BESIDE) ||
         placed.beside(x, z, dx, dz, APART, owner) ||
-        inGrounds(x, z, 12) ||
+        excludesRoad(x, z, 12) ||
         inDistrict(x, z, 14) ||
         rise(x, z, dx, dz) > STEEP
       )

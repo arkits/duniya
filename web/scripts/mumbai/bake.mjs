@@ -51,7 +51,12 @@ import {
 } from "../../src/districts/sealink.ts";
 import { corridors } from "../../src/world/open/transmission.ts";
 import { inDistrict } from "../../src/world/open/district-layout.ts";
-import { inGrounds } from "../../src/world/open/landmarks.ts";
+import { excludesRoad } from "../../src/world/open/landmarks.ts";
+import {
+  airportDistance,
+  airportLevel,
+} from "../../src/world/open/airport-layout.ts";
+import { airportRoads } from "./airport.mjs";
 import { ACCESS } from "./access-roads.mjs";
 import { FLYOVERS } from "./flyovers.mjs";
 import { deckLevels, layFlyover } from "./overpass.mjs";
@@ -745,7 +750,7 @@ const meet = (x, z, among) => {
         cover[at] !== COVER.lake &&
         cover[at] !== COVER.runway &&
         !overFort(x, z) &&
-        !inGrounds(x, z, 12) &&
+        !excludesRoad(x, z, 12) &&
         !inDistrict(x, z, 14)
       );
     };
@@ -1051,6 +1056,14 @@ const isLand = (x, z) =>
     `${roads.length} streets, ${(roads.reduce((a, r) => a + length(r.p.map((q) => [q[0], q[2]])), 0) / 1000).toFixed(0)} km, steepest ${(steep * 100).toFixed(1)}%`,
   );
 }
+// Leave the Mithi and the approach roads at their surveyed levels.
+each((at, i, j) => {
+  const d = airportDistance(xOf(i), zOf(j));
+  if (d <= -16 || cover[at] === COVER.lake) return;
+  height[at] += (airportLevel - height[at]) * step(d, -16, 10);
+  if (d >= 0) cover[at] = COVER.park;
+});
+const departures = airportRoads(roads, nodes, nameIndex);
 // Close the loop on the same node as the climb. Hold the entire circle
 // level and grade the terrain under it along with the other streets.
 for (const { b, c, n, half, turnaround: radius } of roads) {
@@ -1097,7 +1110,11 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
     const x = xOf(i),
       z = zOf(j);
     if (!land[at] || fortGap(x, z) === 0) return;
-    const w = 1 - step(curb[at], FOOTPATH + 11, FOOTPATH + 48);
+    // Do not carry the grade of the perimeter road onto a runway.
+    const spread = step(airportDistance(x, z), -4, 8);
+    const w =
+      1 -
+      step(curb[at], FOOTPATH + 11 - 9 * spread, FOOTPATH + 48 - 38 * spread);
     if (w > 0) {
       const y = level[at] - ROAD_LIFT;
       // Water beside a causeway keeps its bed.
@@ -1122,7 +1139,7 @@ const curb = new Float32Array(N).fill(1e6); // metres beyond the carriageway
 }
 timer("streets");
 
-roads.push(...flyovers);
+roads.push(...flyovers, departures);
 
 // --- Buildings ------------------------------------------------------------
 // Measure setbacks against the same rounded streets as the game.
@@ -1342,7 +1359,12 @@ const buildings = [];
           fs.readFileSync(path.join(out, "tiles", file)),
         );
       for (const b of decodeTile(buffer, tx, tz).buildings)
-        if (!redone(b.x, b.z) && stands(b)) claim(b);
+        if (
+          !redone(b.x, b.z) &&
+          airportDistance(b.x, b.z) < -Math.hypot(b.w, b.d) / 2 &&
+          stands(b)
+        )
+          claim(b);
     }
   // Claim both sides of every street before working inland. Measure from the
   // previous lot's edge so a wider neighbour doesn't lose its whole frontage.

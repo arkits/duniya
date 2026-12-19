@@ -36,7 +36,7 @@ export const corridors: [number, number, number][][] = [
     [131, 0.52, -6772],
   ],
   [
-    [1984, 1.95, -5648],
+    // End the corridor south of the approach to runway 27.
     [2060, 1.988, -5513],
     [2128, 1.11, -5400],
     [2141, 0.723, -5299],

@@ -118,6 +118,7 @@ import {
   yardLevel,
 } from "./world/open/station-layout.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
+import { airportBays } from "./world/open/airport-layout.ts";
 import { taxiRank } from "./world/open/csmt-layout.ts";
 import { bandraRank } from "./world/open/bandra-autos.ts";
 import {
@@ -1655,10 +1656,12 @@ const parking = createStreetParking(
   {
     low: resolveQuality() === "low",
     ranks: [...autoRank, ...bandraRank],
-    reserved: taxiRank.map((b) => ({
-      ...b,
-      kind: parkedModels.findIndex((p) => p.model === premier),
-    })),
+    reserved: [...taxiRank, ...airportBays.filter((b) => b.occupied)].map(
+      (b) => ({
+        ...b,
+        kind: parkedModels.findIndex((p) => p.model === premier),
+      }),
+    ),
     shares,
     far(kind, places) {
       parkedPlaces[kind] = places;

@@ -1,4 +1,4 @@
-// One 4 x 7 sheet shared by the district meshes. Keep the order in sync
+// One 4 x 8 sheet shared by the district meshes. Keep the order in sync
 // with the board numbers in the district builders.
 import { createCanvas } from "@napi-rs/canvas";
 import { writeFileSync } from "node:fs";
@@ -31,10 +31,14 @@ const boards = [
   ["तिकीट खिडकी", "TICKETS", "873f29", "fff1c7"],
   ["चैत्यगृह", "CHAITYA HALL", "6e4930", "ffedbc"],
   ["विश्रांती", "REST AREA", "245241", "fff0cd"],
+  ["टर्मिनल १", "TERMINAL 1", "123243", "ffffff"],
+  ["मुंबई  •  टर्मिनल २", "MUMBAI  •  TERMINAL 2", "102e3a", "ffdd8a"],
+  ["आगमन", "ARRIVALS", "132f40", "ffffff"],
+  ["प्रस्थान", "DEPARTURES", "ffbf2b", "182b38"],
 ];
 const w = 480,
   h = 144,
-  canvas = createCanvas(w * 4, h * 7),
+  canvas = createCanvas(w * 4, h * (boards.length / 4)),
   ctx = canvas.getContext("2d");
 for (const [i, [mr, en, bg, ink]] of boards.entries()) {
   ctx.save();

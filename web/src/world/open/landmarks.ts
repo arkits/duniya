@@ -9,6 +9,13 @@ import {
   overlapsTerminus,
   terminusWalls,
 } from "./csmt-layout.ts";
+import {
+  airportWalls,
+  airportSites,
+  airportDistance,
+  domestic,
+  international,
+} from "./airport-layout.ts";
 import { CELL, CELLS, COVER, TILE, toWorld } from "./geo.ts";
 import {
   inDistrict,
@@ -181,6 +188,19 @@ export const LANDMARKS = [
     view: [10, 67],
     lift: 0.4,
   }),
+  site("terminal1", "Mumbai Airport · Terminal 1", domestic.lat, domestic.lon, {
+    yaw: -Math.PI / 2,
+    view: [-67, 0],
+    pitch: -0.12,
+    yard: 25,
+  }),
+  site(
+    "terminal2",
+    "Mumbai Airport · Terminal 2",
+    international.lat,
+    international.lon,
+    { yaw: Math.PI, view: [96, -46], pitch: -0.24, yard: 79 },
+  ),
   site("tower", "Mumbai Airport Tower", 19.09522, 72.86369, {
     pitch: -0.13,
     yard: 36,
@@ -296,12 +316,23 @@ export function inGrounds(
   r = 0,
   building: Footprint | null = null,
 ) {
+  return airportDistance(x, z) >= -r || excludesRoad(x, z, r, building);
+}
+// Keep surveyed airport roads during graph construction. The airport
+// reserves land for its own models but still needs these connections.
+export function excludesRoad(
+  x: number,
+  z: number,
+  r: number,
+  building: Footprint | null = null,
+) {
   if (building ? overlapsTerminus(building, r) : inTerminus(x, z, r))
     return true;
   const at = atBandra(x, z);
   if ((at && onRailway(at.u, at.v, r)) || onRails(x, z, r, building))
     return true;
   return LANDMARKS.some((s) => {
+    if (s.id === "terminal1" || s.id === "terminal2") return false;
     const dx = x - s.x,
       dz = z - s.z;
     const d2 = dx * dx + dz * dz;
@@ -352,6 +383,7 @@ export function foundations(s: Site): Box[] {
     for (let i = 0; i < 8; i++)
       box(x, z, r * 1.97, r * 0.41, h, (Math.PI * i) / 8);
   }
+  airportWalls(s, box);
   districtWalls(s.id, (u, v, w, d, top, seat) => {
     box(u, v, w, d, top);
     if (seat) boxes.at(-1)!.seat = true;
@@ -476,7 +508,7 @@ export function prepareLandmarks(tile: Tile): Tile {
     tile.tz === Math.floor(pier.z / TILE)
   )
     tile.landmarks.push(pier);
-  tile.landmarks.push(...prepareDistricts(tile));
+  tile.landmarks.push(...prepareDistricts(tile), ...airportSites(tile));
   return tile;
 }
 
@@ -501,7 +533,9 @@ export function gardenTrees(tile: Tile): Tree[] {
       s.wetland ||
       s === island ||
       s.id === "bandraStation" ||
-      s.id === "csmt"
+      s.id === "csmt" ||
+      s.id === "terminal1" ||
+      s.id === "terminal2"
     )
       continue;
     const woodland = s === hill || s.id === "kanheri";
