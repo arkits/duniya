@@ -61,7 +61,7 @@ import { skyline } from "./skyline.ts";
 import { boardwalk } from "./boardwalk.ts";
 import { seaRocks } from "./sea-rocks.ts";
 import { FIRST, STEP, points } from "./rail-line.ts";
-import { LAST } from "./rail-track.ts";
+import { railNet } from "./rail-net.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
@@ -723,7 +723,8 @@ export async function createOpenWorld(
     for (const site of LANDMARKS)
       if (
         (site.id === "csmt" && inTerminus(x, z)) ||
-        Math.hypot(x - site.x, z - site.z) < site.approach + 8
+        Math.hypot(x - site.x, z - site.z) <
+          Math.max(site.approach, site.yard) + 8
       )
         return site.name;
     if (airportDistance(x, z) >= 0) return "Mumbai Airport";
@@ -800,11 +801,18 @@ export async function createOpenWorld(
     if (airport) paintAirport(c);
     plans.paint(c, a, b, e, f, unit);
     if (airport) paintStands(c);
-    if (f > FIRST && e < LAST) {
-      if (!railway) {
-        railway = new Path2D();
-        points.forEach(([x], i) => railway!.lineTo(x, FIRST + i * STEP));
+    if (!railway) {
+      railway = new Path2D();
+      points.forEach(([x], i) => railway!.lineTo(x, FIRST + i * STEP));
+      for (const { line, k, from, to } of railNet.tracks) {
+        // The middle of the through lines stands for all of them.
+        if (k) continue;
+        railway.moveTo(line.x[from], line.z[from]);
+        for (let i = from + 1; i <= to; i++)
+          railway.lineTo(line.x[i], line.z[i]);
       }
+    }
+    {
       c.lineCap = "butt";
       c.lineWidth = Math.max(7, 2.4 * unit);
       c.strokeStyle = "#2f373c";

@@ -336,8 +336,9 @@ function track(w: Workshop, i: number) {
       angle,
     };
   }
-  const frames = Array.from({ length: (bend - end) / 5 + 1 }, (_, j) =>
-    frame(end + j * 5),
+  const parts = Math.round((bend - end) / 5);
+  const frames = Array.from({ length: parts + 1 }, (_, j) =>
+    frame(end + (j * (bend - end)) / parts),
   );
   frames.push(frame(-33));
   function strip(
@@ -371,11 +372,10 @@ function track(w: Workshop, i: number) {
       strip(rail + 0.048, rail + 0.048, 0.03, 0.17, 0x6b4935);
       strip(rail - 0.048, rail - 0.048, 0.17, 0.03, 0x6b4935);
     }
-    for (const u of [end + 1, -34])
-      box(u, 0.49, trackAt(i, u) + side * 0.84, 0.32, 1, 0.23, iron);
+    box(-34, 0.49, trackAt(i, -34) + side * 0.84, 0.32, 1, 0.23, iron);
   }
-  for (const u of [end + 1, -34])
-    box(u, 1, trackAt(i, u), 0.32, 0.34, 2.42, red);
+  // Only here: at the other end the line runs on (rail-net.ts).
+  box(-34, 1, trackAt(i, -34), 0.32, 0.34, 2.42, red);
   if (!fine) return;
   for (let from = end; from < -33; from += 28)
     w.later(() => {

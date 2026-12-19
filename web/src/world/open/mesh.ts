@@ -26,7 +26,12 @@ import { hideBehind } from "../../render/occlusion.ts";
 import { createFacades, shopLook } from "./facades.ts";
 import { createSkyline, skylineShader } from "./skyline-mesh.ts";
 import { createDetails, detailShader } from "./details.ts";
-import { createMonuments, monumentShader } from "./monuments.ts";
+import { createMonuments, monumentShader, workshop } from "./monuments.ts";
+import { VEHICLES, grime, railwayOf, vehicleOf } from "./rail-net-mesh.ts";
+import { netIn } from "./rail-net.ts";
+import { CRAFT } from "./light-aircraft.ts";
+import { parkedIn, type Parked } from "./juhu-airfield.ts";
+import { tarmacOf } from "./juhu-mesh.ts";
 import { createFlock } from "./flamingos.ts";
 import { createFlora } from "./flora.ts";
 import { createFauna } from "./fauna.ts";
@@ -95,7 +100,8 @@ const GROUND: Record<number, Vec3> = {
   [COVER.mangrove]: [0.085, 0.1, 0.05],
   [COVER.lake]: [0.1, 0.09, 0.06],
   [COVER.beach]: [0.5, 0.41, 0.28],
-  [COVER.runway]: [0.085, 0.085, 0.088],
+  // Grass round the tarmac, which juhu-mesh.ts lays.
+  [COVER.runway]: [0.13, 0.155, 0.06],
   [COVER.rail]: [0.15, 0.13, 0.115],
 };
 
@@ -349,6 +355,11 @@ function materials(
         vec3 paved=vec3(.27,.245,.21)*(.8+.5*grain)*(1.-.35*joint)*(.86+.28*oHash(floor(vAt.xz/1.9)));
         vec3 weeds=vec3(.13,.16,.06)*(.55+1.4*grain);
         vec3 dust=vec3(.31,.235,.155)*(.7+.8*grain);
+        // Beside a railway: spilt ballast, oil and scrub that nobody cuts.
+        float verge=(1.-green)*smoothstep(.1,.125,vColor.r)*(1.-smoothstep(.152,.17,vColor.r));
+        vec3 scree=vec3(.2,.168,.135)*(.45+1.3*grain)*(.75+.5*oHash(floor(vAt.xz*5.)));
+        scree=mix(scree,vec3(.115,.15,.05)*(.5+1.5*grain),smoothstep(.4,.62,patches+.22*litter-.05));
+        base=mix(base,scree,verge);
         vec3 yard=mix(dust,weeds,smoothstep(.43,.69,patches+.45*grain));
         yard*=.59+1.6*grain+.41*litter;
         paved*=.69+1.55*grain;
@@ -1359,6 +1370,7 @@ export function createKit({
     turn = new T.Quaternion(),
     scale = new T.Vector3(),
     UP = new T.Vector3(0, 1, 0),
+    lean = new T.Euler(),
     tone = new T.Color();
 
   function instances(
@@ -1629,6 +1641,103 @@ export function createKit({
       meshes.push(mesh);
     }
     for (const mesh of meshes) mesh.receiveShadow = true;
+    return meshes;
+  }
+
+  const models = new Map<string, T.BufferGeometry>();
+  /** Copies of one model, which is drawn the first time that it is needed. */
+  function* parked<P extends { x: number; y: number; z: number; yaw: number }>(
+    tile: Tile,
+    fine: boolean,
+    name: string,
+    draw: (w: ReturnType<typeof workshop>) => void,
+    some: P[],
+    pose: (p: P, k: number) => { turn?: number; pitch?: number },
+  ): Steps<T.Mesh> {
+    const key = name + fine;
+    if (!models.has(key)) {
+      const shop = workshop(fine);
+      draw(shop);
+      models.set(key, yield* shop.geometry());
+    }
+    const mesh = instances(
+      models.get(key)!,
+      mats.monument,
+      some.length,
+      (m, k) => {
+        tone.set(0xffffff);
+        const p = some[k],
+          { turn: more = 0, pitch = 0 } = pose(p, k);
+        m.setMatrixAt(
+          k,
+          matrix.compose(
+            place.set(p.x - tile.ox, p.y, p.z - tile.oz),
+            turn.setFromEuler(lean.set(0, p.yaw + more, pitch, "YXZ")),
+            scale.set(1, 1, 1),
+          ),
+        );
+        m.setColorAt(k, tone);
+      },
+      true,
+    )!;
+    mesh.userData.own = true;
+    return mesh;
+  }
+  /** What a tile has of its own in the monuments' material. */
+  function* works(
+    name: string,
+    fine: boolean,
+    tools: ReturnType<typeof workshop>,
+  ): Steps<T.Mesh> {
+    const mesh = new T.Mesh(yield* tools.geometry(), mats.monument);
+    mesh.name = name;
+    mesh.castShadow = fine;
+    mesh.receiveShadow = true;
+    mesh.userData.own = true;
+    return mesh;
+  }
+  /** The railway of a tile, and the trains that stand on it. */
+  function* railway(tile: Tile, fine: boolean): Steps<T.Mesh[]> {
+    const meshes: T.Mesh[] = [],
+      tools = workshop(fine);
+    if (yield* railwayOf(tools, tile))
+      meshes.push(yield* works("railway", fine, tools));
+    yield;
+    const cars = netIn(tile).cars;
+    for (const [name, draw] of Object.entries(VEHICLES)) {
+      const some = cars.filter((c) => vehicleOf(c) === name);
+      if (!some.length) continue;
+      const mesh = yield* parked(tile, fine, name, draw, some, (c, k) => {
+        grime(c.train, k, tone);
+        // The cab at the other end of a train faces the other way.
+        return name === "lead" && c.end < 0
+          ? { turn: Math.PI, pitch: -c.pitch }
+          : { pitch: c.pitch };
+      });
+      mesh.name = "train";
+      meshes.push(mesh);
+      yield;
+    }
+    return meshes;
+  }
+  /** The runways of a tile, and the aircraft on them. */
+  function* airfield(tile: Tile, fine: boolean): Steps<T.Mesh[]> {
+    const meshes: T.Mesh[] = [],
+      tools = workshop(fine);
+    if (tarmacOf(tools, tile)) meshes.push(yield* works("runway", fine, tools));
+    const kinds = new Map<string, Parked[]>();
+    for (const p of parkedIn(tile)) {
+      const name = p.kind + p.paint;
+      kinds.set(name, [...(kinds.get(name) ?? []), p]);
+    }
+    for (const [name, some] of kinds) {
+      yield;
+      const [{ kind, paint }] = some,
+        draw = (w: ReturnType<typeof workshop>) => CRAFT[kind](w, paint);
+      const mesh = yield* parked(tile, fine, name, draw, some, () => ({}));
+      mesh.name = kind;
+      meshes.push(mesh);
+    }
     return meshes;
   }
 
@@ -1976,6 +2085,10 @@ export function createKit({
       yield;
       parts.push(...(yield* monuments(tile, fine)));
       yield;
+      parts.push(...(yield* railway(tile, fine)));
+      yield;
+      parts.push(...(yield* airfield(tile, fine)));
+      yield;
       parts.push(...(yield* trees(tile, fine)));
       yield;
       // Culled by a close-fitting box (render/culling.ts). Their spheres are as
@@ -2104,7 +2217,8 @@ export function createKit({
         }
       group.removeFromParent();
       for (const o of group.children) {
-        if (o.material === mats.monument) continue; // cached per site and level
+        // Landmarks are cached per site and level. The tile's own railway is not.
+        if (o.material === mats.monument && !o.userData.own) continue;
         if (o.isInstancedMesh) {
           woods.delete(o as T.InstancedMesh);
           // These carry their own attributes on a copy of the model.

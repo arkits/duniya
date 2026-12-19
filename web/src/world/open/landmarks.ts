@@ -40,6 +40,8 @@ import {
   stationFloor,
   within,
 } from "./bandra-bridges.ts";
+import { layTarmac, tarmacUnder } from "./juhu-airfield.ts";
+import { bedUnder, layNet, onNet, railNet } from "./rail-net.ts";
 import { railAt, onRails, layRails, type Footprint } from "./rail-track.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
@@ -262,14 +264,21 @@ const stationLevel = (tile: Tile) =>
   tile.landmarks.find((s) => s.id === bandra.id)?.y ?? 0;
 /** Paving, platform, railway ballast or quay over a point, or null. */
 export function madeGround(tile: Ground, x: number, z: number) {
-  return platform(tile, x, z) ?? railAt(x, z)?.bed ?? quayside(x, z);
+  return (
+    platform(tile, x, z) ??
+    railAt(x, z)?.bed ??
+    bedUnder(x, z) ??
+    tarmacUnder(x, z) ??
+    quayside(x, z)
+  );
 }
-/** Paving or platform at either station, or null. */
+/** Paving or platform at any station over a point, or null. */
 export function platform(tile: Ground, x: number, z: number) {
-  if (tile && atTerminus(tile)) return csmtFloor(x, z);
   const at = tile && atBandra(x, z),
     paving = at && stationFloor(at.u, at.v);
-  return paving == null ? null : stationLevel(tile!) + paving;
+  return paving == null
+    ? (csmtFloor(x, z) ?? railNet.platformAt(x, z))
+    : stationLevel(tile!) + paving;
 }
 /** The steps or deck of a Bandra footbridge over a point, or null. */
 export function footbridge(tile: Ground, x: number, z: number, boot = false) {
@@ -329,7 +338,12 @@ export function excludesRoad(
   if (building ? overlapsTerminus(building, r) : inTerminus(x, z, r))
     return true;
   const at = atBandra(x, z);
-  if ((at && onRailway(at.u, at.v, r)) || onRails(x, z, r, building))
+  if (
+    (at && onRailway(at.u, at.v, r)) ||
+    onRails(x, z, r, building) ||
+    onNet(x, z, r, building) ||
+    tarmacUnder(x, z, r) !== null
+  )
     return true;
   return LANDMARKS.some((s) => {
     if (s.id === "terminal1" || s.id === "terminal2") return false;
@@ -502,6 +516,8 @@ export function prepareLandmarks(tile: Tile): Tile {
     y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
   }));
   for (const s of tile.landmarks) gradeCourt(tile, s);
+  layTarmac(tile);
+  layNet(tile);
   layRails(tile);
   if (
     tile.tx === Math.floor(pier.x / TILE) &&

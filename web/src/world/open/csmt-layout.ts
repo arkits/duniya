@@ -28,7 +28,9 @@ export const trains = [
 ];
 export const posts = [-44, -60, -76, -92, -108, -124];
 export const porch = [-116, -100, -84, -68, -52, -36];
-export const end = -251;
+// On a row of the terrain's samples: past it the line's own ballast takes over
+// (rail-net.ts), and the ground may step down to that.
+export const end = -245;
 export const bend = -141;
 export const platformTop = 0.92;
 export const platformStart = -131;
@@ -116,8 +118,7 @@ export function terminusWalls(box: Wall, ceiling: Wall) {
   }
   for (const { u, west, east } of portals)
     for (const v of [west, east]) box(u, v, 0.55, 0.55, 7.43);
-  for (const i of lines.keys())
-    for (const u of [end + 1, -34]) box(u, trackAt(i, u), 0.32, 2.42, 1.17);
+  for (const i of lines.keys()) box(-34, trackAt(i, -34), 0.32, 2.42, 1.17);
   for (const { u, v } of trains) box(u, v, 97, 3.14, 4.34);
   for (const v of islands) {
     for (const u of posts) box(u, v, 0.34, 0.34, 6.5);

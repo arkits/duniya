@@ -6,6 +6,7 @@ import { BRIDGE, STATION } from "./bandra-bridges.ts";
 import { STONE, type Workshop } from "./heritage.ts";
 import { bandra } from "./footbridges.ts";
 import { FIRST, crossings } from "./rail-line.ts";
+import { railNet } from "./rail-net.ts";
 import { BED, GAUGE, LAST, TRACKS, lineAt } from "./rail-track.ts";
 import { TILE } from "./geo.ts";
 import { solidBox } from "./solid-box.ts";
@@ -13,6 +14,8 @@ import type { Box, Tile } from "../../types/open-world.ts";
 
 /** Broken stone, in monuments.ts. */
 export const BALLAST = 47;
+/** The same with sleepers and rails on it, in rail-net-mesh.ts. */
+export const TRACK = 62;
 const PIECE = 5, // m of z each ribbon spans
   SLEEPER = 0.68,
   MAST = 40;
@@ -67,6 +70,14 @@ const bed = [
   [toe, -DEEP],
 ];
 const rails = TRACKS.flatMap((t) => [t - GAUGE / 2, t + GAUGE / 2]);
+
+/** The ends of this stretch that no other line runs on from. */
+const buffers = (
+  [
+    [FIRST, -1],
+    [LAST, 1],
+  ] as const
+).filter(([z, way]) => !railNet.bedAt(lineAt(z)!.x, z + way * 6, 2));
 
 /** Draws into `w`, in metres from the tile's corner. False if nothing is there. */
 export function railway(w: Workshop, tile: Tile) {
@@ -150,10 +161,7 @@ export function railway(w: Workshop, tile: Tile) {
     }
   }
   if (fine) w.later(() => wires(w, tile, inside));
-  for (const [z, way] of [
-    [FIRST, -1],
-    [LAST, 1],
-  ]) {
+  for (const [z, way] of buffers) {
     const world = frameAt(z);
     if (!inside(world)) continue;
     const f = local(world);
@@ -189,10 +197,7 @@ export function railwayWalls(tile: Tile) {
     solid(f, toe + 0.35, 0, 0.24, 0.24, 6.8);
     solid(f, toe + 0.35, 0, 0.8, 0.8, 0.05);
   }
-  for (const [z, way] of [
-    [FIRST, -1],
-    [LAST, 1],
-  ])
+  for (const [z, way] of buffers)
     for (const t of TRACKS) solid(frameAt(z), t, -way * 0.7, 2.5, 0.4, 1.1);
   return boxes;
 }

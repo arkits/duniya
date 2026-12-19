@@ -10,7 +10,8 @@ import {
   piers,
   trestles,
 } from "./bandra-bridges.ts";
-import { GLASS, PAVING, STONE, type Workshop } from "./heritage.ts";
+import { PAVING, STONE, type Workshop } from "./heritage.ts";
+import { cab, coach, gangway } from "./local-train.ts";
 
 const steel = 0x646664,
   granite = 0x9c9588;
@@ -287,83 +288,11 @@ export function localTrain(
   rail: number,
   stripe: number,
 ) {
-  // Its wheels are drawn 0.17 m above the rails' foot.
-  const down = rail - 0.17,
-    { fine } = w;
-  const box: Workshop["box"] = (x, y, ...rest) =>
-    w.box(centre + x, y + down, ...rest);
-  const put: Workshop["put"] = (g, x, y, ...rest) =>
-    w.put(g, centre + x, y + down, ...rest);
-  const ivory = 0xdad5c6;
   for (let i = -2; i <= 2; i++) {
-    const x = i * 19.45;
-    box(x, 0.64, v0, 18.86, 0.6, 2.72, iron);
-    box(x, 2.17, v0, 19.04, 2.73, 3.09, ivory);
-    box(x, 1.26, v0, 19.08, 0.89, 3.114, stripe);
-    put(
-      new T.CylinderGeometry(1, 1, 19.07, 16)
-        .rotateZ(Math.PI / 2)
-        .scale(1, 0.56, 1.546),
-      x,
-      3.54,
-      v0,
-      0xa19e94,
-    );
-    if (i < 2) box(x + 9.71, 2.09, v0, 0.49, 2.83, 2.6, iron);
-    if (!fine) continue;
-    for (const k of [-1, 1]) {
-      box(x + k * 6.65, 0.43, v0, 3, 0.39, 2.92, iron);
-      for (const j of [-1, 1])
-        put(
-          new T.CylinderGeometry(0.409, 0.409, 2.29, 10).rotateX(Math.PI / 2),
-          x + k * 6.65 + j * 0.92,
-          0.46,
-          v0,
-          iron,
-        );
-    }
-    for (let j = -5; j <= 5; j++) {
-      const door = Math.abs(j) === 3;
-      for (const face of [-1, 1]) {
-        const u = x + j * 1.686,
-          v = v0 + face * 1.57;
-        if (door) {
-          box(u, 2.04, v, 1.56, 2.41, 0.057, 0x3c3436);
-          for (const dx of [-0.58, 0.58])
-            box(u + dx, 2.04, v + face * 0.06, 0.064, 2.35, 0.068, cream);
-        } else {
-          box(u, 2.49, v, 1.32, 1.26, 0.055, iron);
-          box(u, 2.49, v + face * 0.045, 1.2, 1.14, 0.05, 0x35424a, GLASS);
-          for (const y of [2.18, 2.4, 2.62])
-            box(u, y, v + face * 0.087, 1.22, 0.036, 0.032, granite);
-        }
-      }
-    }
+    coach(w, centre + i * 19.45, v0, rail, stripe);
+    if (i < 2) gangway(w, centre + i * 19.45 + 9.71, v0, rail);
   }
-  // A driver's cab at each end.
-  for (const way of [-1, 1]) {
-    const end = way * 48.42,
-      face = (
-        out: number,
-        y: number,
-        off: number,
-        high: number,
-        wide: number,
-        colour: number,
-        finish = 0,
-      ) => box(end, y, v0 + off, out * 2, high, wide, colour, finish);
-    face(0.05, 2.75, 0, 1.3, 2.84, iron);
-    face(0.03, 3.72, 0, 0.34, 1.5, iron);
-    for (const side of [-1, 1]) {
-      face(0.08, 2.78, side * 0.7, 1.04, 1.24, 0x35424a, GLASS);
-      face(0.1, 1.4, side * 1.08, 0.24, 0.4, cream);
-      face(0.36, 0.78, side * 0.86, 0.3, 0.3, iron);
-    }
-    if (!fine) continue;
-    face(0.05, 3.72, 0, 0.2, 1.2, 0xd9a648);
-    face(0.4, 0.74, 0, 0.26, 0.24, steel);
-    for (const side of [-1, 1]) face(0.11, 2.6, side * 0.62, 0.72, 0.035, iron);
-  }
+  for (const way of [-1, 1]) cab(w, centre + way * 48.42, v0, rail);
 }
 
 export function bandraPlatforms(w: Workshop) {

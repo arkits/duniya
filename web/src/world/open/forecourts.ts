@@ -11,6 +11,8 @@ import { trailFeatures, trailWalls } from "./kanheri.ts";
 import { TILE } from "./geo.ts";
 import { groundAt } from "./tile.ts";
 import { plantingWalls } from "./planting.ts";
+import { airfieldWalls } from "./juhu-airfield.ts";
+import { netWalls } from "./rail-net.ts";
 import { railwayWalls } from "./railway.ts";
 import { solidBox } from "./solid-box.ts";
 
@@ -375,4 +377,6 @@ export const sceneryWalls = (tile: Tile) => [
   ...boardwalkWalls(tile),
   ...plantingWalls(tile),
   ...railwayWalls(tile),
+  ...netWalls(tile),
+  ...airfieldWalls(tile),
 ];

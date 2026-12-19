@@ -3,6 +3,7 @@
 // railway.ts the mesh.
 import { CELL, CELLS } from "./geo.ts";
 import { FIRST, STEP, points } from "./rail-line.ts";
+import { railNet } from "./rail-net.ts";
 import { heightAt } from "./tile.ts";
 import type { Box, Tile } from "../../types/open-world.ts";
 
@@ -47,10 +48,14 @@ export function railAt(x: number, z: number) {
 }
 /** How much of a footpath's kerb is left here: none where it meets the line. */
 export function kerbLeft(x: number, z: number) {
-  const at = across(x, z, BED.toe + 2);
-  return at
-    ? Math.max(0, Math.abs(at.off) - BED.half) / (BED.toe + 2 - BED.half)
-    : 1;
+  const at = across(x, z, BED.toe + 2),
+    other = railNet.bedAt(x, z, 2);
+  return Math.min(
+    at
+      ? Math.max(0, Math.abs(at.off) - BED.half) / (BED.toe + 2 - BED.half)
+      : 1,
+    other ? other.out / 2 : 1,
+  );
 }
 /** Is a disc, or the footprint of a building, on the line? */
 export function onRails(

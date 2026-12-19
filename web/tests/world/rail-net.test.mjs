@@ -1,0 +1,123 @@
+// The railway beyond Bandra (rail-net.ts) is laid by a script. What it lays has
+// to stay off the streets, off itself and off what was built by hand.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  csmt,
+  end,
+  inTerminus,
+  trackAt,
+} from "../../src/world/open/csmt-layout.ts";
+import { onForecourt, petrolPumps } from "../../src/world/open/petrol.ts";
+import {
+  END,
+  carLength,
+  frameOf,
+  offsetOf,
+  railNet,
+  slotAt,
+} from "../../src/world/open/rail-net.ts";
+import { FIRST } from "../../src/world/open/rail-line.ts";
+import { LAST, lineAt } from "../../src/world/open/rail-track.ts";
+import { createStreets } from "../../src/world/open/streets.ts";
+
+const streets = createStreets(
+  JSON.parse(
+    readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),
+  ),
+);
+const { tracks, cars, platforms, gantries } = railNet;
+const where = (p) => `${p.x.toFixed(1)}, ${p.z.toFixed(1)}`;
+
+test("trains, platforms and masts stand clear of every street", () => {
+  for (const c of cars)
+    for (const u of [-0.5, 0, 0.5]) {
+      const long = carLength(c.kind) * u,
+        x = c.x + Math.cos(c.yaw) * long,
+        z = c.z - Math.sin(c.yaw) * long;
+      assert.ok(!streets.paved(x, z, null, 2), where({ x, z }));
+    }
+  for (const { line, k, from, to } of platforms)
+    for (let u = from; u <= to; u += 0.5) {
+      const p = frameOf(line, u, slotAt(k));
+      assert.ok(!streets.paved(p.x, p.z, null, 1), where(p));
+    }
+  for (const { line, i, posts } of gantries)
+    for (const off of posts) {
+      const p = frameOf(line, i, off);
+      assert.ok(!streets.paved(p.x, p.z, null, 1), where(p));
+    }
+});
+
+test("no train stands in another", () => {
+  for (const a of cars)
+    for (const b of cars) {
+      if (a.train >= b.train || Math.hypot(a.x - b.x, a.z - b.z) > 21) continue;
+      const [c, s] = [Math.cos(a.yaw), Math.sin(a.yaw)],
+        half = carLength(b.kind) / 2;
+      for (let t = -half; t <= half; t += 1) {
+        const dx = b.x + Math.cos(b.yaw) * t - a.x,
+          dz = b.z - Math.sin(b.yaw) * t - a.z,
+          u = Math.abs(dx * c - dz * s) - carLength(a.kind) / 2,
+          v = Math.abs(dx * s + dz * c);
+        assert.ok(u > 0 || v > 3.2, where(a));
+      }
+    }
+});
+
+test("tracks meet the streets that they cross at their level", () => {
+  let met = 0;
+  for (const t of tracks) {
+    if (t.k !== 0) continue;
+    for (let i = t.from + 1; i < t.to; i++) {
+      const p = frameOf(t.line, i, 0),
+        on = streets.surfaceAt(p.x, p.z);
+      if (!on?.street || on.kerb || on.street.deck) continue;
+      met++;
+      assert.ok(Math.abs(p.y - on.y) < 0.35, `${where(p)} ${p.y} ${on.y}`);
+    }
+  }
+  assert.ok(met > 40, `${met} crossings`);
+});
+
+test("the line runs on from CSMT and through Bandra without a step", () => {
+  const fans = tracks.filter((t) => t.ends[0] === END.fan);
+  assert.equal(fans.length, 4);
+  for (const i of [0, 1, 2, 3]) {
+    const x = csmt.x - trackAt(i, end),
+      z = csmt.z + end;
+    assert.ok(
+      fans.some((t) => {
+        const p = frameOf(t.line, t.from, offsetOf(t, t.from));
+        return (
+          Math.hypot(p.x - x, p.z - z) < 0.1 &&
+          Math.abs(p.y - csmt.level - 0.17) < 0.02
+        );
+      }),
+      `track ${i}`,
+    );
+  }
+  for (const z of [FIRST, LAST]) {
+    const at = lineAt(z),
+      ends = tracks.filter((t) =>
+        [t.from, t.to].some((i) => {
+          const p = frameOf(t.line, i, 0);
+          return (
+            Math.hypot(p.x - at.x, p.z - z) < 0.2 && Math.abs(p.y - at.y) < 0.05
+          );
+        }),
+      );
+    assert.ok(ends.filter((t) => t.k === 0 || t.k === -1).length >= 2, `${z}`);
+  }
+});
+
+test("what was built by hand keeps its ground", () => {
+  const pumps = [...petrolPumps.values()];
+  for (const t of tracks)
+    for (let u = t.from; u <= t.to; u += 0.5) {
+      const p = frameOf(t.line, u, offsetOf(t, u));
+      assert.ok(!pumps.some((q) => onForecourt(q, p.x, p.z, 1)), where(p));
+      if (p.z > csmt.z + end + 1) assert.ok(!inTerminus(p.x, p.z), where(p));
+    }
+});

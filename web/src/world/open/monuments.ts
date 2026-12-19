@@ -29,7 +29,11 @@ import { airportBuilders } from "./airport.ts";
 import { aircraftBuilders } from "./aircraft.ts";
 import { terminus } from "./csmt.ts";
 import { powai } from "./pier.ts";
-import { BALLAST, railway } from "./railway.ts";
+import { ACROSS } from "./rail-net-mesh.ts";
+import { GAUGE } from "./rail-track.ts";
+import { BALLAST, TRACK, railway } from "./railway.ts";
+import { HALF } from "./juhu-airfield.ts";
+import { RUNWAY } from "./juhu-mesh.ts";
 import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
 import type { Tile } from "../../types/open-world.ts";
@@ -186,13 +190,48 @@ export const monumentShader = {
       float speckle=oNoise(vLocal.xz*13.+vLocal.y*7.);
       float strata=sin(19.*vLocal.y+3.*vLocal.z+patina*6.);
       paint*=(.6+.64*speckle+.11*strata)*(.48+.73*patina);
-    }else if(finish==${BALLAST}.){
+    }else if(finish==${BALLAST}. || finish==${TRACK}.){
       // Broken stone in two sizes, dark with oil and brake dust between rails.
       vec2 q=vLocal.xz*7.3,r=vec2(q.x*.8-q.y*.6,q.x*.6+q.y*.8)*1.7;
       float close=1.-smoothstep(.15,.8,fwidth(q.x)+fwidth(q.y));
       float chips=.55*oHash(floor(q))+.45*oHash(floor(r)+31.);
       paint*=.62+.4*patina+close*(.75*chips-.36);
       paint=mix(paint,paint*vec3(1.15,.9,.72),smoothstep(.45,.7,oNoise(vLocal.xz*.31)));
+      if(finish==${TRACK}.){
+        // Metres across the track and sleepers along it. Both are averaged
+        // out before they get too fine to draw.
+        float off=abs(vBoard.x-.5)*${ACROSS.toFixed(2)};
+        float tie=vBoard.y/.68,fall=fwidth(tie),thin=fwidth(off);
+        float slab=1.-smoothstep(.17-fall*.5,.2+fall*.5,abs(fract(tie)-.5));
+        slab=mix(slab,.37,smoothstep(.3,.8,fall))*(1.-smoothstep(1.29-thin,1.31+thin,off));
+        paint*=1.-.3*(1.-smoothstep(.2,.8,off));
+        paint=mix(paint,vec3(.27,.25,.22)*(.62+.5*oHash(vec2(floor(tie),3.))+.3*patina),slab*.9);
+        float rail=abs(off-${(GAUGE / 2).toFixed(3)});
+        paint=mix(paint,vec3(.17,.075,.035),.4*(1.-smoothstep(.05,.22+thin,rail)));
+        paint=mix(paint,vec3(.4,.385,.36),min(1.,.072/max(thin,.072))*(1.-smoothstep(.03,.05+thin,rail)));
+      }
+    }else if(finish==${RUNWAY}.){
+      // Metres from the middle, and from the nearer end.
+      float u=(vBoard.x-.5)*${(HALF * 2).toFixed(1)},s=vBoard.y;
+      float thin=fwidth(u)*.7+.004,far=fwidth(s)*.7+.004;
+      float worn=oNoise(vLocal.xz*.9)*.6+oNoise(vLocal.xz*.07)*.4;
+      float grit=oHash(floor(vLocal.xz*19.))*(1.-smoothstep(.02,.09,fwidth(vLocal.x)+fwidth(vLocal.z)));
+      paint*=.62+.5*worn+.16*grit;
+      // Paved in lanes, resealed here and there.
+      float lane=abs(fract(u/6.+.5)-.5)*6.;
+      paint*=1.-.2*(1.-smoothstep(.03,.1+thin,lane));
+      paint*=1.-.22*smoothstep(.62,.66,oNoise(vec2(floor(u/6.+.5)*3.7,s*.021)));
+      // Rubber, where the wheels come down.
+      float wheels=1.-smoothstep(1.2,3.6,abs(abs(u)-3.4));
+      paint*=1.-.5*wheels*smoothstep(50.,110.,s)*(1.-smoothstep(190.,330.,s))*(.55+.6*worn);
+      #define STRIPE(d,w,f) (1.-smoothstep(w-f,w+f,d))
+      float edge=STRIPE(abs(abs(u)-16.4),.3,thin);
+      float centre=STRIPE(abs(u),.24,thin)*STRIPE(abs(mod(s,30.)-9.),9.,far)*step(60.,s);
+      float keys=STRIPE(abs(abs(mod(abs(u),3.4)-1.7)),.9,thin)*STRIPE(abs(s-15.),9.,far)*step(abs(u),14.)*step(.6,abs(u));
+      float aim=STRIPE(abs(abs(u)-6.4),1.7,thin)*STRIPE(abs(s-165.),14.,far);
+      float touch=STRIPE(abs(mod(abs(u)-4.7,2.2)-1.1),.55,thin)*step(4.7,abs(u))*step(abs(u),11.3)*STRIPE(abs(s-96.),9.,far);
+      float lines=max(max(edge,centre),max(keys,max(aim,touch)));
+      paint=mix(paint,vec3(.66,.645,.6)*(.8+.3*worn),lines*(.72+.28*smoothstep(.2,.55,worn)));
     }else if(finish==9.){
       float rust=oNoise(p*vec2(2.,.45));
       paint*=.73+.29*rust+.18*detail*cos(p.x*47.);
@@ -268,7 +307,7 @@ interface Stocked {
   fixed: Run[];
 }
 
-function workshop(fine: boolean) {
+export function workshop(fine: boolean) {
   // One list of loose triangles that grows as it needs to.
   let count = 0,
     room = 4096,
@@ -311,14 +350,17 @@ function workshop(fine: boolean) {
       open.expandByPoint(corner.fromArray(position, i * 3));
     stock.note({ start: from, count: count - from, round });
   }
-  // Boards occupy finishes 10–25, 40–43 and 48–59. Pack U into
+  // Boards occupy finishes 10–25, 40–43 and 48–59. Pack U, also of the
+  // tracks and runways, into
   // the fractional part of the finish to keep the shared vertex format.
   const packed = (finish: number) =>
     (finish >= 10 && finish < 26) ||
     finish === 28 ||
     finish === 31 ||
     (finish >= 40 && finish < 44) ||
-    (finish >= 48 && finish < 60);
+    (finish >= 48 && finish < 60) ||
+    finish === TRACK ||
+    finish === RUNWAY;
   function paint(from: number, finish: number, u: (i: number) => number) {
     const pack = packed(finish);
     for (let i = from; i < count; i++) {
