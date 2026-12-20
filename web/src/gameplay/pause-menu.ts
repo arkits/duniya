@@ -1,6 +1,6 @@
 // Pause menu (Esc). The city freezes behind a dimmed, blurred veil. Items:
-// resume, the city map, photos, a controls card, settings, a sound switch and
-// a guarded restart.
+// resume, the city map, photos, a controls card, settings and a guarded
+// restart. The sound has its own button in the corner.
 // Arrow keys or W/S move, Enter picks, N switches the sound, Esc steps back out.
 
 /** Setting, label, its choices (a switch without) and a note. */
@@ -196,8 +196,7 @@ const ITEMS = [
   ["photos", "Photos"],
   ["controls", "Controls"],
   ["settings", "Settings"],
-  ["sound", "Sound"],
-  ["restart", "Restart at Fort"],
+  ["restart", "Restart"],
 ];
 
 /** N, in the menu and in the game. Ctrl+N and Cmd+N open a window. */
@@ -253,12 +252,22 @@ export function createPauseMenu({
       <p class="hint"><kbd>Esc</kbd>Resume<kbd>↑↓</kbd>Choose<kbd>Enter</kbd>Select</p>
     </section>
     <img class="logo" src="${logo}" alt="Duniya Mumbai" />
-    <a class="repo" href="https://${REPO}" target="_blank" rel="noopener">
-      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-      </svg>
-      <span>${REPO}</span>
-    </a>
+    <div class="corner">
+      <button type="button" class="sound" data-id="sound" aria-label="Sound">
+        <kbd>N</kbd>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H3v6h3l5 4Z" fill="currentColor" />
+          <path class="waves" d="M15 9a4.2 4.2 0 0 1 0 6M18 6a8.5 8.5 0 0 1 0 12" />
+          <path class="cross" d="m15.5 9.5 5 5m0-5-5 5" />
+        </svg>
+      </button>
+      <a class="repo" href="https://${REPO}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+        <span>${REPO}</span>
+      </a>
+    </div>
     <section class="panel" data-panel="controls" aria-label="Controls">
       <button type="button" class="close" aria-label="Back">×</button>
       <h3>Controls</h3>
@@ -315,7 +324,7 @@ export function createPauseMenu({
     ),
     repo = find(".repo"),
     restartLabel = root.querySelector('[data-id="restart"] span')!,
-    soundLabel = root.querySelector('[data-id="sound"] span')!,
+    sound = find(".sound"),
     slider = find('[name="sensitivity"]') as HTMLInputElement,
     sliderOut = root.querySelector("output")!,
     invert = find('[name="invertY"]') as HTMLInputElement,
@@ -342,7 +351,7 @@ export function createPauseMenu({
     fps.checked = settings.showFps;
     potholes.checked = settings.potholes;
     breakers.checked = settings.breakers;
-    soundLabel.textContent = `Sound: ${settings.sound ? "on" : "off"}`;
+    sound.setAttribute("aria-pressed", String(settings.sound));
     for (const [key, , choices] of GRAPHICS)
       for (const input of inputsFor(key))
         input.checked = choices
@@ -406,7 +415,7 @@ export function createPauseMenu({
   function disarm() {
     armed = 0;
     clearTimeout(lapse);
-    restartLabel.textContent = "Restart at Fort";
+    restartLabel.textContent = "Restart";
     root.querySelector('[data-id="restart"]')!.classList.remove("armed");
   }
   function setPanel(next: string | null) {
@@ -445,6 +454,7 @@ export function createPauseMenu({
       }
     }
   }
+  sound.addEventListener("click", () => pick("sound"));
   for (const b of buttons) {
     b.addEventListener("click", () => pick(b.dataset.id));
     b.addEventListener("pointerenter", () => b.focus({ preventScroll: true }));
@@ -495,7 +505,7 @@ export function createPauseMenu({
       }
       if (e.repeat) return;
       const usable: HTMLElement[] = buttons.filter((b) => !b.disabled);
-      if (!panel) usable.push(repo); // hidden behind an open panel
+      if (!panel) usable.push(sound, repo); // hidden behind an open panel
       const at = usable.findIndex((b) => b === document.activeElement);
       if (["ArrowDown", "KeyS", "ArrowUp", "KeyW"].includes(e.code)) {
         e.preventDefault();

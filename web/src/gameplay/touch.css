@@ -240,7 +240,8 @@ body.touch #citymap .trip kbd {
 
 /* HUD: the corners belong to the thumbs, so information moves up and to the
    middle. Keyboard hints go. */
-body.touch :is(#keys, #place, #enter kbd, #wheel .help, #pause .hint),
+body.touch
+  :is(#keys, #place, #enter kbd, #wheel .help, #pause .hint, #pause .sound kbd),
 body.touch #pause [data-id="controls"] {
   display: none;
 }
@@ -403,8 +404,8 @@ body.touch #pause .logo {
   top: 16px;
   right: calc(var(--right) + 12px);
 }
-/* The source link stacks on top of them. */
-body.touch #pause .repo {
+/* The sound button and the source link stack on top of them. */
+body.touch #pause .corner {
   right: calc(var(--right) + 12px);
   bottom: calc(var(--bottom) + 34px);
 }
