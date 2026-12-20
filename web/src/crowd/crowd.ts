@@ -11,7 +11,11 @@ import { beachFootball, footballFrames } from "./beach-football.ts";
 import { feedingFrames, feedingProps } from "./feeding.ts";
 import type { Feeder } from "./feeding.ts";
 import { localStreet } from "../world/open/streets.ts";
-import { handcarts, cartVisitors } from "../world/open/district-layout.ts";
+import {
+  handcarts,
+  cartVisitors,
+  juhu,
+} from "../world/open/district-layout.ts";
 import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
 import { crowdBags, marketGrip } from "./shopping.ts";
@@ -84,6 +88,8 @@ import {
   onBridge,
 } from "../world/open/footbridges.ts";
 import { createSim, freshen, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
+import { streetBrooms, sweepingFrames } from "./sweeping.ts";
+import { alley } from "../world/litter.ts";
 import { fightFrames } from "./fist-fight.ts";
 import { calm, swingOf } from "./mood.ts";
 import { extension } from "../player/fight-pose.ts";
@@ -349,7 +355,8 @@ const BODY_COLOR =
  bool police=bit(mask,128.)>.5;
  bool footballKit=vExtra.x>.5 && kind==6.;
  bool cricketKit=kind==7. || kind==8.,batting=kind==8.;
- if(footballKit||cricketKit)kind=0.;
+ bool sweeper=kind==9.;
+ if(footballKit||cricketKit||sweeper)kind=0.;
  float shirtFold=bit(mask,131072.)>.5?1.:clamp(fold,.71,1.25);
  vec3 top=(police?vColor.rgb:weave(vColor.rgb,kind,garment,vExtra.z))*shirtFold*.95;
  vec3 bottom=vBottom.rgb*fold*.95;
@@ -369,7 +376,7 @@ const BODY_COLOR =
   }
   // The button stand, stitched edges and recessed button holes are
   // confined to the shirt front. Fade the stitching before it aliases.
-  if(H>1.8 && bit(mask,131072.)<.5 && garment.z>.06 && y>.56 && y<.815){
+  if((H>1.8||sweeper) && bit(mask,131072.)<.5 && garment.z>.06 && y>.56 && y<.815){
     float detail=1.-smoothstep(.004,.019,fwidth(garment.x));
     float seam=1.-smoothstep(.001,.003,abs(x-.014));
     float button=length(vec2(x,fract((garment.y-.026)*11.)/11.-.04545));
@@ -432,7 +439,7 @@ const BODY_COLOR =
  // Under a kameez or sari the hips wear the drape colour.
  float hips=smoothstep(.49*H,.51*H,garment.y)*legW;
  if(bit(mask,2.)>.5)bottom=mix(bottom,vColor.rgb*mix(1.,fold,.3),hips);
- if(bit(mask,1.)>.5)bottom=mix(bottom,vDrape.rgb*mix(1.,fold,.3),hips);
+ if(bit(mask,1.)>.5)bottom=mix(bottom,(sweeper?vColor.rgb:vDrape.rgb)*mix(1.,fold,.3),hips);
  c=mix(c,bottom,smoothstep(.42,.58,vZone.z));
  if(footballKit && legW>.5){
    // Match the twin stripes on the shorts and the turnover of the socks.
@@ -566,6 +573,12 @@ const GARMENT_COLOR =
   c=mix(c,mix(gold,c*.5,step(.6,fract(seed*7.))),motif*step(2.5,kind)*.56);
   if(edge<.042)c*=.73+.27*smoothstep(.25,.52,abs(sin((piece<.5?u*174.:t*119.)+edge*100.)));
   c=mix(c,mix(gold,c*.45+gold*.3,step(.5,fract(seed*11.))),border*.85);
+  if(kind==9.){
+    c=mix(vDrape.rgb,vec3(.043,.016,.009),motif*.83);
+    c=mix(c,vec3(.008,.29,.31),clamp(border,0.,1.));
+    // The work shirt hangs over the waistband.
+    c=mix(vTop*.89,c,smoothstep(.19,.195,t));
+  }
   c*=pleat;
   // Self-shading along the shoulder fold and where cloth gathers at the waist.
   if(piece>1.5)c*=.9+.13*cos(phase*4.+t*2.)-.14*smoothstep(.64,.82,t);
@@ -1147,7 +1160,15 @@ export async function populate(
     phone?: boolean;
   } = {}) {
     const model =
-      role === "police" ? 0 : female != null ? +female : rnd() < 0.48 ? 1 : 0;
+      role === "sweeper"
+        ? 1
+        : role === "police"
+          ? 0
+          : female != null
+            ? +female
+            : rnd() < 0.48
+              ? 1
+              : 0;
     child ??= KID_ROLES.has(role) && agents.length > 0 && rnd() < 0.09;
     const o = dress(rnd, { female: model === 1, role, child, kits });
     if (phone) o.mask |= PIECES.phone;
@@ -2030,7 +2051,11 @@ export async function populate(
     const patrols = Array.from({ length: count ? 2 : 0 }, () =>
       [0, 1].map(() => extra({ role: "police", mode: "wander" })!),
     );
+    const sweepers = Array.from({ length: count ? 2 : 0 }, () =>
+      extra({ role: "sweeper" })!,
+    );
     streetCrowd = createStreetCrowd({
+      sweepers,
       sim,
       patrols,
       open,
@@ -2210,6 +2235,38 @@ export async function populate(
         gap: 0,
       })!;
     });
+  // Permanent shifts near the market drains and waterfront food stalls.
+  function shift(
+    site: CrowdSite | null | undefined,
+    x: number,
+    z: number,
+    yaw: number,
+  ) {
+    if (!site) return;
+    for (const offset of [0, 1.3, -1.3, 2.6, -2.6]) {
+      const a = spawn(
+        site,
+        x + Math.sin(yaw) * offset,
+        z + Math.cos(yaw) * offset,
+        yaw,
+        POSE.talk,
+        null,
+        { role: "sweeper", free: site === street, gap: 0.68 },
+      );
+      if (a) break;
+    }
+  }
+  shift(jetty, -94, -100, 0.36);
+  shift(sand, -20.15, 122, -0.16);
+  shift(sites.fort, -9.4, 21, 0.12);
+  for (const [f, u, v] of [
+    [alley, 1.84, 10],
+    [juhu, 1.7, 17],
+  ] as const)
+    shift(street, toMapX(f, u, v), toMapZ(f, u, v), f.yaw + 0.18);
+  const staff = agents.filter((a) => a.role === "sweeper").length;
+  const brooms = staff ? streetBrooms(scene, staff) : null;
+  let sweepingBatch: Batch;
   const bags = crowdBags(scene, agents.filter((a) => a.shopping).length);
   const markets = new Set(["dharavi", "borivali", "bandraStation"]);
   const heading = { x: 0, z: -1 };
@@ -2532,6 +2589,8 @@ export async function populate(
         benchCount[model],
         garments[POSE.phone],
       );
+    if (model === 1 && brooms)
+      sweepingBatch = gestureBatch(sweepingFrames(frames[0]), staff);
     if (model === 0 && food)
       feedingBatch = gestureBatch(feedingFrames(frames[0]), feeders.length);
     if (model === 0 && football)
@@ -3118,6 +3177,7 @@ export async function populate(
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
+    brooms?.reset();
     for (const a of active) {
       const x = a.x,
         z = a.z;
@@ -3160,6 +3220,11 @@ export async function populate(
       const reviewing = a.role === "photographer" && a.pose === POSE.phone;
       const level = batchOf[a.model][reviewing ? POSE.photo : a.pose];
       if (!blends.has(a)) a.detail = levelFor(lens, a.detail);
+      const sweeping =
+        !fall &&
+        a.role === "sweeper" &&
+        a.mode === "idle" &&
+        a.pose === POSE.talk;
       const feeding =
         !fall && a.feed && a.mode === "idle" && a.pose === POSE.talk;
       const kicking =
@@ -3174,19 +3239,21 @@ export async function populate(
       const onBench = onKerb && a.role === "bench";
       const cricketer = cricket?.playing.get(a);
       const playing = cricketer && !cricketer.running;
-      const b = playing
-        ? cricketBatch
-        : onBench
-          ? benchBatch[a.model]
-          : onKerb
-            ? kerbBatch
-            : kicking
-              ? footballBatch
-              : feeding
-                ? feedingBatch
-                : brawling
-                  ? brawl
-                  : (fall?.batch ?? level?.[a.detail]);
+      const b = sweeping
+        ? sweepingBatch
+        : playing
+          ? cricketBatch
+          : onBench
+            ? benchBatch[a.model]
+            : onKerb
+              ? kerbBatch
+              : kicking
+                ? footballBatch
+                : feeding
+                  ? feedingBatch
+                  : brawling
+                    ? brawl
+                    : (fall?.batch ?? level?.[a.detail]);
       if (!b) continue;
       const i = fall ? 0 : (b as Batch).n++;
       if (!fall) (b as Batch).nearest = Math.min((b as Batch).nearest, lens);
@@ -3364,6 +3431,11 @@ export async function populate(
           0.17 * a.kick.morphTargetInfluences[2];
         a.extra[3] = -0.13 * a.kick.attention;
       }
+      if (sweeping) {
+        nod = 0.4;
+        turn = 0;
+        a.extra[3] = 0;
+      }
       if (feeding) {
         const time = a.feed.time;
         const follow =
@@ -3469,6 +3541,14 @@ export async function populate(
       } else if (kicking) {
         b.attrs.oPose.setW(i, -2);
         b.mesh.setMorphAt(i, a.kick);
+      } else if (sweeping) {
+        b.attrs.oPose.setZ(i, 0);
+        b.attrs.oPose.setW(i, -2);
+        b.attrs.oBuild.setXYZW(i, 0, 0, 0, 0);
+        b.mesh.setMorphAt(
+          i,
+          brooms!.sweep(dummy.matrix, elapsed * 3 + a.gesture),
+        );
       } else if (feeding) {
         // Keep the grip in scan coordinates and the packet on its palm.
         b.attrs.oPose.setW(i, -2);
@@ -3581,6 +3661,7 @@ export async function populate(
     visor.count = helmet.count = helmets;
     if (helmets) helmet.instanceMatrix.needsUpdate = true;
     food?.flush();
+    brooms?.flush();
     bags?.flush();
     shade.count = cnt;
     shade.instanceMatrix.clearUpdateRanges();

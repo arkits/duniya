@@ -10,7 +10,7 @@ import { bodyBuild, pickBodyType } from "./body-types.ts";
 //   drape   sari, dupatta or cap colour
 //   mask    garment pieces and body bands (see PIECES)
 //   pattern 0 plain, 1 checks, 2 stripes, 3 block print, 4 bands, 5 diamonds,
-//           6 football kit, 7 cricket fielders, 8 cricket batters
+//           6 football kit, 7 cricket fielders, 8 cricket batters, 9 street sweepers
 //   sleeve  0 short sleeves (bare forearms), 1 full sleeves
 //   shoe    0 dark leather .. 1 light sandals
 //   skin    0 wheatish .. 1 deep brown
@@ -117,6 +117,20 @@ export function dress(
     shoe: rnd() * 0.5,
     mask: 0,
   };
+  if (role === "sweeper") {
+    const drape = pick(rnd, [0xb8461d, 0xd55b22, 0xa33129]);
+    return {
+      ...base,
+      kind: "uniform",
+      top: pick(rnd, [0x8c764a, 0x80693d, 0x978055]),
+      bottom: drape,
+      drape,
+      mask: P.long | P.earrings | P.part,
+      pattern: 9,
+      sleeve: 0,
+      shoe: 0.9,
+    };
+  }
   if (role === "driver" && !child) {
     const khaki = pick(rnd, [0xa58c65, 0xab9777, 0x907552, 0xae9267]);
     return {

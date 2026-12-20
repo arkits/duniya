@@ -650,3 +650,40 @@ test("coach passengers animate in the cabin and the waiting lines stay on the pa
   update(1 / 30, far, far);
   assert.equal(cabin.visible, false);
 });
+
+test("street sweepers hold the broom in both hands through its stroke", async () => {
+  const { streetBrooms, sweepingFrames } =
+    await import("../../src/crowd/sweeping.ts");
+  const { frames } = await loadCrowd("acf520");
+  const scene = new T.Scene(),
+    brooms = streetBrooms(scene, 1);
+  const keys = sweepingFrames(frames[0]);
+  const { position, zone } = frames[0].attributes;
+  const m = new T.Matrix4();
+  for (const [i, phase] of [-Math.PI / 2, 0, Math.PI / 2].entries()) {
+    brooms.reset();
+    brooms.sweep(new T.Matrix4(), phase);
+    brooms.flush();
+    scene.getObjectByName("Palm brooms").getMatrixAt(0, m);
+    const tip = new T.Vector3().setFromMatrixPosition(m);
+    const shaft = new T.Vector3(0, 1, 0).transformDirection(m);
+    assert.ok(Math.abs(tip.y) < 0.001);
+    for (const side of [-1, 1]) {
+      let near = 0;
+      for (let j = 0; j < position.count; j++) {
+        if (
+          side * position.getX(j) < 0.16 ||
+          position.getY(j) > 0.86 ||
+          zone.getZ(j) > 0.1
+        )
+          continue;
+        const q = new T.Vector3().fromBufferAttribute(
+          keys[i].attributes.position,
+          j,
+        );
+        if (q.sub(tip).cross(shaft).length() < 0.026) near++;
+      }
+      assert.ok(near > 40, `grip ${side} in key ${i}`);
+    }
+  }
+});

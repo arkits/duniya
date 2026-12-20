@@ -53,6 +53,7 @@ interface StreetCrowdOptions {
   walkers: Agent[];
   circles: Agent[][];
   patrols?: Agent[][];
+  sweepers?: Agent[];
   rnd?: () => number;
 }
 
@@ -76,6 +77,7 @@ export function createStreetCrowd({
   walkers,
   circles,
   patrols = [],
+  sweepers = [],
   rnd = Math.random,
 }: StreetCrowdOptions) {
   const paths = createFootpaths(open.streets);
@@ -96,6 +98,9 @@ export function createStreetCrowd({
   // Early on the list, so that a quiet street has one too.
   patrols.forEach((members, i) =>
     parties.splice(3 + i * 14, 0, { members, walk: true }),
+  );
+  sweepers.forEach((a, i) =>
+    parties.splice(6 + i * 18, 0, { members: [a], walk: false }),
   );
   for (const party of parties) {
     party.out = true;
@@ -344,7 +349,26 @@ export function createStreetCrowd({
       !members[0].mood.young
     )
       serve(party, q, eligible);
-    if (!party.walk && !party.stall) {
+    if (members[0].role === "sweeper") {
+      if (walk || !free(q.x, q.z)) return false;
+      // Work along the pavement, with room in front for the broom.
+      const ahead = point(
+        "t" in route
+          ? { ...route, t: route.t + route.dir }
+          : { ...route, s: route.s + route.dir },
+      );
+      if (
+        Math.hypot(ahead.x - q.x, ahead.z - q.z) < 0.75 ||
+        !free(ahead.x, ahead.z)
+      )
+        return false;
+      const a = members[0],
+        yaw = Math.atan2(ahead.x - q.x, ahead.z - q.z);
+      reset(a, q.x, q.z, yaw);
+      a.mode = "idle";
+      a.pose = a.rest = POSE.talk;
+      a.anchor = { ...q, yaw, pose: a.pose };
+    } else if (!party.walk && !party.stall) {
       if (beaten) route.off = (STRIP[0] + STRIP[1]) / 2;
       else if (!walk || walk.spread <= 1) route.off = FOOTPATH / 2;
       const c = point(route);

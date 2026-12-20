@@ -216,6 +216,7 @@ import { onImpact, repair, wreck } from "./vehicles/damage.ts";
 import { ignite, onExplosion } from "./vehicles/fire.ts";
 import { createImpactFx } from "./vehicles/impact-fx.ts";
 import { jolted, settleOn } from "./vehicles/suspension.ts";
+import { createLitter } from "./render/litter.ts";
 import { createBumpMeshes } from "./render/road-bumps.ts";
 import { createDamageHud } from "./vehicles/damage-hud.ts";
 import { createInstruments } from "./vehicles/instruments.ts";
@@ -2236,6 +2237,13 @@ const crashFx = createImpactFx(scene, physics.space);
 const skidMarks = createSkidMarks(scene, (x, z) =>
   coast.footing(x, z, 0, (active ?? player.root).position.y),
 );
+const updateLitter = createLitter(
+  open.root,
+  open,
+  coast.height,
+  shadow(1, 1),
+  resolveQuality() === "low",
+);
 const bumpMeshes = createBumpMeshes(scene, open.bumps, {
   level: (x, z) => (open.covers(x, z) ? open.asphaltAt(x, z) : 0),
   low: resolveQuality() === "low",
@@ -4164,6 +4172,7 @@ function followPlayer(pos: T.Vector3) {
       -Math.sin(heading) * pace,
       -Math.cos(heading) * pace,
     );
+    updateLitter(pos);
     partFerns(pos);
     parking.update(pos, active, movers);
     for (const o of cityMeshes) o.visible = out < CITY_SIGHT;

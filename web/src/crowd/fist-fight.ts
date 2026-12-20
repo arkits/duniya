@@ -19,21 +19,18 @@ const KNUCKLES = 0.892,
 /** The lathi: raised in the guard, then brought down on the player. */
 const LATHI = [new V(-0.25, 1, -0.25), new V(0.1, 0.35, 1), new V(-0.2, 1, 0)];
 
-/**
- * Standing, then guard, right punch and left punch to blend towards. An
- * officer's clothes come in the same frames, as their lathi goes with the hand.
- */
-export function fightFrames(
+/** Move the two closed hands of a standing scan to successive pairs of targets. */
+export function gripFrames(
   rest: T.BufferGeometry,
-  garment: T.BufferGeometry,
-  female = false,
+  female: boolean,
+  targets: T.Vector3[][],
 ) {
   const { position, zone, patternPoint } = rest.attributes;
   // reach() is measured on the taller scan.
   const ratio = female ? 1.73 / 1.8595 : 1;
   const v = new V(),
     moved = new V();
-  const bodies = STANCES.map((fists) => {
+  return targets.map((fists) => {
     const frame = sharedPanels(rest);
     frame.morphAttributes = {};
     const arms = fists.map((fist, i) => reach(i ? 1 : -1, fist)),
@@ -65,6 +62,19 @@ export function fightFrames(
     frame.deleteAttribute("normal");
     return frame;
   });
+}
+
+/**
+ * Standing, then guard, right punch and left punch to blend towards. An
+ * officer's clothes come in the same frames, as their lathi goes with the hand.
+ */
+export function fightFrames(
+  rest: T.BufferGeometry,
+  garment: T.BufferGeometry,
+  female = false,
+) {
+  const bodies = gripFrames(rest, female, STANCES);
+  const v = new V();
   const still = sharedPanels(rest);
   still.morphAttributes = {};
   still.deleteAttribute("normal");
