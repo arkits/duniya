@@ -29,6 +29,7 @@ import { airfield } from "./airfield.ts";
 import { airportBuilders } from "./airport.ts";
 import { aircraftBuilders } from "./aircraft.ts";
 import { buildCricket, cricketColour } from "./cricket.ts";
+import { antilia } from "./antilia.ts";
 import { terminus } from "./csmt.ts";
 import { memorial, lakeGate } from "./ekta.ts";
 import { powai } from "./pier.ts";
@@ -1300,6 +1301,7 @@ const builders = {
   ...airportBuilders,
   ...aircraftBuilders,
   csmt: terminus,
+  antilia,
   ekta: memorial,
   ektaGate: lakeGate,
   powai,

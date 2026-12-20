@@ -118,6 +118,7 @@ import {
   yardLevel,
 } from "./world/open/station-layout.ts";
 import { ekta } from "./world/open/ekta-layout.ts";
+import { antilia } from "./world/open/landmarks.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
 import {
   flightCamera,
@@ -4218,6 +4219,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
   for (const a of agents) audio.fell(a, a.mode === "fallen", a, earshot);
 }
 const chaseAt = new V();
+const viewpoints = [ekta.sight, antilia.sight];
 // The boom follows a covered stair, below its roof on the way up and above its
 // steps on the way down. This is the angle it leans by.
 let lean = 0;
@@ -4320,18 +4322,27 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     sidearms.focusing ? 24 : 6,
     dt,
   );
-  // Frame the full height over the player's shoulder at the lake viewpoint.
-  // Ease out when walking away, turning or raising a weapon.
-  const vista =
-    active || firstPerson.on || sidearms.equipped || swim.on || currentArena
-      ? 0
-      : (1 -
-          T.MathUtils.smoothstep(
-            Math.hypot(pos.x - ekta.sight.x, pos.z - ekta.sight.z),
-            3,
-            18,
-          )) *
-        T.MathUtils.smoothstep(Math.cos(yaw), 0.82, 0.99);
+  // Frame tall landmarks over the player's shoulder. Ease out when
+  // walking away, turning or raising a weapon.
+  let vista = 0,
+    vistaYaw = 0;
+  if (
+    !active &&
+    !firstPerson.on &&
+    !sidearms.equipped &&
+    !swim.on &&
+    !currentArena
+  ) {
+    for (const sight of viewpoints) {
+      const distance = Math.hypot(pos.x - sight.x, pos.z - sight.z);
+      if (distance >= 18) continue;
+      vistaYaw = sight.yaw;
+      vista =
+        (1 - T.MathUtils.smoothstep(distance, 3, 18)) *
+        T.MathUtils.smoothstep(Math.cos(yaw - vistaYaw), 0.82, 0.99);
+      break;
+    }
+  }
   camera.setViewOffset(
     innerWidth,
     innerHeight,
@@ -4345,7 +4356,11 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     dt,
     // Over the swimmer's head rather than level with the waves.
     pos: vista
-      ? chaseAt.set(pos.x + 1.08 * vista, pos.y + 0.36 * vista, pos.z)
+      ? chaseAt.set(
+          pos.x + 1.08 * vista * Math.cos(vistaYaw),
+          pos.y + 0.36 * vista,
+          pos.z - 1.08 * vista * Math.sin(vistaYaw),
+        )
       : swim.on && !swim.under
         ? chaseAt.copy(pos).setY(pos.y + 0.42)
         : pos,

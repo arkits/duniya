@@ -719,7 +719,7 @@ test("furniture blocks movement while all ten map arrivals stay clear", async (t
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.filter((s) => !s.cricket).length, 13);
+  assert.equal(open.landmarks.filter((s) => !s.cricket).length, 14);
   assert.equal(open.landmarks.filter((s) => s.cricket === "maidan").length, 4);
   assert.equal(
     open.landmarks.filter((s) => s.cricket && s.cricket !== "maidan").length,
@@ -1612,7 +1612,14 @@ test("market fabrics have anchored and loose edges in the merged meshes", () => 
 
 test("no landmark is built in one go", () => {
   const build = createMonuments(new T.MeshStandardMaterial());
-  for (const id of ["hajiAli", "borivali", "pagoda", "dharavi", "csmt"]) {
+  for (const id of [
+    "antilia",
+    "hajiAli",
+    "borivali",
+    "pagoda",
+    "dharavi",
+    "csmt",
+  ]) {
     const site = [...LANDMARKS, ...districts].find((s) => s.id === id);
     const steps = build({ landmarks: [site], ox: 0, oz: 0 }, true);
     let count = 0;

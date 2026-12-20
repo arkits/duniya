@@ -191,9 +191,19 @@ export function hillHeight(
   return base + foot + (top - foot) * Math.min(1, (a - start) / (end - start));
 }
 
+// Look uphill from just off Gopalrao Deshmukh Marg. Turn the
+// house slightly across the approach to show the depth of the terraces.
+export const antilia = site("antilia", "Antilia", 18.96809, 72.8096, {
+  yaw: -0.91,
+  yard: 18,
+  view: [-65, 99],
+  pitch: -0.2,
+});
+
 export const LANDMARKS = [
   ...cricketGrounds,
   ekta,
+  antilia,
   site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
     pitch: -0.095,
     yard: 19,
@@ -489,6 +499,16 @@ export function foundations(s: Site): Box[] {
       round(0, 0, 23.3, 50);
       box(0, 22.5, 7.6, 3, 8);
       for (const side of [-1, 1]) round(side * 26.5, 12, 4.3, 12);
+      break;
+    case "antilia":
+      box(0, 0, 22, 23, 26);
+      ceiling(0, 12.8, 10, 2.6, 4);
+      box(-6, -2, 9, 17, 36, s.yaw, 26);
+      box(-1.5, -8.6, 14.6, 4.6, 36, s.yaw, 26);
+      // The tower steps back from the pool deck, then again at the crown.
+      box(-2.5, -0.5, 17, 22, 57, s.yaw, 36);
+      box(0, -0.5, 22, 23, 61, s.yaw, 57);
+      box(-2, -1, 18, 21, 86.5, s.yaw, 61);
       break;
     case "planetarium":
       round(0, 0, 14.5, 20);

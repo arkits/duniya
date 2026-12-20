@@ -309,6 +309,7 @@ function materials(
     basilica: 2,
     tower: 3,
     pagoda: 4,
+    antilia: 4,
     kanheri: 5,
     bandraStation: 6,
   };
