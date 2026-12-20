@@ -25,6 +25,8 @@ import {
   reduceIndex,
 } from "./reduced.ts";
 import { whiten } from "./shared-shaders.ts";
+import { strained } from "./strain.ts";
+import type { ShadowReach } from "./post/shadow-reach.ts";
 import type { StandIn } from "./stand-in.ts";
 
 /** One instance of a batch, and where it stands. */
@@ -34,7 +36,13 @@ interface Spot {
   z: number;
 }
 
-/** What a colour pass sees; the mirror has the last two. */
+/**
+ * What to draw of the puddle mirror: everything, or scenery in one frame and
+ * the rest, with whatever is see-through, on top of it in the next.
+ */
+export type MirrorPart = "all" | "still" | "moving";
+
+/** What a colour pass sees; the mirror has the last few. */
 interface View {
   eye: T.Vector3;
   scale: number; // pixels per metre, one metre away
@@ -44,6 +52,12 @@ interface View {
   slope?: number;
   /** Only buildings and other large things that stand still. */
   sparse?: boolean;
+  part?: MirrorPart;
+}
+interface ShadowMap {
+  light: T.DirectionalLight;
+  texel: number;
+  reach?: ShadowReach;
 }
 /** Something culled as one sphere. */
 interface Group {
@@ -86,6 +100,8 @@ export interface Row {
   /** How many are in view, and with those that only throw a shadow. */
   seen: number;
   casting: number;
+  /** m from the eye to the first of those in view. */
+  nearest: number;
 }
 const rows = new Set<Row>();
 let open: View | null = null; // the view of the colour pass being drawn
@@ -218,6 +234,24 @@ export function wasHidden(sphere: T.Sphere, eye: T.Vector3) {
   );
 }
 
+/** Which part of the mirror a mesh that is culled belongs to. */
+function partOf({ userData, material }: T.Object3D): MirrorPart {
+  return userData.still && !material.transparent ? "still" : "moving";
+}
+
+/**
+ * Whether the part of the mirror being drawn goes without `object`, one of
+ * those that are never culled and so drawn in every pass. Marks on the ground
+ * (userData.underfoot) are in none: no puddle shows the road it lies on.
+ */
+export function elsewhere(object: T.Object3D, material: T.Material) {
+  if (object.frustumCulled || open?.mirror === undefined) return false;
+  if (object.userData.underfoot) return true;
+  if (!open.part || open.part === "all") return false;
+  // The sky comes before everything else.
+  return (material.depthTest ? "moving" : "still") !== open.part;
+}
+
 /** Whether `mesh` is worth drawing in `view`. */
 export function worthDrawing(
   mesh: T.InstancedMesh<any, any>,
@@ -229,9 +263,11 @@ export function worthDrawing(
   if (!view.shadow) data.shift = 0;
   if (data.shadowOnly && !view.shadow) return false;
   if (view.shadow && data.shadowedBy) return false;
-  if (view.coarse && data.nearOnly) return false;
+  if (view.shadow && (view.coarse ? data.nearOnly : data.farOnly)) return false;
   if (data.split) return false; // its chunks draw instead
   if (view.sparse && !data.still) return false;
+  if (view.part && view.part !== "all" && view.part !== partOf(mesh))
+    return false;
   // Posed batches and skins leave their bind sphere; their owner culls them.
   if (data.always) return true;
   if (data.fine) {
@@ -247,7 +283,8 @@ export function worthDrawing(
     detail = data.detail ??= mesh.isInstancedMesh
       ? detailRadius(mesh)
       : Infinity;
-    if (view.shadow) return detail >= view.smallest;
+    if (view.shadow)
+      return detail >= view.smallest && (!view.reach || view.reach.box(box));
     const { x, y, z } = view.eye;
     top = box.max.y;
     const dx = Math.max(box.min.x - x, 0, x - box.max.x),
@@ -263,11 +300,15 @@ export function worthDrawing(
     if (mesh.isInstancedMesh && !data.region) {
       // Batches on a ride or a boat: the size of one counts once far enough
       // off that it doesn't matter how they move.
-      if (view.shadow || center.distanceTo(view.eye) < radius + 150)
-        return true;
+      if (view.shadow) return !view.reach || view.reach.sphere(center, radius);
+      if (center.distanceTo(view.eye) < radius + 150) return true;
       detail = eachRadius(mesh);
     }
-    if (view.shadow) return detail >= view.smallest;
+    if (view.shadow)
+      return (
+        detail >= view.smallest &&
+        (!view.reach || view.reach.sphere(center, radius))
+      );
     top = center.y + radius;
     across = Math.max(
       0,
@@ -346,6 +387,7 @@ const plainPoints = T.Points.prototype.intersectsFrustum;
 T.Points.prototype.intersectsFrustum = function (frustum) {
   if (!plainPoints.call(this, frustum)) return false;
   const { sight } = this.userData;
+  if (open?.part === "still") return false;
   if (!open || sight === undefined) return true;
   const { center, radius } = sphere
     .copy(this.geometry.boundingSphere!)
@@ -358,7 +400,7 @@ const plainLine = T.Line.prototype.intersectsFrustum;
 T.Line.prototype.intersectsFrustum = function (frustum) {
   if (!plainLine.call(this, frustum)) return false;
   if (!open || !this.parent) return true;
-  if (open.sparse) return false;
+  if (open.sparse || open.part === "still") return false;
   const { center, radius } = sphere
     .copy(this.geometry.boundingSphere!)
     .applyMatrix4(this.matrixWorld);
@@ -413,6 +455,9 @@ export function standInFor(
       new T.Vector3(),
       group.radius,
     );
+  // How far its surface may shift is told as it is culled (worthDrawing).
+  mesh.userData.grown = 1;
+  reduceStandIn(mesh, () => mesh.userData.shift);
   root.parent!.add(mesh);
   Object.assign(group, {
     standIn,
@@ -451,9 +496,18 @@ export function cullRow(
     contact: contactOf(root),
     seen: 0,
     casting: 0,
+    nearest: 0,
   };
-  mesh.onBeforeRender = () => void (mesh.count = row.seen);
-  mesh.onBeforeShadow = () => void (mesh.count = row.casting);
+  reduceStandIn(mesh, () => (shiftPixels * row.nearest) / open!.scale);
+  const { onBeforeRender, onBeforeShadow } = mesh;
+  mesh.onBeforeRender = (...args) => {
+    mesh.count = row.seen;
+    onBeforeRender.apply(mesh, args);
+  };
+  mesh.onBeforeShadow = (...args) => {
+    mesh.count = row.casting;
+    onBeforeShadow.apply(mesh, args);
+  };
   root.parent!.add(mesh);
   rows.add(row);
   return row;
@@ -493,16 +547,19 @@ function contactOf(root: T.Object3D) {
 
 /**
  * Whether a figure needs a new pose this frame; ask once a frame, before it is
- * animated. Those who are small on screen do with every second or third, and
- * glide along in between. Near ones always do, and so do all who `must`.
+ * animated. Those who are small on screen do with every second (or third, at
+ * low quality) and glide along in between, and those out of sight with every
+ * fourth. Near ones always do, and so do all who `must`.
  */
 export function poseDue(group: Group, must = false) {
   const { drawn, mirrored, far, root, fine } = group;
   let every = 1;
-  if (must || !sparing || !group.standIn) every = 1;
+  if (must || !group.standIn) every = 1;
   else if (!drawn && !mirrored) every = 4;
-  else if (far && last)
-    every = last.scale / root.position.distanceTo(last.eye) > fine / 2 ? 2 : 3;
+  else if (far && last) {
+    const small = last.scale / root.position.distanceTo(last.eye) < fine / 2;
+    every = (small ? 2 : 1) + (sparing || strained() ? 1 : 0);
+  }
   group.age = (group.age ?? 0) + 1;
   group.held = group.age < every;
   if (!group.held) group.age = 0;
@@ -551,6 +608,7 @@ export function reduceDetail(
     caster,
     coarse = () => false,
     loose,
+    nearest,
   }: {
     distance?: number;
     ratio?: number;
@@ -561,11 +619,16 @@ export function reduceDetail(
     coarse?: () => boolean;
     /** Collapse across hard edges too. */
     loose?: boolean;
+    /**
+     * m to the closest of a batch. Before it is far enough off for the above,
+     * leave out what shifts its surface by a fraction of a pixel.
+     */
+    nearest?: () => number;
   } = {},
 ) {
   reduceIndex(mesh.geometry, ratio, error, undefined, loose);
   if (caster) reduceCaster(mesh.geometry, caster.ratio, caster.error);
-  drawReduced(mesh, () => {
+  const far = () => {
     if (distance < 0 || coarse()) return true;
     if (!open || distance === Infinity) return open?.mirror !== undefined;
     if (open.mirror !== undefined) return true;
@@ -574,7 +637,14 @@ export function reduceDetail(
     return (
       (e[12] - x) ** 2 + (e[13] - y) ** 2 + (e[14] - z) ** 2 > distance ** 2
     );
-  });
+  };
+  if (nearest) buildLadder(mesh.geometry, [0.0015, 0.003, 0.0055], true);
+  drawReduced(
+    mesh,
+    far,
+    true,
+    nearest && (() => (open ? (shiftPixels * nearest()) / open.scale : 0)),
+  );
 }
 
 /** How much larger the instances of a batch show an error in its shape. */
@@ -622,6 +692,16 @@ export function reduceScenery(mesh: T.Object3D) {
   );
 }
 
+/**
+ * Draw a stand-in from fewer triangles the farther off it is. Most cars on a
+ * long road are a few dozen pixels, with thousands of triangles each: smaller
+ * than a pixel they cost more than a close one that fills the screen.
+ */
+function reduceStandIn(mesh: T.Object3D, shift: () => number) {
+  buildLadder(mesh.geometry, [0.015, 0.03, 0.06, 0.12, 0.24], true);
+  drawLadder(mesh, () => (open ? shift() : 0), 0.06);
+}
+
 /** Mark a mesh that will never move again. */
 export function still(mesh: T.Object3D) {
   mesh.updateMatrix();
@@ -635,7 +715,7 @@ const heightOf = (camera: T.PerspectiveCamera, pixels: number) =>
 export function createCulling(
   camera: T.PerspectiveCamera,
   shadows: {
-    maps: { light: T.DirectionalLight; texel: number }[];
+    maps: ShadowMap[];
     casts: (point: T.Vector3, radius: number) => boolean;
   } | null,
   {
@@ -650,7 +730,7 @@ export function createCulling(
     smallest: smallestPixels,
     behind: behind(),
   };
-  const mirror = {
+  const mirror: View & { mirror: number; slope: number } = {
     eye: new T.Vector3(),
     scale: 1,
     smallest: sparseMirror ? 9 : 2.5,
@@ -661,14 +741,17 @@ export function createCulling(
   };
   /** Call again whenever the shadow maps have been set up anew. */
   function readShadows() {
-    (
-      shadows?.maps ?? ([] as { light: T.DirectionalLight; texel: number }[])
-    ).forEach(({ light, texel }, i) =>
-      shadowViews.set(light.shadow.getFrustum(), {
-        shadow: true,
-        coarse: i > 0,
-        smallest: texel * (i ? 2.5 : smallestTexels),
-      }),
+    (shadows?.maps ?? ([] as ShadowMap[])).forEach(
+      ({ light, texel, reach }, i) =>
+        shadowViews.set(light.shadow.getFrustum(), {
+          shadow: true,
+          reach,
+          coarse: i > 0,
+          // Things a few texels across are a smudge on the ground.
+          get smallest() {
+            return texel * (i ? 2.5 : strained() ? 3 : smallestTexels);
+          },
+        }),
     );
   }
   readShadows();
@@ -718,6 +801,7 @@ export function createCulling(
     );
     main.eye.setFromMatrixPosition(camera.matrixWorld);
     main.scale = heightOf(camera, pixels);
+    main.smallest = smallestPixels * (strained() ? 1.6 : 1);
     main.behind?.begin(projection, main.eye, null, camera.near);
     last = main;
     if (blobs) blobs.count = 0;
@@ -747,6 +831,7 @@ export function createCulling(
     const { mesh, places, radius, height, contact } = row;
     let n = 0;
     out.length = 0;
+    row.nearest = Infinity;
     for (const place of places) {
       spot.setFromMatrixPosition(place);
       if (!inView(spot, radius, height)) {
@@ -755,6 +840,10 @@ export function createCulling(
         continue;
       }
       if (n === ROW) break;
+      row.nearest = Math.min(
+        row.nearest,
+        Math.max(0, spot.distanceTo(main.eye) - radius),
+      );
       mesh.setMatrixAt(n++, place);
       if (contact && blobs && blobs.count < BLOBS)
         blobs.setMatrixAt(
@@ -774,7 +863,9 @@ export function createCulling(
   function small({ root, fine, far }: Group) {
     const pixels = main.scale / root.position.distanceTo(main.eye);
     // A little slack, so that nobody flickers between the two.
-    return pixels < fine * (far ? 1.15 : 1) * (sparing ? 1.35 : 1);
+    return (
+      pixels < fine * (far ? 1.15 : 1) * (sparing || strained() ? 1.35 : 1)
+    );
   }
   // Only a skin reads the matrices of what it stands for: its bones.
   const needsParts = ({ drawn, mirrored, far, fits, standIn }: Group) =>
@@ -794,12 +885,23 @@ export function createCulling(
     return shadows.casts(at, radius);
   }
   /** Before matrices are updated: groups the mirror will show. */
-  function prepareMirror(level: number, reach: number, pixels: number) {
-    mirror.eye.copy(main.eye);
-    mirror.mirror = level;
-    mirror.slope = mirrorSlope(main.eye.y - level, reach);
-    mirror.scale = heightOf(camera, pixels);
-    mirror.behind?.begin(projection, mirror.eye, level, camera.near);
+  function prepareMirror(
+    part: MirrorPart,
+    level: number,
+    reach: number,
+    pixels: number,
+  ) {
+    mirror.part = part;
+    // The rest is drawn as seen from where the first of it was.
+    if (part !== "moving") {
+      mirror.eye.copy(main.eye);
+      mirror.mirror = level;
+      mirror.slope = mirrorSlope(main.eye.y - level, reach);
+      mirror.scale = heightOf(camera, pixels);
+      mirror.smallest = sparseMirror ? 9 : strained() ? 5 : 2.5;
+      mirror.behind?.begin(projection, mirror.eye, level, camera.near);
+    }
+    if (part === "still") return;
     for (const g of groups) {
       g.mirrored = !sparseMirror && g.shown && seen(g, level);
       if (g.mirrored && g.fits && !g.far) place(g);
@@ -847,7 +949,7 @@ export function createCulling(
  */
 export function splitBatches(
   roots: T.Object3D[],
-  { triangles = 9000, spread = 45 } = {},
+  { triangles = 16000, spread = 60 } = {},
 ) {
   let chunks = 0;
   for (const root of roots)
@@ -898,7 +1000,10 @@ function unchanging(mesh: T.InstancedMesh) {
     !mesh.morphTexture &&
     mesh.instanceMatrix.usage === T.StaticDrawUsage &&
     !Object.values(mesh.geometry.attributes).some(
-      (a) => (a as T.InstancedBufferAttribute).isInstancedBufferAttribute,
+      (a) =>
+        (a as T.InstancedBufferAttribute).isInstancedBufferAttribute ||
+        (a as { data?: { isInstancedInterleavedBuffer?: boolean } }).data
+          ?.isInstancedInterleavedBuffer,
     )
   );
 }
@@ -936,7 +1041,7 @@ function splitGeometry(mesh: T.Object3D) {
       };
     },
   );
-  const parts = divide(items, 1, 5000, 30);
+  const parts = divide(items, 1, 9000, 45);
   if (parts.length < 2) return 0;
   const box = new T.Box3(),
     point = new T.Vector3();

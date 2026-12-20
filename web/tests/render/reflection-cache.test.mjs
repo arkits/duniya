@@ -31,7 +31,25 @@ test("walking without reprojection exceeds a texel in a single frame", () => {
   // 3.6 m/s at 60 Hz: the old 0.24 m threshold held this for four frames.
   cam.position.x += 0.06;
   assert.ok(cache.error(cam) > 1.5);
-  assert.ok(cache.stale(cam, 16));
+  // Even so it is drawn every other frame at most.
+  assert.ok(!cache.stale(cam, 16));
+  assert.ok(cache.stale(cam, 33));
+});
+
+test("the reflection makes room for the far shadow map, but not for a cut", () => {
+  const cache = reflectionCache({ height: 360 });
+  const cam = camera();
+  cache.store(cam, 0);
+  cam.position.x += 0.06;
+  assert.ok(!cache.stale(cam, 16));
+  assert.ok(!cache.stale(cam, 33, true));
+  assert.ok(cache.stale(cam, 50, true));
+  cache.store(cam, 50);
+  cam.rotateY(0.6);
+  assert.ok(cache.stale(cam, 66, true));
+  cache.store(cam, 66);
+  cache.invalidate();
+  assert.ok(cache.stale(cam, 83, true));
 });
 
 test("depth-corrected reuse limits translation without relaxing turns", () => {
@@ -44,7 +62,8 @@ test("depth-corrected reuse limits translation without relaxing turns", () => {
   assert.ok(cache.stale(cam, 50));
   cache.store(cam, 50);
   cam.rotateY(0.02);
-  assert.ok(cache.stale(cam, 66));
+  assert.ok(!cache.stale(cam, 66));
+  assert.ok(cache.stale(cam, 83));
 });
 
 for (const reversed of [false, true]) {
@@ -114,12 +133,13 @@ test("sub-texel drift and gentle turns keep the cached image", () => {
   assert.ok(cache.stale(cam, 16));
 });
 
-test("zoom and aspect changes invalidate immediately", () => {
+test("a change of aspect invalidates immediately, a zoom a frame later", () => {
   const cache = reflectionCache({ height: 360 });
   const cam = camera();
   cache.store(cam, 0);
   cam.fov += 0.5;
-  assert.ok(cache.stale(cam, 1));
+  assert.ok(!cache.stale(cam, 1));
+  assert.ok(cache.stale(cam, 2));
   cam.fov -= 0.5;
   cam.aspect = 4 / 3;
   assert.ok(cache.stale(cam, 1));

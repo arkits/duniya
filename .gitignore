@@ -8,3 +8,4 @@ __pycache__/
 .vercel
 .env*
 web/scripts/source/mumbai/
+web/bench/

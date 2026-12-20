@@ -69,7 +69,7 @@ export function createSkidMarks(
   mesh.name = "Skid marks";
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
-  mesh.userData.always = true;
+  mesh.userData.always = mesh.userData.underfoot = true;
   scene.add(mesh);
 
   let next = 0,

@@ -3414,11 +3414,16 @@ export async function createChowpatty(scene: T.Scene, dusk: number) {
     );
     // The last light fades to zero where two candidates swap rank.
     const cutoff = lightSpots[real.length].distanceTo(cam);
+    // Off from far away: every surface in the city pays for a light that is on.
+    const power =
+      7.1 *
+      k *
+      (1 - T.MathUtils.smoothstep(lightSpots[0].distanceTo(cam), 300, 400));
     real.forEach((l, i) => {
       const s = lightSpots[i];
       root.localToWorld(l.position.copy(s));
       l.intensity =
-        7.1 * k * T.MathUtils.smoothstep(cutoff - s.distanceTo(cam), 0, 2.5);
+        power * T.MathUtils.smoothstep(cutoff - s.distanceTo(cam), 0, 2.5);
     });
   }
   update(0, 0);

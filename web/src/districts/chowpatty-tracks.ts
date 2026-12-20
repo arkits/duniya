@@ -212,6 +212,7 @@ export function beachTracks({
   prints.name = "Chowpatty footfalls";
   prints.count = 0;
   prints.frustumCulled = false;
+  prints.userData.underfoot = true;
   prints.renderOrder = 1;
   const last = new WeakMap<T.Object3D, T.Vector3[]>();
   let mark = 0,

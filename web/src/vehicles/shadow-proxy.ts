@@ -1,14 +1,15 @@
 // Cheaper shadows for the fleet. A vehicle is 9 to 27 meshes with their own
 // materials, and each one used to be drawn again into both sun cascades.
 // Shadow maps only need positions, so every template gets a single merged
-// silhouette that casts for all of its body parts. It steps aside as soon as
-// the bodywork changes shape (damage, rolling over) and returns on repair.
+// silhouette that casts for all of its body parts. It steps aside near the
+// camera once the bodywork has changed shape (worse than a dent, or something
+// has come off), everywhere if the vehicle rolls over, and returns on repair.
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { reduceDetail } from "../render/culling.ts";
 import { simplifyLater } from "../render/reduced.ts";
 import type { Model } from "../types/people.ts";
-import type { Vehicle } from "../types/vehicles.ts";
+import type { Vehicle, VehicleData } from "../types/vehicles.ts";
 
 // Never coloured: the culling hook keeps it out of the camera and mirror.
 // Transparent so that measuring and shooting code skips it like a decal.
@@ -84,6 +85,19 @@ function silhouette(root: Vehicle, parts: Vehicle[]) {
 }
 
 /**
+ * Pure: whether only a dent or two tells a vehicle from a new one.
+ * @param most wear of any side, of 1 for one caved in
+ */
+export function intact({ parts, panels }: VehicleData, most = 0.5) {
+  if (!parts) return true;
+  const { front, rear, left, right, roof, wheels } = parts;
+  if (Math.max(front, rear, left, right, roof) > most) return false;
+  if (wheels.some((wheel) => wheel.lost)) return false;
+  for (const key in panels) if (panels[key].state !== "on") return false;
+  return true;
+}
+
+/**
  * Give `root` a merged caster. Vehicles cloned from the same `template` with
  * the same visible parts share its geometry.
  * @returns call once a frame while the vehicle is drawn
@@ -104,14 +118,19 @@ export function castAsOne(root: Vehicle, template: Model): () => void {
   caster.castShadow = true;
   caster.userData.shadowOnly = caster.userData.groundShadow = true;
   root.add(caster);
-  let whole: boolean | null = null;
+  let reach: "all" | "far" | "none" | null = null; // of the silhouette
   const update = () => {
-    const { parts: worn, roll, rollBody, tip } = root.userData;
-    const now = !(worn || roll || rollBody || tip);
-    if (now === whole) return;
-    whole = now;
-    caster.castShadow = now;
-    for (const o of parts) o.userData.shadowedBy = now;
+    const { roll, rollBody, tip } = root.userData;
+    const now =
+      roll || rollBody || tip ? "none" : intact(root.userData) ? "all" : "far";
+    if (now === reach) return;
+    reach = now;
+    caster.castShadow = now !== "none";
+    caster.userData.farOnly = now === "far";
+    for (const o of parts) {
+      o.userData.shadowedBy = now === "all";
+      o.userData.nearOnly = now === "far";
+    }
   };
   update();
   return update;

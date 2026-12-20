@@ -82,6 +82,7 @@ export function reflectionParallax() {
 // slides the frustum like a turn, exposing the clamped rim by its full shift.
 // Where frames are slow the limit stretches to skip two of three: a fixed one
 // had the machines that can least afford it draw the street twice most often.
+const CUT = 25; // texels: no longer the same view
 export function reflectionCache({
   height,
   maxAge = 66,
@@ -98,6 +99,7 @@ export function reflectionCache({
   const position = [0, 0, 0],
     orientation = [0, 0, 0, 1];
   let time = -Infinity,
+    frames = 0, // since the last one
     asked = -Infinity,
     fov = 0,
     aspect = 0,
@@ -146,18 +148,30 @@ export function reflectionCache({
     invalidate() {
       time = -Infinity;
     },
-    stale(cam: PerspectiveCamera, now: number) {
+    /** Whether the last one shows another view altogether, if there is one. */
+    lost(cam: PerspectiveCamera) {
+      return (
+        time === -Infinity || cam.aspect !== aspect || this.error(cam) > CUT
+      );
+    },
+    /**
+     * Ask once a frame.
+     * @param busy whether this frame already has more to draw than others
+     * @param strained whether they all have more than fits
+     */
+    stale(cam: PerspectiveCamera, now: number, busy = false, strained = false) {
       const frame = now - asked;
       asked = now;
+      frames++;
+      if (this.lost(cam)) return true;
+      // Never twice running, so that there is time for everything else.
+      if (frames < (strained ? 4 : 2) + (busy ? 1 : 0)) return false;
       const patience = Math.max(maxAge, Math.min(2.5 * frame, 2 * maxAge));
-      return (
-        now - time >= patience ||
-        cam.aspect !== aspect ||
-        this.error(cam) > budget
-      );
+      return now - time >= patience || this.error(cam) > budget;
     },
     store(cam: PerspectiveCamera, now: number) {
       time = now;
+      frames = 0;
       position[0] = cam.position.x;
       position[1] = cam.position.y;
       position[2] = cam.position.z;

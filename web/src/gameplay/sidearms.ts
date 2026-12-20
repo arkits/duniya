@@ -643,6 +643,8 @@ export function createSidearms({
   }
   return {
     incoming,
+    /** Get ready to be heard: from a click or a key press, or after one. */
+    unlock: () => audio.unlock(),
     /** A stall is about to come apart under what is on it. */
     spill(prop: Prop, push: XZ) {
       props.spill(prop, push);

@@ -20,18 +20,35 @@ export function bakedJoints(
     to = frames[pose].attributes.position;
   const joints = standingJoints(height),
     reach = 2 * (0.03 * height) ** 2;
-  const p = new Vector3(),
-    q = new Vector3(),
-    moved = new Vector3();
+  // Worked out as somebody first falls in that pose, in the thick of it:
+  // thousands of vertices for each joint, so read them once.
+  const count = from.count,
+    at = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    at[i * 3] = from.getX(i);
+    at[i * 3 + 1] = from.getY(i);
+    at[i * 3 + 2] = from.getZ(i);
+  }
+  const moved = new Vector3(),
+    by = new Vector3();
   for (const joint of Object.values(joints)) {
+    const { x, y, z } = joint;
     let total = 0;
     moved.set(0, 0, 0);
-    for (let i = 0; i < from.count; i++) {
-      const d = p.fromBufferAttribute(from, i).distanceToSquared(joint);
+    for (let i = 0; i < count; i++) {
+      const dx = at[i * 3] - x,
+        dy = at[i * 3 + 1] - y,
+        dz = at[i * 3 + 2] - z,
+        d = dx * dx + dy * dy + dz * dz;
       if (d > 5 * reach) continue;
       const w = Math.exp(-d / reach);
       total += w;
-      moved.addScaledVector(q.fromBufferAttribute(to, i).sub(p), w);
+      by.set(
+        to.getX(i) - at[i * 3],
+        to.getY(i) - at[i * 3 + 1],
+        to.getZ(i) - at[i * 3 + 2],
+      );
+      moved.addScaledVector(by, w);
     }
     joint.addScaledVector(moved, 1 / total);
   }
@@ -105,6 +122,7 @@ export function createFall(
   }
   let time = 0,
     stale = true, // moved since it was last drawn
+    bent = false, // at least once
     rising: ReturnType<typeof getUp> | null = null,
     points = limp.points;
   const skull = new Matrix4();
@@ -151,10 +169,14 @@ export function createFall(
       stale = true;
       return turn;
     },
-    /** Bends the meshes to where the fall has got to, if they will be seen. */
-    pose() {
-      if (!stale) return;
+    /**
+     * Bends the meshes to where the fall has got to, if they will be seen.
+     * @param later leave them for now, unless they never were
+     */
+    pose(later = false) {
+      if (!stale || (later && bent)) return;
       stale = false;
+      bent = true;
       const now = pieces(rest, points);
       skull.copy(now.head);
       bend(body, batch.mesh.geometry, bind(body, height), now);

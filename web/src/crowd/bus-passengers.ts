@@ -4,7 +4,7 @@ import { reduceDetail } from "../render/culling.ts";
 import { POSE } from "./crowd-ai.ts";
 import { dress, styleResident, PIECES } from "./crowd-outfits.ts";
 import { chooseFace, hairGrey } from "./faces.ts";
-import type { Agent, CrowdModel } from "../types/crowd.ts";
+import type { Agent, CrowdModel, PersonLook } from "../types/crowd.ts";
 import type { RiderLook } from "./crowd.ts";
 import type { Outfit } from "./crowd-outfits.ts";
 
@@ -88,7 +88,7 @@ function cabinFittings() {
 /** One drawn batch of passengers in the same pose. */
 type Seated = Record<
   "oExtra" | "oPose" | "oDrape",
-  T.InstancedBufferAttribute
+  T.InterleavedBufferAttribute
 > & {
   motion: { seed: number; side: number }[];
   pose: number;
@@ -103,12 +103,9 @@ export function seatBus(
     write,
     outfit,
   }: {
-    instanced: (
-      geometry: T.BufferGeometry,
-      count: number,
-    ) => Record<string, T.InstancedBufferAttribute>;
+    instanced: (geometry: T.BufferGeometry, count: number) => PersonLook;
     write: (
-      attrs: Record<string, T.InstancedBufferAttribute>,
+      attrs: PersonLook,
       mesh: T.InstancedMesh<any, T.MeshStandardMaterial>,
       i: number,
       p: Agent | RiderLook,

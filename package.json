@@ -9,6 +9,7 @@
     "prepare": "git config core.hooksPath .githooks || exit 0",
     "dev": "npm run dev -w web",
     "build": "npm run build -w web",
+    "bench": "npm run bench -w web --",
     "test": "npm test -w web",
     "test:unit": "npm run test:unit -w web",
     "typecheck": "npm run typecheck -w web",

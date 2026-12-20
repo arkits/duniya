@@ -14,9 +14,70 @@ import type { Object3D } from "three";
 import type { Aim, Simpler } from "./simplify.ts";
 import type { InterleavedBufferAttribute } from "three";
 
-const reduced = new WeakMap<BufferGeometry, BufferAttribute | null>(); // geometry -> reduced index, or null
+const reduced: Lists = new WeakMap(); // geometry -> reduced index, or null
 // An even shorter one for shadow maps only, where a pass may have both.
-const casters = new WeakMap<BufferGeometry, BufferAttribute | null>();
+const casters: Lists = new WeakMap();
+type Lists = WeakMap<BufferGeometry, Stretch | null>;
+
+/** Part of an index, as a draw range. */
+interface Stretch {
+  start: number;
+  count: number;
+}
+// All lists of a geometry one after another, the full one first. A draw picks
+// its stretch. With an index each, three had to describe the vertices to the
+// GPU anew whenever two draws of one geometry differed in detail, which was
+// every seventh draw of a street.
+const packs = new WeakMap<
+  BufferGeometry,
+  { index: BufferAttribute; full: Stretch }
+>();
+
+/** Append `list` to what `geometry` can draw. */
+function pack(geometry: BufferGeometry, list: ArrayLike<number>): Stretch {
+  const { index, attributes } = geometry,
+    vertices = attributes.position.count,
+    known = packs.get(geometry),
+    before =
+      known?.index.array ??
+      index?.array ??
+      Uint32Array.from({ length: vertices }, (_, i) => i),
+    all = new (vertices > 65535 ? Uint32Array : Uint16Array)(
+      before.length + list.length,
+    );
+  all.set(before);
+  all.set(list, before.length);
+  packs.set(geometry, {
+    index: new BufferAttribute(all, 1),
+    full: known?.full ?? { start: 0, count: before.length },
+  });
+  return { start: before.length, count: list.length };
+}
+
+/** Swaps the index of a geometry for the length of one draw. */
+function swapper() {
+  let index: BufferAttribute | null = null,
+    range: Stretch | null = null; // of the geometry, while it is swapped
+  return {
+    swap(geometry: BufferGeometry, part?: Stretch | null) {
+      const known = packs.get(geometry);
+      if (!known) return;
+      const { drawRange } = geometry;
+      // Its owner draws some of it only.
+      if (drawRange.start !== 0 || drawRange.count !== Infinity) return;
+      ({ index } = geometry);
+      range = drawRange;
+      geometry.index = known.index;
+      geometry.drawRange = part ?? known.full;
+    },
+    restore(geometry: BufferGeometry) {
+      if (!range) return;
+      geometry.index = index;
+      geometry.drawRange = range;
+      range = null;
+    },
+  };
+}
 const jobs = new Map<number, (out: any) => void>(); // id -> callback
 let worker: Worker | null | undefined, // null where workers are missing
   nextId = 0,
@@ -144,7 +205,7 @@ export function reduceIndex(
   if (lists.has(geometry)) return;
   lists.set(geometry, null);
   simplifyLater(geometry, { ratio, error, loose }, (index) =>
-    lists.set(geometry, index),
+    lists.set(geometry, pack(geometry, index.array)),
   );
 }
 
@@ -157,33 +218,27 @@ export const reduceCaster = (
 
 /**
  * Draw `mesh` from its reduced index in shadow maps (unless `shadows` is false)
- * and in colour passes for which `coarse()` is true.
+ * and in colour passes for which `coarse()` is true. Otherwise its surface may
+ * still shift by `allowed()`, if it has a ladder.
  */
 export function drawReduced(
   mesh: Object3D,
   coarse: () => boolean,
   shadows = true,
+  allowed = () => 0,
 ) {
   if (Array.isArray(mesh.material)) return; // groups index the full list
-  let full: BufferAttribute | null = null,
-    swapped = false;
-  const swap = (geometry: BufferGeometry, low = reduced.get(geometry)) => {
-    if (!low) return;
-    full = geometry.index;
-    swapped = true;
-    geometry.index = low;
-  };
-  const restore = (geometry: BufferGeometry) => {
-    if (swapped) geometry.index = full;
-    swapped = false;
-  };
+  const { swap, restore } = swapper();
   if (shadows) {
     mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) =>
       swap(geometry, casters.get(geometry) ?? reduced.get(geometry));
     mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => restore(geometry);
   }
   mesh.onBeforeRender = (_r, _s, _c, geometry) => {
-    if (coarse()) swap(geometry);
+    swap(
+      geometry,
+      coarse() ? reduced.get(geometry) : within(geometry, allowed()),
+    );
   };
   mesh.onAfterRender = (_r, _s, _c, geometry) => restore(geometry);
 }
@@ -191,11 +246,13 @@ export function drawReduced(
 // ---- Scenery ---------------------------------------------------------------
 
 /** A simpler list for a geometry, and how far that shifts its surface. */
-export interface Rung {
-  index: BufferAttribute;
+interface Rung extends Stretch {
   error: number; // geometry units
 }
 const ladders = new WeakMap<BufferGeometry, Rung[]>(); // simplest first
+/** The simplest list of `geometry` that shifts its surface by no more. */
+const within = (geometry: BufferGeometry, error: number) =>
+  ladders.get(geometry)?.find((r) => r.error <= error);
 
 /** Write the first three numbers of `a` for the vertices in `from` to `out`. */
 function triples(
@@ -217,7 +274,8 @@ function triples(
 /**
  * The vertices `geometry` draws, `from` being which ones those are: a chunk of
  * a district shares its vertices with the whole district. `looks` holds the
- * normal and the colour of each, and where its texture is taken from.
+ * normal and the colour of each, and where its texture is taken from. A
+ * stand-in (stand-in.ts) has names of its own for those.
  */
 function used(geometry: BufferGeometry, textured: boolean) {
   const { index, attributes } = geometry,
@@ -233,9 +291,17 @@ function used(geometry: BufferGeometry, textured: boolean) {
   const from = [...to.keys()],
     points = triples(position, from, new Float32Array(from.length * 3)),
     looks = new Float32Array(from.length * 8),
-    uv = textured && attributes.uv;
+    uv = textured && (attributes.uv ?? attributes.atlasUv),
+    tint = attributes.tint as BufferAttribute | undefined;
   triples(attributes.normal as BufferAttribute, from, looks, 8);
   triples(attributes.color as BufferAttribute, from, looks, 8, 3);
+  // Its paints may be of any colour, so they are told apart by number.
+  if (tint)
+    from.forEach((v, i) => {
+      looks[i * 8 + 3] = tint.getX(v) / 255;
+      looks[i * 8 + 4] = tint.getY(v) / 255;
+      looks[i * 8 + 5] = tint.getW(v);
+    });
   if (uv)
     from.forEach((v, i) => {
       looks[i * 8 + 6] = uv.getX(v);
@@ -256,10 +322,9 @@ export function buildLadder(
   if (!to || !geometry.attributes.position) return;
   const { from, indices, points, looks } = used(geometry, textured);
   jobs.set(++nextId, (found: Simpler[] | null) => {
-    const { count } = geometry.attributes.position;
     const rungs = (found ?? []).map(({ list, error }) => {
       list.forEach((v, k) => (list[k] = from[v]));
-      return { index: indexFor(list, count), error };
+      return { ...pack(geometry, list), error };
     });
     ladders.set(geometry, rungs.reverse());
   });
@@ -279,25 +344,14 @@ export function drawLadder(
   allowed: () => number,
   shadow: number,
 ) {
-  let full: BufferAttribute | null = null,
-    swapped = false;
-  const swap = (geometry: BufferGeometry, error: number) => {
-    const rung = ladders.get(geometry)?.find((r) => r.error <= error);
-    if (!rung) return;
-    full = geometry.index;
-    swapped = true;
-    geometry.index = rung.index;
-  };
-  const restore = (geometry: BufferGeometry) => {
-    if (swapped) geometry.index = full;
-    swapped = false;
-  };
+  const { swap, restore } = swapper();
   const { onBeforeRender } = mesh;
-  mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) => swap(geometry, shadow);
+  mesh.onBeforeShadow = (_r, _o, _c, _s, geometry) =>
+    swap(geometry, within(geometry, shadow));
   mesh.onAfterShadow = (_r, _o, _c, _s, geometry) => restore(geometry);
   mesh.onBeforeRender = function (...args) {
     onBeforeRender.apply(this, args);
-    swap(args[3], allowed());
+    swap(args[3], within(args[3], allowed()));
   };
   mesh.onAfterRender = (_r, _s, _c, geometry) => restore(geometry);
 }

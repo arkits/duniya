@@ -307,7 +307,8 @@ export function animateVehicle(root: Vehicle) {
   );
   const last = root.position.clone();
   let heading = root.rotation.y;
-  return (dt: number, braking?: boolean, running = false) => {
+  /** @param resting whether its parts are not drawn, only a stand-in if any */
+  return (dt: number, braking?: boolean, running = false, resting = false) => {
     const distance = delta
       .subVectors(root.position, last)
       .dot(forward.set(0, 0, -1).applyQuaternion(root.quaternion));
@@ -327,6 +328,25 @@ export function animateVehicle(root: Vehicle) {
     const steer = root.userData.physics?.steer ?? angle;
     const steered = T.MathUtils.damp(root.userData.steered ?? 0, steer, 13, dt);
     root.userData.steered = steered;
+    if (!resting) turnParts(dt, distance, turn, steer, steered, braking);
+    // Nightfall scales the lenses in the shader, including while previewing
+    // the time on pause. Each driver switches their own set on and off.
+    const { parts } = root.userData;
+    headlights.value = running && (parts?.front ?? 0) < 0.6 ? 1 : 0;
+    // Smashed tail-lamps stay dark.
+    const lit = (parts?.rear ?? 0) < 0.6;
+    for (const m of lights)
+      m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : running ? 0.085 : 0;
+  };
+  /** Wheels, steering and whatever else moves on it. */
+  function turnParts(
+    dt: number,
+    distance: number,
+    turn: number,
+    steer: number,
+    steered: number,
+    braking?: boolean,
+  ) {
     speedometer?.(
       root.userData.physics?.speed ?? distance / Math.max(dt, 0.001),
     );
@@ -367,7 +387,9 @@ export function animateVehicle(root: Vehicle) {
       tilt = root.userData.sway;
     if (tilt && contact) contact.rotation.set(-tilt.pitch, 0, -tilt.roll);
     for (const [i, wheel] of wheels.entries()) {
-      wheel.rotation.x -= distance / hubs[i];
+      const { rotation } = wheel,
+        spin = rotation.x - distance / hubs[i];
+      let { y, z: lean } = rotation;
       // The springs take up the lean of the body. A wheel that would leave
       // the road only drops as far as its travel allows.
       if (tilt && !fork) {
@@ -386,22 +408,18 @@ export function animateVehicle(root: Vehicle) {
               ? "L"
               : "R");
         const bent = parts?.wheels.find((w) => w.key === key)?.damage ?? 0;
-        wheel.rotation.z = bent > 0.2 ? (bent - 0.2) * 0.22 : 0;
+        lean = bent > 0.2 ? (bent - 0.2) * 0.22 : 0;
       }
       if (wheel.position.z < 0) {
         if (fork) {
           // Share the angled axle but keep the independent wheel spin.
-          wheel.rotation.y = fork.rotation.y;
-          wheel.rotation.z = fork.rotation.z;
-        } else wheel.rotation.y = steered;
+          y = fork.rotation.y;
+          lean = fork.rotation.z;
+        } else y = steered;
       }
+      // All at once: each angle set on its own works out the turn again.
+      if (spin !== rotation.x || y !== rotation.y || lean !== rotation.z)
+        rotation.set(spin, y, lean);
     }
-    // Nightfall scales the lenses in the shader, including while previewing
-    // the time on pause. Each driver switches their own set on and off.
-    headlights.value = running && (parts?.front ?? 0) < 0.6 ? 1 : 0;
-    // Smashed tail-lamps stay dark.
-    const lit = (parts?.rear ?? 0) < 0.6;
-    for (const m of lights)
-      m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : running ? 0.085 : 0;
-  };
+  }
 }

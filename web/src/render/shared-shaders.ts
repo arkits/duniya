@@ -12,6 +12,12 @@ import {
   InstancedBufferAttribute,
   MeshStandardMaterial,
 } from "three";
+import {
+  moment,
+  parkLights,
+  rememberLights,
+  skipRepeats,
+} from "./steady-uniforms.ts";
 import type {
   BufferGeometry,
   InstancedBufferGeometry,
@@ -103,12 +109,19 @@ export function withRoom(matrices: InstancedBufferAttribute) {
   return wide;
 }
 
-export function shareShaders(renderer: WebGLRenderer) {
+/** @param skips whether to leave out what three is about to draw */
+export function shareShaders(
+  renderer: WebGLRenderer,
+  skips: (object: Object3D, material: Material) => boolean = () => false,
+) {
   const { state, render } = renderer,
     { setMaterial } = state,
     draw = renderer.renderBufferDirect;
   let side: Side | null = null, // of the material being drawn
-    depth = 0; // of renders within renders
+    depth = 0, // of renders within renders
+    parked = false; // the lights that are off, since this render began
+  skipRepeats(renderer.getContext() as WebGL2RenderingContext);
+  const steady = new WeakSet(); // programs that keep the lights they have
   const cramped = new Set<InstancedMesh>(); // batches of one, to be given room
   // three uploads the matrices of a batch once, as a render begins, and draws
   // them several times: in each shadow map, then in view. Matrices exchanged in
@@ -121,10 +134,14 @@ export function shareShaders(renderer: WebGLRenderer) {
       cramped.clear();
     }
     depth++;
+    moment.now++;
+    parked = false;
     try {
       render.apply(renderer, args);
     } finally {
       depth--;
+      moment.now++;
+      parked = false;
     }
   };
   // three picks the shader first. Only then does it ask which faces to skip.
@@ -134,11 +151,12 @@ export function shareShaders(renderer: WebGLRenderer) {
     setMaterial(material, ...rest);
   };
   renderer.renderBufferDirect = (...args) => {
-    const [, , geometry, material, object] = args;
-    if (isEmpty(object, geometry)) return;
+    const [camera, , geometry, material, object] = args;
+    if (isEmpty(object, geometry) || skips(object, material)) return;
     const batch = object as InstancedMesh,
       colors = batch.instanceColor,
       { morphAttributes } = geometry;
+    if (!parked) parked = parkLights(renderer, camera, material);
     if ((material as any).isMeshDepthMaterial) {
       // Something solid casts the same shadow whatever is painted on it.
       if (!(material.alphaTest > 0) && material !== object.customDepthMaterial)
@@ -154,6 +172,11 @@ export function shareShaders(renderer: WebGLRenderer) {
       material.side = own;
       side = null;
     } else draw(...args);
+    const { currentProgram } = renderer.properties.get(material) as any;
+    if (currentProgram && !steady.has(currentProgram)) {
+      steady.add(currentProgram);
+      rememberLights(currentProgram.getUniforms());
+    }
     if (colors) batch.instanceColor = colors;
     geometry.morphAttributes = morphAttributes;
     if (batch.isInstancedMesh && batch.instanceMatrix.array.length === 16)

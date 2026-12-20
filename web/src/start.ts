@@ -2,6 +2,10 @@
 // downloads, waits for the Play button.
 import { canGoFullscreen, goLandscape } from "./gameplay/fullscreen.ts";
 import { isHandheld } from "./render/device.ts";
+import { benching, seedRandom } from "./bench/seed.ts";
+
+// Before anything in the city is placed at random.
+if (benching()) seedRandom();
 
 const load = document.getElementById("load")!;
 const handheld = isHandheld();

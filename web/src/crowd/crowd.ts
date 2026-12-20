@@ -24,6 +24,7 @@ import { padKeys, weighKeys } from "./pose-keys.ts";
 import { seatBus, busQueue } from "./bus-passengers.ts";
 import { WIND, windTime } from "../render/breeze.ts";
 import { reduceDetail, wasHidden } from "../render/culling.ts";
+import { strained } from "../render/strain.ts";
 import { whiten } from "../render/shared-shaders.ts";
 import { nextTurn } from "../render/turns.ts";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
@@ -110,6 +111,7 @@ import type {
   PoseBatch,
   Home,
   Agent,
+  PersonLook,
 } from "../types/crowd.ts";
 import {
   drivingFrames,
@@ -2324,33 +2326,39 @@ export async function populate(
   // One instanced body and one garment mesh per scan and pose, sized for
   // everyone; each frame fills them with whoever currently holds that pose.
   const instanced = (geometry: T.BufferGeometry, count: number) => {
-    const attrs: Record<string, T.InstancedBufferAttribute> = {};
-    for (const k of [
-      "oBottom",
-      "oDrape",
-      "oStyle",
-      "oExtra",
-      "oBuild",
-      "oPose",
-    ]) {
-      attrs[k] = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-      attrs[k].setUsage(T.DynamicDrawUsage);
-      geometry.setAttribute(k, attrs[k]);
-    }
+    const attrs: PersonLook = {},
+      names = ["oBottom", "oDrape", "oStyle", "oExtra", "oBuild", "oPose"];
+    // In one buffer: thirty of them, six attributes each, were as much work to
+    // hand over as everyone was to draw.
+    const all = new T.InstancedInterleavedBuffer(
+      new Float32Array(count * names.length * 4),
+      names.length * 4,
+    );
+    all.setUsage(T.DynamicDrawUsage);
+    names.forEach((name, i) => {
+      attrs[name] = new T.InterleavedBufferAttribute(all, 4, i * 4);
+      geometry.setAttribute(name, attrs[name]);
+    });
     return attrs;
   };
+  /** Four numbers of the person at `i`. */
+  const put = (
+    { data, offset }: T.InterleavedBufferAttribute,
+    i: number,
+    four: ArrayLike<number>,
+  ) => data.array.set(four, i * data.stride + offset);
   const write = (
-    attrs: Record<string, T.InstancedBufferAttribute>,
+    attrs: PersonLook,
     mesh: T.InstancedMesh<any, T.MeshStandardMaterial>,
     i: number,
     p: RiderLook | Agent,
   ) => {
     mesh.setColorAt(i, p.look3.top);
-    attrs.oBottom.array.set(p.look3.a, i * 4);
-    attrs.oDrape.array.set(p.look3.b, i * 4);
-    attrs.oStyle.array.set(p.look3.c, i * 4);
-    attrs.oExtra.array.set(p.extra, i * 4);
-    attrs.oBuild.array.set(p.build, i * 4);
+    put(attrs.oBottom, i, p.look3.a);
+    put(attrs.oDrape, i, p.look3.b);
+    put(attrs.oStyle, i, p.look3.c);
+    put(attrs.oExtra, i, p.extra);
+    put(attrs.oBuild, i, p.build!);
     attrs.oPose.setXYZW(
       i,
       p.portraitId,
@@ -2359,15 +2367,10 @@ export async function populate(
       crowdPosture(p.pose, p.mode === "fallen", p.handLift),
     );
   };
-  const flush = (
-    attrs: Record<string, T.InstancedBufferAttribute>,
-    n: number,
-  ) => {
-    for (const a of Object.values(attrs)) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(0, n * a.itemSize);
-      a.needsUpdate = true;
-    }
+  const flush = ({ oPose: { data } }: PersonLook, n: number) => {
+    data.clearUpdateRanges();
+    data.addUpdateRange(0, n * data.stride);
+    data.needsUpdate = true;
   };
   // Somebody on their own, with geometries nobody else is drawn from.
   function makeFigure(
@@ -2555,6 +2558,7 @@ export async function populate(
           // A body is 20,000 triangles up close and 4,000 from afar.
           caster: { ...CASTER, ratio: distantBatch ? 0.18 : 0.04 },
           coarse,
+          nearest: distantBatch ? undefined : () => Math.sqrt(b.nearest),
         });
       // A street away the garments' folds are well under a pixel.
       if (farFrames)
@@ -3019,13 +3023,15 @@ export async function populate(
   whiten(shade);
   shade.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shade.frustumCulled = false;
+  shade.userData.underfoot = true;
   scene.add(shade);
   const weights = { morphTargetInfluences: Array(7).fill(0) };
   const pair = { morphTargetInfluences: [0, 0] };
   const one = { morphTargetInfluences: [0] };
   const benchPose = { morphTargetInfluences: [0, 0, 0] };
   const fists = { morphTargetInfluences: [0, 0, 0] };
-  let elapsed = 0;
+  let elapsed = 0,
+    updates = 0;
   // `bound` under 1 draws every key in towards the middle of them all, for
   // the shorter steps of a jog.
   function strideFrame(b: Batch, i: number, phase: number, bound = 1) {
@@ -3219,6 +3225,7 @@ export async function populate(
       b.nearest = Infinity;
     }
     blends.begin();
+    updates++;
     let cnt = football?.(dt, pos, shade) ?? 0;
     bags?.reset();
     food?.reset(dt);
@@ -3255,8 +3262,12 @@ export async function populate(
         if (!frustum.intersectsSphere(bounds)) continue;
         if (wasHidden(bounds, sight)) continue;
       }
-      fall?.pose();
       const lens = (camera.x - x) ** 2 + (camera.z - z) ** 2;
+      // Bending a body vertex by vertex is slow: every other frame will do for
+      // those further off, who take turns.
+      const rest =
+        lens > (strained() ? 5 : 9) ** 2 && (updates + a.model) % 2 === 0;
+      fall?.pose(rest);
       a.look3.b[3] = Math.max(
         T.MathUtils.smoothstep(d, 78 ** 2, 104 ** 2),
         1 - T.MathUtils.smoothstep(lens, 0.14 ** 2, 0.63 ** 2),
@@ -3556,10 +3567,11 @@ export async function populate(
         const swing = bags!.carry(a, dummy.matrix, isStriding(a.pose), dt);
         b.attrs.oPose.setW(i, -3 + swing);
       }
-      if (a.pose !== POSE.phone && a.pose !== POSE.photo)
-        b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
-      else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
-      if (isStriding(a.pose)) b.attrs.oStyle.array[4 * i] |= PIECES.walking;
+      let worn = b.attrs.oStyle.getX(i);
+      if (a.pose !== POSE.phone && a.pose !== POSE.photo) worn &= ~PIECES.phone;
+      else worn |= PIECES.phone;
+      if (isStriding(a.pose)) worn |= PIECES.walking;
+      b.attrs.oStyle.setX(i, worn);
       if (fall) {
         b.mesh.visible = b.cloth.visible = true;
         b.mesh.instanceMatrix.needsUpdate =
@@ -3618,7 +3630,8 @@ export async function populate(
           ? { body: b.mesh.geometry, garment: b.cloth.geometry }
           : (b as Batch);
         const alone = blends.draw(a, b, body, garment, i, dt, {
-          near: lens < BLEND_RANGE ** 2,
+          near: lens < (strained() ? BLEND_RANGE / 2 : BLEND_RANGE) ** 2,
+          rest,
           span: cricketer
             ? 0.1
             : fall

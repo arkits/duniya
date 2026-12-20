@@ -25,6 +25,13 @@ function recorder() {
           drawn.at(-1).uploaded = uploaded.has(mesh.instanceMatrix);
         }
     },
+    getContext: () => ({
+      uniform1fv() {},
+      uniform3fv() {},
+      uniform4fv() {},
+      uniformMatrix4fv() {},
+    }),
+    properties: { get: () => ({}) },
     state: {
       setMaterial: (material) => (drawn.at(-1).faces = material.side),
     },
@@ -162,4 +169,22 @@ test("solid paint is three floats a vertex, and plain batches are white", () => 
   batch.setColorAt(1, new T.Color(0, 0, 0));
   whiten(batch);
   assert.equal(batch.instanceColor.getX(1), 0);
+});
+
+test("what a pass does without is never drawn", () => {
+  const drawn = [];
+  const renderer = {
+    render() {},
+    state: { setMaterial() {} },
+    getContext: () => ({}),
+    properties: { get: () => ({}) },
+    renderBufferDirect: (_c, _s, _g, _m, object) => drawn.push(object.name),
+  };
+  shareShaders(renderer, (object) => object.name === "footprint");
+  for (const name of ["footprint", "wall"]) {
+    const mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial());
+    mesh.name = name;
+    renderer.renderBufferDirect(null, null, mesh.geometry, mesh.material, mesh);
+  }
+  assert.deepEqual(drawn, ["wall"]);
 });

@@ -2,34 +2,30 @@
 // drawn at a lower resolution and scaled up (film.ts); the HUD stays sharp.
 //
 // Only the time between frames is known, and a display never shows frames
-// faster than it refreshes. So spare speed is found by trying one step up,
-// waiting longer after each failure. A slow processor gains nothing from
-// fewer pixels: if the lowest step hardly helps, full sharpness comes back.
+// faster than it refreshes. So spare speed is found by trying one step up. A
+// step that proved too much is left alone for a while, longer each time, and
+// given up again at the second late frame: the pace matters more than a sharper
+// picture now and then. A slow processor gains nothing from fewer pixels: if
+// the lowest step hardly helps, full sharpness comes back.
 
-const STEPS = [1, 0.92, 0.85, 0.7, 0.6, 0.5];
+const STEPS = [1, 0.92, 0.85, 0.77, 0.7, 0.63, 0.56, 0.5];
 /** When to change step, in ms per frame, and the fewest lines to draw. */
 interface Pace {
   slow: number; // slower than this, sharpness drops
   fast: number; // faster than this, a sharper step is worth a try
   lines: number; // on the short side of the picture
-  /** The same for steps below a scale where the loss begins to show. */
-  soft?: { below: number; slow: number; fast: number };
 }
-// A few frames late every second already show as a stutter while driving, so
-// the first steps are for a full 60 FPS. The rest only for less than 45.
-const STEADY: Pace = {
-  slow: 17.4,
-  fast: 17,
-  lines: 480,
-  soft: { below: 0.65, slow: 22.5, fast: 20.5 },
-};
-/** Small screens hide the loss: there the full 60 FPS come first. */
+// Three frames late in a second already show as a stutter while driving.
+const STEADY: Pace = { slow: 17.4, fast: 17, lines: 480 };
 export const SMOOTH: Pace = { slow: 18.2, fast: 17.2, lines: 400 };
 const WINDOW = 1000; // ms of frames behind each decision
-const GLANCE = 400; // ms of them that tell whether a sharper step works
+const GLANCE = 500; // ms of them that tell whether a sharper step works
 const HITCH = 250; // ms: a load or a compile, not the pace of the game
-const SETTLE = 300; // ms after a change until its effect is measured
-const TRY = [4000, 64000]; // ms of good pace before sharpening, doubling
+const LATE = 24; // ms: a frame that missed its turn at 60 Hz
+const AT_MOST = 34; // ms that a single frame counts for, so one is no trend
+const SETTLE = 200; // ms after a change until its effect is measured
+const TRY = 4000; // ms of good pace before sharpening
+const BAR = [30000, 240000]; // ms until a step that failed is tried, doubling
 const GIVE_UP = [30000, 240000]; // ms before another attempt, doubling
 const WORTH = 0.9; // the lowest step must cut the frame time to this share
 
@@ -71,49 +67,57 @@ export function keepScale(scale: number, storage?: Pick<Storage, "setItem">) {
  * Starts at the step nearest to `from`.
  */
 export function createAdaptiveResolution(
-  { slow, fast, lines, soft }: Pace = STEADY,
+  { slow, fast, lines }: Pace = STEADY,
   from = 1,
 ): (now: number | null, width?: number, height?: number) => number {
   let at = -1, // index into the steps, once they are known
     last: number | null = null,
     skip = SETTLE,
-    time = 0,
-    frames = 0;
+    time = 0, // of the frames since the last decision,
+    counted = 0, // the same with no frame counted for more than AT_MOST,
+    late = 0, // how many of them missed their turn
+    frames = 0; // and how many there were
   let before = 0, // ms per frame when sharpness began to drop
     good = 0, // ms spent at a good pace on this step
     trying = false, // the last change was a step up
-    wait = TRY[0],
     rest = 0, // ms left before dropping is allowed again
     penalty = GIVE_UP[0];
+  // For each step, when it may be tried again and how long it is barred for
+  // the next time it turns out to be too much.
+  const until = STEPS.map(() => 0),
+    bar = STEPS.map(() => BAR[0]);
 
   function move(to: number) {
     at = to;
     good = 0;
     skip = SETTLE;
   }
-  function decide(ms: number, span: number, steps: number[]) {
+  function soften(to: number, now: number) {
+    until[at] = now + bar[at];
+    bar[at] = Math.min(BAR[1], bar[at] * 2);
+    move(to);
+  }
+  function decide(now: number, steps: number[]) {
     const lowest = steps.length - 1,
-      softer = (i: number) => !!soft && steps[i] < soft.below;
-    rest = Math.max(0, rest - span);
-    // As low as it goes for the sake of a few frames more.
-    const enough =
-      at > 0 && at < lowest && softer(at + 1) && ms <= soft!.slow && !trying;
-    if (ms > (softer(at) ? soft!.slow : slow)) {
+      ms = time / frames,
+      pace = counted / frames;
+    rest = Math.max(0, rest - time);
+    if (pace > slow) {
       good = 0;
       if (trying) {
         // Too ambitious: back to the step that worked.
         trying = false;
-        wait = Math.min(TRY[1], wait * 2);
-        return move(Math.min(lowest, at + 1));
+        return soften(Math.min(lowest, at + 1), now);
       }
-      if (at < lowest && !enough) {
+      if (at < lowest) {
         if (rest) return;
-        if (at === 0) before = ms;
-        return move(Math.min(lowest, at + (ms > 2 * slow ? 2 : 1)));
+        if (!before) before = ms;
+        return soften(Math.min(lowest, at + (pace > 1.2 * slow ? 2 : 1)), now);
       }
       if (before && ms > before * WORTH) {
         rest = penalty;
         penalty = Math.min(GIVE_UP[1], penalty * 2);
+        until.fill(0);
         move(0);
       }
       before = 0; // judged: this step stays while it is needed
@@ -121,15 +125,17 @@ export function createAdaptiveResolution(
     }
     if (trying) {
       trying = false;
-      if (at === 0) wait = TRY[0];
+      bar[at] = BAR[0];
     }
-    if (ms > (softer(at) ? soft!.fast : fast) || at === 0) {
+    if (pace > fast || at === 0) {
       good = 0;
       return;
     }
-    good += span;
-    if (good < wait) return;
+    good += time;
+    if (good < TRY || now < until[at - 1]) return;
+    before = 0;
     move(at - 1);
+    skip = SETTLE / 3;
     trying = true;
   }
 
@@ -143,7 +149,7 @@ export function createAdaptiveResolution(
     at = Math.min(at, lowest);
     if (now === null || last === null) {
       last = now;
-      time = frames = 0;
+      time = counted = late = frames = 0;
       skip = SETTLE;
       return steps[at];
     }
@@ -155,10 +161,13 @@ export function createAdaptiveResolution(
       return steps[at];
     }
     time += ms;
+    counted += Math.min(ms, AT_MOST);
     frames++;
-    if (time >= (trying ? GLANCE : WINDOW)) {
-      decide(time / frames, time, steps);
-      time = frames = 0;
+    if (ms > LATE) late++;
+    // No need to watch to the end when it is clear already.
+    if (time >= (trying ? GLANCE : WINDOW) || late >= (trying ? 2 : 4)) {
+      decide(now, steps);
+      time = counted = late = frames = 0;
     }
     return steps[at];
   };

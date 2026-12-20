@@ -9,9 +9,9 @@ import { ShaderChunk } from "three";
 import { patchShader } from "./patch-shader.ts";
 
 const POINT_LIGHT =
-  /(getPointLightInfo\( pointLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,)/;
+  /(getPointLightInfo\( pointLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,[^;]*;)/;
 const SPOT_LIGHT =
-  /(getSpotLightInfo\( spotLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,)/;
+  /(getSpotLightInfo\( spotLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,[^;]*;)/;
 const MARK = "/* duniya idle lights */";
 
 /** Pure: the patched chunk, or null when three's text no longer matches. */
@@ -22,8 +22,17 @@ export function skipIdleLights(chunk: string): string | null {
     !SPOT_LIGHT.test(chunk)
   )
     return null;
-  const guard = `$1${MARK} if ( directLight.visible ) $2`;
-  return patchShader(chunk, [POINT_LIGHT, guard], [SPOT_LIGHT, guard]);
+  // Those that light nothing in view are black (steady-uniforms.ts), which
+  // is known before any pixel: not even their distance has to be worked out.
+  const guard = (light: string) =>
+    `${MARK} if ( ${light}.color != vec3( 0.0 ) ) {
+		$1if ( directLight.visible ) $2
+		}`;
+  return patchShader(
+    chunk,
+    [POINT_LIGHT, guard("pointLight")],
+    [SPOT_LIGHT, guard("spotLight")],
+  );
 }
 
 /** Call before any material compiles. */

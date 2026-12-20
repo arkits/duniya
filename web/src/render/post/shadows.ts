@@ -18,6 +18,9 @@
 // keeps a single, wider near map. ?off=cascade disables the far cascade for
 // profiling.
 import * as T from "three";
+import { createShadowReach } from "./shadow-reach.ts";
+import { strained } from "../strain.ts";
+import type { ShadowReach } from "./shadow-reach.ts";
 
 export const SHADOW_SETTINGS: Readonly<
   Record<"low" | "high", { near: Cascade; far?: Cascade; single?: Cascade }>
@@ -260,7 +263,12 @@ interface CascadeItem {
   distance: number;
   texel: number;
   box: { center: T.Vector3; right: T.Vector3; up: T.Vector3 };
+  /** What throws its shadow into view, as of when the map was drawn. */
+  reach: ShadowReach;
 }
+
+// How far the camera may turn while a map is kept, in radians.
+const TURN = 0.2;
 
 export function createSunShadows(
   sun: T.DirectionalLight,
@@ -279,7 +287,12 @@ export function createSunShadows(
     center = new T.Vector3(),
     offset = new T.Vector3(),
     right = new T.Vector3(),
-    up = new T.Vector3();
+    up = new T.Vector3(),
+    view = new T.Vector3();
+  let puddles: number | undefined, // the height of those in view
+    behind = false;
+  const lastView = new T.Vector3(),
+    nearView = new T.Vector3();
   const lastCenter = new T.Vector3(),
     lastDir = new T.Vector3();
   let idle = Infinity,
@@ -298,6 +311,7 @@ export function createSunShadows(
       distance,
       texel: configure(light.shadow, c, depth),
       box: lightBox(),
+      reach: createShadowReach(),
     });
   }
   function release({ shadow }: T.DirectionalLight) {
@@ -342,7 +356,12 @@ export function createSunShadows(
     return center;
   }
 
-  function place({ light, distance, box }: CascadeItem) {
+  /** @param kept whether the map will be used for more than this frame */
+  function place(item: CascadeItem, kept: boolean) {
+    const { light, distance, box, reach } = item;
+    if (behind) reach.open();
+    else if (kept) reach.aim(camera, dir, TURN * 1.25, 5, puddles);
+    else reach.aim(camera, dir, 0.01, 0.3, puddles);
     light.target.position.copy(center);
     box.center.copy(center);
     box.right.copy(right);
@@ -360,23 +379,38 @@ export function createSunShadows(
     if (c.every) {
       const moved = center.distanceTo(nearCenter),
         turned = 1 - dir.dot(lastDir);
-      if (!farRefreshDue(moved, turned, rested, c)) return;
+      if (
+        !farRefreshDue(moved, turned, rested, c) &&
+        view.angleTo(nearView) < TURN
+      )
+        return;
       light.shadow.needsUpdate = true;
+      nearView.copy(view);
       nearCenter.copy(center);
       lastDir.copy(dir);
       rested = 0;
     }
-    place(near);
+    place(near, !!c.every);
   }
 
-  /** Call after the game has placed sun / sun.target for this frame. */
-  function update() {
+  /**
+   * Call after the game has placed sun / sun.target for this frame.
+   * @param water height of the puddles in view, if any
+   * @param around whether something else than the camera looks at the shadows
+   */
+  function update(water?: number, around = false) {
     if (!cascades.length) return;
     dir.copy(sun.position).sub(sun.target.position);
     if (dir.lengthSq() < 1e-6) return;
     dir.normalize();
     anchor.copy(sun.target.position);
+    // Puddles that come into view, or a driver's mirrors, show more.
+    const more =
+      (water !== undefined && puddles === undefined) || (around && !behind);
+    puddles = water;
+    behind = around;
     camera.getWorldDirection(fwd);
+    view.copy(fwd);
     fwd.y = 0;
     if (fwd.lengthSq() > 1e-6) fwd.normalize();
     // Light basis for texel snapping.
@@ -394,8 +428,14 @@ export function createSunShadows(
     idle++;
     const moved = center.distanceTo(lastCenter),
       turned = 1 - dir.dot(lastDir);
-    if (!farRefreshDue(moved, turned, idle, far.c)) return;
-    place(far);
+    if (
+      !more &&
+      !farRefreshDue(moved, turned, strained() ? idle / 2 : idle, far.c) &&
+      view.angleTo(lastView) < TURN
+    )
+      return;
+    place(far, true);
+    lastView.copy(view);
     far.light.shadow.needsUpdate = true;
     lastCenter.copy(center);
     lastDir.copy(dir);
@@ -404,13 +444,14 @@ export function createSunShadows(
 
   /** Could a sphere cast into a map that is rendered this frame? */
   function casts(point: T.Vector3Like, radius: number) {
-    return cascades.some(({ light, c, box }) => {
+    return cascades.some(({ light, c, box, reach }) => {
       if (!light.shadow.autoUpdate && !light.shadow.needsUpdate) return false;
       offset.subVectors(point, box.center);
-      const reach = c.half + radius;
+      const wide = c.half + radius;
       return (
-        Math.abs(offset.dot(box.right)) <= reach &&
-        Math.abs(offset.dot(box.up)) <= reach
+        Math.abs(offset.dot(box.right)) <= wide &&
+        Math.abs(offset.dot(box.up)) <= wide &&
+        reach.sphere(point, radius)
       );
     });
   }
@@ -418,6 +459,10 @@ export function createSunShadows(
   return {
     update,
     casts,
+    /** Whether the far map, the larger half of the work, is drawn this frame. */
+    get drawsFar() {
+      return cascades.length > 1 && idle === 0;
+    },
     setQuality,
     maps: cascades,
     get cascades() {

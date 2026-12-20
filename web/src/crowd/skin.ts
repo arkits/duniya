@@ -138,6 +138,7 @@ export function bind(geometry: BufferGeometry, height: number): Binding {
   return binding;
 }
 
+const moves = new Float64Array(NAMES.length * 16);
 /**
  * Bend `from` into `to`, two geometries with the same vertices, keeping
  * everything above the ground. Vertices from `end` on are left alone.
@@ -149,7 +150,9 @@ export function bend(
   pieces: Record<string, Matrix4>,
   end = from.attributes.position.count,
 ) {
-  const m = NAMES.map((name) => pieces[name].elements);
+  // Side by side in one array, so that the loop has no objects to follow.
+  NAMES.forEach((name, i) => moves.set(pieces[name].elements, i * 16));
+  const m = moves;
   const p = from.attributes.position.array,
     q = from.attributes.normal.array,
     out = to.attributes.position,
@@ -174,22 +177,23 @@ export function bend(
       oz = 0;
     for (let k = i * REACH, last = k + REACH; k < last; k++) {
       const w = weight[k];
-      if (!w) break;
-      const e = m[piece[k]];
-      px += w * (e[0] * x + e[4] * y + e[8] * z + e[12]);
-      py += w * (e[1] * x + e[5] * y + e[9] * z + e[13]);
-      pz += w * (e[2] * x + e[6] * y + e[10] * z + e[14]);
-      ox += w * (e[0] * nx + e[4] * ny + e[8] * nz);
-      oy += w * (e[1] * nx + e[5] * ny + e[9] * nz);
-      oz += w * (e[2] * nx + e[6] * ny + e[10] * nz);
+      if (w === 0) break;
+      const e = piece[k] * 16;
+      px += w * (m[e] * x + m[e + 4] * y + m[e + 8] * z + m[e + 12]);
+      py += w * (m[e + 1] * x + m[e + 5] * y + m[e + 9] * z + m[e + 13]);
+      pz += w * (m[e + 2] * x + m[e + 6] * y + m[e + 10] * z + m[e + 14]);
+      ox += w * (m[e] * nx + m[e + 4] * ny + m[e + 8] * nz);
+      oy += w * (m[e + 1] * nx + m[e + 5] * ny + m[e + 9] * nz);
+      oz += w * (m[e + 2] * nx + m[e + 6] * ny + m[e + 10] * nz);
     }
-    const l = Math.hypot(ox, oy, oz) || 1;
+    // Math.hypot is many times slower.
+    const l = 1 / (Math.sqrt(ox * ox + oy * oy + oz * oz) || 1);
     a[j] = px;
-    a[j + 1] = Math.max(0, py);
+    a[j + 1] = py > 0 ? py : 0;
     a[j + 2] = pz;
-    b[j] = ox / l;
-    b[j + 1] = oy / l;
-    b[j + 2] = oz / l;
+    b[j] = ox * l;
+    b[j + 1] = oy * l;
+    b[j + 2] = oz * l;
   }
   out.needsUpdate = facing.needsUpdate = true;
 }

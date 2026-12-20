@@ -45,19 +45,49 @@ test("a few late frames a second are worth a little sharpness", () => {
   assert.equal(state.scale, 0.92);
 });
 
-test("the picture only gets coarse to stay above 45 FPS", () => {
+test("60 FPS come before sharpness, all the way down", () => {
   const scaler = createAdaptiveResolution(),
     state = start();
   play(scaler, state, 60, gpu(10, 20)); // 50 FPS at 0.7
-  assert.equal(state.scale, 0.7);
+  assert.equal(state.scale, 0.56);
 });
 
 test("nor does it stay coarse if that hardly helps", () => {
   const scaler = createAdaptiveResolution(),
     state = start();
-  const seen = play(scaler, state, 20, () => 19);
-  assert.equal(Math.min(...seen), 0.7);
+  play(scaler, state, 20, () => 19);
   assert.equal(state.scale, 1);
+});
+
+test("one long frame is no trend", () => {
+  const scaler = createAdaptiveResolution(),
+    state = start();
+  for (let i = 0; i < 20; i++) {
+    const seen = play(scaler, state, 1, () => 16.7);
+    assert.deepEqual(seen, [1]);
+    state.now += 120;
+    assert.equal(scaler(state.now, 1920, 1080), 1);
+  }
+});
+
+test("a sharper step that is too much costs two late frames", () => {
+  const scaler = createAdaptiveResolution(undefined, 0.7),
+    state = { now: 0, scale: 0.7 };
+  // As a display at 60 Hz shows it: on time or a whole refresh late.
+  let late = 0;
+  const pace = (scale) => {
+    const ms = scale > 0.7 ? 33.3 : 16.7;
+    if (ms > 20 && state.now > 1000) late++;
+    return ms;
+  };
+  play(scaler, state, 20, pace);
+  assert.equal(state.scale, 0.7);
+  // Those before the new size is measured, and then two.
+  assert.ok(late > 0 && late <= 5, late + " late");
+  // Nor is it tried again soon.
+  const was = late;
+  play(scaler, state, 8, pace);
+  assert.equal(late, was);
 });
 
 test("sharpness comes back once the scene is light", () => {
@@ -65,7 +95,7 @@ test("sharpness comes back once the scene is light", () => {
     state = start();
   play(scaler, state, 15, gpu(8, 50));
   assert.equal(state.scale, 0.5);
-  play(scaler, state, 40, gpu(4, 8));
+  play(scaler, state, 80, gpu(4, 8));
   assert.equal(state.scale, 1);
 });
 
@@ -103,8 +133,11 @@ test("hitches and pauses are not a slow frame rate", () => {
 });
 
 test("small screens keep enough lines to read the picture", () => {
-  assert.deepEqual(stepsFor(3840, 2160), [1, 0.92, 0.85, 0.7, 0.6, 0.5]);
-  assert.deepEqual(stepsFor(1280, 720), [1, 0.92, 0.85, 480 / 720]);
+  assert.deepEqual(
+    stepsFor(3840, 2160),
+    [1, 0.92, 0.85, 0.77, 0.7, 0.63, 0.56, 0.5],
+  );
+  assert.deepEqual(stepsFor(1280, 720), [1, 0.92, 0.85, 0.77, 480 / 720]);
   assert.deepEqual(stepsFor(900, 500), [1]);
   assert.deepEqual(stepsFor(800, 400), [1]);
 });

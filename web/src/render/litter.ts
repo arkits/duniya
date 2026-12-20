@@ -166,6 +166,7 @@ export function createLitter(
     contact.material,
     room + props.length * propRoom,
   );
+  shade.userData.underfoot = true;
   const batches = [paper, ...props, shade];
   const dummy = new T.Object3D(),
     tint = new T.Color();

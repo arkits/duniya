@@ -8,6 +8,8 @@ import {
   reflectionParallax,
 } from "./reflection.ts";
 import { patchShader } from "./patch-shader.ts";
+import { strained } from "./strain.ts";
+import type { MirrorPart } from "./culling.ts";
 
 // Puddles fade out completely at this distance from the eye, in metres.
 const REACH = 46;
@@ -144,23 +146,66 @@ export function wetAsphalt(
   sheet.renderOrder = -2;
   // Depth reprojection handles small translations between traffic updates.
   // Limit reuse across large disocclusions and turns at the image edges.
-  const target = sheet.getRenderTarget();
-  // The depth format of film.ts, so that WebKit can draw both with the same
-  // pipelines (see shared-shaders.ts).
-  target.depthTexture = new T.DepthTexture(
-    target.width,
-    target.height,
-    T.FloatType,
-  );
-  const offset = reflectionParallax();
+  // There are two, so that the next one can be drawn over two frames while the
+  // last one shows: with the puddles in view a frame in two had half as much
+  // again to draw, and those were the ones that came late.
+  const spare = new Reflector(sheet.geometry as T.PlaneGeometry, {
+    textureWidth: 640,
+    textureHeight: 360,
+    multisample: 0,
+    clipBias: 0.00012,
+  });
+  spare.position.copy(sheet.position);
+  spare.rotation.copy(sheet.rotation);
+  spare.updateMatrixWorld();
+  const images = [sheet as Reflector, spare].map((mirror) => {
+    const target = mirror.getRenderTarget();
+    target.depthTexture = new T.DepthTexture(
+      target.width,
+      target.height,
+      T.FloatType,
+    );
+    return {
+      mirror,
+      target,
+      draw: mirror.onBeforeRender as Function,
+      matrix: (mirror.material as T.ShaderMaterial).uniforms.textureMatrix
+        .value as T.Matrix4,
+      offset: reflectionParallax(),
+    };
+  });
+  let [shown, next] = images;
+  let begun = false; // the next one, of which the rest is to follow
+  // The formats of film.ts, so that both can be drawn with the same pipelines.
+  // Browsers keep some hundred of them (shared-shaders.ts). With a set of its
+  // own for the puddles a street took 170, and every one of them was built
+  // anew in every frame: a third of all the work of handing over the drawing.
+  sheet.matchSamples = (samples: number) => {
+    if (shown.target.samples === samples) return;
+    for (const { target } of images) {
+      target.samples = samples;
+      target.dispose(); // allocated again with the new count
+    }
+    sheet.invalidate();
+  };
   Object.assign(material.uniforms, {
     windTime,
     wetness,
-    mirrorDepth: { value: target.depthTexture },
-    inverseDepth: { value: offset.inverseDepth },
-    mirrorOrigin: { value: offset.origin },
+    mirrorDepth: { value: null },
+    inverseDepth: { value: null },
+    mirrorOrigin: { value: null },
   });
-  const reflect = sheet.onBeforeRender;
+  function show(image: (typeof images)[number]) {
+    if (image !== shown) [shown, next] = [next, shown];
+    const { uniforms } = material,
+      { target, matrix, offset } = shown;
+    uniforms.tDiffuse.value = target.texture;
+    uniforms.textureMatrix.value = matrix;
+    uniforms.mirrorDepth.value = target.depthTexture;
+    uniforms.inverseDepth.value = offset.inverseDepth;
+    uniforms.mirrorOrigin.value = offset.origin;
+  }
+  show(shown);
   const cache = reflectionCache({
     height: 360,
     translationBudget: 9,
@@ -174,7 +219,7 @@ export function wetAsphalt(
   // has its program looked up again twice a frame.
   sheet.onBeforeRender = () => {};
   sheet.reach = REACH;
-  sheet.mirrorHeight = target.height;
+  sheet.mirrorHeight = shown.target.height;
   /** Whether any road close enough to show a puddle is in view. */
   sheet.inView = (cam: T.PerspectiveCamera) => {
     if (!sheet.visible) return false;
@@ -200,31 +245,76 @@ export function wetAsphalt(
     );
     return y > sheet.position.y && frustum.intersectsBox(near);
   };
-  /** True when the cached image no longer fits this view. */
-  sheet.invalidate = cache.invalidate;
-  sheet.stale = (cam: T.PerspectiveCamera, now: number) =>
-    cache.stale(cam, now);
+  sheet.invalidate = () => {
+    begun = false;
+    cache.invalidate();
+  };
+  /**
+   * What to draw of it this frame, if anything. Ask once a frame.
+   * @param busy whether this frame already has more to draw than others
+   */
+  sheet.due = (
+    cam: T.PerspectiveCamera,
+    now: number,
+    busy?: boolean,
+  ): MirrorPart | null => {
+    const due = cache.stale(cam, now, busy, strained());
+    if (cache.lost(cam)) return "all";
+    if (begun) return busy ? null : "moving";
+    return due ? "still" : null;
+  };
   sheet.reflect = (
     renderer: T.WebGLRenderer,
     world: T.Scene,
     cam: T.PerspectiveCamera,
     now: number,
+    part: MirrorPart,
   ) => {
-    (reflect as Function).call(sheet, renderer, world, cam);
-    offset.store(sheet.getReflectionCamera(cam));
-    cache.store(cam, now);
+    const { mirror, target, draw, offset } = next,
+      gl = renderer.getContext() as WebGL2RenderingContext,
+      { invalidateFramebuffer } = gl;
+    sheet.visible = false;
+    try {
+      if (part !== "moving") {
+        // three would let go of the samples that the rest is drawn onto.
+        if (part === "still") gl.invalidateFramebuffer = () => {};
+        draw.call(mirror, renderer, world, cam);
+        offset.store(mirror.getReflectionCamera(cam) as T.Camera);
+        cache.store(cam, now);
+      } else {
+        const { autoClear, shadowMap } = renderer,
+          { autoUpdate } = shadowMap,
+          last = renderer.getRenderTarget();
+        renderer.autoClear = shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(target);
+        renderer.render(world, mirror.getReflectionCamera(cam) as T.Camera);
+        renderer.autoClear = autoClear;
+        shadowMap.autoUpdate = autoUpdate;
+        renderer.setRenderTarget(last);
+      }
+    } finally {
+      gl.invalidateFramebuffer = invalidateFramebuffer;
+      sheet.visible = true;
+    }
+    begun = part === "still";
+    if (!begun) show(next);
   };
   sheet.reproject = (cam: T.PerspectiveCamera) =>
-    offset.update(sheet.getReflectionCamera(cam), cam, sheet.position.y);
+    shown.offset.update(
+      shown.mirror.getReflectionCamera(cam) as T.Camera,
+      cam,
+      sheet.position.y,
+    );
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, world, cam, ...rest) {
     before.call(this, renderer, world, cam, ...rest);
-    clipHorizontalReflection(
-      sheet,
-      sheet.position.y,
-      cam as T.PerspectiveCamera,
-      camera,
-    );
+    for (const { mirror } of images)
+      clipHorizontalReflection(
+        mirror,
+        sheet.position.y,
+        cam as T.PerspectiveCamera,
+        camera,
+      );
   };
   scene.add(sheet);
   return sheet;

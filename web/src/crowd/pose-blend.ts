@@ -29,6 +29,7 @@ interface Figure {
 }
 interface Blend {
   figure: Figure;
+  fresh: boolean; // not bent yet
   t: number;
   span: number;
 }
@@ -44,13 +45,17 @@ export function morphed(
 ) {
   const targets = geometry.morphAttributes[key] ?? [];
   const n = Math.min(out.length, geometry.attributes[key].array.length);
-  out.fill(0, 0, n);
+  let blank = true;
   for (let k = 0; k <= targets.length; k++) {
     const w = weights[k] ?? 0;
     if (Math.abs(w) < 1e-4) continue;
     const from = (k ? targets[k - 1] : geometry.attributes[key]).array;
-    for (let i = 0; i < n; i++) out[i] += w * from[i];
+    // Most are in one pose or between two, so clearing first is a pass wasted.
+    if (blank) for (let i = 0; i < n; i++) out[i] = w * from[i];
+    else for (let i = 0; i < n; i++) out[i] += w * from[i];
+    blank = false;
   }
+  if (blank) out.fill(0, 0, n);
   return n;
 }
 
@@ -184,6 +189,7 @@ export function createPoseBlends(
      * `a` has just been written to instance `i` of `batch`, whose geometries
      * are `body` and `cloth`. Returns true if they are drawn on their own this
      * frame and that instance has to go.
+     * @param options.rest keep the shape of the last frame, for someone small
      */
     draw(
       a: Agent,
@@ -192,7 +198,7 @@ export function createPoseBlends(
       cloth: T.BufferGeometry,
       i: number,
       dt: number,
-      { near = true, span = 0.32 } = {},
+      { near = true, span = 0.32, rest = false } = {},
     ) {
       const last = drawn.get(a);
       const seen = last?.frame === frame - 1;
@@ -212,7 +218,7 @@ export function createPoseBlends(
         const figure = figureFor(a.model, body, cloth);
         start(figure, body, cloth, last, blend);
         if (blend) release(a, blend);
-        blend = { figure, t: 0, span };
+        blend = { figure, fresh: true, t: 0, span };
         blends.set(a, blend);
       }
       const now = last ?? { frame, body, cloth, weights: [] };
@@ -224,7 +230,8 @@ export function createPoseBlends(
         blend = undefined;
       }
       if (!blend) return false;
-      advance(blend, body, cloth, now.weights);
+      if (!rest || blend.fresh) advance(blend, body, cloth, now.weights);
+      blend.fresh = false;
       copyInstance(batch, i, blend.figure.batch);
       return true;
     },
@@ -240,7 +247,7 @@ function copyInstance(from: PoseBatch, i: number, to: PoseBatch) {
     b: T.BufferAttribute | T.InterleavedBufferAttribute,
   ) => {
     const n = a.itemSize;
-    for (let k = 0; k < n; k++) b.array[k] = a.array[i * n + k];
+    for (let k = 0; k < n; k++) b.setComponent(0, k, a.getComponent(i, k));
     b.needsUpdate = true;
   };
   row(from.mesh.instanceMatrix, to.mesh.instanceMatrix);

@@ -1,17 +1,19 @@
 {
   "name": "duniya-web",
   "version": "1.0.0",
+  "private": true,
   "description": "Third-person exploration of a Mumbai-inspired waterfront",
+  "type": "module",
   "scripts": {
     "test": "node tests/e2e.mjs",
     "test:smoke": "node tests/smoke.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "bench": "node scripts/bench.mjs",
     "typecheck": "tsc -p .",
     "test:unit": "node --test \"tests/**/*.test.mjs\""
   },
-  "type": "module",
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@sentry/browser": "^11.27.0",
@@ -25,6 +27,5 @@
     "playwright": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
-  },
-  "private": true
+  }
 }

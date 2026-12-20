@@ -50,6 +50,8 @@ export function createSpace({
   blocks?: Blocks | null;
 } = {}) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  // Four passes are meant for steps of 1/60 s, and these are half as long.
+  world.numSolverIterations = 2;
   const origin = { x: 0, z: 0 };
   const terrain = createTerrain(world, { ground, clear, wet, blocks, origin });
   const loose = new Set<Loose>();

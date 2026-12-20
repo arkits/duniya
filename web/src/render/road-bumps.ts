@@ -243,6 +243,7 @@ export function createBumpMeshes(
   const pits = layer("Potholes", flat, potholeMaterial(low), 1200),
     humps = layer("Speed breakers", humpShape(), breakerMaterial(), 120);
   pits.mesh.renderOrder = 1;
+  pits.mesh.userData.underfoot = true;
 
   const matrix = new T.Matrix4(),
     right = new T.Vector3(),

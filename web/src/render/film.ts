@@ -13,7 +13,7 @@ import { createTAA } from "./post/taa.ts";
 import { createLens } from "./post/lens.ts";
 import { createSunShadows } from "./post/shadows.ts";
 import { resolveQuality } from "./post/pass.ts";
-import { createCulling } from "./culling.ts";
+import { createCulling, elsewhere } from "./culling.ts";
 import { holdPoses } from "./bones.ts";
 import { drawByProgram } from "./draw-order.ts";
 import { shareShaders } from "./shared-shaders.ts";
@@ -24,6 +24,7 @@ import { LOADING, PLAYING, createWarmUp } from "./warm-up.ts";
 import { isHandheld } from "./device.ts";
 import { createGpuTimer } from "./post/gpu-timer.ts";
 import { GRADES, LENS, blendGrades, zoneWeights } from "./post/grades.ts";
+import type { MirrorPart } from "./culling.ts";
 import type { wetAsphalt } from "./monsoon.ts";
 
 // Frame pipeline: the scene renders into a multisampled linear HDR target,
@@ -77,7 +78,7 @@ export function createFilm(
   patchIdleLights();
   patchMipBias();
   drawByProgram(renderer);
-  shareShaders(renderer);
+  shareShaders(renderer, elsewhere);
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
   const composite = createComposite(renderer);
@@ -168,6 +169,7 @@ export function createFilm(
         frame.samples = samples;
         frame.dispose(); // allocated again with the new count
       }
+      mirror?.matchSamples(samples);
       lens.sharpen = isTemporal(aaMode) ? 0.38 : LENS.sharpen;
       (render as any).aa = aaMode;
     }
@@ -215,7 +217,11 @@ export function createFilm(
     u.vignette.value = LENS.vignette;
   }
 
-  function render(dusk = 0) {
+  /**
+   * @param around whether the shadows are also seen from elsewhere, such as in
+   *   the mirrors of a car
+   */
+  function render(dusk = 0, around = false) {
     renderer.getDrawingBufferSize(size);
     const w = Math.max(1, Math.round(size.x * scale)),
       h = Math.max(1, Math.round(size.y * scale));
@@ -223,15 +229,21 @@ export function createFilm(
       canvas.copy(size);
       resize(w, h);
     }
-    if (!off.has("fit")) shadows?.update();
+    camera.updateMatrixWorld();
+    const wet = mirror?.inView(camera);
+    if (!off.has("fit"))
+      shadows?.update(wet ? mirror!.position.y : undefined, around);
     grade(dusk);
     warmUp.begin(budget);
     culling.begin(height);
     const now = performance.now();
-    const wet = mirror?.inView(camera);
-    const reflect = wet && mirror!.stale(camera, now);
+    let reflect: MirrorPart | null = wet
+      ? mirror!.due(camera, now, shadows?.drawsFar)
+      : null;
+    if (reflect && off.has("split")) reflect = "all";
     if (reflect)
       culling.prepareMirror(
+        reflect,
         mirror!.position.y,
         mirror!.reach,
         mirror!.mirrorHeight,
@@ -248,9 +260,12 @@ export function createFilm(
     function passes() {
       if (reflect) {
         timer.begin("mirror");
-        culling.drawMirror(() => mirror!.reflect(renderer, scene, camera, now));
+        culling.drawMirror(() =>
+          mirror!.reflect(renderer, scene, camera, now, reflect),
+        );
         timer.end();
-      } else if (wet) mirror!.reproject(camera);
+      }
+      if (wet && reflect !== "all") mirror!.reproject(camera);
       const taa = temporal[aaMode];
       if (!taa) return draw();
       // Jitter only after the shadow fit, which reads the camera frustum.

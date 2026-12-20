@@ -3,7 +3,7 @@
 // in crowd/crowd-ai.ts and carry much more than this.
 import type {
   BufferGeometry,
-  InstancedBufferAttribute,
+  InterleavedBufferAttribute,
   InstancedMesh,
   MeshDepthMaterial,
   MeshStandardMaterial,
@@ -283,6 +283,9 @@ export interface CrowdApi {
   [detail: string]: any;
 }
 
+/** What tells the instances of a batch of people apart, in one buffer. */
+export type PersonLook = Record<string, InterleavedBufferAttribute>;
+
 /** A scanned person: one body and one garment mesh per pose. */
 export interface CrowdModel {
   frames: BufferGeometry[];
@@ -297,5 +300,5 @@ export interface CrowdModel {
 export interface PoseBatch {
   mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
   cloth: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
-  attrs: Record<string, InstancedBufferAttribute>;
+  attrs: PersonLook;
 }

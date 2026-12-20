@@ -5,6 +5,7 @@ import {
   cullGroup,
   createCulling,
   divide,
+  elsewhere,
   poseDue,
   reduceScenery,
   reflects,
@@ -12,6 +13,7 @@ import {
   setDetail,
   splitBatches,
   standInFor,
+  worthDrawing,
 } from "../../src/render/culling.ts";
 
 function frustumFrom(camera) {
@@ -200,7 +202,7 @@ test("a stand-in takes over from afar, while it still looks the part", () => {
   assert.deepEqual(drawn(-100), [true, false]);
 });
 
-test("small figures glide between poses on low, near ones never wait", () => {
+test("the smaller a figure the longer it glides, near ones never wait", () => {
   for (const quality of ["low", "high"]) {
     const { scene, frame } = stage(quality),
       root = new T.Group(),
@@ -232,8 +234,11 @@ test("small figures glide between poses on low, near ones never wait", () => {
       return posed;
     };
     run(4);
-    assert.equal(run(12), quality === "low" ? 4 : 12);
+    assert.equal(run(12), quality === "low" ? 4 : 6);
     assert.equal(poseDue(group, true), true);
+    root.position.z = -20;
+    run(4);
+    assert.equal(run(12), quality === "low" ? 6 : 12);
     root.position.z = -6;
     run(4);
     assert.equal(run(12), 12);
@@ -294,4 +299,56 @@ test("strings and lamps too far off to see are not drawn", () => {
   assert.deepEqual(during, [true, false, false, true]);
   // Outside a pass of the city, as in an arena, three alone decides.
   assert.deepEqual(seen(), [true, true, true, true]);
+});
+
+test("the two halves of the mirror add up to the whole, without road marks", () => {
+  setDetail("high");
+  const culling = createCulling(cameraAt(0), {
+    maps: [],
+    casts: () => false,
+  });
+  culling.begin(720);
+  const make = (material, data = {}, culled = false) => {
+    const mesh = new T.Mesh(new T.PlaneGeometry(), material);
+    mesh.frustumCulled = culled;
+    Object.assign(mesh.userData, data);
+    return mesh;
+  };
+  const sky = make(new T.MeshBasicMaterial({ depthTest: false })),
+    rain = make(new T.MeshBasicMaterial({ transparent: true })),
+    footprint = make(new T.MeshBasicMaterial(), { underfoot: true });
+  const drawn = (part) => {
+    culling.prepareMirror(part, 0, 40, 500);
+    let out;
+    culling.drawMirror(() => {
+      out = [sky, rain, footprint].map((m) => !elsewhere(m, m.material));
+    });
+    return out;
+  };
+  assert.deepEqual(drawn("all"), [true, true, false]);
+  assert.deepEqual(drawn("still"), [true, false, false]);
+  assert.deepEqual(drawn("moving"), [false, true, false]);
+  // And in the picture itself they are all there.
+  culling.drawMain(() => {
+    assert.ok([sky, rain, footprint].every((m) => !elsewhere(m, m.material)));
+  });
+});
+
+test("a dented car casts its own shadow nearby and a plain one far away", () => {
+  const mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()),
+    camera = cameraAt(0);
+  mesh.position.z = -10;
+  mesh.updateMatrixWorld();
+  const casts = (coarse) =>
+    worthDrawing(
+      mesh,
+      { shadow: true, coarse, smallest: 0, eye: camera.position, scale: 500 },
+      frustumFrom(camera),
+    );
+  assert.deepEqual([casts(false), casts(true)], [true, true]);
+  mesh.userData.nearOnly = true;
+  assert.deepEqual([casts(false), casts(true)], [true, false]);
+  mesh.userData.nearOnly = false;
+  mesh.userData.farOnly = true;
+  assert.deepEqual([casts(false), casts(true)], [false, true]);
 });

@@ -15,8 +15,8 @@ import type { Point } from "../types/vehicles.ts";
 /** Draws boxes [centre, half axes...], STRIDE numbers each. */
 type Boxes = ArrayLike<number>;
 
-const COLUMNS = 385,
-  ROWS = 217;
+const COLUMNS = 257,
+  ROWS = 145;
 const CELL = 8; // samples along one side of a coarse cell
 const WALLS = 128; // boxes drawn per view
 const REACH = 600; // metres beyond which a building hides too little

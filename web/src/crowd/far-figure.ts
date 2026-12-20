@@ -11,7 +11,7 @@ import {
 } from "./commuter-wardrobe.ts";
 import { boneOver, plain } from "./figure-shadow.ts";
 
-const SHAPE = { triangles: 900, size: 0.025 };
+const SHAPE = { triangles: 1800, size: 0.015 };
 
 /** Call once they are dressed and carry what they carry. */
 export async function farFigure(root: T.Object3D): Promise<StandIn | null> {

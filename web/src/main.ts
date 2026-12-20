@@ -89,6 +89,7 @@ import { shoppingBag } from "./crowd/shopping.ts";
 import { dressCommuter } from "./crowd/commuter-wardrobe.ts";
 import { loadFaces } from "./crowd/faces.ts";
 import { wetAsphalt } from "./render/monsoon.ts";
+import { noteWork } from "./render/strain.ts";
 import { cloneFigure } from "./player/clone-figure.ts";
 import { createGait } from "./player/gait.ts";
 import { createLocomotion, overlapsVehicle } from "./player/locomotion.ts";
@@ -165,7 +166,14 @@ import {
   stepFugitive,
 } from "./gameplay/carjack.ts";
 import { createPursuitRoute } from "./gameplay/pursuit-route.ts";
-import { MAX_STARS, LOSE_TIME, FINE } from "./gameplay/police.ts";
+import {
+  MAX_STARS,
+  LOSE_TIME,
+  FINE,
+  STARS_AT,
+  steerKeys,
+} from "./gameplay/police.ts";
+import { benching } from "./bench/seed.ts";
 import { createPoliceForce, policeFleet } from "./gameplay/police-force.ts";
 import { createFootPolice } from "./gameplay/foot-police.ts";
 import { ARREST } from "./gameplay/arrest.ts";
@@ -213,7 +221,7 @@ import type { Beacon } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
 import { regionalFleet } from "./vehicles/fleet.ts";
 import { castAsOne, mergeContacts } from "./vehicles/shadow-proxy.ts";
-import { farVehicle, unharmed } from "./vehicles/far-vehicle.ts";
+import { farVehicle, unharmed, vehicleFine } from "./vehicles/far-vehicle.ts";
 import { farFigure } from "./crowd/far-figure.ts";
 import { bicycleModel, bicyclePaint } from "./world/bicycle.ts";
 import { scooterModel, scooterPaint } from "./world/scooter.ts";
@@ -541,8 +549,8 @@ const clips = commuterClips(person.scene, motions);
 // Trimmings of the commuter too small to throw a shadow or to see from
 // across the street, with the size in metres that counts as visible.
 const TRIMMINGS: Record<string, number> = {
-  Wolf3D_Eye: 0.014,
-  Wolf3D_Teeth: 0.02,
+  Wolf3D_Eye: 0.009,
+  Wolf3D_Teeth: 0.006, // behind closed lips
   Buckles: 0.02,
   Seams: 0.02,
 };
@@ -608,7 +616,7 @@ function human(
   const group = extra && cullGroup(root, 4);
   if (group && model === person)
     bakeFor(group, () => farFigure(root), {
-      fine: 48,
+      fine: 80,
       // The bag is baked in, and they let go of it when they fall or fight.
       whole: () =>
         (bag ??= root.getObjectByName("Market shopping") ?? root) === root ||
@@ -902,13 +910,13 @@ function vehicle(
     (root.userData.height ?? 1.8) / 2,
   );
   bakeFor(group, () => farVehicle(root, source), {
-    fine: 24,
+    fine: vehicleFine(root),
     whole: () => unharmed(root),
   });
   const animate = animateVehicle(root);
   visuals.set(root, (dt, braking, driven) => {
     updateCaster();
-    animate(dt, braking, driven);
+    animate(dt, braking, driven, group.asleep);
   });
   return root;
 }
@@ -1150,6 +1158,15 @@ for (const { u, v } of buses) {
   Object.assign(layover.userData, coach.userData);
   scene.add(layover);
   cars.push(layover);
+}
+for (const root of cars.filter((car) => car.userData.parkedBus)) {
+  const updateCaster = castAsOne(root, bus),
+    group = cullGroup(root as T.Object3D as T.Group, 7.4, 1.6);
+  bakeFor(group, () => farVehicle(root, bus), {
+    fine: 38,
+    whole: () => unharmed(root),
+  });
+  visuals.set(root, updateCaster);
 }
 // Reserve kerb spaces in order. Subsequent vehicles see the earlier ones.
 const reflection = bike.scene.getObjectByName("Enamel")!.material.envMap;
@@ -2162,8 +2179,13 @@ function startArrest(m: Constable) {
 }
 function arrestStep(dt: number) {
   const { m } = arrest!,
-    o = m.o!,
+    { o } = m,
     root = m.h.root;
+  // Shot or blown off their feet with the cuffs out: the player is free again.
+  if (!o) {
+    arrest = null;
+    return null;
+  }
   arrest!.t += dt;
   const t = arrest!.t,
     facing = player.root.rotation.y;
@@ -2656,6 +2678,11 @@ const wheelReady = () =>
   !physics.busy(player.root) &&
   !jump.vaulting;
 stage("Switching on the street lights");
+// The first sound holds everything up for a quarter of a second. The click on
+// Play allows it in most browsers, so get it over with while loading. Where it
+// doesn't, the next key or click starts it.
+audio.unlock();
+sidearms.unlock();
 const places: Record<string, Place> = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
   Digit3: { name: "Sea Link", key: "sealink", drive: true },
@@ -3271,7 +3298,8 @@ const axis = (a: string, b: string) =>
 const map = ($("map") as HTMLCanvasElement).getContext("2d")!;
 // Seconds of play before the key hints fade. The pause menu lists every key.
 let hintsLeft = 8;
-let lastHint = "",
+let chartDue = false,
+  lastHint = "",
   lastHealth = "";
 function drawHealth() {
   const ring = $("health"),
@@ -3487,6 +3515,10 @@ function hud(pos: XZ) {
   } else if (prompt) pinPrompt($("enter"), nearest!, camera);
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
   if ($("cash").textContent !== cash) $("cash").textContent = cash;
+  // Every other frame: the browser paints it anew each time, and at this size
+  // 30 a second look the same.
+  chartDue = !chartDue;
+  if (!chartDue) return;
   const c = map;
   if (currentArena) {
     // Arenas are not on the city map: let them draw their own or show none.
@@ -4548,7 +4580,7 @@ function drawWorld(pos: T.Vector3, dt: number, now: number) {
     try {
       cabin.mirrors(renderer, puddles, now);
       cabin.root.visible = true;
-      render(evening);
+      render(evening, true);
     } finally {
       cabin.root.visible = false;
       active!.visible = true;
@@ -4643,7 +4675,10 @@ async function photograph() {
     );
   }
 }
-function frame(now: number) {
+/**
+ * @param clock the time now, which is not `now` in a benchmark (bench/bench.ts)
+ */
+function frame(now: number, clock = now) {
   // Shaders are compiling, "Busted" is up, or the city holds still under the
   // map and the pause menu.
   if (preparing || (bust && holdBusted(now))) {
@@ -4660,6 +4695,7 @@ function frame(now: number) {
     drawWorld(pos, 0, now);
   }
   previewTime = false;
+  const began = performance.now();
   if (paused()) {
     if (cityMap.open) cityMap.draw(now);
     adapt(null);
@@ -4698,11 +4734,12 @@ function frame(now: number) {
   }
   poseBrawlers();
   present(dt, now, input);
-  countFrame(now);
+  countFrame(clock);
+  noteWork(performance.now() - began, clock);
   const { scale } = graphics.values;
   if (scale === "auto") {
     const { width, height } = renderer.domElement;
-    const share = adapt(now, width, height);
+    const share = adapt(clock, width, height);
     if (share !== sharpness) keepScale(share);
     render.setScale((sharpness = share));
   }
@@ -4721,4 +4758,113 @@ function tick(now: number) {
   frame(now);
   requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
+// ---- Benchmark (?bench, bench/bench.ts) ----
+/** The player's own controls, and a few shortcuts to where things get busy. */
+function benchGame() {
+  const pilot = { root: cars[0], speed: 0, stuck: 0, back: 0 } as Cop;
+  const key = (type: string, code: string) =>
+    dispatchEvent(new KeyboardEvent(type, { code, cancelable: true }));
+  return {
+    restart,
+    travel,
+    visit,
+    async ride(at: XZ, towards: XZ) {
+      await reach(at, ++trips);
+      setOut();
+      const route = pursuitRoute.plan(at, towards)!.points,
+        car = cars[0];
+      delete car.userData.physics;
+      car.position.set(
+        route[1].x,
+        groundAt(route[1].x, route[1].z),
+        route[1].z,
+      );
+      repair(car);
+      righten(car);
+      attachRider(car);
+      car.rotation.set(
+        0,
+        Math.atan2(route[1].x - route[2].x, route[1].z - route[2].z),
+        0,
+      );
+      settle(car);
+      Object.assign(pilot, { root: car, stuck: 0, back: 0, route: undefined });
+      active = car;
+      faceRoad();
+      player.root.visible = false;
+      resetMotion();
+      chase.reset();
+      render.resetHistory("teleport");
+    },
+    stand(at: XZ, facing: number) {
+      setOut();
+      p.set(at.x, groundAt(at.x, at.z), at.z);
+      resetMotion();
+      yaw = facing;
+      player.root.rotation.y = yaw + pi;
+      chase.reset();
+      render.resetHistory("teleport");
+    },
+    driveTo(at: XZ, cap: number, dt: number, streets = true) {
+      if (!active) return false;
+      Object.assign(pilot, { root: active, speed, cap });
+      const aim = streets
+          ? pursuitRoute.aim(pilot, at, dt)
+          : { ...at, final: false, speed: cap },
+        pedals = steerKeys(pilot, active, aim, aim.final, dt);
+      for (const code of ["KeyW", "KeyA", "KeyS", "KeyD"])
+        pedals.has(code) ? keys.add(code) : keys.delete(code);
+      const { x, z } = active.position;
+      return Math.hypot(x - at.x, z - at.z) < 30;
+    },
+    hold: (code: string, on = true) =>
+      void (on ? keys.add(code) : keys.delete(code)),
+    press(code: string) {
+      key("keydown", code);
+      key("keyup", code);
+    },
+    look(to: number, down = pitch) {
+      yaw = to;
+      pitch = clampPitch(down);
+    },
+    clock(minutes: number) {
+      cityMinutes = minutes;
+      render.resetHistory("time of day");
+      puddles.invalidate();
+    },
+    crime: (stars: number) => force.crime(STARS_AT[stars]),
+    explode: (ahead: number) =>
+      explode(
+        {
+          x: p.x - ahead * Math.sin(yaw),
+          y: p.y,
+          z: p.z - ahead * Math.cos(yaw),
+        },
+        BLAST,
+        1,
+      ),
+    attack: (on: boolean) => (on ? attack() : sidearms.release()),
+    release() {
+      keys.clear();
+      sidearms.cancel();
+      // From the driver's seat by way of the bonnet.
+      for (let i = 0; i < 3 && firstPerson.on; i++) firstPerson.toggle(active);
+      clearWanted();
+    },
+    // Nobody is taken to hospital halfway through.
+    heal: () => health.reset(),
+    get at() {
+      return active?.position ?? p;
+    },
+    get yaw() {
+      return yaw;
+    },
+    get scale() {
+      const { scale } = graphics.values;
+      return scale === "auto" ? sharpness : scale;
+    },
+  };
+}
+if (benching())
+  (await import("./bench/bench.ts")).createBench(renderer, frame, benchGame());
+else requestAnimationFrame(tick);
