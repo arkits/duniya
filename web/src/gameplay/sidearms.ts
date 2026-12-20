@@ -11,7 +11,7 @@ import { createWares } from "./wares.ts";
 import { advance, createLoadout, launch, loadout } from "./shooting.ts";
 import { createCityCast } from "./shot-world.ts";
 import type { Object3D } from "three";
-import type { CrowdApi } from "../types/crowd.ts";
+import type { Agent, CrowdApi } from "../types/crowd.ts";
 import type { Balloon, Firearm, Hit, Weapon } from "../types/shooting.ts";
 import type { Human } from "../types/people.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
@@ -168,6 +168,7 @@ export function createSidearms({
     movers,
     walkers,
     agents: crowd.agents!,
+    riders: crowd.riders,
     targets,
     props,
     wares,
@@ -414,6 +415,23 @@ export function createSidearms({
       if (fresh) onKill?.(ref);
       if (fresh)
         pool(() => crowd.bodyOf(ref) ?? new T.Vector3(ref.x, ref.y, ref.z));
+    } else if (kind === "rider") {
+      // The bike goes down under them at the speed it was going.
+      const { root, v = 0 } = ref,
+        yaw = root.rotation.y;
+      physics.topple(root, dir.x * Math.cos(yaw) - dir.z * Math.sin(yaw), 3);
+      const { tip } = root.userData;
+      if (tip) {
+        tip.vx ??= -Math.sin(yaw) * v;
+        tip.vz ??= -Math.cos(yaw) * v;
+      }
+      const body: Agent | null = crowd.riders.shoot(ref, point, dir, power);
+      bleed(point, travel, !!body);
+      audio.impact("flesh", pan, gain);
+      if (body) {
+        onKill?.(body);
+        pool(() => crowd.bodyOf(body) ?? new T.Vector3(body.x, body.y, body.z));
+      }
     } else if (kind === "walker") {
       const { armour } = ref.userData,
         vest = armour > 0 && point.y - ref.position.y < HEAD;

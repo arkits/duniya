@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { loadCrowd, populate, POSE } from "../../src/crowd/crowd.ts";
 import { bakedJoints, createFall } from "../../src/crowd/fall.ts";
+import { createCityCast } from "../../src/gameplay/shot-world.ts";
 import { createPhysics } from "../../src/physics/solver.ts";
 import { righten } from "../../src/physics/tipping.ts";
 
@@ -64,7 +65,18 @@ async function crash({ clear = () => true } = {}) {
     shell.getMatrixAt(shell.count - 1, m);
     return new T.Vector3().setFromMatrixPosition(m);
   };
-  return { scene, bike, car, entry, update, step, shell, rider, helmet };
+  return {
+    scene,
+    physics,
+    bike,
+    car,
+    entry,
+    update,
+    step,
+    shell,
+    rider,
+    helmet,
+  };
 }
 
 function comeOff(w) {
@@ -164,4 +176,71 @@ test("the ragdoll starts out in the baked riding pose", async () => {
       .fromBufferAttribute(drawn, i)
       .distanceTo(q.fromBufferAttribute(baked, i));
   assert.ok(sum / drawn.count < 0.06, "mean offset " + sum / drawn.count);
+});
+
+// Shots come from in front of the bike, as at a rider who has stopped for you.
+async function aimed() {
+  const w = await crash();
+  w.car.position.x = 30; // out of the way, yet in reach of the solver
+  w.entry.v = 0;
+  // Without any bodywork the whole bike would be solid to its box.
+  w.bike.add(
+    new T.Mesh(
+      new T.BoxGeometry(0.2, 0.8, 1.6).translate(0, 0.5, 0),
+      new T.MeshBasicMaterial(),
+    ),
+  );
+  for (let i = 0; i < 3; i++) w.step();
+  const cast = createCityCast({
+    objects: [],
+    ground: () => 0,
+    cars: [],
+    movers: [w.entry],
+    walkers: [],
+    agents: w.update.agents,
+    riders: w.update.riders,
+  });
+  const { z } = w.bike.position;
+  const fire = (height, x = 0) =>
+    cast(new T.Vector3(x, height, z - 5), new T.Vector3(x, height, z + 5));
+  return { ...w, fire };
+}
+
+test("a bullet meets the rider of a motorcycle, not only the bike", async () => {
+  const w = await aimed();
+  for (const height of [1.15, 1.35]) {
+    const hit = w.fire(height);
+    assert.equal(hit?.kind, "rider", "at " + height);
+    assert.equal(hit.ref, w.entry);
+    assert.ok(Math.abs(hit.point.z - w.bike.position.z) < 0.6);
+  }
+  assert.equal(w.fire(0.5).kind, "vehicle");
+  assert.equal(w.fire(2.1), null);
+  assert.equal(w.fire(1.2, 0.8), null);
+});
+
+test("a rider who is shot falls off dead and the bike goes over", async () => {
+  const w = await aimed();
+  const { point, ref } = w.fire(1.15);
+  const dir = new T.Vector3(0, 0, 1);
+  assert.equal(w.update.riders.shoot(ref, point, dir, 4.4), null, "bike up");
+  assert.ok(w.physics.topple(w.bike, 0, 3));
+  const a = w.update.riders.shoot(ref, point, dir, 4.4);
+  assert.ok(a?.dead);
+  assert.equal(w.update.riders.shoot(ref, point, dir, 4.4), null, "only once");
+  assert.equal(w.fire(1.35), null, "nobody in the saddle");
+  w.step();
+  // They start out from the saddle, not standing beside it.
+  const hips = w.update.bodyOf(a);
+  assert.ok(hips.y > 0.6 && hips.y < 1.05, "hips at " + hips.y);
+  assert.equal(w.shell.count, 1, "one helmet, on the body");
+  for (let i = 0; i < 240; i++) w.step();
+  assert.ok(w.bike.userData.tip.down, "bike on its side");
+  assert.ok(w.update.bodyOf(a).y < 0.45);
+  assert.ok(w.helmet().y < 0.5);
+  assert.equal(w.update.agents.filter((o) => o.dead).length, 1);
+  // Traffic clears the bike away. The body stays.
+  righten(w.bike);
+  for (let i = 0; i < 60; i++) w.step();
+  assert.ok(w.update.bodyOf(a).y < 0.45);
 });

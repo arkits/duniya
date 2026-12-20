@@ -28,6 +28,10 @@ interface CastOptions {
   movers: TrafficEntry[];
   walkers: Pick<Human, "root">[];
   agents: Agent[];
+  /** Whoever rides the motorcycles among the movers (crowd/crowd.ts). */
+  riders?: {
+    cast(ray: Ray, reach: number): { point: Vector3; ref: TrafficEntry } | null;
+  } | null;
   targets?: () => Iterable<Balloon>;
   props?: Pick<ReturnType<typeof createProps>, "cast"> | null;
   /** What is on the other stalls. */
@@ -107,6 +111,7 @@ export function createCityCast({
   movers,
   walkers,
   agents,
+  riders = null,
   targets = () => [],
   props = null,
   wares = null,
@@ -272,6 +277,9 @@ export function createCityCast({
         a,
         a.mode === "fallen" ? 0.38 : a.seated ? 1.1 : (a.height ?? 1.7),
       );
+    const rider = riders?.cast(ray, nearest);
+    if (rider)
+      accept(rider.point, "rider", rider.ref, ray.direction.clone().negate());
     // Small breakables such as balloons: { kind, center, radius, ref }.
     for (const t of targets()) {
       const { center: c, radius: r } = t;

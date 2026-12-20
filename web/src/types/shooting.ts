@@ -5,7 +5,7 @@ import type { Color, InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
 import type { WareRef } from "../gameplay/wares.ts";
 import type { Prop } from "../physics/props.ts";
 import type { Agent } from "./crowd.ts";
-import type { Point, Vehicle } from "./vehicles.ts";
+import type { Point, TrafficEntry, Vehicle } from "./vehicles.ts";
 
 export type Firearm = "pistol" | "smg";
 /** How a firearm handles (gameplay/shooting.ts). */
@@ -77,6 +77,8 @@ export type Hit = {
     }
   | { kind: "agent"; ref: Agent }
   | { kind: "walker"; ref: Object3D }
+  /** Somebody riding a motorcycle in traffic. */
+  | { kind: "rider"; ref: TrafficEntry }
   | { kind: "balloon"; ref: any; target: Balloon }
   | { kind: "fruit"; ref: Fruit; prop?: unknown }
   | { kind: "ware"; ref: WareRef }

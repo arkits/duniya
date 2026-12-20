@@ -117,6 +117,7 @@ import {
   takeSaddle,
   takeSeat,
 } from "./motorist.ts";
+import { riderDistance } from "./rider-target.ts";
 import { cabinFor } from "../vehicles/cabin-layout.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 import { toMapX, toMapZ, toSiteX, toSiteZ } from "../world/sites.ts";
@@ -2884,6 +2885,7 @@ export async function populate(
         (lift + Math.sqrt(lift ** 2 + 19.6 * (start.hips.y - 0.15) * a.scale)) /
         9.81,
     });
+    return a;
   }
   // Out of sight until the next bike goes over.
   function drop(a: Agent) {
@@ -2915,7 +2917,7 @@ export async function populate(
       if (d > ACTIVE || (!a.dead && (!tip || entry.root !== root || d > 80))) {
         thrown.splice(i, 1);
         drop(a);
-      } else if (a.mode === "fallen") {
+      } else if (a.mode === "fallen" && !a.dead) {
         // Once up they go and stand by the bike, on the side they fell.
         const c = Math.cos(root.rotation.y),
           s = Math.sin(root.rotation.y);
@@ -3770,12 +3772,45 @@ export async function populate(
     // Rebuild the fall for a resident already knocked over by something
     // else, from the way they lie (or fly) now.
     const fall = falls.get(a);
-    a.thrown = a.lying = null;
+    a.lying = null;
     if (fall) {
+      a.thrown = null;
       a.lying = fall.points;
       bury(a, fall);
-    }
+    } // else a rider just off the saddle still starts out from there
     return true;
+  };
+  /** Those still on their motorcycles, as a bullet finds them. */
+  updateCrowd.riders = {
+    cast(ray: T.Ray, reach: number) {
+      let ref: TrafficEntry | null = null;
+      for (const entry of drivers) {
+        const { root } = entry;
+        if (entry.live === false || mounted.get(entry) !== root) continue;
+        if (ray.distanceSqToPoint(root.position) > 2.5 ** 2) continue;
+        takeSaddle(models[0].height, seat, []);
+        root.updateMatrix();
+        ridePose.multiplyMatrices(root.matrix, seat);
+        const d = riderDistance(ray, reach, joints.ride, ridePose);
+        if (d === Infinity) continue;
+        reach = d;
+        ref = entry;
+      }
+      return ref && { point: ray.at(reach, new T.Vector3()), ref };
+    },
+    /**
+     * Shoot one dead, as shoot() does, once their bike has been knocked over.
+     * Returns who came off it, or null if nobody was on it.
+     */
+    shoot(entry: TrafficEntry, point: T.Vector3, dir: XZ, power: number) {
+      const { root } = entry;
+      if (mounted.get(entry) !== root || !root.userData.tip) return null;
+      mounted.delete(entry);
+      const look = riderLook(drivers.indexOf(entry));
+      const a = throwRider(entry, look, root.position);
+      updateCrowd.shoot(a, point, dir, power);
+      return a;
+    },
   };
   /** World position of a fallen resident's hips, or null. */
   updateCrowd.bodyOf = (a: Agent) => {
