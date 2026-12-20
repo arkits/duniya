@@ -17,6 +17,7 @@ import {
   offsetOf,
   railNet,
   slotAt,
+  throughRoutes,
 } from "../../src/world/open/rail-net.ts";
 import { FIRST } from "../../src/world/open/rail-line.ts";
 import { LAST, lineAt } from "../../src/world/open/rail-track.ts";
@@ -29,6 +30,35 @@ const streets = createStreets(
 );
 const { tracks, cars, platforms, gantries } = railNet;
 const where = (p) => `${p.x.toFixed(1)}, ${p.z.toFixed(1)}`;
+
+test("the map follows both rail corridors from Mahalaxmi and Byculla to Parel", () => {
+  const routes = throughRoutes();
+  // West and east of the split, then the shared yard, then the single
+  // remaining Western track beside Senapati Bapat Marg.
+  for (const [x, z] of [
+    [21, -1750],
+    [319, -1750],
+    [216, -2200],
+    [324, -2200],
+    [356, -2500],
+    [454, -2700],
+    [768, -3300],
+  ]) {
+    assert.ok(railNet.bedAt(x, z, 1), where({ x, z }));
+    const drawn = routes.filter(({ line, from, to }) => {
+      for (let i = from; i < to; i++) {
+        const a = line.z[i],
+          b = line.z[i + 1];
+        if (a > z === b > z) continue;
+        const t = (z - a) / (b - a);
+        if (Math.abs(line.x[i] + t * (line.x[i + 1] - line.x[i]) - x) < 5)
+          return true;
+      }
+      return false;
+    });
+    assert.equal(drawn.length, 1, where({ x, z }));
+  }
+});
 
 test("trains, platforms and masts stand clear of every street", () => {
   for (const c of cars)

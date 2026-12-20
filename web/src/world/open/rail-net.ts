@@ -416,6 +416,22 @@ export type Net = ReturnType<typeof createNet>;
 
 export const railNet = createNet(net);
 
+/** One map stroke per corridor. Either of the two through tracks can drop
+ * out beside a road, as happens on the Western line approaching Dadar. */
+export function throughRoutes() {
+  const routes: { line: Line; from: number; to: number }[] = [];
+  const main = railNet.tracks
+    .filter(({ k }) => k === 0 || k === -1)
+    .sort((a, b) => a.line.id - b.line.id || a.from - b.from);
+  for (const { line, from, to } of main) {
+    const last = routes.at(-1);
+    if (last && last.line === line && from <= last.to)
+      last.to = Math.max(last.to, to);
+    else routes.push({ line, from, to });
+  }
+  return routes;
+}
+
 /** The ballast under a point, or null. */
 export function bedUnder(x: number, z: number) {
   const at = railNet.bedAt(x, z, BED.toe);

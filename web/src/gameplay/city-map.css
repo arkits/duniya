@@ -147,6 +147,12 @@
   border-radius: 2px;
   background: linear-gradient(90deg, #ffa94d, #5ad8c6);
 }
+#citymap .legend .rail {
+  height: 3px;
+  border-radius: 0;
+  background: linear-gradient(90deg, #c4cacf 33%, #2f373c 33% 67%, #c4cacf 67%);
+  box-shadow: 0 0 0 1px #2f373c;
+}
 #citymap .legend .pin {
   background: #ffd23f;
   border-radius: 50% 50% 50% 0;

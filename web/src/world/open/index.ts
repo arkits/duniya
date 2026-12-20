@@ -62,7 +62,7 @@ import { skyline } from "./skyline.ts";
 import { boardwalk } from "./boardwalk.ts";
 import { seaRocks } from "./sea-rocks.ts";
 import { FIRST, STEP, points } from "./rail-line.ts";
-import { railNet } from "./rail-net.ts";
+import { throughRoutes } from "./rail-net.ts";
 import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
@@ -805,10 +805,10 @@ export async function createOpenWorld(
     paintCricket(c, a, b, e, f);
     if (!railway) {
       railway = new Path2D();
-      points.forEach(([x], i) => railway!.lineTo(x, FIRST + i * STEP));
-      for (const { line, k, from, to } of railNet.tracks) {
-        // The middle of the through lines stands for all of them.
-        if (k) continue;
+      railway.moveTo(points[0][0], FIRST);
+      for (let i = 1; i < points.length; i++)
+        railway.lineTo(points[i][0], FIRST + i * STEP);
+      for (const { line, from, to } of throughRoutes()) {
         railway.moveTo(line.x[from], line.z[from]);
         for (let i = from + 1; i <= to; i++)
           railway.lineTo(line.x[i], line.z[i]);
@@ -816,11 +816,11 @@ export async function createOpenWorld(
     }
     {
       c.lineCap = "butt";
-      c.lineWidth = Math.max(7, 2.4 * unit);
+      c.lineWidth = Math.max(8, 3 * unit);
       c.strokeStyle = "#2f373c";
       c.stroke(railway);
-      c.lineWidth = Math.max(3.4, 1.2 * unit);
-      c.strokeStyle = "#a9b0b3";
+      c.lineWidth = Math.max(4, 1.6 * unit);
+      c.strokeStyle = "#c4cacf";
       c.setLineDash([Math.max(6, 4 * unit), Math.max(6, 4 * unit)]);
       c.stroke(railway);
       c.setLineDash([]);
