@@ -5,7 +5,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Agent, MorphWeights } from "../types/crowd.ts";
 import type { XZ } from "../types/vehicles.ts";
 import { cricketGrounds, wicket } from "../world/open/cricket-layout.ts";
-import { POSE, STRIDE } from "./crowd-ai.ts";
+import { POSE, stride } from "./crowd-ai.ts";
 import { sharedPanels } from "./detail.ts";
 import { reach } from "./feeding.ts";
 import { marketGrip } from "./shopping.ts";
@@ -315,13 +315,14 @@ export function createCricket(scene: T.Scene, spawn: Spawn) {
       a.z = a.lz = point.z;
       a.yaw = a.face = site.yaw + yaw;
       Object.assign(a.anchor!, point, { yaw: a.yaw });
-      a.pose = walk ? POSE.walk : POSE.talk;
       a.moving = p.running = walk;
       if (walk) {
-        a.phase = (a.phase + (8 * Math.hypot(dx, dz)) / (STRIDE * a.scale)) % 8;
+        const moved = Math.hypot(dx, dz);
+        stride(a, moved, moved / Math.max(0.001, dt));
         a.vx = dx / Math.max(0.001, dt);
         a.vz = dz / Math.max(0.001, dt);
       }
+      a.pose = !walk ? POSE.talk : a.running ? POSE.run : POSE.walk;
       playing.set(a, p);
     }
     const run = smooth(t, 0, delivery - 0.12),

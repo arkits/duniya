@@ -229,6 +229,8 @@ export interface Agent extends Point {
   crowd: number;
   still: number; // s without a step forward
   going?: number; // s on the move
+  running?: boolean; // rather than walking, when they move
+  bound?: number; // how much of the full running stride they take
   kx: number;
   kz: number;
   vx: number;

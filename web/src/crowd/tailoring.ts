@@ -302,6 +302,25 @@ export function addCamera(geometry: T.BufferGeometry, female: boolean) {
   );
 }
 
+// Runners lean and bob: where their waist has gone, and how far up.
+function waistband(body: Float32Array[], pose: number, waist: number) {
+  const rest = body[0],
+    p = body[pose];
+  let front = -Infinity,
+    back = Infinity,
+    rise = 0,
+    n = 0;
+  for (let i = 0; i < rest.length; i += 3) {
+    if (Math.abs(rest[i]) > 0.15 || Math.abs(rest[i + 1] - waist) > 0.03)
+      continue;
+    front = Math.max(front, p[i + 2]);
+    back = Math.min(back, p[i + 2]);
+    rise += p[i + 1] - rest[i + 1];
+    n++;
+  }
+  return { front: front + 0.014, back: back - 0.014, rise: rise / n };
+}
+
 // The baked leg-to-leg axis flips rapidly as the ankles pass. Re-slice
 // walking hems horizontally so corresponding pleats stay on the same side.
 function drapeHem(
@@ -312,7 +331,8 @@ function drapeHem(
   female: boolean,
   zone: T.BufferAttribute,
 ) {
-  const walking = pose >= POSE.walk && pose < POSE.ride;
+  const key = (pose >= POSE.run ? pose - POSE.run : pose - POSE.walk) % 8,
+    walking = pose >= POSE.run || (pose >= POSE.walk && pose < POSE.ride);
   const sitting = pose === POSE.sit;
   if (!walking && !sitting) {
     if (pose < POSE.sit || pose === POSE.phone || pose === POSE.photo) {
@@ -354,8 +374,12 @@ function drapeHem(
     }
     return;
   }
-  const waist = female ? 1.056 : 1.045;
-  const phase = ((pose - POSE.walk) * Math.PI) / 4;
+  let waist = female ? 1.056 : 1.045;
+  const band = pose >= POSE.run ? waistband(body, pose, waist) : null;
+  if (band) waist += band.rise;
+  const phase = (key * Math.PI) / 4;
+  let ahead = 0,
+    behind = 0;
   for (let start = 0; attr.getX(start) < 2; start += 25) {
     const short = attr.getX(start) === 1;
     const t = attr.getY(start);
@@ -377,6 +401,13 @@ function drapeHem(
         const z = body[pose][i + 2];
         min = Math.min(min, z);
         max = Math.max(max, z);
+      }
+      if (pose >= POSE.run) {
+        // A raised knee or heel lifts the cloth off the leg below it too.
+        ahead = t ? Math.max(max, 0.88 * ahead) : max;
+        behind = t ? Math.min(min, 0.88 * behind) : min;
+        max = ahead;
+        min = behind;
       }
     }
     for (let k = 0; k <= 24; k++) {
@@ -407,13 +438,21 @@ function drapeHem(
           (short ? 0.16 : 0.143) +
           (short ? 0.073 : 0.09) * smooth(fall, 0, 0.2) +
           0.023 * fall;
-        const front =
+        let front =
           !short && t < 0.17
             ? 0.195 + 0.014 * Math.sin((Math.PI * t) / 0.17)
             : Math.max(female ? 0.2 : 0.177, max + 0.038);
         // Leave room for the raised heel when the rear foot rolls off.
-        const back =
+        let back =
           Math.min(-0.151, min - 0.047) - 0.036 * smooth(fall, 0.74, 1);
+        if (band) {
+          const tied = 1 - smooth(fall, 0, 0.2);
+          front = Math.max(
+            T.MathUtils.lerp(front, band.front, tied),
+            max + 0.02,
+          );
+          back = Math.min(T.MathUtils.lerp(back, band.back, tied), min - 0.03);
+        }
         // A rounded rectangle makes space for the two shins at opposite
         // corners without twisting or inflating the cloth at mid-stride.
         const radius = (1 - 0.49 * leg * Math.sin(2 * angle) ** 2) ** -0.25;

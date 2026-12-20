@@ -8,7 +8,7 @@ import type { BufferGeometry, Matrix4 } from "three";
 const ramp = MathUtils.smoothstep;
 
 /** Pieces in the order the weights name them. */
-const NAMES = ["trunk", "head"].concat(
+export const NAMES = ["trunk", "head"].concat(
   ...["R", "L"].map((s) => [s + "Arm", s + "Fore", s + "Thigh", s + "Shin"]),
 );
 const TRUNK = 0,
@@ -16,7 +16,7 @@ const TRUNK = 0,
   ARM = 2,
   THIGH = 4,
   LEFT = 4; // what to add for the other side
-const REACH = 5; // pieces that can pull on one vertex
+export const REACH = 5; // pieces that can pull on one vertex
 
 export interface Binding {
   piece: Uint8Array; // REACH a vertex

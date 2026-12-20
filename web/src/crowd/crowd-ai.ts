@@ -69,13 +69,35 @@ export const POSE = {
   pole: 19,
   pose: 21,
   flinch: 24,
+  run: 25, // eight keys like the walk, made at load (running.ts)
 };
+/** On the move: the walk or the run, at a.phase of its eight keys. */
+export const isStriding = (pose: number) =>
+  pose === POSE.walk || pose === POSE.run;
 export const isSeated = (pose: number) =>
   pose === POSE.sit || pose === POSE.lounge;
 
 export const ACTIVE = 108;
 // Metres travelled per stride cycle (eight keys) at scan scale 1.
 export const STRIDE = 1.388;
+// And running flat out. Below JOG the steps get shorter, not slower.
+export const RUN_STRIDE = 2.46;
+const JOG = 3; // m/s
+/** m/s above which they break into a run, and below which they walk again. */
+const BREAK = 2.25,
+  SLACK = 1.95;
+
+/**
+ * Legs for somebody who went `moved` m at `pace` m/s: a walk or a run, with
+ * the stride that keeps the planted foot where it is.
+ */
+export function stride(a: Agent, moved: number, pace: number) {
+  const v = pace / a.scale;
+  a.running = v > (a.running ? SLACK : BREAK);
+  a.bound = Math.max(0.72, Math.min(1, v / JOG));
+  const length = a.running ? RUN_STRIDE * a.bound : STRIDE;
+  a.phase = (a.phase + (moved / (length * a.scale * a.strideScale)) * 8) % 8;
+}
 const TURN = 3.9; // rad/s while walking
 const CELL = 2;
 const MOVING = new Set([
@@ -1157,7 +1179,8 @@ export function createSim({ rnd = Math.random } = {}) {
     a.moving = moved > 0.1 * dt;
     a.vx = a.moving ? (Math.sin(a.yaw) * moved) / dt : 0;
     a.vz = a.moving ? (Math.cos(a.yaw) * moved) / dt : 0;
-    a.phase = (a.phase + (moved / (STRIDE * a.scale * a.strideScale)) * 8) % 8;
+    // Held up for a frame, they do not drop out of the run.
+    if (a.moving) stride(a, moved, sp);
     // Pushed while standing: short quick steps with the push instead of
     // gliding over the ground, backwards when shoved from the front.
     const push = Math.hypot(a.shoveX + a.kx, a.shoveZ + a.kz);
@@ -1193,10 +1216,10 @@ export function createSim({ rnd = Math.random } = {}) {
       a.going = a.moving ? (a.going ?? 0) + dt : 0;
       if (a.moving) {
         a.still = 0;
-        if (a.going > 0.1) a.pose = POSE.walk;
+        if (a.going > 0.1) a.pose = a.running ? POSE.run : POSE.walk;
       } else if (
         (a.still += dt) > 0.25 ||
-        a.pose !== POSE.walk ||
+        !isStriding(a.pose) ||
         a.mood.brawl.current
       )
         // Nowhere left to run: cower.

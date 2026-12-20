@@ -64,7 +64,7 @@ import { createSeaLink } from "./districts/sealink.ts";
 import { createGateway } from "./districts/gateway.ts";
 import { loadArenas, arenaAt } from "./arenas/registry.ts";
 import { retargetClip } from "./player/retarget.ts";
-import { commuterClips } from "./player/commuter-clips.ts";
+import { cadence, commuterClips } from "./player/commuter-clips.ts";
 import {
   placeCommuters,
   provokeCommuter,
@@ -636,15 +636,24 @@ function human(
     due: (must) => !group || poseDue(group, must),
     update(dt, next, pace = 1.4, regard: Regard | null = null) {
       if (next !== state) {
-        actions[state]?.fadeOut(0.2);
+        const last = actions[state];
+        last?.fadeOut(0.2);
         actions[next].reset();
-        if (next === 1)
-          actions[next].timeScale =
-            (pace * actions[next].getClip().duration) / 1.44;
-        if (state >= 0) actions[next].fadeIn(0.2);
+        // Break into a run, or out of one, on the same foot.
+        if (last && state && next)
+          actions[next].time =
+            (last.time / last.getClip().duration) *
+            actions[next].getClip().duration;
+        if (last) actions[next].fadeIn(0.2);
         actions[next].play();
         state = next;
       }
+      if (next)
+        actions[next].timeScale = cadence(
+          next === 2,
+          pace,
+          actions[next].getClip().duration,
+        );
       // Keep the additive glance out of the mixer's next input, even when
       // two successive frames have identical head keys.
       head.quaternion.copy(headPose);

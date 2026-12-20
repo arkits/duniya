@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
+import {
+  createSim,
+  isStriding,
+  POSE,
+  RUN_STRIDE,
+} from "../../src/crowd/crowd-ai.ts";
 import {
   bridgeCircuit,
   crossings,
@@ -538,4 +543,43 @@ test("hitting somebody who is down does not turn them round", () => {
   run(sim, 0.1);
   assert.equal(a.yaw, yaw);
   assert.equal(a.mode, "fallen");
+});
+
+test("the frightened run at a runner's cadence, and a stroll stays a walk", () => {
+  const site = plaza();
+  const sim = createSim({ rnd: lcg(7) });
+  const at = { x: 0, z: -15 };
+  const scared = sim.add({ x: 0, z: -13, site, pose: POSE.talk });
+  const calm = sim.add({
+    x: 12,
+    z: 12,
+    site,
+    mode: "wander",
+    pose: POSE.walk,
+    home: { x0: 6, x1: 19, z0: 6, z1: 19 },
+  });
+  run(sim, 0.5, at);
+  scared.mood.temper = 0;
+  sim.strike(scared, 0, 1, 0.5);
+  let strides = 0,
+    metres = 0,
+    time = 0,
+    was = scared.phase,
+    from = { x: scared.x, z: scared.z };
+  run(sim, 4, at, () => {
+    if (scared.pose === POSE.run && scared.moving) {
+      strides += ((scared.phase - was + 8) % 8) / 8;
+      metres += Math.hypot(scared.x - from.x, scared.z - from.z);
+      time += 1 / 60;
+    }
+    was = scared.phase;
+    from = { x: scared.x, z: scared.z };
+    if (isStriding(calm.pose)) assert.equal(calm.pose, POSE.walk);
+  });
+  assert.ok(time > 1, `ran for ${time} s`);
+  const hertz = strides / time;
+  assert.ok(hertz > 1 && hertz < 1.7, `${hertz} strides a second`);
+  assert.ok(
+    Math.abs(metres / strides / (RUN_STRIDE * scared.scale) - 1) < 0.15,
+  );
 });

@@ -1,8 +1,8 @@
 import * as T from "three";
-import { POSE } from "./crowd-ai.ts";
+import { isStriding } from "./crowd-ai.ts";
 
 // Measure the bottom of each shoe in the rest scan, then follow the
-// same vertices through the walk. Each scan has different shoe lengths.
+// same vertices through the walk and the run. Each scan has different shoe lengths.
 export function shoeContacts(frames: T.BufferGeometry[]) {
   const { patternPoint, zone } = frames[0].attributes;
   const soles: number[][] = [[], []];
@@ -24,7 +24,7 @@ export function shoeContacts(frames: T.BufferGeometry[]) {
   return (out: T.Vector3, pose: number, side: number, weights: number[]) => {
     const base = contacts[pose][side];
     out.copy(base);
-    if (pose === POSE.walk)
+    if (isStriding(pose))
       for (let i = 0; i < 7; i++) {
         const w = weights[i];
         if (w)

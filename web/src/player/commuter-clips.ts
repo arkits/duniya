@@ -67,6 +67,17 @@ function retarget(
   return new T.AnimationClip(clip.name, clip.duration, tracks);
 }
 
+/**
+ * How fast to play the walk or the run of `duration` s at `pace` m/s, so that
+ * the planted foot stays where it is. Only a sprint outgrows the run's stride.
+ */
+export function cadence(running: boolean, pace: number, duration: number) {
+  const { lerp, smoothstep } = T.MathUtils;
+  const stride = running ? lerp(2.62, 3.2, smoothstep(pace, 3.5, 5.5)) : 1.44;
+  // Nobody runs in slow motion.
+  return Math.max(running ? 0.8 : 0, (pace * duration) / stride);
+}
+
 /** Idle, walk and run, for an A-posed commuter at rest. */
 export function commuterClips(
   commuter: T.Object3D,

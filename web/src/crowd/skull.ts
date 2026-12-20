@@ -1,5 +1,5 @@
 import * as T from "three";
-import { POSE } from "./crowd-ai.ts";
+import { isStriding } from "./crowd-ai.ts";
 
 // How each baked pose moves the head, for things worn on it (a thrown
 // rider's helmet). Measured from the scan: the frames share their vertices.
@@ -57,10 +57,9 @@ export function skullPoses({
   return (out: T.Matrix4, pose: number, weights: number[]) => {
     const base = at(pose);
     out.fromArray(base);
-    const key =
-      pose === POSE.walk
-        ? (i: number) => pose + i + 1
-        : pose < 3 && ((i: number) => (pose + i + 1) % 3);
+    const key = isStriding(pose)
+      ? (i: number) => pose + i + 1
+      : pose < 3 && ((i: number) => (pose + i + 1) % 3);
     if (key)
       for (const [i, w] of weights.entries()) {
         if (!w) continue;

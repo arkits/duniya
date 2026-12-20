@@ -87,7 +87,15 @@ import {
   followBridge,
   onBridge,
 } from "../world/open/footbridges.ts";
-import { createSim, freshen, POSE, ACTIVE, isSeated } from "./crowd-ai.ts";
+import {
+  createSim,
+  freshen,
+  POSE,
+  ACTIVE,
+  isSeated,
+  isStriding,
+} from "./crowd-ai.ts";
+import { runningKeys } from "./running.ts";
 import { streetBrooms, sweepingFrames } from "./sweeping.ts";
 import { alley } from "../world/litter.ts";
 import { fightFrames } from "./fist-fight.ts";
@@ -186,9 +194,12 @@ const SHOWN = [
   22,
   23,
   POSE.flinch,
+  POSE.run,
 ];
 // Where riders who are still on their bikes wait, outside every district.
 const AWAY = 1e6;
+// Mean height of the soles over a running stride, scan metres.
+const RUN_LIFT = 0.135;
 // Right hand on a seller's pole, scan metres (matches scripts/crowd.mjs).
 const POLE_HAND = [-0.22, 0.24];
 // Roles that may turn out to be children.
@@ -241,7 +252,11 @@ function morphs(frames: T.BufferGeometry[]) {
         (i) => frames[i].attributes[a],
       );
   };
-  keyed(POSE.walk, [5, 6, 7, 8, 9, 10, 11]);
+  for (const pose of [POSE.walk, POSE.run])
+    keyed(
+      pose,
+      [1, 2, 3, 4, 5, 6, 7].map((k) => pose + k),
+    );
   // The three idle bakes share joint weights and vertex order. Blend a
   // small amount of the other two gestures while people talk.
   for (let i = 0; i < 3; i++) keyed(i, [(i + 1) % 3, (i + 2) % 3]);
@@ -755,6 +770,15 @@ export async function loadCrowd(
       p[3 * i] += Math.cos(u) * fold;
       p[3 * i + 2] += Math.sin(u) * fold;
     }
+  // The run, for the scan and for what hangs on it.
+  const still = new T.BufferGeometry().setIndex(index);
+  still.setAttribute("position", standing);
+  still.setAttribute("zone", zone);
+  bodyPos.push(...runningKeys(still, height));
+  const worn = new T.BufferGeometry().setIndex(gIndex);
+  worn.setAttribute("position", new T.BufferAttribute(gPos[0], 3));
+  worn.setAttribute("gAttr", gAttr);
+  gPos.push(...runningKeys(worn, height));
   ({ gIndex, gAttr, gPos } = tailorGarments(
     bodyPos,
     gPos,
@@ -922,6 +946,18 @@ export async function loadCrowd(
 export function policeModel(scan: CrowdModel) {
   const { frames, arms } = fitArms(scan.frames);
   const garments = patrolGear(frames, arms, scan.garments);
+  // Their run starts from this stance, with the lathi in the bent arm.
+  const keys = (of: T.BufferGeometry, held?: number) =>
+    runningKeys(of, scan.height, { loaded: true, held });
+  const { start } = garments[0].userData.handProp;
+  for (const [k, p] of keys(frames[0]).entries())
+    frames[POSE.run + k].setAttribute("position", new T.BufferAttribute(p, 3));
+  for (const [k, p] of keys(garments[0], start).entries()) {
+    const g = sharedPanels(garments[0]);
+    g.setAttribute("position", new T.BufferAttribute(p, 3));
+    g.computeVertexNormals();
+    garments[POSE.run + k] = g;
+  }
   weldNormals(frames);
   morphs(frames);
   morphs(garments);
@@ -2369,8 +2405,8 @@ export async function populate(
   // frame, as they were last drawn.
   function stanceOf(a: Agent) {
     const pose =
-      a.lastPose === POSE.walk
-        ? POSE.walk + (Math.round(a.phase) % 8)
+      a.lastPose != null && isStriding(a.lastPose)
+        ? a.lastPose + (Math.round(a.phase) % 8)
         : a.lastPose;
     const joints = ((jointsOf[a.model] ??= [])[pose] ??= bakedJoints(
       models[a.model],
@@ -2905,7 +2941,7 @@ export async function populate(
     fall: ReturnType<typeof createFall> | undefined,
     matrix: T.Matrix4,
   ) {
-    const w = a.pose === POSE.walk ? weights : pair;
+    const w = isStriding(a.pose) ? weights : pair;
     if (fall) skull.copy(fall.skull);
     else skullAt(skull, a.pose, w.morphTargetInfluences);
     helmet.setMatrixAt(
@@ -2988,7 +3024,9 @@ export async function populate(
   const benchPose = { morphTargetInfluences: [0, 0, 0] };
   const fists = { morphTargetInfluences: [0, 0, 0] };
   let elapsed = 0;
-  function walkFrame(b: Batch, i: number, phase: number) {
+  // `bound` under 1 draws every key in towards the middle of them all, for
+  // the shorter steps of a jog.
+  function strideFrame(b: Batch, i: number, phase: number, bound = 1) {
     const f = phase % 8,
       k = Math.floor(f),
       t = f - k,
@@ -3004,12 +3042,17 @@ export async function populate(
             ? 1 - 2.5 * x * x + 1.5 * x ** 3
             : 0.5 * (2 - x) ** 2 * (1 - x);
     }
+    if (bound < 1)
+      for (let key = 0; key < 7; key++)
+        w[key] = w[key] * bound + (1 - bound) / 8;
     b.mesh.setMorphAt(i, weights);
   }
   function animate(b: Batch, i: number, a: Agent) {
     const pose = b.pose;
     if (pose === POSE.walk) {
-      walkFrame(b, i, a.phase);
+      strideFrame(b, i, a.phase);
+    } else if (pose === POSE.run) {
+      strideFrame(b, i, a.phase, a.bound);
     } else if (pose < 3) {
       // Talking: a little of the other two gestures; whoever has the floor
       // in a chat gestures in bursts, phrase by phrase.
@@ -3258,7 +3301,10 @@ export async function populate(
       const i = fall ? 0 : (b as Batch).n++;
       if (!fall) (b as Batch).nearest = Math.min((b as Batch).nearest, lens);
       a.dt = dt;
-      dummy.position.set(x, a.y + 0.006, z);
+      // The middle of all the keys has both feet off the ground.
+      const sink =
+        !fall && a.pose === POSE.run ? (1 - a.bound!) * RUN_LIFT * a.scale : 0;
+      dummy.position.set(x, a.y + 0.006 - sink, z);
       dummy.scale.set(a.scale * a.girth, a.scale, a.scale * a.girth);
       yawQ.setFromAxisAngle(up, a.yaw);
       const { tiltX: tx, tiltZ: tz } = a;
@@ -3276,7 +3322,7 @@ export async function populate(
           ? a.group!.members[1 - a.slot!]
           : null;
       if (fall) a.extra[3] = T.MathUtils.damp(a.extra[3], 0, 20, dt);
-      else if (a.pose !== POSE.walk || a.glanceAt || companion) {
+      else if (!isStriding(a.pose) || a.glanceAt || companion) {
         // Head turns towards whoever they are watching, else idles about.
         const phase = elapsed * (0.5 + 0.04 * a.gesture) + a.gesture;
         let target = a.seated
@@ -3356,8 +3402,12 @@ export async function populate(
           ? 0.047 * Math.sin(rhythm) + 0.035 * beat
           : a.pose === POSE.walk
             ? 0.019 * Math.cos((a.phase * Math.PI) / 2)
-            : 0.022 * Math.sin(rhythm) +
-              beat * (0.07 + 0.065 * (a.talking ?? 0)) * Math.sin(3.6 * rhythm);
+            : a.pose === POSE.run
+              ? 0
+              : 0.022 * Math.sin(rhythm) +
+                beat *
+                  (0.07 + 0.065 * (a.talking ?? 0)) *
+                  Math.sin(3.6 * rhythm);
       let turn = composing
         ? (1 - a.review) * 0.09 * Math.sin(rhythm * 0.67)
         : a.pose === POSE.walk
@@ -3499,15 +3549,15 @@ export async function populate(
           (a.route?.street && localStreet(a.route.street))) &&
         !fall &&
         a.mood.state === "calm" &&
-        (a.pose === POSE.walk || a.pose < 3)
+        (isStriding(a.pose) || a.pose < 3)
       ) {
-        const swing = bags!.carry(a, dummy.matrix, a.pose === POSE.walk, dt);
+        const swing = bags!.carry(a, dummy.matrix, isStriding(a.pose), dt);
         b.attrs.oPose.setW(i, -3 + swing);
       }
       if (a.pose !== POSE.phone && a.pose !== POSE.photo)
         b.attrs.oStyle.array[4 * i] &= ~PIECES.phone;
       else b.attrs.oStyle.array[4 * i] |= PIECES.phone;
-      if (a.pose === POSE.walk) b.attrs.oStyle.array[4 * i] |= PIECES.walking;
+      if (isStriding(a.pose)) b.attrs.oStyle.array[4 * i] |= PIECES.walking;
       if (fall) {
         b.mesh.visible = b.cloth.visible = true;
         b.mesh.instanceMatrix.needsUpdate =
@@ -3615,7 +3665,7 @@ export async function populate(
         if (!sat && !fall && d < 22 ** 2) {
           a.site?.reflectVisitor?.(x, a.y, z, a.height);
           // Reuse the broad shadow batch for the two sharper contacts.
-          // The walk weights are those just uploaded by animate().
+          // The stride weights are those just uploaded by animate().
           const width = a.scale * a.girth;
           const distance = 1 - T.MathUtils.smoothstep(d, 15 ** 2, 22 ** 2);
           for (let side = 0; side < 2; side++) {
@@ -3626,14 +3676,15 @@ export async function populate(
               side,
               weights.morphTargetInfluences,
             );
-            if (a.pose === POSE.walk) foot.z *= a.strideScale;
+            if (isStriding(a.pose)) foot.z *= a.strideScale;
+            foot.y -= sink / a.scale;
             const contact =
               distance * (1 - T.MathUtils.smoothstep(foot.y, 0.012, 0.085));
             if (contact <= 0) continue;
             const planted = foot.y < 0.024;
             foot.y = 0;
             foot.multiplyScalar(width).applyQuaternion(yawQ);
-            if (planted && a.pose === POSE.walk && a.moving)
+            if (planted && isStriding(a.pose) && a.moving)
               a.site?.footfall?.(a, side, x + foot.x, z + foot.z, a.yaw, width);
             dummy.position.set(x + foot.x, a.y + 0.021, z + foot.z);
             dummy.scale.set(0.245 * width * contact, 0.46 * width * contact, 1);

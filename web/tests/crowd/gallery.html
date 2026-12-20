@@ -140,7 +140,7 @@
               : o.mask |
                 (f === 13 || f === 14 ? 16 : 0) |
                 +q.get("add") |
-                (f >= 4 && f <= 11 ? PIECES.walking : 0);
+                ((f >= 4 && f <= 11) || f >= 25 ? PIECES.walking : 0);
           const requested = faces?.[col];
           const face = portraits
             ? portraitIds[col]

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { shoeContacts } from "../../src/crowd/contacts.ts";
 import { createFall } from "../../src/crowd/fall.ts";
+import { RUN_STRIDE } from "../../src/crowd/crowd-ai.ts";
 import { PIECES } from "../../src/crowd/crowd-outfits.ts";
 import {
   BODY_TYPES,
@@ -686,4 +687,70 @@ test("street sweepers hold the broom in both hands through its stroke", async ()
       assert.ok(near > 40, `grip ${side} in key ${i}`);
     }
   }
+});
+
+test("a runner's planted foot goes back as fast as the runner goes forward", async () => {
+  for (const id of ["a46bc9", "acf520"]) {
+    const { frames, garments, height } = await loadCrowd(id);
+    const contact = shoeContacts(frames),
+      still = Array(7).fill(0);
+    const sole = (key, side) =>
+      contact(new T.Vector3(), POSE.run + (key % 8), side, still).clone();
+    // Down on the right foot for the first two keys, half a stride later on
+    // the left.
+    for (const [side, key] of [
+      [0, 0],
+      [1, 4],
+    ]) {
+      const a = sole(key, side),
+        b = sole(key + 1, side);
+      for (const p of [a, b])
+        assert.ok(Math.abs(p.y) < 0.04, `${id} sole at ${p.y} m`);
+      const step = ((RUN_STRIDE / 8) * height) / 1.8595;
+      assert.ok(Math.abs(a.z - b.z - step) < 0.04, `${id} ${a.z - b.z} m`);
+      // The other one is well clear of the ground.
+      assert.ok(sole(key, 1 - side).y > 0.2);
+    }
+    for (let k = 0; k < 8; k++)
+      for (const g of [frames[POSE.run + k], garments[POSE.run + k]]) {
+        assert.ok(g.attributes.position.array.every(Number.isFinite));
+        assert.equal(
+          g.attributes.position.count,
+          (g === frames[POSE.run + k] ? frames : garments)[0].attributes
+            .position.count,
+        );
+      }
+  }
+});
+
+test("a running constable keeps the lathi in his fist", async () => {
+  const { frames, garments } = policeModel(await loadCrowd("a46bc9"));
+  const { start, centre } = garments[0].userData.handProp;
+  const near = [];
+  const rest = frames[0].attributes.position,
+    p = new T.Vector3();
+  for (let i = 0; i < rest.count; i++)
+    if (p.fromBufferAttribute(rest, i).distanceTo(centre) < 0.07) near.push(i);
+  const middle = (position, list) =>
+    list
+      .reduce(
+        (sum, i) => sum.add(p.fromBufferAttribute(position, i)),
+        new T.Vector3(),
+      )
+      .divideScalar(list.length);
+  const grip = [];
+  for (let i = start; i < garments[0].attributes.position.count; i++)
+    if (
+      p
+        .fromBufferAttribute(garments[0].attributes.position, i)
+        .distanceTo(centre) < 0.08
+    )
+      grip.push(i);
+  const gap = (k) =>
+    middle(frames[k].attributes.position, near).distanceTo(
+      middle(garments[k].attributes.position, grip),
+    );
+  assert.ok(near.length > 20 && grip.length > 10);
+  for (let k = 0; k < 8; k++)
+    assert.ok(Math.abs(gap(POSE.run + k) - gap(0)) < 0.01);
 });
