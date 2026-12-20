@@ -190,6 +190,8 @@ export function createStreetParking(
   const kinds = shares.length + 2,
     cells: Map<string, Place[]> = new Map(),
     occupied: Map<Place, Vehicle> = new Map(),
+    // Bays the player turned up in. They stay empty until out of sight.
+    empty: Set<Place> = new Set(),
     spare: Vehicle[][] = Array.from({ length: kinds }, () => []);
   const range = low ? 88 : 118,
     limit = low ? 12 : 24,
@@ -277,6 +279,8 @@ export function createStreetParking(
     const jump = moved > JUMP ** 2;
     if (moved >= STEP ** 2) last = { x: p.x, z: p.z };
     wait = Infinity;
+    for (const b of empty)
+      if (jump || distance(b, p) > sight ** 2) empty.delete(b);
     // Hold a car the player took, even if it is miles from its original bay.
     // When the pool fills up, prefer a nearby gap over a distant parked car.
     const distant: { bay: Place; d: number }[] = [],
@@ -301,7 +305,7 @@ export function createStreetParking(
       for (let j = cz - reach; j <= cz + reach; j++)
         for (const b of cells.get(i + "_" + j) ?? []) {
           const d = distance(b, p);
-          if (d > sight ** 2 || occupied.has(b)) continue;
+          if (d > sight ** 2 || occupied.has(b) || empty.has(b)) continue;
           if (b.stand === undefined) {
             const tile = open.streamer.tileAt(b.x, b.z);
             if (!tile?.ready) {
@@ -315,6 +319,11 @@ export function createStreetParking(
             b.stand = standIn(b, tile);
           }
           if (!b.stand) continue;
+          // Not even a stand-in may be drawn around the player.
+          if (inTheWay(b, p, false)) {
+            empty.add(b);
+            continue;
+          }
           // Somebody else's car, left in this one's place.
           if (cars.some((c) => distance(c.position, b) < (b.rank ? 4 : 25)))
             continue;
@@ -331,7 +340,7 @@ export function createStreetParking(
           (!distant.length || distant.at(-1)!.d < ROOM ** 2 * d)
         )
           break;
-        // Its stand-in shows until whoever is in the way has stepped off.
+        // Its stand-in shows until whatever is in the way has moved on.
         if (
           inTheWay(b, p, !!active) ||
           movers.some(
@@ -366,6 +375,7 @@ export function createStreetParking(
   /** Every bay empty; the next update parks cars around the player again. */
   function reset() {
     for (const bay of occupied.keys()) retire(bay);
+    empty.clear();
     last = null;
   }
   return { update, reset };
