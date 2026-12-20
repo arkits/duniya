@@ -2,7 +2,8 @@
 // composite render with a sub-pixel Halton jitter (taa-state.ts); this pass
 // reprojects last frame's resolved image through the depth buffer and the
 // previous camera, rejects stale history and blends. UE: r.AntiAliasingMethod
-// = TemporalAA, with r.TemporalAA.Upsampling off.
+// = TemporalAA, with r.TemporalAA.Upsampling off. With `upsample` the history
+// has the size of the canvas and taau.ts resolves into it.
 //
 // Per pixel:
 // - Depth dilation: reproject with the nearest depth of the 3x3 block so
@@ -25,9 +26,10 @@
 //   slow pans do not soften through repeated resampling.
 import * as T from "three";
 import { depthDefines, fullscreen, target, VIEW_POS_GLSL } from "./pass.ts";
-import { createTemporalState } from "./taa-state.ts";
+import { createTemporalState, phasesFor } from "./taa-state.ts";
+import { TAAU_MAIN } from "./taau.ts";
 
-export const TAA_GLSL = `${VIEW_POS_GLSL}
+const SHARED_GLSL = `${VIEW_POS_GLSL}
 uniform sampler2D current,depth,history;
 uniform vec2 pixel,jitter;
 uniform mat4 camWorld,prevView,prevProj;
@@ -61,7 +63,10 @@ vec3 historyAt(vec2 uv,float a){
 #else
 vec3 historyAt(vec2 uv,float a){return texture2D(history,uv).rgb;}
 #endif
+`;
 
+export const TAAU_GLSL = SHARED_GLSL + TAAU_MAIN;
+export const TAA_GLSL = `${SHARED_GLSL}
 void main(){
   // Current neighbourhood: colour moments, bounds, jitter-aware resample,
   // nearest depth.
@@ -141,7 +146,11 @@ void main(){
 
 export function createTAA(
   renderer: T.WebGLRenderer,
-  { quality = "high", now }: { quality?: string; now?: () => number } = {},
+  {
+    quality = "high",
+    upsample = false,
+    now,
+  }: { quality?: string; upsample?: boolean; now?: () => number } = {},
 ) {
   const history = [target(), target()];
   const u = {
@@ -149,6 +158,7 @@ export function createTAA(
     depth: { value: null as T.DepthTexture | null },
     history: { value: null as T.Texture | null },
     pixel: { value: new T.Vector2() },
+    texel: { value: new T.Vector2() },
     jitter: { value: new T.Vector2() },
     projInv: { value: new T.Matrix4() },
     camWorld: { value: new T.Matrix4() },
@@ -156,7 +166,7 @@ export function createTAA(
     prevProj: { value: new T.Matrix4() },
     historyValid: { value: 0 },
   };
-  const pass = fullscreen(u, TAA_GLSL, {
+  const pass = fullscreen(u, upsample ? TAAU_GLSL : TAA_GLSL, {
     defines: {
       ...depthDefines(renderer),
       ...(quality === "high" ? { BICUBIC: "" } : {}),
@@ -170,7 +180,9 @@ export function createTAA(
     get texture() {
       return history[index].texture;
     },
+    /** The size of the result: the canvas's if it scales up. */
     setSize(w: number, h: number) {
+      if (w === history[0].width && h === history[0].height) return;
       for (const t of history) t.setSize(w, h);
       u.pixel.value.set(1 / w, 1 / h);
       state.reset("resize");
@@ -179,9 +191,16 @@ export function createTAA(
     reset(reason: string) {
       state.reset(reason);
     },
-    /** Jitter the camera; call before rendering the scene. */
+    /** Jitter the camera; call before rendering the scene at this size. */
     begin(camera: T.PerspectiveCamera, w: number, h: number) {
-      return state.begin(camera, w, h);
+      u.texel.value.set(1 / w, 1 / h);
+      if (!upsample) return state.begin(camera, w, h);
+      // Another drawing size is no reason to start over.
+      const { width, height } = history[0];
+      return state.begin(camera, w, h, {
+        phases: phasesFor(height / h),
+        history: { width, height },
+      });
     },
     /** Resolve into the next history target; returns its texture. */
     resolve(

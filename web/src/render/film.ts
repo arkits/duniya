@@ -3,7 +3,12 @@ import { createAO } from "./post/ao.ts";
 import { createBloom } from "./post/bloom.ts";
 import { createBustedPass } from "./post/busted.ts";
 import { createComposite } from "./post/composite.ts";
-import { createAA, resolveAAMode, sceneSamples } from "./post/aa.ts";
+import {
+  createAA,
+  isTemporal,
+  resolveAAMode,
+  sceneSamples,
+} from "./post/aa.ts";
 import { createTAA } from "./post/taa.ts";
 import { createLens } from "./post/lens.ts";
 import { createSunShadows } from "./post/shadows.ts";
@@ -13,6 +18,7 @@ import { holdPoses } from "./bones.ts";
 import { drawByProgram } from "./draw-order.ts";
 import { shareShaders } from "./shared-shaders.ts";
 import { patchIdleLights } from "./idle-lights.ts";
+import { biasFor, patchMipBias, withMipBias } from "./mip-bias.ts";
 import { precompile } from "./precompile.ts";
 import { LOADING, PLAYING, createWarmUp } from "./warm-up.ts";
 import { isHandheld } from "./device.ts";
@@ -26,14 +32,15 @@ import type { wetAsphalt } from "./monsoon.ts";
 // target, anti-aliasing, and a lens pass (sharpen, fringe, grain) to the
 // screen. Every stage lives in post/ behind createX(renderer, { quality }).
 // Quality: options.quality or ?quality=low|high (default high).
-// Anti-aliasing: options.aa or ?aa=taa|fxaa|off (default taa on high, fxaa
-// on low). Under TAA the camera is jittered for the scene, AO and composite
-// passes, and the resolved history feeds the lens pass directly.
+// Anti-aliasing: options.aa or ?aa=taa|taau|fxaa|off (default taa on high,
+// fxaa on low). taau also scales the picture up to the canvas. Under both the
+// camera is jittered for the scene, AO and composite passes, and the resolved
+// history feeds the lens pass directly.
 // render.resetHistory(reason) drops TAA history (teleports, scene switches);
 // camera cuts, resizes and stalls are also detected on their own.
 export interface FilmOptions {
   quality?: string; // low or high
-  aa?: string; // taa, fxaa or off
+  aa?: string; // taa, taau, fxaa or off
   shadows?: string; // high, low or off
   ao?: boolean;
   bloom?: boolean;
@@ -60,14 +67,15 @@ export function createFilm(
     minFilter: T.LinearFilter,
     magFilter: T.LinearFilter,
   });
-  // Both anti-aliasing passes are built when first chosen.
+  // Each anti-aliasing pass is built when first chosen.
+  const temporal: Record<string, ReturnType<typeof createTAA>> = {};
   let aaMode: string,
-    taa: ReturnType<typeof createTAA> | null = null,
     aa: {
       render: (input: T.Texture, width: number, height: number) => void;
     } | null = null,
     graded: T.WebGLRenderTarget | null = null;
   patchIdleLights();
+  patchMipBias();
   drawByProgram(renderer);
   shareShaders(renderer);
   const ao = createAO(renderer, { quality });
@@ -110,6 +118,7 @@ export function createFilm(
   let aoOn = true,
     bloomOn = true;
   const size = new T.Vector2(),
+    canvas = new T.Vector2(), // the size last time
     fogColor = new T.Vector3(),
     sunDir = new T.Vector3();
   // The world's share of the canvas resolution; the lens pass scales it up.
@@ -125,7 +134,9 @@ export function createFilm(
     // Passes that are switched off give their memory back.
     const share = (on: boolean) => (on ? [w, h] : [1, 1]) as [number, number];
     graded?.setSize(...share(aaMode === "fxaa"));
-    taa?.setSize(...share(aaMode === "taa"));
+    for (const [mode, pass] of Object.entries(temporal))
+      if (mode === "taau" && mode === aaMode) pass.setSize(size.x, size.y);
+      else pass.setSize(...share(mode === aaMode));
     ao.setSize(...share(aoOn));
     bloom.setSize(...share(bloomOn));
     u.aoPixel.value.set(1 / Math.ceil(w / 2), 1 / Math.ceil(h / 2));
@@ -139,7 +150,11 @@ export function createFilm(
   function configure(next: FilmOptions) {
     if (next.aa) {
       aaMode = next.aa;
-      if (aaMode === "taa") taa ??= createTAA(renderer, { quality });
+      if (isTemporal(aaMode))
+        temporal[aaMode] ??= createTAA(renderer, {
+          quality,
+          upsample: aaMode === "taau",
+        });
       if (aaMode === "fxaa") {
         aa ??= createAA(renderer, { quality });
         graded ??= new T.WebGLRenderTarget(1, 1, {
@@ -153,7 +168,7 @@ export function createFilm(
         frame.samples = samples;
         frame.dispose(); // allocated again with the new count
       }
-      lens.sharpen = aaMode === "taa" ? 0.38 : LENS.sharpen;
+      lens.sharpen = isTemporal(aaMode) ? 0.38 : LENS.sharpen;
       (render as any).aa = aaMode;
     }
     if (next.shadows && shadows) {
@@ -204,7 +219,10 @@ export function createFilm(
     renderer.getDrawingBufferSize(size);
     const w = Math.max(1, Math.round(size.x * scale)),
       h = Math.max(1, Math.round(size.y * scale));
-    if (w !== width || h !== height) resize(w, h);
+    if (w !== width || h !== height || !size.equals(canvas)) {
+      canvas.copy(size);
+      resize(w, h);
+    }
     if (!off.has("fit")) shadows?.update();
     grade(dusk);
     warmUp.begin(budget);
@@ -233,13 +251,14 @@ export function createFilm(
         culling.drawMirror(() => mirror!.reflect(renderer, scene, camera, now));
         timer.end();
       } else if (wet) mirror!.reproject(camera);
-      if (aaMode !== "taa") return draw();
+      const taa = temporal[aaMode];
+      if (!taa) return draw();
       // Jitter only after the shadow fit, which reads the camera frustum.
-      taa!.begin(camera, width, height);
+      taa.begin(camera, width, height);
       try {
         draw();
       } finally {
-        taa!.end(camera);
+        taa.end(camera);
       }
     }
   }
@@ -248,7 +267,9 @@ export function createFilm(
   function draw() {
     timer.begin("scene");
     renderer.setRenderTarget(frame);
-    culling.drawMain(() => renderer.render(scene, camera));
+    withMipBias(aaMode === "taau" ? biasFor(height / size.y) : 0, () =>
+      culling.drawMain(() => renderer.render(scene, camera)),
+    );
     timer.end();
 
     timer.begin("ao");
@@ -276,8 +297,12 @@ export function createFilm(
 
     timer.begin("aa+lens");
     let out = display.texture;
-    if (aaMode === "taa")
-      out = taa!.resolve(display.texture, frame.depthTexture, camera);
+    if (temporal[aaMode])
+      out = temporal[aaMode].resolve(
+        display.texture,
+        frame.depthTexture,
+        camera,
+      );
     else if (aaMode === "fxaa") {
       renderer.setRenderTarget(graded);
       aa!.render(display.texture, width, height);
@@ -285,7 +310,8 @@ export function createFilm(
     }
     renderer.setRenderTarget(null);
     resolved = out;
-    lens.render(out, width, height);
+    if (aaMode === "taau") lens.render(out, size.x, size.y);
+    else lens.render(out, width, height);
     timer.end();
   }
 
@@ -335,6 +361,8 @@ export function createFilm(
   /** 0..1, how fast the player feels they are going. */
   render.setRush = (amount: number) => (lens.rush = amount);
   render.setScale = (share: number) => (scale = share);
-  render.resetHistory = (reason: string) => taa?.reset(reason);
+  render.resetHistory = (reason: string) => {
+    for (const pass of Object.values(temporal)) pass.reset(reason);
+  };
   return render;
 }

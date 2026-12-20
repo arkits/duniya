@@ -25,6 +25,10 @@ export function jitterAt(frame: number, phases = JITTER_PHASES) {
   return [halton(i, 2) - 0.5, halton(i, 3) - 0.5];
 }
 
+/** Pure: as many samples for each pixel of a picture scaled up `ratio` times. */
+export const phasesFor = (ratio: number) =>
+  Math.ceil(JITTER_PHASES * Math.max(1, ratio) ** 2 - 1e-6);
+
 /**
  * Shift a projection matrix by (jx, jy) pixels of a width x height target.
  * Works for perspective and orthographic matrices: the offset is added to
@@ -116,18 +120,22 @@ export function createTemporalState({ now = () => performance.now() } = {}) {
       camera: T.PerspectiveCamera,
       w: number,
       h: number,
-      { jitter: jitterOn = true } = {},
+      {
+        jitter: jitterOn = true,
+        phases = JITTER_PHASES,
+        history = { width: w, height: h }, // where that isn't the size drawn
+      } = {},
     ) {
       camera.updateMatrixWorld();
       const t = now();
       let reason = pending;
-      if (!reason && (w !== width || h !== height)) reason = "resize";
+      if (!reason && (history.width !== width || history.height !== height))
+        reason = "resize";
       if (!reason && t - lastTime > STALL_SECONDS * 1000) reason = "stall";
       if (!reason && isCameraCut(prevCam, camera.matrixWorld)) reason = "cut";
       pending = null!;
       lastTime = t;
-      width = w;
-      height = h;
+      ({ width, height } = history);
       valid = !reason;
       state.resetReason = reason;
 
@@ -136,7 +144,7 @@ export function createTemporalState({ now = () => performance.now() } = {}) {
       savedProj.copy(camera.projectionMatrix);
       savedProjInv.copy(camera.projectionMatrixInverse);
       if (jitterOn) {
-        const [jx, jy] = jitterAt(frame);
+        const [jx, jy] = jitterAt(frame, phases);
         jitter.set(jx, jy);
         jitterProjection(camera.projectionMatrix, jx, jy, w, h);
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();

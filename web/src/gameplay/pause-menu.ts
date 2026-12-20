@@ -155,10 +155,12 @@ const GRAPHICS: [
     "aa",
     "Anti-aliasing",
     [
+      ["taau", "Temporal+"],
       ["taa", "Temporal"],
       ["fxaa", "FXAA"],
       ["off", "Off"],
     ],
+    "Temporal+ restores full-resolution detail when the resolution is lowered",
   ],
   [
     "shadows",

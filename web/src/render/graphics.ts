@@ -12,7 +12,7 @@ export interface GraphicsOptions {
   detail: Detail;
   traffic: Density;
   scale: "auto" | number;
-  aa: "taa" | "fxaa" | "off";
+  aa: "taa" | "taau" | "fxaa" | "off";
   shadows: "high" | "low" | "off";
   ao: boolean;
   bloom: boolean;
@@ -26,7 +26,7 @@ export const CHOICES: Readonly<Record<string, (string | number | boolean)[]>> =
     detail: ["low", "high"],
     traffic: ["low", "medium", "high"],
     scale: ["auto", 1, 0.85, 0.7, 0.5],
-    aa: ["taa", "fxaa", "off"],
+    aa: ["taa", "taau", "fxaa", "off"],
     shadows: ["high", "low", "off"],
     ao: [true, false],
     bloom: [true, false],
