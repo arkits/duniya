@@ -30,6 +30,13 @@ import {
   districtWalls,
   quayside,
 } from "./district-layout.ts";
+import {
+  ekta,
+  prepareGate,
+  gateWalls,
+  memorialWalls,
+  memorialFloor,
+} from "./ekta-layout.ts";
 import { pier, pierWalls, skyline } from "./pier-layout.ts";
 import { plantedTrees } from "./planting.ts";
 import {
@@ -184,6 +191,7 @@ export function hillHeight(
 
 export const LANDMARKS = [
   ...cricketGrounds,
+  ekta,
   site("planetarium", "Nehru Planetarium", 18.99009, 72.81478, {
     pitch: -0.095,
     yard: 19,
@@ -342,6 +350,7 @@ export function excludesRoad(
   r: number,
   building: Footprint | null = null,
 ) {
+  if (memorialFloor(x, z, -r - 3) !== null) return true;
   if (building ? overlapsTerminus(building, r) : inTerminus(x, z, r))
     return true;
   const at = atBandra(x, z);
@@ -353,6 +362,7 @@ export function excludesRoad(
   )
     return true;
   return LANDMARKS.some((s) => {
+    if (s === ekta) return false;
     if (s.id === "terminal1" || s.id === "terminal2") return false;
     const dx = x - s.x,
       dz = z - s.z;
@@ -425,6 +435,12 @@ export function foundations(s: Site): Box[] {
     case "lakeHomes":
       for (const t of skyline) box(t.u, t.v, t.w + 5, t.w + 5, t.h);
       box(0, 11.4, 64, 18.6, 18);
+      break;
+    case "ekta":
+      memorialWalls(box);
+      break;
+    case "ektaGate":
+      gateWalls(box);
       break;
     case "powai":
       pierWalls(box, ceiling);
@@ -527,12 +543,18 @@ export function prepareLandmarks(tile: Tile): Tile {
       Math.floor(s.x / TILE) === tile.tx && Math.floor(s.z / TILE) === tile.tz,
   ).map((s) => ({
     ...s,
-    y: s === island ? CAUSEWAY.level : groundAt(tile, s.x, s.z) + s.lift,
+    y:
+      s === ekta
+        ? ekta.y
+        : s === island
+          ? CAUSEWAY.level
+          : groundAt(tile, s.x, s.z) + s.lift,
   }));
   for (const s of tile.landmarks) {
     if (s.cricket) gradeGround(tile, s, s.cricket);
     else gradeCourt(tile, s);
   }
+  prepareGate(tile);
   layTarmac(tile);
   layNet(tile);
   layRails(tile);
@@ -569,6 +591,7 @@ export function gardenTrees(tile: Tile): Tree[] {
     if (
       s.wetland ||
       s === island ||
+      s === ekta ||
       s.id === "bandraStation" ||
       s.id === "csmt" ||
       s.id === "terminal1" ||

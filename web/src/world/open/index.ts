@@ -27,6 +27,8 @@ import { bedWalls, sceneryWalls } from "./forecourts.ts";
 import { BOUNDS, CELL, COVER, FOOTPATH, TILE, isOpen, tileKey } from "./geo.ts";
 import { coverAt, decodeTile, groundAt } from "./tile.ts";
 import { districts as scenes, promenade } from "./district-layout.ts";
+import { ekta, memorialFloor } from "./ekta-layout.ts";
+import { loadEkta } from "./ekta.ts";
 import { pier, onPier } from "./pier-layout.ts";
 import { createStreets, PARAPET } from "./streets.ts";
 import { createRoadBumps } from "../road-bumps.ts";
@@ -146,6 +148,7 @@ export async function createOpenWorld(
     boards,
     chart,
     pumps,
+    bronze,
   ] = await Promise.all([
     get("map.json").then((r) => r.json()),
     get("overview.bin").then((r) => r.arrayBuffer()),
@@ -165,6 +168,7 @@ export async function createOpenWorld(
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
     loadPetrolPumps(resolve("/models/bhar-lo.glb")),
+    loadEkta(resolve("/models/ekta.glb")),
   ]);
   const streets = createStreets(map),
     bumps = createRoadBumps(streets),
@@ -425,6 +429,7 @@ export async function createOpenWorld(
       if (!tile.ready) yield* register(tile);
       const group = yield* kit.steps(tile, level, tileKey(tile.tx, tile.tz));
       pumps.add(group, tile, level === 2);
+      bronze.add(group, tile);
       return group;
     },
     ready: (group: T.Group) => admit(group),
@@ -494,6 +499,8 @@ export async function createOpenWorld(
         (on.kerb || on.street!.deck ? 0 : bumps.at(x, z))
       );
     if (onPier(x, z)) return pier.y;
+    const memorial = memorialFloor(x, z);
+    if (memorial !== null) return memorial;
     const bed = ground(x, z, tile);
     return (
       promenade(x, z) ??
@@ -569,6 +576,9 @@ export async function createOpenWorld(
         return past(on.y);
     } else if (promenade(x, z) !== null) {
       if (drive || below(promenade(x, z)!)) return false;
+    } else if (memorialFloor(x, z) !== null) {
+      if (drive || below(ekta.y)) return false;
+      if (memorialFloor(x, z, r + 0.2) === null && !past(ekta.y)) return false;
     } else if (onPier(x, z)) {
       if (drive || below(pier.y)) return false;
       if (!onPier(x, z, r + 0.1) && !past(pier.y)) return false;
@@ -717,15 +727,17 @@ export async function createOpenWorld(
   function place(x: number, z: number) {
     const pump = streamer.tileAt(x, z)?.petrol;
     if (pump && onForecourt(pump, x, z)) return "Bhar Lo Petroleum";
+    if (memorialFloor(x, z) !== null) return ekta.name;
     if (onPier(x, z) || Math.hypot(x - pier.x, z - pier.z) < 8)
       return pier.name;
     for (const site of scenes)
       if (Math.hypot(x - site.x, z - site.z) < 48) return site.name;
     for (const site of LANDMARKS)
       if (
-        (site.id === "csmt" && inTerminus(x, z)) ||
-        Math.hypot(x - site.x, z - site.z) <
-          Math.max(site.approach, site.yard) + 8
+        site !== ekta &&
+        ((site.id === "csmt" && inTerminus(x, z)) ||
+          Math.hypot(x - site.x, z - site.z) <
+            Math.max(site.approach, site.yard) + 8)
       )
         return site.name;
     if (airportDistance(x, z) >= 0) return "Mumbai Airport";
@@ -859,6 +871,9 @@ export async function createOpenWorld(
       2 * pier.wing,
       pier.tip - pier.walk,
     );
+    c.fillRect(ekta.x - 66, ekta.z - 66, 132, 136);
+    c.fillRect(ekta.x - 7, ekta.z + 70, 14, 222);
+    c.fillRect(ekta.x - 32, ekta.z + 292, 64, 70);
     c.translate(island.x, island.z);
     c.rotate(-island.yaw);
     c.fillRect(-20, -18, 40, 36);
@@ -926,7 +941,7 @@ export async function createOpenWorld(
       admit = ask;
     },
     /** Everything the map is painted with. */
-    textures: [...kit.textures, pumps.atlas],
+    textures: [...kit.textures, pumps.atlas, ...bronze.textures],
     /** One of each rare thing on it, to prepare behind the loading screen. */
     samples: kit.samples,
     prime: (x: number, z: number) => streamer.prime(x, z),

@@ -16,6 +16,14 @@ Press **M** and select a pin. The sites have proportions adapted to the compress
 
 Compare each pin with its [landmark mock](mocks/mumbai/README.md#landmarks). See the [nine neighbourhood references](mocks/mumbai/README.md#neighbourhoods) for the district pins, including the Carter Road walk, Dharavi market lane and Powai boathouse.
 
+## Ekta Smarak on Vihar Lake
+
+Choose [Ekta Smarak](ekta.png) on the map for the view across the lake. To drive there, turn from Aarey Colony Road onto Ekta Marg. Leave your vehicle at the turning loop and walk through the [lake gate](ekta-gate.png) between the ticket booths. The bridge crosses 222 m of water to the island. Forty steps lead to the gallery entrance.
+
+The bronze figure, island and visitor facilities are fictional. The [Statue of Unity architects](https://michaelgraves.com/project/the-statue-of-unity/) describe a 182 m figure and a total height of 240 m. The game keeps both dimensions. The gallery and ticket booths are exterior models.
+
+[Open the packed Blender source](../scripts/Ekta.blend) or run `blender -b --python scripts/ekta.py` from `web/` to rebuild the bronze and gate lettering. Blender's Python needs Pillow, and the signs use Liberation Sans Bold and Noto Sans Devanagari Bold. The [site model](../src/world/open/ekta.ts) and [layout](../src/world/open/ekta-layout.ts) share the bridge, stairs and pedestal dimensions.
+
 ## Mumbai airport
 
 Leave the Western Express Highway at Airport Flyover for the Terminal 1 loop. For Terminal 2, take Sahar Elevated Road. At the airport signs the middle ramp climbs to departures, with arrivals lanes at ground level. The two terminal pins face the forecourts.

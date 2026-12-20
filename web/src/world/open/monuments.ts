@@ -30,6 +30,7 @@ import { airportBuilders } from "./airport.ts";
 import { aircraftBuilders } from "./aircraft.ts";
 import { buildCricket, cricketColour } from "./cricket.ts";
 import { terminus } from "./csmt.ts";
+import { memorial, lakeGate } from "./ekta.ts";
 import { powai } from "./pier.ts";
 import { ACROSS } from "./rail-net-mesh.ts";
 import { GAUGE } from "./rail-track.ts";
@@ -1299,6 +1300,8 @@ const builders = {
   ...airportBuilders,
   ...aircraftBuilders,
   csmt: terminus,
+  ekta: memorial,
+  ektaGate: lakeGate,
   powai,
   bandraStation(w: Workshop) {
     bandraStation(w);

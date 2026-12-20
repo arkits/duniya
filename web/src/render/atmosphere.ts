@@ -22,6 +22,7 @@ import {
   siteLight,
   type Frame,
 } from "../world/sites.ts";
+import { lakeLight } from "../world/open/ekta-layout.ts";
 import type { Mood } from "../world/open/moods.ts";
 
 // Direction *towards* the sun: west of the avenue, ~35° up (mid
@@ -481,6 +482,7 @@ export function setupAtmosphere(
   const shoreSun = facing(GATEWAY, 60, 32, 19),
     linkSun = facing(SEA_LINK, -45, 30, 54),
     eveningSun = new T.Vector3(-60, 30, 42),
+    lakeSun = new T.Vector3(54, 38, 45),
     fortSun = new T.Vector3(-6, 35, -61),
     goldSun = new T.Vector3(-49, 15.5, -55);
   // Location blend weights, read by the film for per-location grading.
@@ -556,7 +558,8 @@ export function setupAtmosphere(
       .lerp(shoreSun, harbour)
       .lerp(linkSun, bridge)
       .lerp(eveningSun, night)
-      .lerp(goldSun, gold);
+      .lerp(goldSun, gold)
+      .lerp(lakeSun, lakeLight(pos.x, pos.z));
     direction.copy(sun.userData.offset).normalize();
     sun.userData.offset.lerp(promenade, night);
   }

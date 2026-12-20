@@ -117,6 +117,7 @@ import {
   station,
   yardLevel,
 } from "./world/open/station-layout.ts";
+import { ekta } from "./world/open/ekta-layout.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
 import { airportBays } from "./world/open/airport-layout.ts";
 import { taxiRank } from "./world/open/csmt-layout.ts";
@@ -4131,11 +4132,23 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     sidearms.focusing ? 24 : 6,
     dt,
   );
+  // Frame the full height over the player's shoulder at the lake viewpoint.
+  // Ease out when walking away, turning or raising a weapon.
+  const vista =
+    active || firstPerson.on || sidearms.equipped || swim.on || currentArena
+      ? 0
+      : (1 -
+          T.MathUtils.smoothstep(
+            Math.hypot(pos.x - ekta.sight.x, pos.z - ekta.sight.z),
+            3,
+            18,
+          )) *
+        T.MathUtils.smoothstep(Math.cos(yaw), 0.82, 0.99);
   camera.setViewOffset(
     innerWidth,
     innerHeight,
     offset,
-    -innerHeight * 0.14 * reveal,
+    -innerHeight * (0.14 * reveal + 0.11 * vista),
     innerWidth,
     innerHeight,
   );
@@ -4143,7 +4156,11 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   const boom = chase.update({
     dt,
     // Over the swimmer's head rather than level with the waves.
-    pos: swim.on && !swim.under ? chaseAt.copy(pos).setY(pos.y + 0.42) : pos,
+    pos: vista
+      ? chaseAt.set(pos.x + 1.08 * vista, pos.y + 0.36 * vista, pos.z)
+      : swim.on && !swim.under
+        ? chaseAt.copy(pos).setY(pos.y + 0.42)
+        : pos,
     lowest: swim.under || carUnder() || lean < 0 ? -0.75 : undefined,
     active,
     yaw,

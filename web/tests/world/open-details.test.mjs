@@ -719,7 +719,7 @@ test("furniture blocks movement while all ten map arrivals stay clear", async (t
 
 test("landmark pins face clear walks, solid exteriors and a flock over water", async (t) => {
   const open = await loadMap(t);
-  assert.equal(open.landmarks.filter((s) => !s.cricket).length, 12);
+  assert.equal(open.landmarks.filter((s) => !s.cricket).length, 13);
   assert.equal(open.landmarks.filter((s) => s.cricket === "maidan").length, 4);
   assert.equal(
     open.landmarks.filter((s) => s.cricket && s.cricket !== "maidan").length,
@@ -728,8 +728,8 @@ test("landmark pins face clear walks, solid exteriors and a flock over water", a
   for (const site of open.landmarks) {
     const { sight: p, name, approach } = site;
     await open.prime(p.x, p.z);
-    // The basilica and pagoda walks cross tile boundaries.
-    for (let k = 0; k < 6; k++) open.update(p.x, p.z);
+    // Finish the adjoining tiles too, including the far bank of the lake.
+    open.update(p.x, p.z, 0, 0, 1000);
     assert.ok(open.clear(p, 0.4), name);
     assert.equal(open.place(p.x, p.z), name);
     const tile = open.streamer.tileAt(site.x, site.z);

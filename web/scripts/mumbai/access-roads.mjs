@@ -7,6 +7,7 @@
 // `through` joins one at the far end too. c: street class; level: height of the
 // far end; deck: height over water, where it is a causeway and not a bridge.
 
+import { dropOff } from "../../src/world/open/ekta-layout.ts";
 import { loop } from "../../src/world/open/kanheri-layout.ts";
 
 export const ACCESS = [
@@ -235,6 +236,24 @@ export const ACCESS = [
     p: [
       [585, -6688],
       [588, -6750],
+    ],
+  },
+  {
+    name: "Ekta Marg",
+    c: 0,
+    half: dropOff.half,
+    level: 25.35,
+    turnaround: dropOff.radius,
+    p: [
+      [2568, -7448],
+      [2610, -7450],
+      [2660, -7464],
+      [2700, -7474],
+      [2750, -7480],
+      [2790, -7500],
+      [2820, -7523],
+      [2850, -7530],
+      [dropOff.x, dropOff.z],
     ],
   },
 ];

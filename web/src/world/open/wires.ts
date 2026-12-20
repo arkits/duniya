@@ -14,6 +14,7 @@
 import { inDistrict } from "./district-layout.ts";
 import { isOpen } from "./geo.ts";
 import { inGrounds } from "./landmarks.ts";
+import { atDriveway } from "./petrol.ts";
 import { onLanding } from "./pier-layout.ts";
 import { hash } from "./scatter.ts";
 import { KERB, atCrossing, atGrade } from "./streets.ts";
@@ -145,6 +146,7 @@ export function createWiring(
       inDistrict(x, z, 1) ||
       inGrounds(x, z, 1) ||
       onLanding(x, z, 1) ||
+      atDriveway(x, z) ||
       nearLight(x, z, SIGNAL) ||
       streets.deckNear(x, z, 3).length
     )

@@ -2,6 +2,7 @@
 // a few blocks, so a drive along the coast passes from one to the next.
 import { districts, shores } from "./district-layout.ts";
 import { approaches } from "./approaches.ts";
+import { lakeLight } from "./ekta-layout.ts";
 import { pier } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
 
@@ -12,7 +13,7 @@ export type Mood = {
   golden: number;
   /** The sun already behind the hills: an even, rosy light at Powai and the airport. */
   dusk: number;
-  /** Clear air above the haze, at the Trombay lookout. */
+  /** Clear air above the haze, at Trombay and Vihar Lake. */
   lookout: number;
 };
 
@@ -51,8 +52,10 @@ export function moodAt(x: number, y: number, z: number): Mood {
         )) /
         400,
     ),
-    lookout:
+    lookout: Math.max(
+      lakeLight(x, z),
       ease((420 - Math.hypot(x - hill.x, z - hill.z)) / 300) *
-      ease((y - 45) / 55),
+        ease((y - 45) / 55),
+    ),
   };
 }
