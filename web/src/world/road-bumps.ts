@@ -11,7 +11,7 @@
 // Every street gets its own from its id, the same on each visit. WEAR says how
 // badly the roads of a neighbourhood are kept, and so how many potholes it has.
 
-import { AVENUES, STREETS } from "./fort-plan.ts";
+import { AVENUES, HALF, STREETS } from "./fort-plan.ts";
 import { FOOTPATH, isOpen } from "./open/geo.ts";
 import { kerbLeft } from "./open/rail-track.ts";
 import { hash } from "./open/scatter.ts";
@@ -271,7 +271,17 @@ export function createRoadBumps(streets: Streets) {
     if (humps.length) breakers.set(street, humps);
     layPotholes(street, humps, chance);
   }
-  for (const bump of fortBumps()) add(bump);
+  for (const bump of fortBumps()) {
+    add(bump);
+    if (bump.kind !== "breaker") continue;
+    for (const street of streets.fort) {
+      const p = streets.along(street, 0),
+        s = (bump.x - p.x) * p.dx + (bump.z - p.z) * p.dz,
+        aside = Math.abs((bump.x - p.x) * p.dz - (bump.z - p.z) * p.dx);
+      if (aside < 1 && s > 0 && s < street.length)
+        breakers.set(street, [...(breakers.get(street) ?? []), s]);
+    }
+  }
 
   return {
     show,
@@ -317,12 +327,25 @@ export function createRoadBumps(streets: Streets) {
 export type RoadBumps = ReturnType<typeof createRoadBumps>;
 
 /**
- * Fort's, which is laid out by hand: the few potholes of a road that is looked
- * after. It has no breakers, as its traffic would not slow down for them.
+ * Fort's, which is laid out by hand: a breaker halfway down some of its blocks,
+ * and the few potholes of a road that is looked after.
  */
 function fortBumps(): Bump[] {
   const [, main, outer] = AVENUES,
     [, north, middle, south] = STREETS;
+  const breaker = (x: number, z: number, along: boolean): Bump => ({
+    kind: "breaker",
+    x,
+    y: 0,
+    z,
+    dx: along ? 0 : 1,
+    dz: along ? 1 : 0,
+    long: 1.2,
+    wide: HALF - GUTTER - 0.2,
+    size: 0.085,
+    seed: hash(x, z, 5),
+    street: null,
+  });
   const pothole = (x: number, z: number, wide: number): Bump => ({
     kind: "pothole",
     x,
@@ -337,6 +360,10 @@ function fortBumps(): Bump[] {
     street: null,
   });
   return [
+    breaker(main, (north + middle) / 2, true),
+    breaker(outer, (middle + south) / 2, true),
+    breaker(outer, north - 42, true),
+    breaker((main + outer) / 2, south, false),
     pothole(main + 2.6, middle + 31, 0.42),
     pothole(main - 3.1, south - 20, 0.36),
     pothole(outer - 2.4, north + 25, 0.5),

@@ -52,6 +52,30 @@ test("they lie on the asphalt of one street, clear of the next", () => {
   }
 });
 
+test("Fort's breakers lie across its streets, and its traffic sees them", () => {
+  const laid = breakers.filter((b) => !b.street);
+  assert.equal(laid.length, 4);
+  for (const b of laid) {
+    // Fort's streets are straight.
+    const on = streets.fort.flatMap((street) => {
+      const p = streets.along(street, 0),
+        s = (b.x - p.x) * p.dx + (b.z - p.z) * p.dz,
+        aside = (b.x - p.x) * p.dz - (b.z - p.z) * p.dx,
+        across = Math.abs(b.dx * p.dx + b.dz * p.dz) > 0.99;
+      // Clear of the junctions at either end.
+      return across && Math.abs(aside) < 0.1 && s > 15 && s < street.length - 15
+        ? [{ street, s }]
+        : [];
+    });
+    assert.equal(on.length, 1, `${b.x}, ${b.z}`);
+    const [{ street, s }] = on;
+    for (const way of [-1, 1])
+      assert.ok(
+        Math.abs(bumps.breakerAhead(street, s - 10 * way, way) - 10) < 0.1,
+      );
+  }
+});
+
 test("a breaker lifts and a pothole lowers the road", () => {
   for (const [b, sign] of [
     [breakers[0], 1],
