@@ -4,6 +4,8 @@ import { readdirSync } from "node:fs";
 import { Object3D } from "three";
 import { engineOf, runs } from "../../src/gameplay/engine-sound.ts";
 import { LOOPS, TAKES } from "../../src/gameplay/recordings.ts";
+import { onApproach } from "../../src/world/open/approaches.ts";
+import { createSurroundings } from "../../src/world/surroundings.ts";
 import {
   cityAudio,
   honking,
@@ -82,10 +84,14 @@ class FakeAudio {
       release: param(),
       connect: (to) => {
         if (to === this.destination) this.master = made;
+        made.output = to;
         return to;
       },
       disconnect() {},
-      start: () => void started.push(made),
+      start: (_, offset) => {
+        made.offset = offset;
+        started.push(made);
+      },
       stop: () => void (made.stopped = true),
     };
     return made;
@@ -346,6 +352,45 @@ test("wind is heard once under way, and tyres only on wheels", () =>
     assert.ok(!heard().includes("wind"));
     await frame({ speed: 12 });
     assert.deepEqual(heard(), ["wind", "road"]);
+  }));
+
+test("Haji Ali plays one call from the minaret and fades towards the mainland", () =>
+  withAudio(async ({ frame }) => {
+    const places = createSurroundings({ covers: () => true, dry: () => false });
+    const calls = () =>
+      FakeAudio.last.started.filter(
+        (s) => s.buffer.file === "/audio/haji-ali.mp3",
+      );
+    async function walk(v, pan) {
+      const pos = { ...onApproach("hajiAli", 0, v), y: 1 };
+      const ear = (at, reach) => {
+        const d = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z);
+        return [pan, 1 / (1 + (d / reach) ** 2)];
+      };
+      await frame({ pos, around: places.around(1, pos), ear });
+    }
+    await walk(170, 0);
+    assert.equal(calls().length, 0);
+    await walk(56, 0.3);
+    const [source] = calls();
+    assert.ok(source.loop);
+    assert.equal(source.offset, source.loopStart);
+    assert.equal(source.loopEnd - source.loopStart, 90);
+    const level = source.output,
+      panner = level.output;
+    const approach = level.gain.value;
+    assert.ok(approach > 0);
+    assert.equal(panner.pan.value, 0.3);
+    await walk(12, -0.6);
+    assert.equal(panner.pan.value, -0.6);
+    assert.ok(level.gain.value > approach);
+    await walk(137, 0);
+    assert.ok(level.gain.value < 0.01);
+    await walk(170, 0);
+    assert.ok(source.stopped);
+    assert.equal(calls().length, 1);
+    await walk(40, 0);
+    assert.equal(calls().length, 2);
   }));
 
 test("the street never plays the same recording twice running", () =>

@@ -63,6 +63,7 @@ export const LOOPS = {
   "amb-street-2": 20,
   "amb-beach": 20,
   "amb-rain": 15,
+  "haji-ali": 90,
 };
 export type Sound = keyof typeof TAKES;
 export type Loop = keyof typeof LOOPS;
@@ -128,7 +129,7 @@ export function createRecordings(ctx: AudioContext) {
       }
       return !!buffer;
     },
-    /** The loop, already running from a random point; null until loaded. */
+    /** The loop, already running; null until loaded. */
     loop(name: Loop) {
       if (!this.ready(name)) return null;
       const buffer = loops.get(name)!;
@@ -138,7 +139,9 @@ export function createRecordings(ctx: AudioContext) {
       source.loop = true;
       source.loopStart = MARGIN;
       source.loopEnd = MARGIN + period;
-      source.start(0, MARGIN + Math.random() * period);
+      // Let the call begin with its opening line when entering earshot.
+      const offset = name === "haji-ali" ? 0 : Math.random() * period;
+      source.start(0, MARGIN + offset);
       return source;
     },
   };

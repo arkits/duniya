@@ -4,6 +4,12 @@ The engines, horns, crashes, blows, footsteps, bullet hits, menu and place sound
 
 `src/gameplay/city-audio.ts` decides what is heard, and `src/gameplay/recordings.ts` lists the files. Until a recording has loaded, or if it fails to, `src/gameplay/street-audio.ts` plays a synthesised one for blows, crashes, splashes and explosions.
 
+## Haji Ali Dargah
+
+The minaret plays a 90-second adhan generated with ElevenLabs Music v2. The four horns share one mono recording. The call begins with the opening line on entering earshot, repeats after the final echo and fades towards the mainland. Camera direction controls the stereo pan.
+
+The generation used the Arabic words of the adhan with a solo, unaccompanied tenor, free timing, Hijaz phrasing and light outdoor echo. To rebuild the game file from the original take, run `python3 scripts/sounds.py sound-takes/raw haji-ali` from `web/`. The edit in `adhan()` uses the second rendition of “as-salah” to repair a dropped syllable in the first. Its timing is specific to this take. The script then filters the voice for the horn speaker and pads the loop.
+
 ## Adding or replacing a sound
 
 1. Generate takes and save them as `<sound>-<take>.mp3` in one folder.
@@ -14,7 +20,7 @@ The engines, horns, crashes, blows, footsteps, bullet hits, menu and place sound
 
 `wind` and `road` have no prompt: `scripts/sounds.py` makes them from shaped noise.
 
-**No voices in the background.** Asking for a street, even one empty of people, gave recordings with someone talking in them, and in a loop that is all anyone hears. So the game never plays a recorded place. `breathe()` in `scripts/sounds.py` plays noise that only follows how loud each pitch range of the take is, about once a second or slower, which is too slow to carry speech. Distant traffic is `passing`, made from the engine loops, and it, horns and crows come at random times from random directions (`distance()` in `city-audio.ts`). There is no market recording, because a market is people talking.
+**No incidental voices in street, beach or rain loops.** Asking for a street, even one empty of people, gave recordings with someone talking in them, and in a loop that is all anyone hears. `breathe()` in `scripts/sounds.py` plays noise that only follows how loud each pitch range of the take is, about once a second or slower, which is too slow to carry speech. Distant traffic is `passing`, made from the engine loops, and it, horns and crows come at random times from random directions (`distance()` in `city-audio.ts`). There is no market recording, because a market is people talking.
 
 To check a new sound for voices, run an AudioSet classifier such as `MIT/ast-finetuned-audioset-10-10-0.4593` over it. Speech recognition does not work: it found no words in a street where someone sang. Recordings with a voice score over 0.1 for "Speech" in 10 s of sound, and the backgrounds here score 0.01.
 

@@ -1,7 +1,7 @@
 import * as T from "three";
 import { seaWalls } from "./causeway.ts";
 import { GOLD, LAMP, PAVING, STONE, type Workshop } from "./heritage.ts";
-import { CAUSEWAY } from "./landmarks.ts";
+import { CAUSEWAY, MINARET } from "./landmarks.ts";
 
 const marble = 0xf7f4ed,
   shadow = 0xbcb7a9,
@@ -411,8 +411,7 @@ function turret(w: Workshop, x: number, z: number) {
 
 function minaret(w: Workshop) {
   const { ring, box, fine } = w;
-  const x = 13,
-    z = -3;
+  const { x, z, speaker } = MINARET;
   ring(x, 0, z, 1.96, 21, marble, 1.13, STONE, 16);
   ring(x, 0, z, 2.06, 0.37, shadow, 2.06, 0, 16);
   ring(x, 0.37, z, 2.07, 0.27, marble, 1.93, 0, 16);
@@ -437,6 +436,34 @@ function minaret(w: Workshop) {
           a,
         );
       }
+  }
+  if (fine) {
+    // Four horn speakers on the second balcony, tilted down towards the walk.
+    const bell = new T.CylinderGeometry(0.26, 0.08, 0.54, 12, 1, true);
+    const throat = new T.CircleGeometry(0.21, 12);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2,
+        s = Math.sin(a),
+        c = Math.cos(a);
+      box(x + 2 * s, speaker - 0.23, z + 2 * c, 0.065, 0.54, 0.065, 0x495052);
+      w.put(
+        bell
+          .clone()
+          .rotateX(Math.PI / 2 + 0.22)
+          .rotateY(a),
+        x + 2 * s,
+        speaker,
+        z + 2 * c,
+        0xb9b6a8,
+      );
+      w.put(
+        throat.clone().rotateX(0.22).rotateY(a),
+        x + 2.14 * s,
+        speaker - 0.031,
+        z + 2.14 * c,
+        0x373c3e,
+      );
+    }
   }
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4;

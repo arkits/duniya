@@ -1,6 +1,8 @@
 // What the ground and the air around a point are like, for city-audio.ts.
 import { KERB_X, shoreX } from "../districts/chowpatty.ts";
 import { COVER } from "./open/geo.ts";
+import { onApproach } from "./open/approaches.ts";
+import { CAUSEWAY, MINARET } from "./open/landmarks.ts";
 import { moodAt } from "./open/moods.ts";
 import { CHOWPATTY, siteAt, toSiteX, toSiteZ } from "./sites.ts";
 import type { OpenWorld } from "../types/open-world.ts";
@@ -8,6 +10,10 @@ import type { Surroundings } from "../gameplay/city-audio.ts";
 import type { Point, XZ } from "../types/vehicles.ts";
 
 const RAIL = 300; // m within which a railway is looked for
+const minaret = {
+  ...onApproach("hajiAli", MINARET.x, MINARET.z),
+  y: CAUSEWAY.level + MINARET.speaker,
+};
 
 export function createSurroundings(
   open: Pick<OpenWorld, "covers" | "dry" | "coverAt" | "streets">,
@@ -69,6 +75,10 @@ export function createSurroundings(
         street: (1 - moodAt(x, y, z).forest) * (1 - 0.6 * shore),
         beach: shore,
         rain: 0,
+        minaret:
+          Math.hypot(x - minaret.x, y - minaret.y, z - minaret.z) < 145
+            ? minaret
+            : undefined,
       };
     },
   };

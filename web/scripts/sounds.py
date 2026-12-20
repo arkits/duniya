@@ -184,6 +184,24 @@ def loudspeaker(x):
     return (x + band(echo, 420, 1800))[:, None]
 
 
+def adhan(x):
+    """Haji Ali, a solo call through an outdoor horn."""
+    # The first "as-salah" loses a syllable in this take. Join to the
+    # second on the sibilant and back in the breath before the next line.
+    start, repeat, length = (round(t * RATE) for t in (51.01, 54.55, 2.23))
+    blend = fade(np.ones((length, 1)), 0.07, 0.13)
+    first = x[start : start + length]
+    first += blend * (x[repeat : repeat + length] - first)
+
+    # Preserve the open-air decay already on the voice. A narrower passband
+    # and a gentle presence peak give the horn its colour without clipping.
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    band = 1 / np.sqrt((1 + (235 / np.maximum(f, 1)) ** 6) * (1 + (f / 4600) ** 6))
+    presence = 1 + 0.45 * np.exp(-0.5 * ((f - 1650) / 580) ** 2)
+    voice = np.fft.irfft(np.fft.rfft(x[:, 0]) * band * presence, len(x))
+    return loop(fade(np.tanh(voice * 2)[:, None], 0.3, 0.8), 0.13)
+
+
 def steps(x, before, after):
     """The separate steps of a walk, evened out."""
     w = RATE // 100
@@ -336,6 +354,8 @@ def main(takes, *only):
 
     for name, take in asked(ENGINES):
         save(name, loop(load(takes / f"{name}-{take}.mp3", 1), 0.14), "96k")
+    if not only or "haji-ali" in only:
+        save("haji-ali", adhan(load(takes / "haji-ali-1.mp3", 1)), "80k")
     for name, take in asked(PLACES):
         # Waves come and go. A city hums: swelling, it would sound like the sea.
         how = {"amb-beach": (1.5,), "amb-rain": (0.8,)}.get(name, (0.3, 0.35))

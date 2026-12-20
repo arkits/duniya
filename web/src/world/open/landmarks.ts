@@ -112,6 +112,8 @@ export const CAUSEWAY = {
   level: 0.48,
   rise: 1.88,
 };
+/** Tower centre and loudspeaker height in the island's local frame. */
+export const MINARET = { x: 13, z: -3, speaker: 13.25 };
 export const flowerSeats = [
   { side: -1, v: 51 },
   { side: 1, v: 49 },
@@ -459,7 +461,7 @@ export function foundations(s: Site): Box[] {
       break;
     case "hajiAli":
       box(0, -1, 18.4, 15.4, 16);
-      round(13, -3, 1.96, 26);
+      round(MINARET.x, MINARET.z, 1.96, 26);
       for (const side of [-1, 1])
         for (const z of [-8, 6]) box(side * 8.48, z, 1.8, 1.8, 9);
       for (const { side, v } of flowerSeats)

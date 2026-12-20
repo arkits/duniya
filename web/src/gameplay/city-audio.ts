@@ -37,7 +37,8 @@ interface Synth {
   splash?(strength: number, place?: Place): void;
 }
 
-export type Surroundings = Record<"street" | "beach" | "rain", number>;
+type Ambience = Record<"street" | "beach" | "rain", number>;
+export type Surroundings = Ambience & { minaret?: Point };
 
 export interface Moment {
   dt: number;
@@ -55,7 +56,7 @@ export interface Moment {
   /** The player's figure, or null when nobody is walking. */
   walker: Object3D | null;
   sand: boolean; // under the walker's feet
-  around: Surroundings; // 0..1 each
+  around: Surroundings;
   rail: XZ | null; // the nearest railway
   /** The police vehicle calling the player out, while one is after them. */
   hailer: Point | null;
@@ -70,7 +71,7 @@ const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 
 // How loud each place is, and each engine.
-const PLACES: Surroundings = {
+const PLACES: Ambience = {
   street: 0.5,
   beach: 0.6,
   rain: 0.6,
@@ -83,7 +84,7 @@ const LOUDNESS: Record<Engine, number> = {
 };
 // A place with several recordings drifts from one to another. All are noise
 // (breathe() in scripts/sounds.py): a voice in a loop is all anyone hears.
-const SCENES: Record<keyof Surroundings, Loop[]> = {
+const SCENES: Record<keyof Ambience, Loop[]> = {
   street: ["amb-street-1", "amb-street-2"],
   beach: ["amb-beach"],
   rain: ["amb-rain"],
@@ -521,11 +522,31 @@ export function cityAudio<S extends Synth>(synth: S) {
       }
     };
   }
-  const places: Partial<Record<keyof Surroundings, ReturnType<typeof medley>>> =
-    {};
+  const places: Partial<Record<keyof Ambience, ReturnType<typeof medley>>> = {};
+  // All four horns carry one signal. Pan it once from the minaret, through
+  // the same cabin filter and pause envelope as the sea and street.
+  let speaker: StereoPannerNode | undefined,
+    call: Strand | null = null;
+  function adhan(at: Point | undefined, ear: Ear, volume: number) {
+    if (!at) {
+      call?.stop();
+      call = null;
+      return;
+    }
+    if (!speaker) {
+      speaker = ctx!.createStereoPanner();
+      speaker.connect(outdoors);
+    }
+    call ??= strand("haji-ali", speaker);
+    if (!call) return;
+    const [side, near] = ear(at, 55);
+    speaker.pan.setTargetAtTime(side, ctx!.currentTime, 0.08);
+    // Ease to silence at the mainland end of the causeway.
+    call.set(0.85 * volume * near * ease((near - 0.13) / 0.13), 1, 0.2);
+  }
   let wind: ReturnType<typeof strand> = null,
     road: ReturnType<typeof strand> = null;
-  function ambience({ around, inside, active, speed, dt }: Moment) {
+  function ambience({ around, ear, inside, active, speed, dt }: Moment) {
     const v = active ? Math.abs(speed) : 0,
       mix = rideMix(
         v,
@@ -542,7 +563,8 @@ export function cityAudio<S extends Synth>(synth: S) {
     road?.set(tyres ? mix.road : 0, 0.75 + 0.4 * clamp(v / 32), 0.15);
     breeze.frequency.setTargetAtTime(mix.windTop, now, 0.3);
     outdoors.frequency.setTargetAtTime(mix.placesTop, now, 0.15);
-    for (const name of Object.keys(PLACES) as (keyof Surroundings)[]) {
+    adhan(around.minaret, ear, mix.places);
+    for (const name of Object.keys(PLACES) as (keyof Ambience)[]) {
       const level =
         around[name] * PLACES[name] * (name === "rain" ? 1 : mix.places);
       if (level > 0.01) places[name] ??= medley(SCENES[name]);
