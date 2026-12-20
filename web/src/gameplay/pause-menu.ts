@@ -4,6 +4,7 @@
 // Arrow keys or W/S move, Enter picks, N switches the sound, Esc steps back out.
 
 /** Setting, label, its choices (a switch without) and a note. */
+import { clockText, forecast } from "./city-time.ts";
 import type { createGraphics } from "../render/graphics.ts";
 import type { GraphicsOptions } from "../render/graphics.ts";
 
@@ -193,6 +194,7 @@ const graphicsRow = ([key, label, choices, note]: GraphicsRow) =>
 const ITEMS = [
   ["resume", "Resume"],
   ["map", "City map"],
+  ["time", "Time of day"],
   ["photos", "Photos"],
   ["controls", "Controls"],
   ["settings", "Settings"],
@@ -206,6 +208,8 @@ export const isSoundKey = (e: KeyboardEvent) =>
 export function createPauseMenu({
   hud,
   where,
+  cityTime,
+  onTime,
   canRestart,
   canTravel,
   onResume,
@@ -221,6 +225,8 @@ export function createPauseMenu({
   logo?: string;
   hud: HTMLElement;
   where?: () => string | null | undefined;
+  cityTime: () => number | null;
+  onTime: (minutes: number) => void;
   canRestart: () => boolean;
   canTravel: () => boolean;
   onResume: () => void;
@@ -268,6 +274,22 @@ export function createPauseMenu({
         <span>${REPO}</span>
       </a>
     </div>
+    <section class="timeline" aria-label="Time of day">
+      <header>
+        <output for="city-time"></output>
+        <span class="forecast"></span>
+        <button type="button" class="done">Done</button>
+      </header>
+      <input id="city-time" type="range" aria-label="Time of day" min="0" max="1439" step="1" />
+      <div class="hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="presets">
+        <button type="button" value="390">Dawn</button>
+        <button type="button" value="720">Noon</button>
+        <button type="button" value="840">Rain</button>
+        <button type="button" value="1065">Sunset</button>
+        <button type="button" value="0">Midnight</button>
+      </div>
+    </section>
     <section class="panel" data-panel="controls" aria-label="Controls">
       <button type="button" class="close" aria-label="Back">×</button>
       <h3>Controls</h3>
@@ -326,7 +348,9 @@ export function createPauseMenu({
     restartLabel = root.querySelector('[data-id="restart"] span')!,
     sound = find(".sound"),
     slider = find('[name="sensitivity"]') as HTMLInputElement,
-    sliderOut = root.querySelector("output")!,
+    sliderOut = find(".row output"),
+    timeButton = find<HTMLButtonElement>('[data-id="time"]'),
+    timeSlider = find<HTMLInputElement>("#city-time"),
     invert = find('[name="invertY"]') as HTMLInputElement,
     fps = find('[name="showFps"]') as HTMLInputElement,
     potholes = find('[name="potholes"]') as HTMLInputElement,
@@ -339,6 +363,25 @@ export function createPauseMenu({
     panel: string | null = null,
     armed = 0, // restart confirmation deadline (ms)
     lapse: ReturnType<typeof setTimeout> | undefined; // takes the question back
+
+  function showTime(minutes: number) {
+    const text = clockText(minutes);
+    timeSlider.value = String(Math.floor(minutes));
+    timeSlider.setAttribute("aria-valuetext", text);
+    find(".timeline output").textContent = text;
+    find(".forecast").textContent = forecast(minutes);
+    timeButton.querySelector("span")!.dataset.clock = text;
+  }
+  function chooseTime(minutes: number) {
+    showTime(minutes);
+    onTime(minutes);
+  }
+  timeSlider.addEventListener("input", () =>
+    chooseTime(timeSlider.valueAsNumber),
+  );
+  for (const b of root.querySelectorAll<HTMLButtonElement>(".presets button"))
+    b.addEventListener("click", () => chooseTime(Number(b.value)));
+  find(".done").addEventListener("click", closePanel);
 
   function syncInputs() {
     slider.value = String(settings.sensitivity);
@@ -423,6 +466,7 @@ export function createPauseMenu({
     root.dataset.panel = next ?? "";
     const shown = root.querySelector(`.panel[data-panel="${next}"]`);
     if (shown) shown.scrollTop = 0;
+    if (next === "time") timeSlider.focus({ preventScroll: true });
     for (const b of buttons) b.classList.toggle("on", b.dataset.id === next);
   }
   function closePanel() {
@@ -439,7 +483,7 @@ export function createPauseMenu({
     } else if (id === "photos") {
       hide(false);
       onPhotos();
-    } else if (id === "controls" || id === "settings")
+    } else if (id === "controls" || id === "settings" || id === "time")
       setPanel(panel === id ? null : id);
     else if (id === "sound") toggleSound();
     else if (id === "restart") {
@@ -469,6 +513,10 @@ export function createPauseMenu({
     disarm();
     setPanel(null);
     syncInputs();
+    const minutes = cityTime();
+    timeButton.disabled = minutes === null;
+    if (minutes !== null) showTime(minutes);
+    else delete timeButton.querySelector("span")!.dataset.clock;
     root.querySelector(".where")!.textContent = where!() || "Mumbai";
     (find('[data-id="restart"]') as HTMLButtonElement).disabled = !canRestart();
     (find('[data-id="map"]') as HTMLButtonElement).disabled = !canTravel();
@@ -501,6 +549,14 @@ export function createPauseMenu({
         e.preventDefault();
         if (panel) closePanel();
         else hide(true);
+        return;
+      }
+      if (panel === "time") {
+        // Keep native arrow, Page, Home and End behaviour on the slider.
+        if (e.code === "Enter" && document.activeElement === timeSlider) {
+          e.preventDefault();
+          closePanel();
+        }
         return;
       }
       if (e.repeat) return;

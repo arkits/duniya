@@ -1,5 +1,6 @@
 import { paintDish } from "../districts/chowpatty-vendors.ts";
 import { finished } from "../render/texture-budget.ts";
+import { patchShader } from "../render/patch-shader.ts";
 import { displayMaterial, shopDisplays } from "./shop-displays.ts";
 import { createFortDetails } from "./fort-detail.ts";
 import * as T from "three";
@@ -413,7 +414,10 @@ function fascia([, marathi, english, color]: Board, look: Lettering) {
   map.anisotropy = 8;
   return new T.MeshStandardMaterial({ map, roughness: 0.78 });
 }
-export async function shops(loader: T.TextureLoader) {
+export async function shops(
+  loader: T.TextureLoader,
+  evening: T.IUniform<number>,
+) {
   const interiors: Record<string, T.MeshStandardMaterial> = {};
   const [sheet, archive] = await Promise.all([
     shopDisplays(),
@@ -453,6 +457,22 @@ export async function shops(loader: T.TextureLoader) {
     board: "#edbb73",
     ink: "#8c2416",
   });
+  // Backlight the painted boards and display windows with their own
+  // lettering and goods. Keep the atlas UV patch on the shared panels.
+  for (const m of [displays, ...Object.values(interiors), ...signs, teaSign]) {
+    const compile = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, renderer) => {
+      compile.call(m, shader, renderer);
+      shader.uniforms.evening = evening;
+      shader.fragmentShader =
+        "uniform float evening;\n" +
+        patchShader(shader.fragmentShader, [
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.28,.98,.65)*evening;`,
+        ]);
+    };
+  }
   return (
     face: Face,
     u: number,

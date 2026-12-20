@@ -71,6 +71,23 @@ try {
     say(district);
     await snap("district-" + key);
   }
+  await p.keyboard.press("Escape");
+  // Set an exact minute and keep that time while the menu is open.
+  await p.click('#pause [data-id="time"]');
+  await p.click('#pause .presets [value="840"]');
+  const clock = p.locator("#city-time");
+  assert.equal(await clock.getAttribute("aria-valuetext"), "14:00");
+  await frame();
+  await clock.press("ArrowRight");
+  await p.keyboard.press("Escape");
+  await p.click('#pause [data-id="time"]');
+  assert.equal(await clock.inputValue(), "841");
+  await p.click('#pause .presets [value="0"]');
+  await frame();
+  await p.click("#pause .done");
+  await p.keyboard.press("Escape");
+  await frame();
+  await snap("midnight");
   assert.deepEqual(errors, []);
   say("passed");
 } catch (e) {

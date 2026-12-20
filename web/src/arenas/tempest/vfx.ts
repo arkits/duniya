@@ -2,6 +2,7 @@
 // and electric arcs (one dynamic ribbon buffer), spray particles, the
 // telegraphed surge wave and the strike marker. All in arena-local space.
 import * as T from "three";
+import { createRain } from "../../render/rain.ts";
 import { COAST } from "./fight.ts";
 import { polar, SEA_LEVEL } from "./layout.ts";
 import { sprayTexture } from "./textures.ts";
@@ -9,65 +10,6 @@ import type { Uniforms } from "../../types/shaders.ts";
 import type { XZ } from "../../types/vehicles.ts";
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-
-// ------------------------------------------------------------------ rain
-function createRain(count: number, U: Uniforms) {
-  const g = new T.InstancedBufferGeometry();
-  g.setAttribute(
-    "position",
-    new T.Float32BufferAttribute(
-      [-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0],
-      3,
-    ),
-  );
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  const seed = new Float32Array(count * 4);
-  for (let i = 0; i < count * 4; i++) seed[i] = Math.random();
-  g.setAttribute("seed", new T.InstancedBufferAttribute(seed, 4));
-  g.instanceCount = count;
-  const m = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-    side: T.DoubleSide,
-    uniforms: U,
-    vertexShader: `
-attribute vec4 seed;
-uniform float time,rainAmount;uniform vec3 camLocal;uniform vec2 wind;
-varying float vAlpha;varying vec2 vUv;varying vec3 vP;
-void main(){
- vec3 box=vec3(34.,20.,34.);
- float speed=15.+seed.w*6.;
- vec3 vel=vec3(wind.x+2.*(seed.z-.5),-speed,wind.y);
- vec3 p=seed.xyz*box+vel*time;
- p=mod(p-camLocal+box*.5,box)-box*.5+camLocal;
- vec3 dir=normalize(vel);
- vec3 view=normalize(camLocal-p);
- vec3 side=normalize(cross(dir,view));
- float len=.18+seed.w*.31;
- vec3 q=p+side*position.x*.011*(1.+length(camLocal-p)*.052)-dir*position.y*len;
- vP=q;
- vUv=position.xy+vec2(.5,0.);
- float d=length(camLocal-p);
- vAlpha=smoothstep(1.45,3.8,d)*(1.-smoothstep(12.,17.,d))*step(seed.x,rainAmount);
- gl_Position=projectionMatrix*viewMatrix*vec4(q+modelMatrix[3].xyz,1.);
-}`,
-    fragmentShader: `
-uniform float flash;uniform vec3 lampA,lampB;
-varying float vAlpha;varying vec2 vUv;varying vec3 vP;
-void main(){
- float a=vAlpha*(1.-abs(vUv.x-.5)*2.)*sin(vUv.y*3.14159);
- // drops glint orange near the sodium lamps, white in lightning
- float lit=exp(-length(vP-lampA)/7.)+exp(-length(vP-lampB)/7.);
- vec3 c=vec3(.26,.3,.34)+vec3(1.,.55,.22)*lit*1.2+vec3(1.4,1.6,2.)*flash;
- gl_FragColor=vec4(c*a*.36,1.);
-}`,
-  });
-  const mesh = new T.Mesh(g, m);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 5;
-  return mesh;
-}
 
 // Ground splash crowns: short-lived flat flecks near the camera.
 function createSplashes(count: number, U: Uniforms) {

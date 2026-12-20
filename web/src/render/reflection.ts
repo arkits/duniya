@@ -143,6 +143,9 @@ export function reflectionCache({
         slide
       );
     },
+    invalidate() {
+      time = -Infinity;
+    },
     stale(cam: PerspectiveCamera, now: number) {
       const frame = now - asked;
       asked = now;

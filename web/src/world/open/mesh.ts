@@ -287,6 +287,7 @@ function materials(
     wear,
   }: KitOptions["textures"],
   evening: T.IUniform<number>,
+  wetness: T.IUniform<number>,
 ) {
   const maps = {
     wearMap: { value: wear ?? null },
@@ -501,7 +502,7 @@ function materials(
       vertex:
         "vLane=lane;vCross=vec2(lane.y-crossings.x,crossings.y-lane.y);" +
         world,
-      head: `uniform sampler2D asphaltMap,wearMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
+      head: `uniform float wetness;uniform sampler2D asphaltMap,wearMap;varying vec2 vCross;varying vec4 vLane;varying vec3 vAt;${NOISE}
         ${WORLI_ROAD}
         float rPolish=0.;vec2 rSlope=vec2(0.);
         // A painted line centred on x = 0, w wide, filtered to the pixel.
@@ -641,13 +642,14 @@ function materials(
           base*=1.-.59*wetRoad;
           roadReflection=wetFronts(vAt,shore,fine*2.4)*wetRoad*wetRoad;
         }
-        diffuseColor.rgb=base;`,
+        diffuseColor.rgb=base*(1.-.22*wetness);
+        wetRoad=max(wetRoad,.72*wetness);`,
       rough:
         "roughnessFactor=mix(roughnessFactor-rPolish,.26,wetRoad);totalEmissiveRadiance+=roadReflection;",
       normal:
         "normal=normalize(normal+(viewMatrix*vec4(rSlope.x,0.,rSlope.y,0.)).xyz);",
     },
-    maps,
+    { ...maps, wetness },
   );
   const city = shade(
     new T.MeshStandardMaterial({ roughness: 0.88 }),
@@ -1208,7 +1210,11 @@ export function createKit({
   const evening: T.IUniform<number> = seaMaterial?.uniforms?.evening ?? {
     value: 0,
   };
-  const mats = materials(textures, evening);
+  const mats = materials(
+    textures,
+    evening,
+    seaMaterial?.uniforms?.wet ?? { value: 0 },
+  );
   const flock = createFlock();
   const moorings = createWaterLife(streets, low);
   /** The stalls of all the tiles drawn now, and what is on them. */
@@ -1239,6 +1245,7 @@ export function createKit({
     canopy(38, 1.5),
     shrub,
     low,
+    seaMaterial?.uniforms,
   );
   const fauna = createFauna(),
     plumes = createPlumes(low),

@@ -16,7 +16,7 @@ const REACH = 46;
 export function wetAsphalt(
   scene: T.Scene,
   camera: T.PerspectiveCamera,
-  { maxAge = 66 } = {}, // ms a reflection may be shown for
+  { maxAge = 66, wetness = { value: 0 } } = {}, // ms a reflection may be shown for
 ) {
   const shader = (Reflector as any).ReflectorShader;
   // Stop at the seawall so puddles cannot float above the harbour.
@@ -43,7 +43,7 @@ export function wetAsphalt(
  uniform sampler2D mirrorDepth;
  uniform vec4 inverseDepth;
  uniform vec4 mirrorOrigin;
- uniform float windTime;
+ uniform float windTime, wetness;
  float hash(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
  float noise(vec2 p){
  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -100,6 +100,7 @@ export function wetAsphalt(
  // Drier towards the ends of Fort's streets. Past them nothing is wet.
  float brink=min(${FORT.x1.toFixed(1)}-p.x,${FORT.z1.toFixed(1)}-abs(p.y));
  depth-=.34*(1.-smoothstep(1.,34.,brink));
+ depth+=wetness*.087;
  float wet=smoothstep(.546,.641,depth);
  if(wet<.01) discard;
  vec2 uv=vUv.xy/vUv.w;
@@ -154,6 +155,7 @@ export function wetAsphalt(
   const offset = reflectionParallax();
   Object.assign(material.uniforms, {
     windTime,
+    wetness,
     mirrorDepth: { value: target.depthTexture },
     inverseDepth: { value: offset.inverseDepth },
     mirrorOrigin: { value: offset.origin },
@@ -199,6 +201,7 @@ export function wetAsphalt(
     return y > sheet.position.y && frustum.intersectsBox(near);
   };
   /** True when the cached image no longer fits this view. */
+  sheet.invalidate = cache.invalidate;
   sheet.stale = (cam: T.PerspectiveCamera, now: number) =>
     cache.stale(cam, now);
   sheet.reflect = (

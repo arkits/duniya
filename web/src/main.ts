@@ -14,6 +14,15 @@ import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
 import { pinAt, pinPrompt } from "./gameplay/prompt-chip.ts";
 import { cuffPose, fightPose } from "./player/fight-pose.ts";
+import {
+  START_TIME,
+  advanceTime,
+  clockText,
+  forecast,
+  weatherAt,
+} from "./gameplay/city-time.ts";
+import { createRain } from "./render/rain.ts";
+import { underwater } from "./render/underwater.ts";
 import { createPauseMenu, isSoundKey } from "./gameplay/pause-menu.ts";
 import { createGallery } from "./gameplay/gallery.ts";
 import {
@@ -445,22 +454,18 @@ updateLights(0);
 dressFort(scene);
 // Before the vehicle probe, which puts the whole street on the GPU.
 await fitImages(scene);
-finishVehicles(renderer, scene, [
-  taxi,
-  auto,
-  premier,
-  omni,
-  bus,
-  tempo,
-  bike,
-  fleet,
-]);
+finishVehicles(
+  renderer,
+  scene,
+  [taxi, auto, premier, omni, bus, tempo, bike, fleet],
+  sun.userData.evening,
+);
 const regional = regionalFleet(fleet.scene);
 const puddles = wetAsphalt(
   scene,
   camera,
   // Only what stands still is reflected on low.
-  resolveQuality() === "low" ? { maxAge: 250 } : {},
+  { maxAge: resolveQuality() === "low" ? 250 : 66, wetness: sun.userData.wet },
 );
 stage("Raising the Sea Link");
 const [sealink, chowpatty, gateway] = await Promise.all([
@@ -494,6 +499,14 @@ const cityMeshes = cityScenery.filter(
     o !== sun.userData.sea &&
     o !== puddles,
 );
+const rain = createRain(resolveQuality() === "low" ? 8500 : 15000, {
+  time: { value: 0 },
+  rainAmount: { value: 0 },
+  camLocal: { value: camera.position },
+  wind: { value: new T.Vector2(3.8, 1.6) },
+});
+rain.visible = false;
+scene.add(rain);
 stage("Charting greater Mumbai");
 const open = await track(
   createOpenWorld(scene, {
@@ -2720,7 +2733,20 @@ const gallery = createGallery({
   store: photos,
   onClose: () => pause.show(),
 });
+let cityMinutes = START_TIME;
+let weather = weatherAt(cityMinutes);
+let previewTime = false;
+addEventListener("resize", () => {
+  if (pause.open) previewTime = true;
+});
 const pause = createPauseMenu({
+  cityTime: () => (currentArena ? null : cityMinutes),
+  onTime(minutes) {
+    cityMinutes = minutes;
+    previewTime = true;
+    render.resetHistory("time of day");
+    puddles.invalidate();
+  },
   logo: assets["/loading/duniya.svg"],
   hud: $("hud"),
   graphics,
@@ -4215,7 +4241,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
           beach: 0,
           rain: currentArena.key === "tempest" ? 1 : 0,
         }
-      : surroundings.around(dt, pos),
+      : { ...surroundings.around(dt, pos), rain: weather.rain },
     rail: currentArena ? null : surroundings.rail(dt, pos),
     hailer: hailer(),
     earned: fares.state.earned,
@@ -4268,6 +4294,16 @@ function floatCamera(focus: XZ & { y: number }) {
   else position.y = top + 0.2;
   camera.lookAt(focus.x, focus.y, focus.z);
 }
+function lightCity(pos: T.Vector3) {
+  weather = weatherAt(cityMinutes);
+  sun.userData.lightAt(
+    pos,
+    sites.chowpatty,
+    T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
+    moodAt(pos.x, pos.y, pos.z),
+    weather,
+  );
+}
 function present(dt: number, now: number, input: { x: number; y: number }) {
   const pos = active?.position ?? p;
   findVehicle();
@@ -4281,13 +4317,10 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       camera,
       player,
     });
-  else
-    sun.userData.lightAt(
-      pos,
-      sites.chowpatty,
-      T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
-      moodAt(pos.x, pos.y, pos.z),
-    );
+  else {
+    if (loaded()) cityMinutes = advanceTime(cityMinutes, dt);
+    lightCity(pos);
+  }
   for (const site of landmarks)
     if ((site.group ?? site.root)!.visible) site.update?.(dt, now / 1000, pos);
   seawall.update(dt, now / 1000, pos);
@@ -4431,8 +4464,6 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     if (Math.abs(a.y - p.y) < 1) struck(a, a.mood.power);
   if (!pilot && !active && !currentArena && !jump.airborne && !swim.on)
     chowpatty.playerFootfalls(player.root);
-  sun.position.copy(pos).add(sun.userData.offset);
-  sun.target.position.copy(pos);
   for (const car of cars) {
     if (car.userData.bike)
       car.visible = car.position.distanceToSquared(pos) < 155 ** 2;
@@ -4470,8 +4501,18 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   fares.update(dt, forHire(), speed);
   gps.update(dt, currentArena ? null : pos, course(), !!active);
   hud(pos);
+  drawWorld(pos, dt, now);
+}
+function drawWorld(pos: T.Vector3, dt: number, now: number) {
+  sun.position.copy(pos).add(sun.userData.offset);
+  sun.target.position.copy(pos);
   const evening = currentArena?.instance!.evening ?? sun.userData.evening.value;
   water.look(camera, evening);
+  rain.visible = !currentArena && !underwater.on && weather.rain > 0;
+  if (rain.visible) {
+    rain.material.uniforms.time.value += dt;
+    rain.material.uniforms.rainAmount.value = weather.rain;
+  }
   if (relit) {
     // Hold the last picture while the shaders for the new lights compile.
     relit = false;
@@ -4526,6 +4567,11 @@ function photoDetails(): PhotoDetails {
     ["View", view],
     ["Player", player.root.name],
   ];
+  if (!currentArena)
+    rows.push([
+      "City time",
+      clockText(cityMinutes) + " · " + forecast(cityMinutes),
+    ]);
   if (active) {
     const u = active.userData,
       kind =
@@ -4591,6 +4637,14 @@ function frame(now: number) {
     return;
   }
   touch?.update(touchState());
+  // Coalesce slider events into one redraw without stepping simulation.
+  if (previewTime && !currentArena && paused()) {
+    const pos = active?.position ?? p;
+    lightCity(pos);
+    if (chowpatty.group.visible) chowpatty.update(0, now / 1000, pos);
+    drawWorld(pos, 0, now);
+  }
+  previewTime = false;
   if (paused()) {
     if (cityMap.open) cityMap.draw(now);
     adapt(null);

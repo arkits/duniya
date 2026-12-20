@@ -588,3 +588,133 @@
     translate: 0 -50% !important;
   }
 }
+
+/* Leave the city visible while scrubbing through the day. */
+#pause [data-id="time"] span::after {
+  content: attr(data-clock);
+  margin-left: 16px;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+#pause[data-panel="time"] :is(.menu, .logo, .corner),
+#hud:has(#pause.open[data-panel="time"]) > :not(#pause) {
+  visibility: hidden;
+}
+#pause.open[data-panel="time"] .veil {
+  background: linear-gradient(transparent 56%, #080d10aa);
+  backdrop-filter: none;
+}
+#pause .timeline {
+  display: none;
+  box-sizing: border-box;
+  position: absolute;
+  bottom: clamp(22px, 6vh, 84px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(570px, 94vw);
+  padding: 16px 24px 18px;
+  background: #0b1012ed;
+  border-top: 2px solid var(--gold);
+  box-shadow: 0 12px 38px #0007;
+}
+#pause[data-panel="time"] .timeline {
+  display: block;
+}
+#pause .timeline :is(header, .hours, .presets) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#pause .timeline output {
+  font: 700 40px/1 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+}
+#pause .forecast {
+  margin: 0 auto 0 14px;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+#pause .timeline button {
+  background: none;
+  padding: 9px 10px;
+  border: 0;
+  color: var(--paper);
+  font: 700 14px var(--ui-font);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  cursor: pointer;
+}
+#pause .timeline .done,
+#pause .presets button:is(:hover, :focus-visible) {
+  background: var(--gold);
+  color: var(--ink);
+}
+#pause .timeline .done {
+  padding-inline: 20px;
+}
+#pause #city-time {
+  width: 100%;
+  margin: 5px 0 0;
+  height: 34px;
+  background: linear-gradient(
+      90deg,
+      #5369aa,
+      #a181aa 21%,
+      #ffc17a 27%,
+      #9bd9ff 42%,
+      #b3defa 51%,
+      #718799 58%,
+      #ffe094 68%,
+      #ff995c 75%,
+      #996080 81%,
+      #5369aa 96%
+    )
+    center / 100% 6px no-repeat;
+}
+#pause .hours {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: #fbf3e1af;
+}
+#pause .presets {
+  border-top: 1px solid #ffffff26;
+  padding-top: 9px;
+}
+@media (max-width: 500px), (max-height: 460px) {
+  #pause .timeline {
+    padding: 8px 14px;
+    bottom: 16px;
+  }
+  #pause .timeline output {
+    font-size: 30px;
+  }
+  #pause .timeline button,
+  #pause .forecast {
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    padding: 8px 4px;
+  }
+  #pause .timeline .done {
+    padding-inline: 12px;
+  }
+  #pause .forecast {
+    margin-left: 6px;
+  }
+}
+@media (max-height: 580px) {
+  #pause h2 {
+    font-size: 50px;
+    margin-bottom: 12px;
+  }
+  #pause nav button {
+    font-size: 19px;
+    padding-block: 6px;
+  }
+  #pause .hint {
+    margin-top: 12px;
+  }
+}

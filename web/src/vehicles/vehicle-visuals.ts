@@ -12,6 +12,7 @@ export function finishVehicles(
   renderer: T.WebGLRenderer,
   scene: T.Scene,
   models: Model[],
+  evening: T.IUniform<number>,
 ) {
   const reflect = (into?: T.WebGLCubeRenderTarget) => {
     const target = new T.WebGLCubeRenderTarget(256, { type: T.HalfFloatType });
@@ -27,7 +28,7 @@ export function finishVehicles(
   const street = reflect(),
     reflection = street.texture;
   onRestored(renderer, () => reflect(street));
-  fitCoachwork(models, reflection);
+  fitCoachwork(models, reflection, evening);
   const lacquered = new Map();
   for (const model of models)
     model.scene.traverse((o) => {
@@ -66,7 +67,7 @@ export function finishVehicles(
           !m.vertexColors)
       ) {
         m.onBeforeCompile = (shader: T.WebGLProgramParametersWithUniforms) =>
-          weather(shader, m.userData.grime ?? 0);
+          weather(shader, m.userData.grime ?? 0, evening, m.name);
         m.customProgramCacheKey = () => "weathered";
       }
       if (m.name === "FleetSigns" || o.name === "WaterTank")
@@ -141,9 +142,19 @@ function lacquer(source: T.MeshStandardMaterial, reflection: T.Texture) {
   m.envMap = reflection;
   return m;
 }
+const tailLamps = new Set(["a71512", "e83727", "ec2521"]);
 // Object-space grime sticks to the shell while the car moves. Film on the
 // lower sills and a finer mist higher up also break up specular highlights.
-function weather(shader: T.WebGLProgramParametersWithUniforms, grime: number) {
+function weather(
+  shader: T.WebGLProgramParametersWithUniforms,
+  grime: number,
+  evening: T.IUniform<number>,
+  name: string,
+) {
+  shader.uniforms.evening = evening;
+  shader.uniforms.lamp = {
+    value: name === "fff2d5" ? 1 : tailLamps.has(name) ? -1 : 0,
+  };
   shader.uniforms.grime = { value: grime };
   shader.vertexShader =
     "varying vec3 panelPos;\n" +
@@ -152,7 +163,7 @@ function weather(shader: T.WebGLProgramParametersWithUniforms, grime: number) {
       "#include <begin_vertex>\npanelPos=position;",
     ]);
   shader.fragmentShader =
-    `varying vec3 panelPos;uniform float grime;
+    `varying vec3 panelPos;uniform float grime,evening,lamp;
  float speckle(vec3 p){
    p=fract(p*vec3(.1031,.11369,.13787));
    p+=dot(p,p.yzx+19.19);
@@ -178,6 +189,14 @@ function weather(shader: T.WebGLProgramParametersWithUniforms, grime: number) {
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.159,.123,.083),dirt*.58);
  }
  `,
+      ],
+      [
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        // Buses and autos share the pale lens with the reversing light.
+        totalEmissiveRadiance+=max(lamp,0.)*evening*step(panelPos.z,-1.)*vec3(5.,4.2,2.8);
+        // Keep crushed lamps dark and braking brighter than running lights.
+        if(lamp<0.)totalEmissiveRadiance*=1.+7.*evening*(1.-smoothstep(.1,1.,emissive.r));`,
       ],
       [
         "#include <roughnessmap_fragment>",
@@ -262,7 +281,7 @@ export function animateVehicle(root: Vehicle) {
       o.material = ownCopy(o.material);
       beacons.push(o.material);
     }
-    if (o.isMesh && ["a71512", "e83727", "ec2521"].includes(o.material.name)) {
+    if (o.isMesh && tailLamps.has(o.material.name)) {
       o.material = ownCopy(o.material);
       o.material.emissive.set(0xff2108);
       lights.push(o.material);

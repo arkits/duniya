@@ -43,6 +43,7 @@ export function finish(
 export function metalwork(
   reflection: T.Texture,
   map: T.CanvasTexture | null = null,
+  evening = { value: 0 },
 ) {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -53,16 +54,24 @@ export function metalwork(
     roughness: 1,
   });
   m.onBeforeCompile = (s) => {
+    s.uniforms.evening = evening;
     s.vertexShader =
-      "attribute vec2 finish; varying vec2 vFinish;\n" +
+      "attribute vec2 finish; varying vec2 vFinish; varying float vLens;\n" +
       patchShader(s.vertexShader, [
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFinish=finish;",
+        `#include <begin_vertex>
+        vFinish=finish;
+        // Fleet and Omni pack the headlamp lens finish in the trim batch.
+        vLens=step(position.z,-1.)*float(distance(finish,vec2(.35,.16))<.005 || distance(finish,vec2(.42,.14))<.005);`,
       ]);
     s.fragmentShader =
-      "varying vec2 vFinish;\n" +
+      "varying vec2 vFinish; varying float vLens; uniform float evening;\n" +
       patchShader(
         s.fragmentShader,
+        [
+          "#include <emissivemap_fragment>",
+          "#include <emissivemap_fragment>\n totalEmissiveRadiance+=vLens*evening*vec3(5.,4.2,2.8);",
+        ],
         [
           "#include <roughnessmap_fragment>",
           "float roughnessFactor=vFinish.y;",
@@ -784,12 +793,16 @@ function hub(radius: number, side: number) {
   return mergeGeometries(parts);
 }
 
-export function fitCoachwork(models: Model[], reflection: T.CubeTexture) {
+export function fitCoachwork(
+  models: Model[],
+  reflection: T.CubeTexture,
+  evening = { value: 0 },
+) {
   const atlas = transfers();
   const rimMat = metalwork(reflection);
   rimMat.side = T.DoubleSide;
   const tyres = new Map<number, T.BufferGeometry>();
-  const fleetTrim = metalwork(reflection);
+  const fleetTrim = metalwork(reflection, null, evening);
   fleetTrim.side = T.DoubleSide;
   for (const { scene } of models) {
     // The roadster already has its own spoked wheels and fork. Its builder
@@ -810,7 +823,8 @@ export function fitCoachwork(models: Model[], reflection: T.CubeTexture) {
         !!scene.getObjectByName("Body") && !!scene.getObjectByName("Windows");
     // The van's trim and carrier are already fitted in the GLB. They use
     // the same packed metal/roughness UVs as the roadster.
-    const vanTrim = scene.getObjectByName("Omni") && metalwork(reflection);
+    const vanTrim =
+      scene.getObjectByName("Omni") && metalwork(reflection, null, evening);
     let isAuto = false;
     scene.traverse((o) => {
       if (o.material?.name === "FleetTrim") {

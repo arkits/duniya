@@ -4,7 +4,6 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { sampleOf, withSamples } from "./samples.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
-import { SUN_OFFSET } from "../../render/atmosphere.ts";
 import { planting, type Plant } from "./planting.ts";
 import type { Tile } from "../../types/open-world.ts";
 
@@ -115,35 +114,37 @@ function shaft() {
         .rotateY((k * Math.PI) / 3),
     ),
   );
-  return g.applyQuaternion(
-    new T.Quaternion().setFromUnitVectors(
-      new T.Vector3(0, 1, 0),
-      new T.Vector3(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z).normalize(),
-    ),
-  );
+  return g;
 }
-const beam = () =>
+const beam = (sky?: Record<string, T.IUniform>) =>
   new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
     blending: T.AdditiveBlending,
-    uniforms: { time: windTime },
-    vertexShader: `varying vec2 vAt;varying float vFar,vSeed;
+    uniforms: {
+      time: windTime,
+      sun: sky?.SUN ?? { value: new T.Vector3(0, 1, 0) },
+      overcast: sky?.overcast ?? { value: 0 },
+    },
+    vertexShader: `varying vec2 vAt;varying float vFar,vSeed,vLight;uniform vec3 sun;uniform float overcast;
       void main(){
         vAt=uv;
         vSeed=instanceMatrix[3].x*.37+instanceMatrix[3].z*.21;
-        vec4 mv=viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.);
+        vLight=smoothstep(.1,.45,sun.y)*(1.-overcast);
+        vec3 right=normalize(cross(sun,vec3(0.,0.,1.)));
+        vec3 ray=mat3(right,sun,cross(right,sun))*position;
+        vec4 mv=viewMatrix*modelMatrix*instanceMatrix*vec4(ray,1.);
         vFar=-mv.z;
         gl_Position=projectionMatrix*mv;
       }`,
-    fragmentShader: `varying vec2 vAt;varying float vFar,vSeed;uniform float time;
+    fragmentShader: `varying vec2 vAt;varying float vFar,vSeed,vLight;uniform float time;
       void main(){
         float across=1.-abs(vAt.x*2.-1.);
         float along=smoothstep(0.,.2,vAt.y)*(1.-smoothstep(.45,1.,vAt.y));
         float leaves=.62+.38*sin(vAt.x*17.+vSeed+.31*time)*sin(vAt.x*7.-.23*time+vSeed*3.);
         float near=smoothstep(2.5,11.,vFar)*(1.-smoothstep(70.,120.,vFar));
-        gl_FragColor=vec4(vec3(1.,.86,.6)*.055*across*across*(3.-2.*across)*along*leaves*near,1.);
+        gl_FragColor=vec4(vec3(1.,.86,.6)*.055*across*across*(3.-2.*across)*along*leaves*near*vLight,1.);
       }`,
   });
 
@@ -153,6 +154,7 @@ export function createFlora(
   flowering: T.BufferGeometry,
   shrub: T.BufferGeometry,
   low: boolean,
+  sky?: Record<string, T.IUniform>,
 ) {
   const culmMaterial = windMaterial(
     new T.MeshStandardMaterial({ color: 0x7d8a3c, roughness: 0.62 }),
@@ -169,7 +171,7 @@ export function createFlora(
     ],
     bloom: [[flowering, sprigs, true]],
     hedge: [[shrub, sprigs, true]],
-    shaft: [[shaft(), beam(), false]],
+    shaft: [[shaft(), beam(sky), false]],
   };
   const depthOf = (material: T.Material) =>
     material === palmLeaves || material === culmMaterial

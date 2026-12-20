@@ -9,7 +9,7 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Input                      | Action                                                                                                                                                        |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1                          | [Fort District](docs/fort-street.jpg) with a taxi in reach                                                                                                    |
-| 2                          | [Girgaum Chowpatty](docs/chowpatty.jpg) at dusk                                                                                                               |
+| 2                          | [Girgaum Chowpatty](docs/chowpatty.jpg)                                                                                                                       |
 | 3                          | [Bandra–Worli Sea Link](docs/sea-link.jpg) on a motorcycle                                                                                                    |
 | 4                          | [Gateway of India](docs/gateway.jpg) at Apollo Bunder                                                                                                         |
 | 5                          | Boss arena: flooded temple, Asuri Taraka                                                                                                                      |
@@ -37,6 +37,12 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | P                          | Take a [photo](#photos)                                                                                                                                       |
 | N                          | Turn the sound off or on, in the game or the pause menu. The choice is kept for next time                                                                     |
 | R while unarmed or driving | Return to the starting point, reset the first taxi and repair drivable vehicles                                                                               |
+
+### Time and weather
+
+Open **Esc → Time of day** to preview the city at any minute. Drag the slider, use the arrow keys or pick Dawn, Noon, Rain, Sunset or Midnight. Choose Done and resume play to continue from that time.
+
+The city starts at 15:30. One game minute passes per second of play, so a full day takes 24 minutes. Mist lifts after sunrise, showers pass around 14:00 and 22:00, and the streetlights come on at dusk. The clock stops while paused and in boss arenas, which have their own lighting.
 
 ### Phones and tablets
 

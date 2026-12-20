@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import * as T from "three";
+import { weatherAt } from "../../src/gameplay/city-time.ts";
 import {
+  setupAtmosphere,
   SUN_DIR,
   SUN_OFFSET,
   skyRadiance,
@@ -48,4 +51,34 @@ test("environment map is finite, bright enough below the horizon", () => {
       for (let n = 0; n < 3; n++)
         minLower = Math.min(minLower, data[(j * w + i) * 4 + n]);
   assert.ok(minLower > 0.2, `lower hemisphere too dark: ${minLower}`);
+});
+
+test("sky, street lights and water share a clock and forecast", () => {
+  const scene = new T.Scene();
+  const sun = setupAtmosphere(scene);
+  const { sky, sea, evening, lightAt, offset } = sun.userData;
+  const u = sky.material.uniforms;
+  for (const name of ["SUN", "MOON", "night", "evening", "overcast", "wet"])
+    assert.equal(u[name], sea.material.uniforms[name], name);
+  function at(hour) {
+    lightAt({ x: 72, z: 56 }, null, 0, {}, weatherAt(hour * 60));
+    assert.ok(offset.y > 0);
+    return sun.intensity;
+  }
+  at(8);
+  assert.ok(u.SUN.value.x > 0);
+  const noon = at(12);
+  const haze = scene.fog.density;
+  assert.equal(evening.value, 0);
+  assert.ok(at(14) < noon);
+  assert.equal(u.overcast.value, 1);
+  assert.ok(scene.fog.density > haze);
+  assert.equal(u.wet.value, 1);
+  at(17);
+  assert.ok(u.SUN.value.x < 0);
+  assert.ok(at(0) < noon);
+  assert.equal(evening.value, 1);
+  assert.equal(u.night.value, 1);
+  assert.ok(u.SUN.value.y < 0 && u.MOON.value.y > 0);
+  assert.ok(offset.clone().normalize().dot(u.MOON.value) > 0.999);
 });

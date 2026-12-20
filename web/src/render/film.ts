@@ -110,6 +110,7 @@ export function createFilm(
   let aoOn = true,
     bloomOn = true;
   const size = new T.Vector2(),
+    fogColor = new T.Vector3(),
     sunDir = new T.Vector3();
   // The world's share of the canvas resolution; the lens pass scales it up.
   let scale = 1;
@@ -180,6 +181,14 @@ export function createFilm(
     u.highlightTint.value.fromArray(g.highlightTint);
     u.hazeColor.value.fromArray(g.hazeColor);
     u.hazeSun.value.fromArray(g.hazeSun);
+    // The grade includes a warm solar halo. It must disappear behind
+    // cloud and fade into blue haze after twilight.
+    if (!scene.userData.filmGrade && sun?.userData.zones && scene.fog) {
+      const { cloud, dark } = sun.userData.zones;
+      u.hazeSun.value.multiplyScalar((1 - cloud) * (1 - dark));
+      const { r, g, b } = scene.fog.color;
+      u.hazeColor.value.lerp(fogColor.set(r, g, b), Math.max(cloud, dark));
+    }
     u.haze.value.set(
       g.density * (1 - 0.62 * (z.lookout ?? 0)),
       g.falloff,

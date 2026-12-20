@@ -216,7 +216,8 @@ export async function world(
   } = {},
 ) {
   exits = open?.exits ?? [];
-  const shopsPromise = shops(new T.TextureLoader());
+  const evening = { value: 0 };
+  const shopsPromise = shops(new T.TextureLoader(), evening);
   const loader = new T.TextureLoader();
   const [wall, tar, tower, concrete, leaf, grain, palmBark, dusk, repair] =
     await Promise.all(
@@ -239,7 +240,12 @@ export async function world(
         return t;
       }),
     );
-  const sun = setupAtmosphere(scene, { tar, dusk, ocean: open?.ocean });
+  const sun = setupAtmosphere(scene, {
+    tar,
+    dusk,
+    evening,
+    ocean: open?.ocean,
+  });
   const [shopfront, place, neighbourhoods] = await Promise.all([
     shopsPromise,
     architecturePromise,
@@ -327,13 +333,31 @@ export async function world(
       mat.onBeforeCompile = (shader) => {
         (projectRoad as (s: typeof shader) => void)(shader);
         shader.uniforms.roadWear = { value: wear };
+        shader.uniforms.wetness = sun.userData.wet;
+        shader.uniforms.evening = evening;
         shader.fragmentShader =
-          "uniform sampler2D roadWear;\n" + shader.fragmentShader;
-        shader.fragmentShader = patchShader(shader.fragmentShader, [
-          "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>
-          roughnessFactor=clamp(.59+roughnessFactor*.4+.13*grit+trench*mix(.09,-.136,fresh)-.108*seal-.28*oil,.32,.96);`,
-        ]);
+          "uniform float wetness,evening;uniform sampler2D roadWear;\n" +
+          shader.fragmentShader;
+        shader.fragmentShader = patchShader(
+          shader.fragmentShader,
+          [
+            "#include <roughnessmap_fragment>",
+            `#include <roughnessmap_fragment>
+          roughnessFactor=clamp(.59+roughnessFactor*.4+.13*grit+trench*mix(.09,-.136,fresh)-.108*seal-.28*oil,.32,.96);
+          roughnessFactor*=1.-.42*wetness;
+          diffuseColor.rgb*=1.-.22*wetness;`,
+          ],
+          [
+            "#include <emissivemap_fragment>",
+            `#include <emissivemap_fragment>
+          // Pools of sodium light beneath the alternating avenue lamps.
+          float lampZ=floor((metric.z+168.)/28.)*28.-154.;
+          float lampX=72.*floor((metric.x+36.)/72.)+6.32*(1.-2.*mod((lampZ+238.)/28.,2.));
+          vec2 fromLamp=(metric.xz-vec2(lampX,lampZ))*vec2(.14,.11);
+          float pool=max(0.,1.-dot(fromLamp,fromLamp));
+          totalEmissiveRadiance+=diffuseColor.rgb*vec3(3.2,1.68,.64)*pool*pool*evening;`,
+          ],
+        );
       };
     }
     mat.customProgramCacheKey = () => snippet;
@@ -989,7 +1013,7 @@ export async function world(
   // Scattered lit rooms appear at dusk. Use the instanced building origin
   // to keep the occupied windows different from tower to tower.
   highrise.onBeforeCompile = (shader) => {
-    shader.uniforms.evening = sun.userData.evening;
+    shader.uniforms.evening = evening;
     shader.vertexShader =
       "varying vec3 cityPoint;\n" +
       patchShader(shader.vertexShader, [
@@ -1144,6 +1168,16 @@ export async function world(
     palm(-9.23, z);
     if (Math.abs(z % 84) > 10 && Math.abs(z % 84) < 74) palm(8.8, z + 1);
   }
+  const bulb = new T.MeshStandardMaterial({ emissive: 0xffcf87 });
+  bulb.onBeforeCompile = (shader) => {
+    shader.uniforms.evening = evening;
+    shader.fragmentShader =
+      "uniform float evening;\n" +
+      patchShader(shader.fragmentShader, [
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\n totalEmissiveRadiance*=4.*evening;",
+      ]);
+  };
   for (let x of roads)
     for (let z = -154; z < KERB.z - 9; z += 28) {
       const s = (z + 238) % 56 === 0 ? 1 : -1,
@@ -1153,7 +1187,7 @@ export async function world(
         beam(new V(a, 0, z), new V(a, 7, z), 0.132, 0x464747);
         beam(new V(a, 6.98, z), new V(a - s * 2, 7.76, z), 0.1, 0x555453);
         box(a - s * 2, 7.73, z, 1, 0.16, 0.39, 0x31363a);
-        box(a - s * 2, 7.63, z, 0.83, 0.04, 0.32, 0xffedbc);
+        put(cube, bulb, 0xffedbc, a - s * 2, 7.63, z, 0.83, 0.04, 0.32);
       });
     }
   // Direction boards and suspended cables on the market side
