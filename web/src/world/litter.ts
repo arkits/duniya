@@ -47,6 +47,7 @@ export const BOTTLE = 16,
 const loose = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];
 const scraps = [...loose, 12, 13, 14, BOTTLE, CUP, CAN];
 const takeaway = [0, 1, 2, 3, 6, 10, 11, 13, 14, 15, BOTTLE, CUP, CUP, CAN];
+const spacing = 2.5; // metres between potential patches on each side
 export interface LitterPiece extends XZ {
   kind: number;
   yaw: number;
@@ -76,15 +77,15 @@ export function scatterLitter(
     paving?: number,
   ) {
     const rnd = (i: number) => hash(id, slot, Math.imul(i, 0x9e3779b9));
-    // Loose scraps between the wheels, past the parked cars. Even streets
-    // with little rubbish in the gutter get the odd windblown packet.
-    if (street && rnd(5) < 0.18 + 0.65 * density) {
+    // Loose scraps between the wheels, past the parked cars. Keep some
+    // of these on even the best maintained routes.
+    if (street && rnd(5) < 0.39 + 0.61 * density) {
       const half = street.fort ? HALF : street.half;
-      const n = 1 + Math.floor(rnd(6) * 3);
+      const n = 2 + Math.floor(rnd(6) * (5 + 3 * density));
       for (let i = 0; i < n; i++) {
-        const k = 100 + 5 * i;
-        const side = half * (0.32 + 0.62 * rnd(k)),
-          along = 4.8 * (rnd(k + 1) - 0.5);
+        const k = 256 + 5 * i;
+        const side = half * (0.25 + 0.75 * rnd(k)),
+          along = 2 * spacing * (rnd(k + 1) - 0.5);
         const u = x + dx * along - dz * side,
           v = z + dz * along + dx * side;
         if (near(u, v, radius) && (street.fort || isOpen(u, v)))
@@ -94,29 +95,31 @@ export function scatterLitter(
             kind: loose[Math.floor(rnd(k + 2) * loose.length)],
             street,
             yaw: rnd(k + 3) * Math.PI * 2,
-            size: 0.83 + 0.5 * rnd(k + 4),
+            size: 0.92 + 0.58 * rnd(k + 4),
           });
       }
     }
-    if (rnd(1) > density) return;
-    const large = !food && density > 0.48 && rnd(2) < 0.15 * density;
-    const count = large ? 11 : 1 + Math.floor(rnd(3) * (4 + 5 * density));
+    if (rnd(1) > 0.14 + 0.86 * density) return;
+    const large = !food && density > 0.48 && rnd(2) < 0.22 * density;
+    const count = large ? 28 : 5 + Math.floor(rnd(3) * (8 + 12 * density));
     const kinds = food ? takeaway : scraps;
     for (let i = 0; i < count; i++) {
       const k = 10 + i * 6;
+      // Larger piles get extra scraps without multiplying the solid props.
+      const mix = i < 9 ? kinds : loose;
       const kind =
         large && (i === 0 || (i === 1 && rnd(k) < 0.55))
           ? SACK
-          : kinds[Math.floor(rnd(k) * kinds.length)];
+          : mix[Math.floor(rnd(k) * mix.length)];
       const along =
         kind === SACK
           ? i * 0.51 + rnd(7) * 1.7 - 0.85
-          : (rnd(k + 1) - 0.5) * (large ? 1.85 : 3.7);
+          : (rnd(k + 1) - 0.5) * (large ? 2.4 : 4);
       // Some loose pieces have blown out of the gutter into the lanes.
       const across =
         kind === SACK
           ? 0.31 + 0.23 * rnd(k + 1)
-          : 0.18 + rnd(k + 2) ** 2 * (street ? 4.6 : 1.55);
+          : 0.18 + rnd(k + 2) ** 2 * (street ? 4.9 : food ? 3.5 : 2.2);
       const u = x + dx * along - dz * across,
         v = z + dz * along + dx * across;
       if (!near(u, v, radius) || (street && !street.fort && !isOpen(u, v)))
@@ -135,8 +138,12 @@ export function scatterLitter(
   function segment({ street: s, k }: Segment) {
     if (s.span || !atGrade(s) || !near(s.x[k], s.z[k], radius + 30)) return;
     const half = s.fort ? HALF : s.half;
-    for (let slot = Math.ceil(s.s[k] / 5); slot * 5 < s.s[k + 1]; slot++) {
-      const t = slot * 5;
+    for (
+      let slot = Math.ceil(s.s[k] / spacing);
+      slot * spacing < s.s[k + 1];
+      slot++
+    ) {
+      const t = slot * spacing;
       if (t < 10 || t > s.length - 10 || atCrossing(s, t, 3)) continue;
       const { x, z, dx, dz } = streets.along(s, t);
       if (!near(x, z, radius + half + 2)) continue;
@@ -179,6 +186,7 @@ export function scatterLitter(
     start: number,
     end: number,
     side: number,
+    density = f === alley ? 0.98 : 0.74,
   ) {
     if (
       !near(
@@ -188,10 +196,10 @@ export function scatterLitter(
       )
     )
       return;
-    for (let v = start; v <= end; v += 4) {
+    for (let v = start; v <= end; v += 2) {
       const x = toMapX(f, u, v),
         z = toMapZ(f, u, v);
-      if (near(x, z, radius + 4))
+      if (near(x, z, radius + 5))
         patch(
           -id,
           v,
@@ -199,7 +207,7 @@ export function scatterLitter(
           z,
           side * f.sin,
           side * f.cos,
-          f === alley ? 0.98 : 0.74,
+          density,
           null,
           f !== alley,
           f === alley ? alley.y - 0.0315 : undefined,
@@ -214,4 +222,8 @@ export function scatterLitter(
   row(6, GATEWAY, -98, -138, -32, -1);
   row(7, GATEWAY, -83, -126, -78, 1);
   row(8, GATEWAY, -55, -147, -64, -1);
+  // The crowds spill off the paved stall rows onto the sand and plaza.
+  row(9, CHOWPATTY, -21.4, 25, 221, 1, 0.42);
+  row(10, juhu, -3, -34, 34, 1, 0.42);
+  row(11, GATEWAY, -91, -134, -60, 1, 0.46);
 }

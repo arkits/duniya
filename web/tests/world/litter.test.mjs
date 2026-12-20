@@ -36,6 +36,22 @@ test("road maintenance and visitor traffic independently affect litter", () => {
   assert.ok(litterDensity(streets.places, 1700, -5800) < 0.1);
 });
 
+test("even quiet roads get scattered litter, with much more on market streets", () => {
+  function roadside(name) {
+    const { x, z } = streets.places.find((p) => p.name === name);
+    const near = streets.nearest(x, z);
+    return collect(streets.along(near.street, near.s), 42).filter(
+      (p) => p.street,
+    );
+  }
+  const quiet = roadside("Malabar Hill");
+  assert.ok(quiet.length > 100);
+  assert.ok(roadside("Dharavi").length > 3 * quiet.length);
+  // Keep enough scraps in view past the parked cars at the starting taxi.
+  const fort = collect({ x: 76.74, z: 31 }, 14);
+  assert.ok(fort.filter((p) => Math.abs(p.x - 72) < 5).length > 50);
+});
+
 test("patches stay put through a change of streaming radius across a tile boundary", () => {
   const at = { x: 0, z: 0 };
   const here = collect(at, 35);
@@ -52,7 +68,7 @@ test("patches stay put through a change of streaming radius across a tile bounda
 
 test("the market drains collect sacks while the waterfront rows get takeaway litter", () => {
   const market = collect(alley, 24).filter((p) => !p.street);
-  assert.ok(market.length > 60 && market.some((p) => p.kind === SACK));
+  assert.ok(market.length > 400 && market.some((p) => p.kind === SACK));
   for (const [site, u, v] of [
     [GATEWAY, -93, -90],
     [CHOWPATTY, -21, 120],
@@ -61,7 +77,7 @@ test("the market drains collect sacks while the waterfront rows get takeaway lit
       { x: toMapX(site, u, v), z: toMapZ(site, u, v) },
       27,
     ).filter((p) => !p.street);
-    assert.ok(food.length > 20 && food.some((p) => p.kind === CUP));
+    assert.ok(food.length > 250 && food.some((p) => p.kind === CUP));
     assert.ok(food.every((p) => p.kind !== SACK));
   }
 });

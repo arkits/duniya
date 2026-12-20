@@ -131,7 +131,9 @@ export function createLitter(
   const map = new T.TextureLoader().load("/litter.webp");
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  const room = low ? 650 : 1400,
+  // Size for crowded junctions and the food-cart rows on both waterfronts.
+  const room = low ? 3072 : 5120,
+    propRoom = low ? 160 : 256,
     radius = low ? 42 : 68;
   function batch(name: string, g: T.BufferGeometry, m: T.Material, n: number) {
     const mesh = new T.InstancedMesh(g, m, n);
@@ -155,14 +157,14 @@ export function createLitter(
       ["Discarded bottles", "Chai cups", "Drink cans", "Tied refuse sacks"][i],
       solid(kind),
       plastic,
-      128,
+      propRoom,
     ),
   );
   const shade = batch(
     "Litter contacts",
     contact.geometry.rotateX(-Math.PI / 2),
     contact.material,
-    room + 512,
+    room + props.length * propRoom,
   );
   const batches = [paper, ...props, shade];
   const dummy = new T.Object3D(),
@@ -226,6 +228,13 @@ export function createLitter(
     dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count++, dummy.matrix);
   }
+  // Only upload the occupied part of each batch when the player moves.
+  function upload(attr: T.BufferAttribute, count: number) {
+    if (!count) return;
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * attr.itemSize);
+    attr.needsUpdate = true;
+  }
   return (pos: XZ) => {
     if (Math.hypot(x - pos.x, z - pos.z) < 9 && !(retry && !--retry)) return;
     ({ x, z } = pos);
@@ -234,9 +243,9 @@ export function createLitter(
     scatterLitter(open.streets, pos, radius, put);
     for (const m of batches) {
       m.visible = m.count > 0;
-      m.instanceMatrix.needsUpdate = true;
+      upload(m.instanceMatrix, m.count);
     }
-    cell.needsUpdate = true;
-    if (paper.instanceColor) paper.instanceColor.needsUpdate = true;
+    upload(cell, paper.count);
+    if (paper.instanceColor) upload(paper.instanceColor, paper.count);
   };
 }
