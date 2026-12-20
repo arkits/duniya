@@ -162,6 +162,28 @@ body.touch {
 body.touch #citymap :is(footer, .legend, .compass, .scale) {
   display: none;
 }
+/* The title gives its place to the search, clear of the keyboard that comes up
+   over the lower half. */
+body.touch #citymap header {
+  top: 12px;
+  left: var(--left);
+}
+body.touch #citymap header > :is(small, strong),
+body.touch #citymap .search kbd {
+  display: none;
+}
+body.touch #citymap .search {
+  width: 300px;
+  margin: 0;
+}
+body.touch #citymap .found ul {
+  max-height: calc(var(--seen, 100vh) - 80px);
+}
+
+/* The list needs the corner the arenas are in. */
+#hud:has(#citymap .search :focus) #touch-map .arenas {
+  display: none;
+}
 
 /* Above the arenas, below the zoom buttons. */
 body.touch #citymap .trip {

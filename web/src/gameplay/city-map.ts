@@ -2,12 +2,14 @@
 // world z. The game is paused underneath while it is open. Drag to pan, wheel
 // to zoom about the cursor, click a pin or anywhere else to send the GPS there
 // (gps.ts). The card that comes up can also travel there at once, as can the
-// digit of a pin. Space finds yourself again, M or Esc closes the map.
+// digit of a pin. "/" searches for a place by name (map-search.ts). Space finds
+// yourself again, M or Esc closes the map.
 
 import { BOUNDS } from "../world/open/geo.ts";
 import type { XZ } from "../types/vehicles.ts";
 import type { cityPainter } from "./city-ground.ts";
 import { GPS_INK, fmtDist, minutes } from "./map-marks.ts";
+import { createMapSearch } from "./map-search.ts";
 import type { Destination } from "./gps.ts";
 
 interface CityMapOptions {
@@ -164,6 +166,7 @@ export function createCityMap({
       <div><kbd>Drag</kbd>Pan</div>
       <div><kbd>Wheel</kbd>Zoom</div>
       <div><kbd>Click</kbd>Set GPS</div>
+      <div><kbd>/</kbd>Search</div>
       <div><kbd>Space</kbd>Find me</div>
       <div><kbd>M</kbd>Close</div>
     </footer>`;
@@ -174,6 +177,25 @@ export function createCityMap({
     scaleBox = root.querySelector(".scale")!,
     scaleText = scaleBox.querySelector("span")!,
     trip = root.querySelector(".trip")!;
+  const search = createMapSearch({
+    parent: root.querySelector("header")!,
+    // A neighbourhood with a pin of the same name is there once.
+    places() {
+      const all = pins(),
+        named = new Set(all.map((pin) => pin.name));
+      return [...all, ...places.filter((p) => !named.has(p.name))];
+    },
+    from: player,
+    onPick({ name, x, z, code }) {
+      hover = null;
+      goal.cx = x;
+      goal.cz = z;
+      // Near enough to see the streets round a landmark, or a whole area.
+      goal.zoom = code ? Math.max(goal.zoom, 1.25) : 0.7;
+      clampGoal();
+      aim({ x, z, name, code });
+    },
+  });
 
   const labels = LABELS.concat(
     places.map((p) => ({
@@ -283,6 +305,7 @@ export function createCityMap({
     Object.assign(view, goal, { zoom: 3.4 });
     title.textContent = where() || "City";
     hover = drag = null;
+    search.reset();
     showTrip();
     last = performance.now();
     root.classList.add("open");
@@ -294,6 +317,7 @@ export function createCityMap({
     if (!open) return;
     open = false;
     drag = null;
+    search.reset();
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
     onClose?.({ travelling });
@@ -342,7 +366,8 @@ export function createCityMap({
   }
 
   function draw(now: number) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    // The first frame can carry a time from before show().
+    const dt = clamp((now - last) / 1000, 0, 0.05);
     last = now;
     const k = 1 - Math.exp(-11 * dt);
     view.cx += (goal.cx - view.cx) * k;
@@ -517,7 +542,14 @@ export function createCityMap({
     // map.
     if (drag && drag.id !== e.pointerId) return void (drag.moved = Infinity);
     canvas.setPointerCapture(e.pointerId);
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      // The click that leaves the search box does nothing else.
+      moved: search.open ? Infinity : 0,
+    };
+    search.leave();
   });
   canvas.addEventListener("pointermove", (e) => {
     if (drag && drag.id !== e.pointerId) return;
@@ -594,6 +626,7 @@ export function createCityMap({
     key(e: KeyboardEvent) {
       const pan = 220 / goal.zoom;
       if (e.code === "KeyM" || e.code === "Escape") hide();
+      else if (e.key === "/" || e.code === "Slash") search.focus();
       else if (e.code === "Space") findMe();
       else if (e.code === "Enter" && gps.target) hide();
       else if (e.code === "KeyT") jump();

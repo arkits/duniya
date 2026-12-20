@@ -76,6 +76,150 @@
   margin-top: 4px;
 }
 
+/* Search, under the title. Its list unfolds over the GPS card. */
+#citymap header {
+  z-index: 1;
+}
+#citymap .search {
+  position: relative;
+  width: 316px;
+  margin-top: 16px;
+  text-shadow: none;
+}
+#citymap .search label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  background: #0d1214e6;
+  border: 1px solid #f3ecdc3d;
+  border-radius: 4px;
+  cursor: text;
+  transition: border-color 0.15s;
+}
+#citymap .search label:focus-within {
+  border-color: #ffd23f;
+}
+#citymap .search svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: #ffd23f;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#citymap .search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: #fbf3e1;
+  /* Any smaller and iOS zooms in on it. */
+  font: 600 16px var(--ui-font);
+  letter-spacing: 0.02em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#citymap .search input::placeholder {
+  color: #f3ecdca6;
+}
+#citymap .search kbd {
+  margin: 0;
+  min-width: 22px;
+  padding: 2px 5px;
+  font-size: 12px;
+  background: none;
+  color: #f3ecdca6;
+  border: 1px solid #f3ecdc4d;
+  border-radius: 3px;
+  box-shadow: none;
+}
+#citymap .search label:focus-within kbd {
+  visibility: hidden;
+}
+#citymap .found {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: #0d1214f5;
+  border-radius: 4px;
+  box-shadow: 0 10px 34px #0009;
+}
+#citymap .found[hidden] {
+  display: none;
+}
+#citymap .found ul {
+  max-height: min(344px, 100vh - 250px);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #f3ecdc55 transparent;
+  list-style: none;
+}
+#citymap .found ul:empty,
+#citymap .found p:empty {
+  display: none;
+}
+#citymap .found li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+#citymap .found li[aria-selected="true"] {
+  background: #f3ecdc24;
+}
+#citymap .found i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: #ffd23f;
+  border-radius: 50% 50% 50% 0;
+  rotate: -45deg;
+}
+/* A neighbourhood, which has no pin. */
+#citymap .found .area i {
+  background: none;
+  border: 2px solid #f3ecdc8c;
+  border-radius: 50%;
+}
+#citymap .found span {
+  flex: 1;
+  font-size: 16px;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: #fbf3e1;
+}
+#citymap .found small {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #f3ecdca6;
+}
+#citymap .found p {
+  margin: 0;
+  padding: 14px;
+  font-size: 15px;
+  text-transform: none;
+  color: #f3ecdccc;
+  overflow-wrap: anywhere;
+}
+
 #citymap .compass {
   top: 40px;
   right: 44px;
@@ -307,18 +451,18 @@
 }
 
 #citymap footer {
-  left: 50%;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin-inline: auto;
   bottom: 34px;
-  translate: -50% 18px;
+  translate: 0 18px;
   display: flex;
   gap: 22px;
   font-size: 13px;
   letter-spacing: 0.1em;
   white-space: nowrap;
   text-shadow: 0 1px 6px #000;
-}
-#citymap.open footer {
-  translate: -50% 0;
 }
 
 @media (max-width: 760px) {

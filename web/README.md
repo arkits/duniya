@@ -145,7 +145,7 @@ The game code lives in `src/`, grouped by area. The tests in `tests/` follow the
 
 ## GPS
 
-Open the city map with M and click any point or pin. The route by road appears on the map with its length and the time it takes, and Enter starts it. T travels there at once instead, and X or a click on the violet pin clears it. In the game the route shows on the minimap and as a violet trail on the road ahead, and a card at the top of the screen calls out each turn. A wrong turn plans a new route. Off the road, the card points to where the route runs. The trip ends at the beam of light.
+Open the city map with M and click any point or pin. The route by road appears on the map with its length and the time it takes, and Enter starts it. T travels there at once instead, and X or a click on the violet pin clears it. Press / to search for a landmark or a neighbourhood by name; Enter sets the GPS to the one picked. The search is in `src/gameplay/map-search.ts`. In the game the route shows on the minimap and as a violet trail on the road ahead, and a card at the top of the screen calls out each turn. A wrong turn plans a new route. Off the road, the card points to where the route runs. The trip ends at the beam of light.
 
 The route comes from `src/gameplay/fare-map.ts`, as for taxi fares. `gps-course.ts` finds the turns and follows the player along it, `gps-trail.ts` draws the trail, and `gps.ts` draws the card and the line on both maps.
 
