@@ -207,6 +207,7 @@ import {
   matchResident,
 } from "./crowd/constable.ts";
 import { holdRifle } from "./player/rifle-pose.ts";
+import { createHeadlights, vehicleRunning } from "./vehicles/headlights.ts";
 import { createPatrolLights } from "./vehicles/patrol-lights.ts";
 import type { Beacon } from "./vehicles/patrol-lights.ts";
 import { dressBeacons, patrolTemplate } from "./vehicles/patrol-suv.ts";
@@ -780,8 +781,7 @@ function footSupport(x: number, z: number, r?: number) {
 function clearFootpath(x: number, z: number, radius = 0.28) {
   return canMove({ x, z }, radius) && !solidAt(x, z, radius);
 }
-const visuals: Map<T.Object3D, (dt: number, braking?: boolean) => void> =
-  new Map();
+const visuals: Map<T.Object3D, ReturnType<typeof animateVehicle>> = new Map();
 // On the sea link, on the way to Bandra.
 const bikeStart = {
   x: toMapX(SEA_LINK, -170, 4.48),
@@ -906,9 +906,9 @@ function vehicle(
     whole: () => unharmed(root),
   });
   const animate = animateVehicle(root);
-  visuals.set(root, (dt, braking) => {
+  visuals.set(root, (dt, braking, driven) => {
     updateCaster();
-    animate(dt, braking);
+    animate(dt, braking, driven);
   });
   return root;
 }
@@ -1237,6 +1237,11 @@ movers.push(...cops);
 // The police vehicle the player last used the siren of. `live` while it is on.
 // Getting out stops the noise but leaves the lights flashing.
 const cruiser: Beacon = { root: cops[0].root, live: false };
+const headlights = createHeadlights(
+  scene,
+  trafficCount("high") + cops.length + 1,
+  resolveQuality() === "low" ? 4 : 6,
+);
 const patrolLights = createPatrolLights(scene, [...cops, cruiser], {
   lights: resolveQuality() === "low" ? 1 : 2,
 });
@@ -1255,6 +1260,7 @@ function flashCruiser(now: number) {
     u = root.userData;
   if (u.fire || stalled(u) || !cars.includes(root)) cruiser.live = false;
   livery?.update(now, cruiser.live);
+  cruiser.parked = root !== active;
   cruiser.inside = root === active && firstPerson.inCabin(active);
 }
 // The police or the CID after the player, and knowing where they are.
@@ -4349,7 +4355,8 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     );
   for (const npc of movers) {
     const braking = npc.v! < 0.3 || npc.v! < npc.lastSpeed - 0.5 * dt;
-    visuals.get(npc.root)!(dt, braking);
+    const driven = vehicleRunning(npc.root, npc);
+    visuals.get(npc.root)!(dt, driven && braking, driven);
     npc.lastSpeed = npc.v;
   }
   // Rise and widen during the cuffing, leaving room above the pair for the title.
@@ -4470,6 +4477,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     visuals.get(car)?.(
       dt,
       car === active && (keys.has("Space") || input.y * speed < 0),
+      car === active && vehicleRunning(car),
     );
   }
   if (physics.busy(player.root) || jump.airborne) mounting.stop();
@@ -4507,6 +4515,13 @@ function drawWorld(pos: T.Vector3, dt: number, now: number) {
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);
   const evening = currentArena?.instance!.evening ?? sun.userData.evening.value;
+  headlights.update(
+    active,
+    movers,
+    pos,
+    camera.position,
+    currentArena ? 0 : evening,
+  );
   water.look(camera, evening);
   rain.visible = !currentArena && !underwater.on && weather.rain > 0;
   if (rain.visible) {

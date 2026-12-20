@@ -43,7 +43,7 @@ export function finish(
 export function metalwork(
   reflection: T.Texture,
   map: T.CanvasTexture | null = null,
-  evening = { value: 0 },
+  evening?: T.IUniform<number>,
 ) {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -53,8 +53,10 @@ export function metalwork(
     metalness: 1,
     roughness: 1,
   });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.evening = evening;
+  if (evening) m.userData.headlamps = { value: 0 };
+  m.onBeforeCompile = function (s) {
+    s.uniforms.evening = evening ?? { value: 0 };
+    s.uniforms.headlamps = this.userData.headlamps ?? { value: 0 };
     s.vertexShader =
       "attribute vec2 finish; varying vec2 vFinish; varying float vLens;\n" +
       patchShader(s.vertexShader, [
@@ -65,12 +67,12 @@ export function metalwork(
         vLens=step(position.z,-1.)*float(distance(finish,vec2(.35,.16))<.005 || distance(finish,vec2(.42,.14))<.005);`,
       ]);
     s.fragmentShader =
-      "varying vec2 vFinish; varying float vLens; uniform float evening;\n" +
+      "varying vec2 vFinish; varying float vLens; uniform float evening,headlamps;\n" +
       patchShader(
         s.fragmentShader,
         [
           "#include <emissivemap_fragment>",
-          "#include <emissivemap_fragment>\n totalEmissiveRadiance+=vLens*evening*vec3(5.,4.2,2.8);",
+          "#include <emissivemap_fragment>\n totalEmissiveRadiance+=vLens*evening*headlamps*vec3(5.,4.2,2.8);",
         ],
         [
           "#include <roughnessmap_fragment>",

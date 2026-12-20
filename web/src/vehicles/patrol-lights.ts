@@ -13,6 +13,7 @@ import * as T from "three";
 import type { Cop } from "../types/people.ts";
 
 export type Beacon = Pick<Cop, "root" | "live" | "livery"> & {
+  parked?: boolean;
   inside?: boolean; // seen from its own driver's seat
 };
 
@@ -59,7 +60,7 @@ const COLORS = [RED, BLUE, WHITE];
 const DARK = [0, 0, 0];
 const THROW = [170, 250, 90]; // candela: blue looks dimmer than red
 
-function glowMesh(count: number) {
+export function glowMesh(count: number, name = "PatrolGlow") {
   const base = new T.PlaneGeometry(2, 2),
     geometry = new T.InstancedBufferGeometry();
   geometry.index = base.index;
@@ -110,7 +111,7 @@ function glowMesh(count: number) {
       }`,
   });
   const mesh = new T.Mesh(geometry, material);
-  mesh.name = "PatrolGlow";
+  mesh.name = name;
   mesh.frustumCulled = false;
   mesh.renderOrder = 4;
   return { mesh, geometry, centre, glow };
@@ -159,6 +160,7 @@ export function createPatrolLights(
         const levels = c.livery?.levels ?? DARK,
           ahead = -c.root.worldToLocal(at.copy(eye)).z - 1.9;
         for (const [x, y, z, radius, lamp, power, head] of lampsOf(c.root)) {
+          if (head && c.parked) continue;
           const k =
             levels[lamp] * power * (head ? T.MathUtils.clamp(ahead, 0, 1) : 1);
           if (!k) continue;

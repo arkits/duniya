@@ -66,8 +66,12 @@ export function finishVehicles(
           !m.map &&
           !m.vertexColors)
       ) {
-        m.onBeforeCompile = (shader: T.WebGLProgramParametersWithUniforms) =>
-          weather(shader, m.userData.grime ?? 0, evening, m.name);
+        m.onBeforeCompile = function (
+          this: T.MeshStandardMaterial,
+          shader: T.WebGLProgramParametersWithUniforms,
+        ) {
+          weather(shader, m.userData.grime ?? 0, evening, this);
+        };
         m.customProgramCacheKey = () => "weathered";
       }
       if (m.name === "FleetSigns" || o.name === "WaterTank")
@@ -149,11 +153,11 @@ function weather(
   shader: T.WebGLProgramParametersWithUniforms,
   grime: number,
   evening: T.IUniform<number>,
-  name: string,
+  material: T.MeshStandardMaterial,
 ) {
   shader.uniforms.evening = evening;
-  shader.uniforms.lamp = {
-    value: name === "fff2d5" ? 1 : tailLamps.has(name) ? -1 : 0,
+  shader.uniforms.lamp = material.userData.headlamps ?? {
+    value: tailLamps.has(material.name) ? -1 : 0,
   };
   shader.uniforms.grime = { value: grime };
   shader.vertexShader =
@@ -245,7 +249,8 @@ function ownCopy(material: T.MeshStandardMaterial) {
 }
 export function animateVehicle(root: Vehicle) {
   const wheels: T.Object3D[] = [],
-    lights: T.MeshStandardMaterial[] = [];
+    lights: T.MeshStandardMaterial[] = [],
+    headlights = { value: 0 };
   const walk =
     root.userData.riderPose === "cart" ? animateBullocks(root) : null;
   const steering =
@@ -281,6 +286,14 @@ export function animateVehicle(root: Vehicle) {
       o.material = ownCopy(o.material);
       beacons.push(o.material);
     }
+    if (
+      o.isMesh &&
+      !o.name.startsWith("Wheel") &&
+      (o.material.userData.headlamps || o.material.name === "fff2d5")
+    ) {
+      o.material = ownCopy(o.material);
+      o.material.userData.headlamps = headlights;
+    }
     if (o.isMesh && tailLamps.has(o.material.name)) {
       o.material = ownCopy(o.material);
       o.material.emissive.set(0xff2108);
@@ -294,7 +307,7 @@ export function animateVehicle(root: Vehicle) {
   );
   const last = root.position.clone();
   let heading = root.rotation.y;
-  return (dt: number, braking?: boolean) => {
+  return (dt: number, braking?: boolean, running = false) => {
     const distance = delta
       .subVectors(root.position, last)
       .dot(forward.set(0, 0, -1).applyQuaternion(root.quaternion));
@@ -383,9 +396,12 @@ export function animateVehicle(root: Vehicle) {
         } else wheel.rotation.y = steered;
       }
     }
+    // Nightfall scales the lenses in the shader, including while previewing
+    // the time on pause. Each driver switches their own set on and off.
+    headlights.value = running && (parts?.front ?? 0) < 0.6 ? 1 : 0;
     // Smashed tail-lamps stay dark.
     const lit = (parts?.rear ?? 0) < 0.6;
     for (const m of lights)
-      m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : 0.085;
+      m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : running ? 0.085 : 0;
   };
 }
