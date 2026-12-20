@@ -1548,11 +1548,13 @@ export function createPhysics({
       active = null,
       speed = 0,
       foot = null,
+      focus = active?.position ?? foot?.root?.position ?? { x: 0, z: 0 },
       gas = 0,
     }: {
       active?: Vehicle | null;
       speed?: number;
       foot?: Foot | null;
+      focus?: { x: number; z: number };
       /** Throttle, -1 reverse .. 1, for a car that is afloat. */
       gas?: number;
     } = {},
@@ -1563,7 +1565,6 @@ export function createPhysics({
     frame++;
     pedal = gas;
     const crowdApi = crowd?.() ?? null;
-    const focus = active?.position ?? foot?.root?.position ?? { x: 0, z: 0 };
     foot = footVelocity(foot, dt);
     space.follow(focus.x, focus.z);
 

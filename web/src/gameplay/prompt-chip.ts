@@ -25,10 +25,18 @@ export function pinPrompt(
     });
     car.userData.promptHeight = promptBox.max.y - car.position.y;
   }
+  pinAt(el, car.position, car.userData.promptHeight, camera);
+}
+export function pinAt(
+  el: HTMLElement,
+  position: Vector3,
+  height: number,
+  camera: PerspectiveCamera,
+) {
   camera.updateMatrixWorld();
   promptAt
-    .copy(car.position)
-    .setY(car.position.y + car.userData.promptHeight + 0.15)
+    .copy(position)
+    .setY(position.y + height + 0.15)
     .project(camera);
   // Roof above the top of the frame (vehicle right beside the camera): fall
   // back to its body centre so the chip stays over the visible part.
@@ -37,8 +45,8 @@ export function pinPrompt(
     camera.reversedDepth ? p.z < 0 : p.z > 1;
   if (promptAt.y > 0.92 && !behindCamera(promptAt))
     promptAt
-      .copy(car.position)
-      .setY(car.position.y + car.userData.promptHeight * 0.5)
+      .copy(position)
+      .setY(position.y + height * 0.5)
       .project(camera);
   const behind = behindCamera(promptAt);
   el.classList.toggle("off", behind);

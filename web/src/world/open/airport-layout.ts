@@ -156,6 +156,14 @@ export const taxiways = [
 ];
 
 export const aircraft = {
+  cessna: {
+    length: 8.3,
+    span: 11,
+    radius: 0.62,
+    axis: 1.37,
+    paint: 0xb8262e,
+    trim: 0x153b5d,
+  },
   widebody: {
     length: 62,
     span: 61,
@@ -193,8 +201,8 @@ export const gates = [
 ] as const;
 const airportProps = [
   { id: "hangar", x: 997, z: -5773, yaw: 0 },
-  { id: "hangar", x: 1255, z: -5884, yaw: 0 },
-  { id: "hangar", x: 1511, z: -5897, yaw: 0 },
+  { id: "hangar", x: 1255, z: -5891, yaw: 0 },
+  { id: "hangar", x: 1511, z: -5905, yaw: 0 },
   { id: "saharSigns", x: 1852, z: -6104, yaw: -2.72 },
   { id: "domesticSign", x: 1088, z: -5901, yaw: -2.17 },
   { id: "baggage", x: 1661, z: -5821, yaw: Math.PI / 2 },
@@ -203,27 +211,54 @@ const airportProps = [
   { id: "baggage", x: 1207, z: -5786, yaw: 0 },
   { id: "parking", x: 1700, z: -6007, yaw: 0 },
 ] as const;
+export const trainers = runways.map(({ x, z, endX, endZ }) => {
+  const yaw = Math.atan2(endX - x, endZ - z);
+  return {
+    id: "cessna" as const,
+    x: x + 72 * Math.sin(yaw),
+    z: z + 72 * Math.cos(yaw),
+    yaw,
+  };
+});
+
+// Bridge coordinates in the terminal frame. The round cab stands clear of
+// the skin. Its flexible hood faces squarely towards the forward door.
+export const doorStation = 0.305;
+function link(
+  gate: (typeof gates)[number],
+  x: number,
+  z: number,
+  domestic = false,
+) {
+  const { axis, radius, length } = aircraft[gate.id];
+  const a = gate.yaw - (domestic ? -Math.PI / 2 : Math.PI);
+  const gx = domestic ? gate.z + 5820 : 1700 - gate.x;
+  const gz = domestic ? 1160 - gate.x : -5887 - gate.z;
+  const side = Math.abs(Math.sin(a)) > 0.5 ? -Math.sin(a) : 1;
+  const dx = side * Math.cos(a),
+    dz = -side * Math.sin(a);
+  const u = gx + length * doorStation * Math.sin(a) + dx * (radius + 3.1);
+  const v = gz + length * doorStation * Math.cos(a) + dz * (radius + 3.1);
+  return { x, z, u, v, h: axis + 0.33, dx, dz };
+}
 export const bridges = {
-  terminal1: [[10, -22, 13, -52, 4.1]],
+  terminal1: [link(gates[6], 18, -20, true)],
   terminal2: [
-    [4, -31, 4, -61, 4.1],
-    ...[-1, 1].flatMap((side) => [
-      [side * 77, -53, side * 70 + 4, -70, 5.55],
-      [side * 117, -11, side * 139, -19, 4.1],
-    ]),
+    link(gates[0], 82, -40),
+    link(gates[1], 9, -29),
+    link(gates[2], -62, -27),
+    link(gates[3], -113, 13),
+    link(gates[4], 113, 13),
   ],
-} as const;
+};
 const names = {
   parking: "T2 multi-storey parking",
   hangar: "Aircraft hangar",
   saharSigns: "Airport directions",
   domesticSign: "Airport directions",
   baggage: "Baggage train",
-  jet: "Parked jet",
-  widebody: "Parked widebody",
-  turboprop: "Parked turboprop",
 };
-const fixtures = [...gates, ...airportProps].map((s) => ({
+const fixtures = airportProps.map((s) => ({
   ...s,
   y: airportLevel,
   name: names[s.id],
@@ -253,7 +288,7 @@ type Wall = (
 ) => void;
 export function airportWalls(s: Site, box: Wall) {
   if (s.id === "terminal1" || s.id === "terminal2")
-    for (const [x, z, u, v, h] of bridges[s.id]) {
+    for (const { x, z, u, v, h, dx, dz } of bridges[s.id]) {
       box(
         (x + u) / 2,
         (z + v) / 2,
@@ -263,7 +298,17 @@ export function airportWalls(s: Site, box: Wall) {
         s.yaw + Math.atan2(u - x, v - z),
         h - 1.63,
       );
-      box(u, v, 2.8, 3, h + 1.63);
+      box(u, v, 2.8, 2.8, h - 1.5);
+      box(u, v, 4.3, 4.3, h + 1.74, s.yaw, h - 1.6);
+      box(
+        u - dx * 2.4,
+        v - dz * 2.4,
+        2.35,
+        1.65,
+        h + 1.18,
+        s.yaw + Math.atan2(dx, dz),
+        h - 1.23,
+      );
     }
   switch (s.id) {
     case "domesticSign":
@@ -293,6 +338,11 @@ export function airportWalls(s: Site, box: Wall) {
       break;
     case "parking":
       box(0, 0, 128, 48, 15);
+      break;
+    case "cessna":
+      box(0, 0, 1.25, 7.9, 2.21);
+      box(0, 0.95, 11, 1.6, 2.43, s.yaw, 2.16);
+      for (const side of [-1, 1]) box(side * 1.14, 0.21, 0.33, 0.57, 0.58);
       break;
     case "jet":
     case "widebody":

@@ -1,6 +1,7 @@
+import { performanceByType } from "./flight.ts";
 import { revs, shiftGear } from "./gearbox.ts";
 import { specFor } from "./handling.ts";
-import type { Vehicle } from "../types/vehicles.ts";
+import type { Vehicle, Flight } from "../types/vehicles.ts";
 
 /** What the dial and the gear readout show. */
 export function instruments(
@@ -42,17 +43,30 @@ export function createInstruments(element: HTMLElement) {
     label.textContent = String(i);
     scale.append(label);
   }
-  let previous: Vehicle | null = null;
-  return (car: Vehicle | null, speed: number) => {
-    if (car !== previous) {
-      previous = car;
+  let previous: Vehicle | Flight | null = null;
+  return (car: Vehicle | null, speed: number, flight?: Flight) => {
+    const current = flight ?? car;
+    if (current !== previous) {
+      previous = current;
       element.replaceChildren();
+      if (flight) element.append(speedText, unit);
       if (car) {
         gear.textContent = "";
         element.append(speedText, unit);
         if (!car.userData.bicycle && car.userData.riderPose !== "cart")
           element.append(gear, scale);
       }
+    }
+    if (flight) {
+      element.style.setProperty(
+        "--dial",
+        (
+          (Math.abs(flight.speed) / performanceByType[flight.id].max) *
+          270
+        ).toFixed(1) + "deg",
+      );
+      speedText.data = String(Math.round(Math.abs(flight.speed) * 3.6));
+      return;
     }
     if (!car) return;
     const reading = instruments(car, speed, gear.textContent);

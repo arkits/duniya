@@ -18,6 +18,7 @@
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
 import { paintCricket } from "./cricket-layout.ts";
 import { paintAirport, paintStands } from "./airfield.ts";
+import { createAirplanes } from "./airplanes.ts";
 import { airportDistance } from "./airport-layout.ts";
 import { csmtFloor, inTerminus } from "./csmt-layout.ts";
 import { SEA_LEVEL } from "../../render/atmosphere.ts";
@@ -217,6 +218,29 @@ export async function createOpenWorld(
       for (let j = Math.floor(z0 / HASH); j <= Math.floor(z1 / HASH); j++)
         fn(bucket(i * HASH, j * HASH));
   };
+  const airplanes = createAirplanes(root, kit.materials.monument, (box) => {
+    const radius = Math.hypot(box.w, box.d) / 2;
+    const keys: number[] = [];
+    spread(
+      box.x - radius,
+      box.x + radius,
+      box.z - radius,
+      box.z + radius,
+      (k) => {
+        let list = solids.get(k);
+        if (!list) solids.set(k, (list = []));
+        list.push(box);
+        keys.push(k);
+      },
+    );
+    return () => {
+      for (const key of keys) {
+        const list = solids.get(key)!;
+        list.splice(list.indexOf(box), 1);
+        if (!list.length) solids.delete(key);
+      }
+    };
+  });
   function* register(tile: Tile) {
     tile.buckets = new Set();
     const add = (item: Solid, x0: number, x1: number, z0: number, z1: number) =>
@@ -813,7 +837,19 @@ export async function createOpenWorld(
     const airport = a < 2030 && b > 800 && e < -5320 && f > -6100;
     if (airport) paintAirport(c);
     plans.paint(c, a, b, e, f, unit);
-    if (airport) paintStands(c);
+    paintStands(
+      c,
+      airplanes
+        .map((a) => a.f)
+        .filter(
+          (p) =>
+            !p.airborne &&
+            p.x > a - 32 &&
+            p.x < b + 32 &&
+            p.z > e - 32 &&
+            p.z < f + 32,
+        ),
+    );
     paintCricket(c, a, b, e, f);
     if (!railway) {
       railway = new Path2D();
@@ -884,6 +920,7 @@ export async function createOpenWorld(
 
   return {
     map,
+    airplanes,
     landmarks: LANDMARKS,
     streets,
     bumps,
@@ -934,6 +971,7 @@ export async function createOpenWorld(
     update(x: number, z: number, vx: number, vz: number, patience?: number) {
       const jobs = streamer.update(x, z, vx, vz, patience);
       kit.focus(x, z, admit);
+      for (const plane of airplanes) plane.show(x, z);
       return jobs;
     },
     /** From now on nothing new shows before `ask` says it may. */

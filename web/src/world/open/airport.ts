@@ -44,11 +44,7 @@ function doors(w: Workshop, x: number, y: number, z: number, sign: number) {
 // Telescopic glazed aerobridge from the concourse to the aircraft door.
 function bridge(
   w: Workshop,
-  x: number,
-  z: number,
-  u: number,
-  v: number,
-  height: number,
+  { x, z, u, v, h: height, dx, dz }: (typeof bridges.terminal1)[number],
 ) {
   const { box, ring } = w,
     angle = Math.atan2(u - x, v - z),
@@ -73,14 +69,69 @@ function bridge(
       finish,
       angle,
     );
-  part(length / 2, height, 3.6, 2.9, length, blue, GLASS);
-  for (const side of [-1, 1])
-    part(length / 2, height + side * 1.46, 3.85, 0.29, length, alloy);
-  for (let i = 0; i < length; i += 2.6) part(i, height, 3.72, 3, 0.13, pearl);
-  ring(u, 0, v, 0.37, height, night);
-  ring(u, height - 1.65, v, 2.4, 3.4, alloy, 2.4, 0, 12);
-  part(length - 2, 1.1, 3.7, 1.6, 1.5, blue);
-  for (const a of [-1, 1]) box(u + a * 0.89, 0.41, v, 0.48, 0.82, 1, night);
+  // The outer sleeve steps down to a narrower glazed section.
+  for (const [mid, len, width] of [
+    [0.27, 0.54, 3.72],
+    [0.77, 0.46, 3.36],
+  ]) {
+    part(length * mid, height, width, 2.81, length * len, blue, GLASS);
+    for (const side of [-1, 1])
+      part(
+        length * mid,
+        height + side * 1.43,
+        width + 0.16,
+        0.27,
+        length * len,
+        pearl,
+      );
+    part(length * mid, height - 0.83, width + 0.07, 0.15, length * len, gold);
+    for (let i = 0; i < length * len; i += 2.35)
+      part(
+        length * (mid - len / 2) + i,
+        height,
+        width + 0.09,
+        2.87,
+        0.13,
+        alloy,
+      );
+  }
+  part(length * 0.54, height, 3.99, 3.22, 0.48, pearl);
+  ring(u, height - 1.62, v, 2.17, 3.28, alloy, 2.17, 0, 24);
+  ring(u, height - 0.48, v, 2.2, 1.46, glass, 2.2, GLASS, 24);
+  ring(u, height + 1.53, v, 2.29, 0.22, pearl, 2.29, 0, 24);
+  const facing = Math.atan2(dx, dz);
+  for (let i = 0; i < 10; i++) {
+    const d = 1.6 + i * 0.166;
+    box(
+      u - dx * d,
+      height - 0.23,
+      v - dz * d,
+      2.36 - i * 0.04,
+      2.5,
+      0.18,
+      i % 2 ? night : 0x505962,
+      0,
+      facing,
+    );
+  }
+  // A connected lifting carriage on paired wheels below the rotunda.
+  box(u, 0.76, v, 2.92, 0.46, 1.42, blue, 0, facing);
+  for (const side of [-1, 1]) {
+    const a = u + side * dz * 1.03,
+      b = v - side * dx * 1.03;
+    ring(a, 0.84, b, 0.23, height - 2.26, night);
+    ring(a, 0.79, b, 0.32, (height - 2.1) * 0.62, alloy);
+    for (const off of [-0.52, 0.52])
+      w.put(
+        new T.CylinderGeometry(0.42, 0.42, 0.58, 12)
+          .rotateZ(Math.PI / 2)
+          .rotateY(facing),
+        a + dx * off,
+        0.42,
+        b + dz * off,
+        night,
+      );
+  }
 }
 function terminal1(w: Workshop) {
   const { box, ring, put, later } = w;
@@ -129,8 +180,7 @@ function terminal1(w: Workshop) {
   board(28, 0, 10.2, 25.2, 13);
   board(28, 0, 5.31, 23.4, 9);
   for (const i of [-1, 1]) board(28, 43 * i, 7.98, 42.74, 7);
-  for (const [x, z, u, v, h] of bridges.terminal1)
-    later(() => bridge(w, x, z, u, v, h));
+  for (const link of bridges.terminal1) later(() => bridge(w, link));
 }
 
 // T2's broad white roof grows out of fluted, branching columns. Hexagonal
@@ -249,8 +299,7 @@ function terminal2(w: Workshop) {
     for (const side of [-1, 1])
       box(x + side * 2.86, 8, 57.28, 0.08, 2.43, 0.13, night);
   }
-  for (const [x, z, u, v, h] of bridges.terminal2)
-    later(() => bridge(w, x, z, u, v, h));
+  for (const link of bridges.terminal2) later(() => bridge(w, link));
 }
 function hangar({ box, later }: Workshop) {
   box(0, 6.8, 0, 55, 13.6, 38, 0x9ca6a6, 9);

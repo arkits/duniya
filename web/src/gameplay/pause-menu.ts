@@ -88,6 +88,18 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
     ],
   ],
   [
+    "Flying",
+    [
+      ["9", "Airport runway"],
+      ["E", "Board / exit at rest"],
+      ["W", "Throttle"],
+      ["S", "Brake / reverse"],
+      ["A D", "Steer / bank"],
+      ["Space", "Take off / climb"],
+      ["X", "Descend"],
+    ],
+  ],
+  [
     "City",
     [
       ["M", "Map and GPS"],

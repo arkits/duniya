@@ -18,6 +18,7 @@ interface TouchState {
   paused: boolean;
   wheel: boolean;
   driving: boolean;
+  flying?: boolean;
   arena: boolean;
   armed: boolean;
   knife: boolean;
@@ -101,7 +102,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Hand brake",
     at: "up",
     code: "Space",
-    show: (s) => s.driving,
+    show: (s) => s.driving && !s.flying,
   },
   {
     id: "exit",
@@ -189,7 +190,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Horn",
     at: "row",
     code: "KeyH",
-    show: (s) => s.driving,
+    show: (s) => s.driving && !s.flying,
   },
   {
     id: "fare",
@@ -212,7 +213,27 @@ export const BUTTONS: TouchButton[] = [
     act: (a, down) => down && a.weapons(),
     show: (s) => onFoot(s) && !s.swimming,
   },
-  { id: "view", label: "View", at: "row", code: "KeyV", show: (s) => !s.arena },
+  {
+    id: "climb",
+    label: "Climb",
+    at: "up",
+    code: "Space",
+    show: (s) => !!s.flying,
+  },
+  {
+    id: "descend",
+    label: "Descend",
+    at: "row",
+    code: "KeyX",
+    show: (s) => !!s.flying,
+  },
+  {
+    id: "view",
+    label: "View",
+    at: "row",
+    code: "KeyV",
+    show: (s) => !s.arena && !s.flying,
+  },
   {
     id: "character",
     label: "Swap",

@@ -12,7 +12,7 @@ import { createWeaponWheel } from "./gameplay/weapon-wheel.ts";
 import { nearestSpot, roomyHeading } from "./gameplay/arrival.ts";
 import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
-import { pinPrompt } from "./gameplay/prompt-chip.ts";
+import { pinAt, pinPrompt } from "./gameplay/prompt-chip.ts";
 import { cuffPose, fightPose } from "./player/fight-pose.ts";
 import { createPauseMenu, isSoundKey } from "./gameplay/pause-menu.ts";
 import { createGallery } from "./gameplay/gallery.ts";
@@ -119,7 +119,19 @@ import {
 } from "./world/open/station-layout.ts";
 import { ekta } from "./world/open/ekta-layout.ts";
 import { createStreetParking } from "./vehicles/street-parking.ts";
-import { airportBays } from "./world/open/airport-layout.ts";
+import {
+  flightCamera,
+  flightReadout,
+  fly,
+  heading as flightHeading,
+  performanceByType,
+  stopped,
+} from "./vehicles/flight.ts";
+import {
+  aircraft,
+  trainers,
+  airportBays,
+} from "./world/open/airport-layout.ts";
 import { taxiRank } from "./world/open/csmt-layout.ts";
 import { bandraRank } from "./world/open/bandra-autos.ts";
 import {
@@ -669,6 +681,7 @@ function resetMotion() {
 let alternate: Human | undefined;
 async function changePlayer() {
   const engaged = () =>
+    pilot ||
     active ||
     arrest ||
     dying ||
@@ -1479,7 +1492,7 @@ function struck(
   const dx = p.x - from.x,
     dz = p.z - from.z,
     l = Math.hypot(dx, dz) || 1;
-  if (active || arrest || dying || l > move.reach) {
+  if (pilot || active || arrest || dying || l > move.reach) {
     audio.whiff();
     return false;
   }
@@ -1755,8 +1768,88 @@ function clearForPlayer(next: XZ & { y?: number }) {
     !cars.some((car) => overlapsVehicle(next, car))
   );
 }
+type Airplane = (typeof open.airplanes)[number];
+let pilot: Airplane | null = null,
+  nearPlane: Airplane | null = null;
+const course = () =>
+  pilot ? flightHeading(pilot.f) : (active?.rotation.y ?? yaw);
+function boardPlane(plane: Airplane) {
+  resetMotion();
+  sidearms.holster();
+  combo.cancel();
+  player.root.visible = false;
+  pilot = plane;
+  nearPlane = null;
+  nearest = jack = null;
+  plane.board();
+  yaw = course();
+  pitch = 0.29;
+  lookTime = 0;
+  p.copy(plane.root.position);
+  render.resetHistory("view");
+}
+function leavePlane(plane: Airplane) {
+  const { f } = plane;
+  if (!stopped(f)) return alertBanner("Land and stop to exit", "failed");
+  const { radius, length } = aircraft[f.id];
+  for (const along of [0.22, 0.32, -0.24, -0.4]) {
+    for (const side of [-1, 1]) {
+      const point = new V(side * (radius + 1.75), 0, length * along)
+        .applyAxisAngle(new V(0, 1, 0), f.yaw)
+        .add(plane.root.position);
+      point.y = groundAt(point.x, point.z);
+      if (!clearInCity(point)) continue;
+      plane.park();
+      pilot = null;
+      p.copy(point);
+      yaw = flightHeading(f);
+      pitch = 0.1;
+      player.root.rotation.y = yaw + pi;
+      player.root.visible = true;
+      resetMotion();
+      chase.reset();
+      render.resetHistory("view");
+      return;
+    }
+  }
+  alertBanner("Taxi to a clear spot to exit", "failed");
+}
+function stepFlight(plane: Airplane, dt: number) {
+  const f = plane.f;
+  const result = fly(f, dt, keys, open);
+  if (result === "crash") {
+    audio.boom([0, 0.7]);
+    plane.park(true);
+    plane.board();
+    keys.clear();
+    yaw = course();
+    pitch = 0.29;
+    render.resetHistory("teleport");
+    alertBanner("Aircraft reset after impact", "failed");
+  } else if (result === "turn")
+    alertBanner("Map edge · turned back", "escaped");
+  else if (result === "landed") {
+    alertBanner("Touchdown · brake to stop", "escaped");
+    alertTimer = 1.2;
+  }
+  plane.pose(dt);
+  p.copy(plane.root.position);
+  lookTime -= dt;
+  if (!drag && lookTime < 0) {
+    const delta = course() - yaw;
+    yaw +=
+      Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-6 * dt));
+    pitch = T.MathUtils.damp(
+      pitch,
+      f.airborne ? 0.22 - 0.3 * f.pitch : 0.29,
+      3,
+      dt,
+    );
+  }
+}
 function interact() {
   if (arrest) return;
+  if (pilot) return leavePlane(pilot);
   if (active) {
     const door = active.userData.doorZ ?? 0;
     const end = active.userData.half! + 1.73;
@@ -1812,6 +1905,7 @@ function interact() {
   } else if (!jump.airborne && !jump.vaulting) {
     // Since the last frame a patrol car may have joined the chase.
     findVehicle();
+    if (nearPlane) return boardPlane(nearPlane);
     if (!nearest) return;
     if (jack?.root === nearest) {
       nearest = carjack(jack);
@@ -1972,7 +2066,7 @@ function suspect(): Suspect {
     cuffed: !!arrest,
     down: !!dying,
     hidden: !!swimmer().submerged || !!carUnder(),
-    indoors: !!currentArena,
+    indoors: !!currentArena || !!pilot,
   };
 }
 // It takes both hands to put the cuffs on.
@@ -2517,6 +2611,7 @@ const sidearms = createSidearms({
 const wheel = createWeaponWheel({ hud: $("hud"), sidearms });
 // The wheel is for picking a weapon on foot, out in the city.
 const wheelReady = () =>
+  !pilot &&
   !arrest &&
   !active &&
   !currentArena &&
@@ -2528,6 +2623,15 @@ const places: Record<string, Place> = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
   Digit3: { name: "Sea Link", key: "sealink", drive: true },
   Digit4: { name: "Gateway", key: "gateway" },
+  Digit9: {
+    name: "Mumbai Airport · Fly a Cessna",
+    sight: {
+      x: trainers[0].x - 3,
+      z: trainers[0].z + 4.8,
+      yaw: Math.atan2(-3, 4.8),
+      pitch: 0.09,
+    },
+  },
 };
 for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
@@ -2546,14 +2650,14 @@ const cityMap = createCityMap({
     paintBlips(c, unit),
   player: () => {
     const at = active?.position ?? p;
-    return { x: at.x, z: at.z, heading: active?.rotation.y ?? yaw };
+    return { x: at.x, z: at.z, heading: course() };
   },
   // Travel points in the city; the digit keys still work with the map up.
   pins: () => [
     { code: "Digit1", digit: 1, name: "Fort", x: 76.74, z: 31 },
     ...Object.entries(places).flatMap(([code, place]) => {
       const s = place.arena ? null : arrival(place);
-      const digit = place.sight ? null : code.slice(5);
+      const digit = code.startsWith("Digit") ? code.slice(5) : null;
       return s ? [{ code, digit, name: place.name, ...s }] : [];
     }),
   ],
@@ -2745,6 +2849,8 @@ async function visit(at: XZ) {
 const VISIT_REACH = 2500; // m: from out at sea to its swimmers
 // On foot and done with whatever was going on, ready to be put somewhere else.
 function setOut() {
+  pilot?.park(true);
+  pilot = nearPlane = null;
   sidearms.clear();
   clearWanted();
   arrest = null;
@@ -2764,6 +2870,7 @@ function teleport(code: string) {
     s = arrival(place);
   if (!s) return;
   setOut();
+  if (code === "Digit9") open.airplanes[0].park(true);
   // Already there: the fight starts over. Otherwise followPlayer() enters.
   if (place.arena && place.arena === currentArena) {
     currentArena.instance!.exit?.();
@@ -2843,7 +2950,19 @@ onkeydown = (e) => {
   if (arrest || dying) return;
   if (!e.repeat && places[e.code]) travel(e.code);
   keys.add(e.code);
+  if (
+    pilot &&
+    ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
+      e.code,
+    )
+  )
+    e.preventDefault();
   if (e.repeat) return;
+  if (pilot) {
+    if (e.code === "KeyE") interact();
+    if (e.code === "KeyR" || e.code === "Digit1") restart();
+    return;
+  }
   if (
     physics.busy(player.root) &&
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
@@ -2922,6 +3041,8 @@ function resetWorld() {
 // Back to the starting taxi in Fort (R, 1, or after being busted or wasted).
 function restart() {
   trips++;
+  pilot = nearPlane = null;
+  for (const plane of open.airplanes) plane.park(true);
   render.resetHistory("restart");
   sidearms.reset();
   arrest = null;
@@ -2961,7 +3082,7 @@ onblur = () => {
   drag = false;
 };
 renderer.domElement.addEventListener("wheel", (e) => {
-  if (arrest || bust || e.ctrlKey || !e.deltaY) return;
+  if (pilot || arrest || bust || e.ctrlKey || !e.deltaY) return;
   const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
   if (firstPerson.on) firstPerson.zoomBy((-e.deltaY * unit) / 500);
   else if (!active) chase.zoomBy((-e.deltaY * unit) / 500);
@@ -3009,6 +3130,7 @@ function attack() {
 }
 // Fists or kukri on foot in the city.
 const canMelee = () =>
+  !pilot &&
   !active &&
   !currentArena &&
   !swimmer().on &&
@@ -3079,12 +3201,17 @@ const touchState = () => ({
   map: cityMap.open,
   paused: pause.open || gallery.open,
   wheel: wheel.open,
-  driving: !!active,
+  driving: !!active || !!pilot,
+  flying: !!pilot,
   arena: !!currentArena,
   armed: sidearms.equipped,
   knife: sidearms.knife,
   aiming: sidearms.focusing,
-  near: !active && !!nearest && !jump.airborne && !sidearms.equipped,
+  near:
+    !active &&
+    (!!nearest || !!nearPlane) &&
+    !jump.airborne &&
+    !sidearms.equipped,
   fare: !!forHire(),
   siren: !!active?.userData.livery,
   swimming: swimmer().on,
@@ -3114,6 +3241,7 @@ function hud(pos: XZ) {
   drawHealth();
   const nextView = firstPerson.nextView(active);
   const hint =
+    (pilot ? "plane" : "") +
     (active ? "Exit" : nearest ? "Drive" : "") +
     (active?.userData.livery ? "siren" : "") +
     nextView +
@@ -3123,60 +3251,70 @@ function hud(pos: XZ) {
   if (lastHint !== hint || !$("keys").innerHTML) {
     lastHint = hint;
     $("keys").innerHTML = (
-      swimmer().on
+      pilot
         ? [
-            ["WASD", "Swim"],
-            ["Shift", "Faster"],
-            ["X", "Dive"],
-            ["Space", "Surface"],
-            [mouseLocked() ? "Mouse" : "Click", "Look"],
-            ["V", nextView],
+            ["W", "Throttle"],
+            ["S", "Brake / reverse"],
+            ["A D", "Turn"],
+            ["Space", "Climb"],
+            ["X", "Descend"],
+            ["E", "Exit"],
             ["M", "Map"],
           ]
-        : sidearms.equipped
+        : swimmer().on
           ? [
-              ["Tab", "Weapons"],
-              ...(sidearms.knife
-                ? [
-                    ["LMB", "Slash"],
-                    ["RMB", "Block"],
-                    ["F", "Kick"],
-                  ]
-                : [
-                    ["RMB", "Iron sights"],
-                    ["LMB", "Fire"],
-                    ["R", "Reload"],
-                  ]),
-              ["H", "Holster"],
-              ["V", nextView],
-            ]
-          : [
-              ["WASD", active ? "Drive" : "Move"],
-              active ? ["Space", "Brake"] : ["Shift", "Sprint"],
-              ...(active ? [["H", "Horn"]] : []),
-              ...(active && !currentArena ? [["M", "Map"]] : []),
-              ...(active?.userData.livery ? [["F", "Siren"]] : []),
-              ...(!active
-                ? [
-                    ["Space", "Jump"],
-                    ["C", "Character"],
-                    ...(!currentArena ? [["M", "Map"]] : []),
-                    ...(!currentArena
-                      ? [
-                          ["LMB", "Punch"],
-                          ["F", "Kick"],
-                          ["RMB", "Block"],
-                          ["Tab", "Weapons"],
-                        ]
-                      : [["J", "Attack"]]),
-                  ]
-                : []),
+              ["WASD", "Swim"],
+              ["Shift", "Faster"],
+              ["X", "Dive"],
+              ["Space", "Surface"],
               [mouseLocked() ? "Mouse" : "Click", "Look"],
-              ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
-              ...(!currentArena ? [["V", nextView]] : []),
-              ...(active ? [["E", "Exit"]] : []),
-              ["1–" + Math.max(4, ...arenas.map((a) => a.digit)), "Travel"],
+              ["V", nextView],
+              ["M", "Map"],
             ]
+          : sidearms.equipped
+            ? [
+                ["Tab", "Weapons"],
+                ...(sidearms.knife
+                  ? [
+                      ["LMB", "Slash"],
+                      ["RMB", "Block"],
+                      ["F", "Kick"],
+                    ]
+                  : [
+                      ["RMB", "Iron sights"],
+                      ["LMB", "Fire"],
+                      ["R", "Reload"],
+                    ]),
+                ["H", "Holster"],
+                ["V", nextView],
+              ]
+            : [
+                ["WASD", active ? "Drive" : "Move"],
+                active ? ["Space", "Brake"] : ["Shift", "Sprint"],
+                ...(active ? [["H", "Horn"]] : []),
+                ...(active && !currentArena ? [["M", "Map"]] : []),
+                ...(active?.userData.livery ? [["F", "Siren"]] : []),
+                ...(!active
+                  ? [
+                      ["Space", "Jump"],
+                      ["C", "Character"],
+                      ...(!currentArena ? [["M", "Map"]] : []),
+                      ...(!currentArena
+                        ? [
+                            ["LMB", "Punch"],
+                            ["F", "Kick"],
+                            ["RMB", "Block"],
+                            ["Tab", "Weapons"],
+                          ]
+                        : [["J", "Attack"]]),
+                    ]
+                  : []),
+                [mouseLocked() ? "Mouse" : "Click", "Look"],
+                ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
+                ...(!currentArena ? [["V", nextView]] : []),
+                ...(active ? [["E", "Exit"]] : []),
+                ["1–" + Math.max(9, ...arenas.map((a) => a.digit)), "Travel"],
+              ]
     )
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
@@ -3186,6 +3324,7 @@ function hud(pos: XZ) {
   drawInstruments(
     active,
     st?.drift ? Math.hypot(speed, st.lat) * (st.way ?? 1) : speed,
+    pilot?.f,
   );
   const streetLabel =
     SITE_NAMES[locationAt(pos.x, pos.z)!] ??
@@ -3209,6 +3348,10 @@ function hud(pos: XZ) {
   $("breath").style.setProperty("--air", air.toFixed(3));
   $("breath").classList.toggle("low", air < 0.25);
   const objective =
+    (pilot ? flightReadout(pilot.f) : null) ??
+    (nearPlane
+      ? "Board the " + performanceByType[nearPlane.f.id].name
+      : null) ??
     (swimmer().on
       ? swimmer().submerged
         ? "Under water"
@@ -3248,38 +3391,48 @@ function hud(pos: XZ) {
   $("wanted").classList.toggle("seen", force.spotted);
   const policeRide = POLICE_RIDES[nearest?.userData.model ?? ""];
   const prompt =
-    !active && nearest && !jump.airborne && !sidearms.equipped
-      ? "<kbd>E</kbd> " +
-        (jack?.root === nearest
-          ? nearest.userData.bike
-            ? "Pull off the rider"
-            : "Steal " + (policeRide ?? "vehicle")
-          : nearest.userData.bike
-            ? nearest.userData.bicycle
-              ? "Ride bicycle"
-              : nearest.userData.scooter
-                ? "Ride scooter"
-                : nearest.userData.riderPose === "cruiser"
-                  ? "Ride cruiser"
-                  : "Ride motorcycle"
-            : nearest.userData.auto
-              ? "Drive auto-rickshaw"
-              : nearest.userData.riderPose === "tractor"
-                ? "Drive tractor"
-                : nearest.userData.riderPose === "cart"
-                  ? "Drive bullock cart"
-                  : nearest.userData.model === "MarutiOmni"
-                    ? "Drive Maruti Omni"
-                    : nearest.userData.model === "Padmini"
-                      ? "Drive Premier Padmini"
-                      : nearest.userData.model === "Ambulance"
-                        ? "Drive ambulance"
-                        : policeRide
-                          ? "Drive " + policeRide
-                          : "Enter vehicle")
-      : "";
+    nearPlane && !jump.airborne && !sidearms.equipped
+      ? "<kbd>E</kbd> Fly " + performanceByType[nearPlane.f.id].name
+      : !active && nearest && !jump.airborne && !sidearms.equipped
+        ? "<kbd>E</kbd> " +
+          (jack?.root === nearest
+            ? nearest.userData.bike
+              ? "Pull off the rider"
+              : "Steal " + (policeRide ?? "vehicle")
+            : nearest.userData.bike
+              ? nearest.userData.bicycle
+                ? "Ride bicycle"
+                : nearest.userData.scooter
+                  ? "Ride scooter"
+                  : nearest.userData.riderPose === "cruiser"
+                    ? "Ride cruiser"
+                    : "Ride motorcycle"
+              : nearest.userData.auto
+                ? "Drive auto-rickshaw"
+                : nearest.userData.riderPose === "tractor"
+                  ? "Drive tractor"
+                  : nearest.userData.riderPose === "cart"
+                    ? "Drive bullock cart"
+                    : nearest.userData.model === "MarutiOmni"
+                      ? "Drive Maruti Omni"
+                      : nearest.userData.model === "Padmini"
+                        ? "Drive Premier Padmini"
+                        : nearest.userData.model === "Ambulance"
+                          ? "Drive ambulance"
+                          : policeRide
+                            ? "Drive " + policeRide
+                            : "Enter vehicle")
+        : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
-  if (prompt) pinPrompt($("enter"), nearest!, camera);
+  if (prompt && nearPlane) {
+    const f = nearPlane.f;
+    pinAt(
+      $("enter"),
+      nearPlane.root.position,
+      aircraft[f.id].axis + aircraft[f.id].radius,
+      camera,
+    );
+  } else if (prompt) pinPrompt($("enter"), nearest!, camera);
   const cash = "₹" + fares.state.earned.toLocaleString("en-IN");
   if ($("cash").textContent !== cash) $("cash").textContent = cash;
   const c = map;
@@ -3292,9 +3445,10 @@ function hud(pos: XZ) {
   c.save();
   c.translate(200, 200);
   c.rotate(yaw);
-  c.scale(1.88, 1.88);
+  const chartScale = pilot?.f.airborne ? 0.4 : 1.88;
+  c.scale(chartScale, chartScale);
   c.translate(-pos.x, -pos.z);
-  const span = 160;
+  const span = 300 / chartScale;
   paintCity(c, {
     x0: pos.x - span,
     x1: pos.x + span,
@@ -3306,7 +3460,7 @@ function hud(pos: XZ) {
   c.restore();
   c.save();
   c.translate(200, 200);
-  c.rotate(yaw - (active?.rotation.y ?? yaw));
+  c.rotate(yaw - course());
   c.fillStyle = "#fff";
   c.strokeStyle = "#183443";
   c.lineWidth = 5;
@@ -3763,7 +3917,8 @@ function swimPlayer(dt: number, input: { x: number; y: number }) {
 }
 // The vehicle E would get into.
 function findVehicle() {
-  if (active) return;
+  nearPlane = null;
+  if (active || pilot) return;
   nearest = jack = null;
   if (swimmer().on) return;
   let best = 4.7 ** 2;
@@ -3778,6 +3933,27 @@ function findVehicle() {
   // A slow or waiting car in traffic can be taken from its driver.
   jack = currentArena ? null : pickJack(movers, p, Math.sqrt(best));
   if (jack) nearest = jack.root;
+  if (currentArena || nearest) return;
+  for (const a of open.airplanes) {
+    const { x, y, z, yaw, id } = a.f;
+    if (
+      Math.abs(p.y - y) > 3 ||
+      Math.abs(p.x - x) > 40 ||
+      Math.abs(p.z - z) > 40
+    )
+      continue;
+    const dx = p.x - x,
+      dz = p.z - z;
+    const side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
+    const along = Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw));
+    if (
+      side < aircraft[id].radius + 5 &&
+      along < aircraft[id].length * 0.5 + 2
+    ) {
+      nearPlane = a;
+      break;
+    }
+  }
 }
 function stepTraffic(dt: number, pos: T.Vector3) {
   const onFoot = stepFugitives(dt, pos),
@@ -3839,7 +4015,8 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
     combo.cancel();
   const heading = active?.rotation.y!;
   let busted = false;
-  if (active) drivePlayer(dt);
+  if (pilot) stepFlight(pilot, dt);
+  else if (active) drivePlayer(dt);
   else busted = walkPlayer(dt, input);
   const pos = active?.position ?? p;
   // Gravity along the grade: slower up Malabar Hill, quicker down it.
@@ -3859,7 +4036,8 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
   speed = physics.step(dt, {
     active,
     speed,
-    foot: active ? null : { root: player.root },
+    foot: active || pilot ? null : { root: player.root },
+    focus: pos,
     gas: active ? input.y : 0,
   });
   if (active && firstPerson.inCabin(active)) yaw += active.rotation.y - heading;
@@ -3888,7 +4066,7 @@ function stepWalkers(dt: number, pos: T.Vector3) {
   const fighters = walkers
     .filter((h) => h.mood.state === "angry")
     .sort((a, b) => far(a) - far(b));
-  const open = !active && !arrest && !physics.busy(player.root);
+  const open = !pilot && !active && !arrest && !physics.busy(player.root);
   for (const h of walkers) {
     const q = h.root.position;
     h.root.visible = q.distanceToSquared(pos) < 109 ** 2;
@@ -3902,7 +4080,7 @@ function stepWalkers(dt: number, pos: T.Vector3) {
             h,
             dt,
             pos,
-            { rank: fighters.indexOf(h), open, gone: !!active },
+            { rank: fighters.indexOf(h), open, gone: !!active || !!pilot },
             elbowRoom(h),
           )
         : null;
@@ -3978,13 +4156,13 @@ function followPlayer(pos: T.Vector3) {
     for (const o of cityMeshes) o.visible = false;
     for (const l of landmarks) (l.group ?? l.root)!.visible = false;
   } else {
-    const pace = active ? speed : 0,
-      course = active?.rotation.y ?? 0;
+    const pace = pilot?.f.speed ?? (active ? speed : 0),
+      heading = course();
     open.update(
       pos.x,
       pos.z,
-      -Math.sin(course) * pace,
-      -Math.cos(course) * pace,
+      -Math.sin(heading) * pace,
+      -Math.cos(heading) * pace,
     );
     partFerns(pos);
     parking.update(pos, active, movers);
@@ -4007,7 +4185,8 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
     brake: keys.has("Space") || input.y * speed < 0,
     inside: firstPerson.inCabin(active),
     movers,
-    walker: active ? null : player.root,
+    walker: active || pilot ? null : player.root,
+    flight: pilot?.f,
     sand: surroundings.sand(pos.x, pos.z),
     around: currentArena
       ? {
@@ -4126,7 +4305,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   }
   const offset = T.MathUtils.damp(
     camera.view?.offsetX ?? innerWidth * 0.072,
-    active || firstPerson.on || sidearms.focusing
+    pilot || active || firstPerson.on || sidearms.focusing
       ? 0
       : innerWidth * (sidearms.equipped ? 0.145 : 0.072) * (1 - reveal),
     sidearms.focusing ? 24 : 6,
@@ -4186,10 +4365,14 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     pitch,
     active,
     root: player.root,
-    enabled: !currentArena && !arrest,
+    enabled: !pilot && !currentArena && !arrest,
     sight: sidearms.focusing && !active,
     speed,
   });
+  if (pilot) {
+    keepInSight(0);
+    flightCamera(camera, pilot.f, yaw, pitch);
+  }
   if (firstPerson.on && swim.on && !swim.under) {
     // Keep the eyes out of the wave one is riding.
     const top = water.height(camera.position.x, camera.position.z);
@@ -4200,6 +4383,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     dt,
     player.root,
     swim.on ||
+      !!pilot ||
       !!active ||
       !!currentArena ||
       jump.vaulting ||
@@ -4207,10 +4391,10 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     eyeBlend,
   );
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
-  updateCrowd(dt, pos, camera.position, camera, !!active);
+  updateCrowd(dt, pos, camera.position, camera, !!active || !!pilot);
   for (const a of updateCrowd.blows)
     if (Math.abs(a.y - p.y) < 1) struck(a, a.mood.power);
-  if (!active && !currentArena && !jump.airborne && !swim.on)
+  if (!pilot && !active && !currentArena && !jump.airborne && !swim.on)
     chowpatty.playerFootfalls(player.root);
   sun.position.copy(pos).add(sun.userData.offset);
   sun.target.position.copy(pos);
@@ -4249,12 +4433,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     alertBanner("Engine fire: get out", "fire");
   }
   fares.update(dt, forHire(), speed);
-  gps.update(
-    dt,
-    currentArena ? null : pos,
-    active?.rotation.y ?? yaw,
-    !!active,
-  );
+  gps.update(dt, currentArena ? null : pos, course(), !!active);
   hud(pos);
   const evening = currentArena?.instance!.evening ?? sun.userData.evening.value;
   water.look(camera, evening);
@@ -4295,13 +4474,15 @@ function photoDetails(): PhotoDetails {
     v = graphics.values,
     gl = renderer.getContext(),
     info = gl.getExtension("WEBGL_debug_renderer_info"),
-    view = firstPerson.inCabin(active)
-      ? "Driver’s seat"
-      : firstPerson.on
-        ? active
-          ? "Hood"
-          : "First person"
-        : "Third person";
+    view = pilot
+      ? performanceByType[pilot.f.id].name
+      : firstPerson.inCabin(active)
+        ? "Driver’s seat"
+        : firstPerson.on
+          ? active
+            ? "Hood"
+            : "First person"
+          : "Third person";
   const rows: PhotoDetails = [
     ["Position", [at.x, at.y, at.z].map((n) => n.toFixed(1)).join(", ")],
     // The same 0 to 359 whichever way and however often the player has turned.

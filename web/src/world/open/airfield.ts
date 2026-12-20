@@ -10,6 +10,7 @@ import {
 } from "./airport-layout.ts";
 import { TILE } from "./geo.ts";
 import { LAMP, type Workshop } from "./heritage.ts";
+import type { Stand } from "../../types/vehicles.ts";
 import type { Tile } from "../../types/open-world.ts";
 
 export function paintAirport(c: CanvasRenderingContext2D) {
@@ -41,8 +42,11 @@ export function paintAirport(c: CanvasRenderingContext2D) {
 }
 
 // Distinguish the aircraft from the grey buildings even at city-map scale.
-export function paintStands(c: CanvasRenderingContext2D) {
-  for (const { x, z, yaw, id } of gates) {
+export function paintStands(
+  c: CanvasRenderingContext2D,
+  planes: readonly Stand[],
+) {
+  for (const { x, z, yaw, id } of planes) {
     const { span, length, radius } = aircraft[id];
     c.save();
     c.translate(x, z);
@@ -173,7 +177,26 @@ export function airfield(w: Workshop, tile: Tile) {
     }
   for (const { x, z, yaw, id } of gates) {
     const reach = id === "widebody" ? 34 : 23;
-    slab(x, z, 0.27, reach * 2, 0.061, yellow, yaw);
+    const stop = aircraft[id].length * 0.34;
+    const { mark } = line(x, z, x + Math.sin(yaw), z + Math.cos(yaw));
+    // A centreline ending at the nosewheel stop and white safety dashes
+    // across the back of each stand.
+    mark((stop - reach) / 2, 0, 0.31, reach + stop, 0.061, yellow);
+    mark(stop, 0, 4.5, 0.28, 0.066, yellow);
+    for (let off = -reach + 1; off < reach; off += 3)
+      mark(-reach, off, 1.53, 0.18, 0.067, white);
+    for (const side of [-1, 1]) {
+      const motor = aircraft[id].span * 0.16;
+      for (let i = 0; i < 6; i++)
+        mark(
+          0.16 * aircraft[id].length + i * 0.61,
+          side * motor,
+          3.05,
+          0.25,
+          0.068,
+          0xd34d37,
+        );
+    }
     for (const side of [-1, 1]) {
       const a = side * reach;
       slab(

@@ -20,7 +20,13 @@ import { specFor } from "../vehicles/handling.ts";
 import type { Spec } from "../vehicles/handling.ts";
 import type { Engine } from "./engine-sound.ts";
 import type { Loop, Sound } from "./recordings.ts";
-import type { Point, TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
+import type {
+  Flight,
+  Point,
+  TrafficEntry,
+  Vehicle,
+  XZ,
+} from "../types/vehicles.ts";
 import type { Object3D } from "three";
 
 /** Where a sound is: [pan -1..1, gain 0..1]. */
@@ -47,6 +53,7 @@ export interface Moment {
   /** The player, on foot or at the wheel. */
   pos: Point;
   active: Vehicle | null;
+  flight?: Flight;
   speed: number; // m/s, of the active vehicle
   gas: number; // -1..1
   brake: boolean;
@@ -514,11 +521,12 @@ export function cityAudio<S extends Synth>(synth: S) {
         }
       }
       on?.set(level, 1, leaving.length ? 1 : 0.5);
-      for (const old of [...leaving]) {
+      for (let i = leaving.length - 1; i >= 0; i--) {
+        const old = leaving[i];
         old.voice.set(0, 1, 1);
         if ((old.left -= dt) > 0) continue;
         old.voice.stop();
-        leaving.splice(leaving.indexOf(old), 1);
+        leaving.splice(i, 1);
       }
     };
   }
@@ -546,13 +554,54 @@ export function cityAudio<S extends Synth>(synth: S) {
   }
   let wind: ReturnType<typeof strand> = null,
     road: ReturnType<typeof strand> = null;
-  function ambience({ around, ear, inside, active, speed, dt }: Moment) {
-    const v = active ? Math.abs(speed) : 0,
+  // Piston firing pulses or the fan and turbine notes, mixed below the
+  // slipstream. Use the same pause envelope as the other vehicle loops.
+  let aircraftTone:
+    | { bass: OscillatorNode; high: OscillatorNode; gain: GainNode }
+    | undefined;
+  function ambience({
+    around,
+    ear,
+    inside,
+    active,
+    speed,
+    dt,
+    flight,
+  }: Moment) {
+    const v = flight ? Math.abs(flight.speed) : active ? Math.abs(speed) : 0,
       mix = rideMix(
         v,
         active && !closed(active) ? "open" : inside ? "shut" : "car",
       ),
       now = ctx!.currentTime;
+    if (flight) {
+      if (!aircraftTone) {
+        const bass = ctx!.createOscillator(),
+          high = ctx!.createOscillator(),
+          gain = ctx!.createGain();
+        gain.gain.value = 0;
+        gain.connect(running);
+        for (const note of [bass, high]) {
+          note.connect(gain);
+          note.start();
+        }
+        aircraftTone = { bass, high, gain };
+      }
+      const { bass, high, gain } = aircraftTone;
+      const prop = flight.id === "cessna" || flight.id === "turboprop";
+      bass.type = prop ? "triangle" : "sine";
+      const rpm = 0.38 + flight.power * 0.62;
+      bass.frequency.setTargetAtTime((prop ? 95 : 154) * rpm, now, 0.18);
+      high.frequency.setTargetAtTime((prop ? 188 : 689) * rpm, now, 0.21);
+      gain.gain.setTargetAtTime((prop ? 0.049 : 0.026) * rpm, now, 0.14);
+    } else if (aircraftTone) {
+      const { bass, high, gain } = aircraftTone;
+      gain.gain.setTargetAtTime(0, now, 0.05);
+      bass.stop(now + 0.4);
+      high.stop(now + 0.4);
+      high.onended = () => gain.disconnect();
+      aircraftTone = undefined;
+    }
     if (v > 1) {
       wind ??= strand("wind", breeze);
       road ??= strand("road", running);

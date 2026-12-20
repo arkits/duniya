@@ -1,6 +1,7 @@
 // What the physics, traffic, police and damage code know about a vehicle.
 // Vehicles are three.js objects; everything else hangs off userData.
 import type { Object3D } from "three";
+import type { aircraft } from "../world/open/airport-layout.ts";
 import type { Panel } from "../vehicles/panels.ts";
 
 export interface XZ {
@@ -10,6 +11,25 @@ export interface XZ {
 /** A position; three's Vector3 is one. */
 export interface Point extends XZ {
   y: number;
+}
+
+export type PlaneKind = keyof typeof aircraft;
+export interface Stand extends XZ {
+  id: PlaneKind;
+  yaw: number;
+}
+/** Wheel height in world space, speed in m/s, angles in radians. */
+export interface Flight extends Stand {
+  origin: Stand;
+  y: number;
+  speed: number;
+  braking: boolean;
+  bank: number;
+  pitch: number;
+  altitude: number;
+  airborne: boolean;
+  gear: number;
+  power: number;
 }
 
 /** State of a driven vehicle, kept by vehicles/physics.ts between frames. */
