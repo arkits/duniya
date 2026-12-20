@@ -18,11 +18,11 @@ const colours: Record<string, number[]> = {
   Bolero: [0x625d46, 0x414449],
 };
 
-// Existing traffic gaps assume a 4.25 m sedan. Keep those clearances
-// for shorter vehicles and reserve the extra overhang at each end.
-export function extraLength(root: Partial<Pick<Vehicle, "userData">>) {
-  const u = root.userData;
-  return u?.model ? Math.max(0, u.half! + u.halfWidth! - 2.125) : 0;
+/** Half the width and half the length of the road that a vehicle takes up, m. */
+export function footprint({ userData: u }: Pick<Vehicle, "userData">) {
+  const half = u.half ?? 1.19,
+    wide = u.halfWidth ?? (u.bike ? 0.39 : half < 0.9 ? 0.69 : 0.85);
+  return { wide, long: half + (u.model || u.bike ? wide : 0.935) };
 }
 
 export function regionalFleet(scene: Object3D) {

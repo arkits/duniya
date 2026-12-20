@@ -29,9 +29,10 @@ import { prepareLandmarks } from "../../src/world/open/landmarks.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { createStreamer, tileDistance } from "../../src/world/open/streamer.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
+import { box, overlap } from "../vehicles/overlap.mjs";
 import {
   createStreetTraffic,
-  laneOffset,
+  roadBand,
 } from "../../src/vehicles/street-traffic.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
@@ -500,15 +501,19 @@ test("street traffic keeps left, on the asphalt, and never overlaps", () => {
       moved += c.v > 1;
       if (!streets.paved(q.x, q.z)) off++;
       for (const d of live.slice(i + 1))
-        if (Math.hypot(d.root.position.x - q.x, d.root.position.z - q.z) < 1.7)
-          touching++;
+        if (overlap(box(c.root), box(d.root)) > 0.15) touching++;
     }
   }
   assert.ok(samples > 800, `${samples} samples`);
   assert.ok(moved / samples > 0.6, `${moved} of ${samples} moving`);
   assert.ok(off / samples < 0.01, `${off} of ${samples} off the road`);
   assert.ok(touching / samples < 0.01, `${touching} overlaps`);
-  assert.ok(laneOffset({ half: 8 }, true) < 0);
+  // Whatever its width, it has room between the middle and the kerb.
+  for (const street of streets.streets)
+    for (const wide of [0.39, 0.85, 1.2]) {
+      const [from, to] = roadBand(street, wide);
+      assert.ok(from > 0 && to >= from && to + wide < street.half);
+    }
 });
 
 test("no vehicle appears in plain view before it is out of sight", () => {

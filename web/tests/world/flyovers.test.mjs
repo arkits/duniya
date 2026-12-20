@@ -18,7 +18,7 @@ import {
 } from "../../src/world/open/streets.ts";
 import {
   createStreetTraffic,
-  laneOffset,
+  roadBand,
 } from "../../src/vehicles/street-traffic.ts";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
@@ -107,8 +107,10 @@ test("piers hold each flyover up, clear of the lanes, crossings and junctions", 
         if (d > on.half) return;
         under++;
         assert.ok(on.core >= 1.2 + d, `${deck.name}: in the lanes`);
-        assert.ok(Math.abs(laneOffset(on, true)) - on.core > 1.7);
-        assert.ok(Math.abs(laneOffset(on, false)) < on.half - 1.5);
+        // The widest of them, a tanker.
+        const [from, to] = roadBand(on, 1.2);
+        assert.ok(from - 1.2 > on.core + 0.3 && to + 1.2 < on.half - 0.5);
+        assert.ok(to - from > 2.9, "room to pass each other");
         for (const at of on.crossings)
           assert.ok(Math.abs(at - t) > 4, `${deck.name}: on a zebra`);
       });

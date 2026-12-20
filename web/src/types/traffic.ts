@@ -17,9 +17,10 @@ export interface Heading {
   /** It carries on ahead, so that one lane leads into the other. */
   lane?: boolean;
 }
+/** From and to how many metres left of the middle of a street. */
+export type Band = readonly [number, number];
 export interface StreetCar extends TrafficEntry {
   small: boolean;
-  fast: boolean;
   pace: number;
   half: number;
   live: boolean;
@@ -29,9 +30,22 @@ export interface StreetCar extends TrafficEntry {
   street: Street;
   dir: number;
   s: number; // m along the street
+  /** m left of the middle of the street: where it steers for now... */
+  line: number;
+  aim: number; // ...and where it wants to be
+  /** Where it is: m along the street, not quite `s`, and left of its middle. */
+  along: number;
+  across: number;
+  skew: number; // rad it is turned from the way the street runs
+  whim: number; // 0..1, how far out it likes to drive when nobody is about
+  think: number; // s until it looks for a better line
+  /** Who it is held up by. */
+  behind?: StreetCar | null;
+  back: number; // s left of backing up, from behind something in the road
+  bold: boolean; // overtakes over the middle of the road
   next?: Heading | null;
-  /** The lane it came from, if that ran beside or up a ramp. */
-  from?: number | null;
+  /** The side it came from, if that ran beside or up a ramp. */
+  from?: Band | null;
   /** The last street, if a ramp runs up it or beside it. */
   was?: Street | null;
 }

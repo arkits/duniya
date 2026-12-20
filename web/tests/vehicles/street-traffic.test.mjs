@@ -7,6 +7,7 @@ import * as T from "three";
 import { distanceOut, isOpen } from "../../src/world/open/geo.ts";
 import { createSignals } from "../../src/world/open/signals.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
+import { box, overlap } from "./overlap.mjs";
 import {
   createStreetTraffic,
   trafficCount,
@@ -19,9 +20,12 @@ const streets = createStreets(
     readFileSync(new URL("../../public/mumbai/map.json", import.meta.url)),
   ),
 );
+let made = 0;
 const make = (_x, _z, _yaw, small) => {
   const root = new T.Group();
   root.userData.half = small ? 0.65 : 1.19;
+  // Two in three of the small ones have two wheels.
+  if (small && made++ % 3) root.userData.bike = true;
   return root;
 };
 function city(count, options) {
@@ -66,6 +70,7 @@ test("Fort's traffic keeps left, stops at red and never gets stuck", () => {
     through = new Set();
   let samples = 0,
     touching = 0,
+    over = 0,
     waited = 0;
   for (let k = 0; k < 30 * 240; k++) {
     sim.step();
@@ -98,15 +103,77 @@ test("Fort's traffic keeps left, stops at red and never gets stuck", () => {
         on = streets.along(c.street, c.s),
         across = ((p.z - on.z) * on.dx - (p.x - on.x) * on.dz) * c.dir;
       if (c.s > 25 && c.s < c.street.length - 25)
-        assert.ok(across < -1.2 && across > -3, `${across} m across`);
+        assert.ok(across < 1.6 && across > -5, `${across} m across`);
+      if (across > 0) over++;
       for (const d of here.slice(i + 1))
-        if (p.distanceTo(d.root.position) < 1.7) touching++;
+        if (overlap(box(c.root), box(d.root)) > 0.15) touching++;
     }
   }
   assert.ok(samples > 4000, `${samples} samples`);
-  assert.ok(touching / samples < 0.01, `${touching} of ${samples} overlap`);
+  assert.ok(touching / samples < 0.02, `${touching} of ${samples} overlap`);
+  assert.ok(over / samples < 0.08, `${over} of ${samples} on the wrong side`);
   assert.ok(waited > 1000, `${waited} frames at a red light`);
   assert.ok(through.size > 5, `${through.size} drove out of the Fort`);
+});
+
+test("nobody keeps to a lane, and two-wheelers go between the rest", () => {
+  const sim = city(trafficCount("medium")),
+    places = new Set(), // across the road, by 25 cm
+    order = new Map(); // who is ahead of whom
+  let samples = 0,
+    abreast = 0,
+    passed = 0;
+  for (let k = 0; k < 30 * 180; k++) {
+    sim.step();
+    if (k % 15 || k < 600) continue;
+    const here = live(sim);
+    for (const c of here) {
+      if (c.street.fort && c.s > 20 && c.s < c.street.length - 20)
+        places.add(Math.round(c.across * 4));
+      samples++;
+      let beside = false;
+      for (const d of here) {
+        if (c === d || c.street !== d.street || c.dir !== d.dir) continue;
+        const ahead = (d.along - c.along) * c.dir;
+        beside ||= Math.abs(ahead) < 3;
+        // A two-wheeler that went by a car which had no more room than that.
+        if (!c.root.userData.bike || d.small) continue;
+        const was = order.get(c)?.get(d);
+        if (was > 0 && ahead < 0 && Math.abs(c.across - d.across) < 2.2)
+          passed++;
+        if (!order.has(c)) order.set(c, new Map());
+        order.get(c).set(d, ahead);
+      }
+      if (beside) abreast++;
+    }
+  }
+  assert.ok(places.size > 12, `${places.size} places across the road`);
+  assert.ok(abreast / samples > 0.2, `${abreast} of ${samples} abreast`);
+  assert.ok(passed > 30, `${passed} squeezed past`);
+});
+
+test("traffic goes round a car that is left in the road", () => {
+  // One seen from afar, and one that stops right in front.
+  for (const room of [35, 8]) {
+    const sim = city(1),
+      car = cruising(sim),
+      p = streets.along(car.street, car.along + room * car.dir),
+      old = make(0, 0, 0, false),
+      { street, dir, across } = car;
+    if (room < 10) car.v = 2;
+    old.position.set(p.x + p.dz * across * dir, 0, p.z - p.dx * across * dir);
+    old.rotation.y = Math.atan2(-p.dx * dir, -p.dz * dir);
+    let by = false;
+    for (let k = 0; k < 30 * 20 && !by; k++) {
+      sim.step([old]);
+      assert.ok(overlap(box(car.root), box(old)) <= 0, "drove into it");
+      const { x, z } = car.root.position;
+      by =
+        car.street !== street ||
+        ((x - p.x) * p.dx + (z - p.z) * p.dz) * dir > 5;
+    }
+    assert.ok(by, `still behind it, from ${room} m`);
+  }
 });
 
 test("more or less traffic is a matter of who comes next", () => {

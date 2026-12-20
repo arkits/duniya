@@ -54,7 +54,7 @@ import {
   pickKind,
   createStreetParking,
 } from "../../src/vehicles/street-parking.ts";
-import { laneOffset } from "../../src/vehicles/street-traffic.ts";
+import { roadBand } from "../../src/vehicles/street-traffic.ts";
 import { FACADE, createFacades } from "../../src/world/open/facades.ts";
 import { ownersOf } from "../../src/physics/props.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
@@ -1304,10 +1304,11 @@ test("parking keeps all four corners on asphalt, outside traffic lanes and taxi 
     const on = streets.surfaceAt(b.x, b.z);
     const street = on.street;
     assert.ok(street.class < 2);
-    for (const fast of [true, false])
+    // Half as wide as a car themselves, from those that pass close by.
+    for (const wide of [0.39, 0.85, 1.2])
       assert.ok(
-        street.half + FOOTPATH - on.edge - Math.abs(laneOffset(street, fast)) >
-          2.3,
+        street.half + FOOTPATH - on.edge - roadBand(street, wide)[1] >
+          wide + 0.9,
         street.name,
       );
     assert.ok(

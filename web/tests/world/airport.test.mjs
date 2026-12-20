@@ -10,7 +10,7 @@ import {
 } from "../../src/world/open/airport-layout.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
-import { laneOffset } from "../../src/vehicles/street-traffic.ts";
+import { roadBand } from "../../src/vehicles/street-traffic.ts";
 import { loadMap } from "./load-map.mjs";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
@@ -69,7 +69,7 @@ test("both terminal loops meet the existing approaches and clear cars on the upp
       for (let i = 12; i < street.length - 12; i += 5) {
         const p = network.along(street, i);
         for (const sign of [-1, 1]) {
-          const off = laneOffset(street, false) * sign;
+          const off = roadBand(street, 0.96)[1] * sign;
           const pos = { x: p.x - off * p.dz, z: p.z + off * p.dx, y: p.y };
           assert.ok(open.clear(pos, 0.96, true), street.name + " at " + i);
           assert.ok(
