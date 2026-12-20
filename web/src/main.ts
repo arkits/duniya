@@ -3237,6 +3237,8 @@ const touchState = () => ({
 const axis = (a: string, b: string) =>
   Number(keys.has("Key" + a)) - Number(keys.has("Key" + b));
 const map = ($("map") as HTMLCanvasElement).getContext("2d")!;
+// Seconds of play before the key hints fade. The pause menu lists every key.
+let hintsLeft = 8;
 let lastHint = "",
   lastHealth = "";
 function drawHealth() {
@@ -4598,6 +4600,8 @@ function frame(now: number) {
   const real = Math.min(0.05, (now - last) / 1000);
   const dt = real * wheel.timeScale(real);
   last = now;
+  if (hintsLeft > 0 && loaded() && (hintsLeft -= real) <= 0)
+    $("hud").classList.add("settled");
   if (wheel.open && !wheelReady()) wheel.hide(false);
   sidearms.restore();
   const input = dying ? { x: 0, y: 0 } : readInput(),
