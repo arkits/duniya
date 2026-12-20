@@ -89,6 +89,7 @@ export interface Axle {
   y: number;
   road: number; // what is under it
   v: number; // m/s upwards
+  slant: number; // m that its right wheel stands above the left one
 }
 /** What potholes and speed breakers do to a vehicle (vehicles/suspension.ts). */
 export interface Ride extends XZ {
@@ -96,6 +97,8 @@ export interface Ride extends XZ {
   back: Axle;
   roll: number; // rad, with one side in a hole
   jolt: number; // m/s of the last step's knock
+  tug: number; // the same, + for one to the left wheels and - to the right
+  grip: number; // 0..1 that is left of it, with the wheels off the road
 }
 
 export interface VehicleData {

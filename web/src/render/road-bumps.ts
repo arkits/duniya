@@ -240,7 +240,7 @@ export function createBumpMeshes(
     scene.add(mesh);
     return { mesh, look, room };
   };
-  const pits = layer("Potholes", flat, potholeMaterial(low), 600),
+  const pits = layer("Potholes", flat, potholeMaterial(low), 1200),
     humps = layer("Speed breakers", humpShape(), breakerMaterial(), 120);
   pits.mesh.renderOrder = 1;
 

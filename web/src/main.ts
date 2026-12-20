@@ -203,7 +203,7 @@ import {
 import { onImpact, repair, wreck } from "./vehicles/damage.ts";
 import { ignite, onExplosion } from "./vehicles/fire.ts";
 import { createImpactFx } from "./vehicles/impact-fx.ts";
-import { settleOn } from "./vehicles/suspension.ts";
+import { jolted, settleOn } from "./vehicles/suspension.ts";
 import { createBumpMeshes } from "./render/road-bumps.ts";
 import { createDamageHud } from "./vehicles/damage-hud.ts";
 import { createInstruments } from "./vehicles/instruments.ts";
@@ -3477,19 +3477,19 @@ function spillRider() {
   speed = 0;
   locomotion.carry(0.8 * v.x, 0.8 * v.z);
 }
-// Potholes and speed breakers taken too fast: a bang, a shake and some speed.
+// Potholes and speed breakers taken too fast: a bang and a shake, and the car is
+// slower and thrown off its line.
 let joltRest = 0; // m to go before the next bang
 function feelRoad(car: Vehicle) {
   const jolt = car.userData.ride?.jolt ?? 0;
   joltRest -= Math.abs(speed) / 60;
   if (!jolt) return;
-  speed *= 1 - 0.008 * jolt;
-  if (car.userData.physics) car.userData.physics.speed = speed;
+  speed = jolted(car, speed);
   if (!stillness.matches)
-    crashFx.shake = Math.max(crashFx.shake, Math.min(0.55, 0.22 * jolt));
+    crashFx.shake = Math.max(crashFx.shake, Math.min(0.75, 0.28 * jolt));
   if (jolt < 0.3 || joltRest > 0) return;
-  joltRest = 1.2;
-  audio.jolt(jolt / 2.5);
+  joltRest = 0.8;
+  audio.jolt(jolt / 2.2);
 }
 function drivePlayer(dt: number) {
   const heading = active!.rotation.y;

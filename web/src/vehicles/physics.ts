@@ -226,7 +226,7 @@ export function drive(
   let v = speed;
   // Damaged parts: weaker engine, bent wheels that pull and shimmy, less grip.
   const cond = condition(car);
-  const grip = s.grip * cond.grip;
+  const grip = s.grip * cond.grip * (car.userData.ride?.grip ?? 1);
 
   for (let i = 0; i < n; i++) {
     // Share of the grip that cornering uses already.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { settleOn } from "../../src/vehicles/suspension.ts";
+import { jolted, settleOn } from "../../src/vehicles/suspension.ts";
 import { bowl, hump } from "../../src/world/road-bumps.ts";
 
 const DT = 1 / 60;
@@ -69,4 +69,41 @@ test("a car put somewhere else starts afresh", () => {
   settleOn(root, at, { at }, DT);
   assert.equal(root.userData.ride.jolt, 0);
   assert.ok(Math.abs(root.position.y - 0.115) < 1e-9);
+});
+
+test("a hole taken fast costs speed and grip and pulls the car to its side", () => {
+  /** Over a hole under the wheels of one side (-1 is the left). */
+  const hit = (speed, side) => {
+    const root = car(),
+      at = (x, z) => -0.1 * bowl(Math.hypot(x - 0.73 * side, z) / 0.7);
+    root.userData.physics = { spin: 0, speed };
+    root.position.z = 6;
+    settleOn(root, at, { at }, DT);
+    let v = speed,
+      grip = 1;
+    while (root.position.z > -6) {
+      root.position.z -= v * DT;
+      settleOn(root, at, { at }, DT);
+      v = jolted(root, v);
+      grip = Math.min(grip, root.userData.ride.grip);
+    }
+    assert.equal(root.userData.physics.speed, v);
+    return { lost: 1 - v / speed, grip, spin: root.userData.physics.spin };
+  };
+  const left = hit(14, -1),
+    right = hit(14, 1);
+  assert.ok(left.lost > 0.08 && left.lost < 0.35, `lost ${left.lost}`);
+  assert.ok(left.grip < 0.7, `grip ${left.grip}`);
+  assert.ok(left.spin > 0.1 && left.spin <= 0.45, `spin ${left.spin}`);
+  assert.ok(Math.abs(left.spin + right.spin) < 1e-9);
+  const crawl = hit(3, -1).lost;
+  assert.ok(crawl < 0.1, `${crawl} at a crawl`);
+});
+
+test("a pothole does not stop a car that spins from a crash", () => {
+  const root = car();
+  root.userData.physics = { spin: 3 };
+  root.userData.ride = { jolt: 2, tug: 2 };
+  jolted(root, 10);
+  assert.equal(root.userData.physics.spin, 3);
 });

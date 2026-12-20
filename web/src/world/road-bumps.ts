@@ -13,6 +13,7 @@
 
 import { AVENUES, HALF, STREETS } from "./fort-plan.ts";
 import { FOOTPATH, isOpen } from "./open/geo.ts";
+import { atDriveway } from "./open/petrol.ts";
 import { kerbLeft } from "./open/rail-track.ts";
 import { hash } from "./open/scatter.ts";
 import { atGrade } from "./open/streets.ts";
@@ -49,7 +50,7 @@ export const WEAR: Readonly<Record<string, number>> = Object.freeze(
       [
         [1, "Dharavi, Govandi East, Shivaji Nagar, Cheeta Camp, Mankhurd"],
         [0.88, "Govandi West, Deonar, Indira Nagar, Mahul, Darukhana, Malwani"],
-        [0.88, "Sonapur, Golibar"],
+        [0.88, "Sonapur, Golibar, Sion East"],
         [0.75, "Antop Hill, Asalpha, Saki Naka, Kurla West, Tulsi Wadi"],
         [0.75, "Nehru Nagar, Sewri, Wagle Industrial Estate"],
         [0.6, "Kurla East, Dongri, Masjid Bunder, Nagpada, Chinch Bunder"],
@@ -57,6 +58,7 @@ export const WEAR: Readonly<Record<string, number>> = Object.freeze(
           0.6,
           "Cotton Green, Wadala, Fertilizer Colony, Guru Tegh Bahadur Nagar",
         ],
+        [0.6, "Mahim, Bandra East, Kherwadi, Chembur"],
         [0.6, "Bhandup West, Vikhroli East, Dindoshi, Lokmanya Nagar, MIDC"],
         [0.2, "Chandivali, Andheri West, Oshiwara, Santacruz West, Dadar West"],
         [
@@ -75,8 +77,10 @@ const USUAL = 0.4; // everywhere else
 const SOFT = 140; // m: the roads change little by little between two places
 
 /** Potholes to 100 m of a side street, where the roads are kept like that. */
-export const potholesPer100m = (wear: number) => 0.2 + 8.5 * wear ** 1.7;
-const BY_CLASS = [1, 0.8, 0.45]; // of that: the main roads are mended first
+export const potholesPer100m = (wear: number) => 0.4 + 54 * wear ** 2;
+const SIDE = 6; // m from the middle of such a street to its kerb
+// Of that to the same area: the main roads are mended first, but not by much.
+const BY_CLASS = [1, 0.95, 0.85];
 
 const ENDS = 9; // m of a street next to a junction without any
 const CELL = 8; // m
@@ -135,7 +139,10 @@ export function createRoadBumps(streets: Streets) {
       }
   }
 
-  /** Nothing but this street's own level asphalt out to `wide` at each side. */
+  /**
+   * Nothing but this street's own level asphalt out to `wide` at each side, and
+   * not the way into a petrol station.
+   */
   function plain(street: Street, s: number, off: number, wide: number) {
     const p = streets.along(street, s);
     for (const side of [off - wide, off, off + wide]) {
@@ -144,6 +151,7 @@ export function createRoadBumps(streets: Streets) {
       if (
         !isOpen(x, z) ||
         kerbLeft(x, z) < 1 ||
+        atDriveway(x, z) ||
         streets.paved(x, z, street, FOOTPATH)
       )
         return false;
@@ -208,18 +216,22 @@ export function createRoadBumps(streets: Streets) {
         long = Math.min(STEP, street.length - from),
         middle = streets.along(street, from + long / 2),
         wear = roadWearAt(streets.places, middle.x, middle.z),
-        // They come in clusters, with whole stretches between them.
-        patchy = 2.2 * chance(1000 + i) ** 1.2,
+        // Some stretches are worse than others.
+        patchy = 0.7 + 0.6 * chance(1000 + i),
         many =
-          (potholesPer100m(wear) * BY_CLASS[street.class] * patchy * long) /
+          (potholesPer100m(wear) *
+            BY_CLASS[street.class] *
+            ((street.half - (street.core || 0)) / SIDE) *
+            patchy *
+            long) /
           100;
       const count = Math.floor(many + chance(2000 + i));
       for (let k = 0; k < count; k++) {
         const salt = 3000 + 97 * i + 7 * k,
           s = from + long * chance(salt),
           // The worse the road, the bigger they get before anyone comes.
-          grown = chance(salt + 1) ** 1.6 * (0.45 + 0.55 * wear),
-          wide = 0.26 + 0.6 * grown,
+          grown = chance(salt + 1) ** 1.4 * (0.35 + 0.65 * wear),
+          wide = 0.28 + 0.8 * grown,
           along = wide * (0.8 + 0.7 * chance(salt + 2)),
           room = street.half - 0.7 - wide,
           inner = street.core ? street.core + 0.5 + wide : 0,
@@ -237,7 +249,7 @@ export function createRoadBumps(streets: Streets) {
         const p = streets.along(street, s),
           x = p.x - p.dz * off,
           z = p.z + p.dx * off;
-        if (near(x, z, wide + 1)) continue;
+        if (near(x, z, wide + 0.35)) continue;
         add({
           kind: "pothole",
           x,
@@ -247,7 +259,7 @@ export function createRoadBumps(streets: Streets) {
           dz: p.dz,
           long: along,
           wide,
-          size: 0.035 + 0.06 * grown + 0.02 * chance(salt + 5),
+          size: 0.045 + 0.09 * grown + 0.02 * chance(salt + 5),
           seed: chance(salt + 6),
           street,
         });

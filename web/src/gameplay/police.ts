@@ -18,6 +18,7 @@
 //
 //   steerKeys(state, car, aim, final, dt)  Set of key codes for drive()
 
+import { jolted } from "../vehicles/suspension.ts";
 import type { Aim, Cop, Force, Stance } from "../types/people.ts";
 import type { drive as driveVehicle } from "../vehicles/physics.ts";
 import type { RoadClear, Vehicle, XZ } from "../types/vehicles.ts";
@@ -221,6 +222,7 @@ export function createPursuit(
       const keys = steerKeys(c, c.root, aim, aim.final, dt);
       c.speed = drive(c.root, c.speed, dt, keys, roadClear);
       settle(c.root, dt);
+      c.speed = jolted(c.root, c.speed);
       c.v = Math.abs(c.speed);
     }
   }

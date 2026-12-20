@@ -1085,7 +1085,8 @@ export function createImpactFx(
         lean =
           (-(driven.sway ?? 0) / 9.81) * ride.roll +
           jiggle * Math.sin(travelled * 0.9 + 2) +
-          (active!.userData.ride?.roll ?? 0);
+          1.5 * (active!.userData.ride?.roll ?? 0);
+        b.rollV += 0.35 * (active!.userData.ride?.tug ?? 0);
       }
       b.pitchV +=
         (ride.spring * (squat - b.pitch) - ride.damping * b.pitchV) * dt;

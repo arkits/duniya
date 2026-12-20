@@ -35,6 +35,21 @@ test("the worst kept neighbourhoods have many times the potholes", () => {
       assert.ok(density(poor) > 6 * density(rich), `${poor} and ${rich}`);
 });
 
+test("Dharavi is riddled with them, its main roads too", () => {
+  const { x, z } = map.places.find((p) => p.name === "Dharavi"),
+    near = (p) => Math.hypot(p.x - x, p.z - z) < 450;
+  const kinds = [(street) => street.class === 0, (street) => street.class > 0];
+  for (const kind of kinds) {
+    let long = 0;
+    for (const street of streets.streets.filter(kind))
+      for (let s = 5; s < street.length; s += 10)
+        if (near(streets.along(street, s))) long += 10;
+    const here = potholes.filter((b) => b.street && kind(b.street) && near(b)),
+      dense = (100 * here.length) / long;
+    assert.ok(dense > 20, `${kind} ${dense} to 100 m`);
+  }
+});
+
 test("they lie on the asphalt of one street, clear of the next", () => {
   assert.ok(breakers.length > 500 && potholes.length > 2000);
   for (const b of bumps.all) {
