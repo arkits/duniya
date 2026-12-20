@@ -46,7 +46,7 @@ import { moodAt } from "../../src/world/open/moods.ts";
 import { plumes } from "../../src/world/open/plumes.ts";
 import { flocks } from "../../src/world/open/gulls.ts";
 import { SEA_LEVEL } from "../../src/render/atmosphere.ts";
-import { animals } from "../../src/world/open/fauna.ts";
+import { animals, createFauna } from "../../src/world/open/fauna.ts";
 import { LANDMARKS, prepareLandmarks } from "../../src/world/open/landmarks.ts";
 import { GARLAND } from "../../src/world/open/forecourts.ts";
 import { monumentShader } from "../../src/world/open/monuments.ts";
@@ -111,6 +111,28 @@ test("planting stays off the carriageway and fills the woods at Aarey", () => {
   const { x, z } = find("aarey");
   assert.equal(forestDepth(x, z), 1);
   assert.equal(forestDepth(x + 280, z), 0);
+});
+
+test("animal bodies, heads and tails face outwards", () => {
+  // Inward winding exposes the backs of limbs through the near flank.
+  // Each closed part should enclose a positive signed volume.
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  for (const { geometry, material } of createFauna().samples()) {
+    const { position, uv } = geometry.attributes;
+    const volume = new Map();
+    const indices = geometry.index.array;
+    for (let i = 0; i < indices.length; i += 3) {
+      const part = uv.getX(indices[i]);
+      a.fromBufferAttribute(position, indices[i]);
+      b.fromBufferAttribute(position, indices[i + 1]);
+      c.fromBufferAttribute(position, indices[i + 2]);
+      volume.set(part, (volume.get(part) ?? 0) + a.dot(b.cross(c)) / 6);
+    }
+    for (const [part, value] of volume)
+      assert.ok(value > 0, `${material.customProgramCacheKey()} part ${part}`);
+  }
 });
 
 test("animals keep clear of traffic, walls and one another", async (t) => {

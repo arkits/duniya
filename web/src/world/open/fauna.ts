@@ -133,35 +133,57 @@ export const animals: Animal[] = [
 type Vec = [x: number, y: number, z: number];
 type Ring = [x: number, y: number, z: number, width: number, height: number];
 
+// A solid pigment or a shade of the animal's own coat. Keep eyes, horns,
+// pale markings etc. independent of the instance colour.
+type Pigment = number | [rgb: number, tint: number];
+type Paint = Pigment | ((t: number, side: number, top: number) => Pigment);
+const fur: Pigment = [0xffffff, 1];
+
 /** One animal under construction. Part 1 turns with the head, 2 is the tail. */
 function body() {
   const parts: T.BufferGeometry[] = [];
-  function add(g: T.BufferGeometry, colour: number, part = 0) {
-    const flat = g.index ? g.toNonIndexed() : g;
-    const n = flat.attributes.position.count,
+  function add(
+    g: T.BufferGeometry,
+    pigment: Pigment | ((vertex: number) => Pigment),
+    part: number,
+  ) {
+    const n = g.attributes.position.count,
       rgb = new Float32Array(n * 3),
       uv = new Float32Array(n * 2),
-      tone = new T.Color(colour);
+      tone = new T.Color();
     for (let i = 0; i < n; i++) {
-      tone.toArray(rgb, i * 3);
+      const paint = typeof pigment === "function" ? pigment(i) : pigment;
+      const [colour, tint] = typeof paint === "number" ? [paint, 0] : paint;
+      tone.setHex(colour).toArray(rgb, i * 3);
       uv[i * 2] = part;
+      uv[i * 2 + 1] = tint;
     }
-    flat.setAttribute("color", new T.BufferAttribute(rgb, 3));
-    flat.setAttribute("uv", new T.BufferAttribute(uv, 2));
-    parts.push(flat);
+    g.setAttribute("color", new T.BufferAttribute(rgb, 3));
+    g.setAttribute("uv", new T.BufferAttribute(uv, 2));
+    parts.push(g);
   }
-  /** Skin a spine of elliptical rings, rounded off at both ends. */
-  function loft(rings: Ring[], colour: number, part = 0, sides = 12) {
+  /** Follow a curved spine, or keep vertical sections for a back and belly
+   * that change height independently. "level" keeps a curled body upright. */
+  function loft(
+    rings: Ring[],
+    paint: Paint,
+    part = 0,
+    sides = 12,
+    frame: "follow" | "vertical" | "level" = "follow",
+  ) {
     const spine = new T.CatmullRomCurve3(
       rings.map(([x, y, z]) => new T.Vector3(x, y, z)),
     );
     const girth = new T.CatmullRomCurve3(
+      // Uniform spacing: consecutive rings often have identical radii.
       rings.map(([, , , w, h]) => new T.Vector3(w, h, 0)),
+      false,
+      "catmullrom",
     );
     const steps = (rings.length - 1) * 3;
     const position: number[] = [],
       index: number[] = [];
-    const across = new T.Vector3(),
+    const across = new T.Vector3(0, 0, 1),
       up = new T.Vector3(),
       tangent = new T.Vector3(),
       p = new T.Vector3();
@@ -169,10 +191,11 @@ function body() {
       const t = i / steps;
       spine.getPoint(t, p);
       const { x: w, y: h } = girth.getPoint(t);
-      spine.getTangent(t, tangent);
-      // Keep the width sideways unless the limb itself points that way.
-      across.set(0, 0, 1);
-      if (Math.abs(tangent.z) > 0.9) across.set(1, 0, 0);
+      if (frame === "vertical") tangent.set(1, 0, 0);
+      else spine.getTangent(t, tangent);
+      // Carry the last section's axes along the limb to avoid sudden twists.
+      if (frame === "level") across.crossVectors(tangent, up.set(0, 1, 0));
+      else if (i === 0 && Math.abs(tangent.z) > 0.9) across.set(1, 0, 0);
       up.crossVectors(across, tangent).normalize();
       across.crossVectors(tangent, up).normalize();
       for (let k = 0; k < sides; k++) {
@@ -185,218 +208,376 @@ function body() {
         if (i === steps) continue;
         const a0 = i * sides + k,
           a1 = i * sides + ((k + 1) % sides);
-        index.push(a0, a1, a0 + sides, a1, a1 + sides, a0 + sides);
+        index.push(a0, a0 + sides, a1, a1, a0 + sides, a1 + sides);
       }
     }
-    for (const [ring, flip] of [
-      [0, false],
-      [steps, true],
-    ] as [number, boolean][]) {
+    for (const ring of [0, steps]) {
       const centre = position.length / 3;
       const [x, y, z] = rings[ring ? rings.length - 1 : 0];
       position.push(x, y, z);
       for (let k = 0; k < sides; k++) {
         const a = ring * sides + k,
           b = ring * sides + ((k + 1) % sides);
-        index.push(...(flip ? [centre, a, b] : [centre, b, a]));
+        index.push(...(ring ? [centre, b, a] : [centre, a, b]));
       }
     }
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
     g.setIndex(index);
     g.computeVertexNormals();
-    add(g, colour, part);
+    const caps = (steps + 1) * sides;
+    add(
+      g,
+      (i) => {
+        if (typeof paint !== "function") return paint;
+        if (i >= caps) return paint(i - caps, 0, 0);
+        const angle = ((i % sides) * Math.PI * 2) / sides;
+        return paint(
+          Math.floor(i / sides) / steps,
+          Math.cos(angle),
+          Math.sin(angle),
+        );
+      },
+      part,
+    );
+    return g;
   }
   function ball(
     [x, y, z]: Vec,
     [a, b, c]: Vec,
-    colour: number,
+    colour: Pigment,
     part = 0,
     tilt = 0,
     roll = 0,
   ) {
-    const g = new T.SphereGeometry(1, 12, 8)
+    const g = new T.SphereGeometry(1, 10, 7)
       .scale(a, b, c)
       .rotateZ(tilt)
       .rotateX(roll)
       .translate(x, y, z);
-    g.deleteAttribute("uv");
     add(g, colour, part);
   }
   return { loft, ball, geometry: () => mergeGeometries(parts) };
 }
 
-const hoof = 0x2d2622,
-  horn = 0x57483d,
-  nose = 0x3a2d2b;
+const hoof = 0x413734,
+  eye = 0x201713;
 
-// 1.4 m at the withers, with the hump, dewlap and drooping ears of a zebu.
+// Zebu. The shoulder hump rises out of the topline. The lower contour
+// stays broad through the rib cage and tucks up in front of the hind legs.
 function cattle(pose: "standing" | "grazing" | "resting") {
   const { loft, ball, geometry } = body();
-  const coat = 0xffffff,
-    lying = pose === "resting",
-    drop = lying ? -0.62 : 0;
+  const lying = pose === "resting",
+    down = pose === "grazing",
+    drop = lying ? -0.59 : 0;
   const rings = (list: Ring[]) =>
     list.map(([x, y, z, w, h]): Ring => [x, y + drop, z, w, h]);
-  loft(
+  const shade: Pigment = [0xc6b8ad, 1],
+    cream: Pigment = [0xfff2dd, 0.48];
+  const torso = loft(
     rings([
-      [-0.93, 1.14, 0, 0.08, 0.11],
-      [-0.84, 1.12, 0, 0.22, 0.25],
-      [-0.6, 1.07, 0, 0.29, 0.32],
-      [-0.22, 0.99, 0, lying ? 0.39 : 0.34, 0.36],
-      [0.2, 0.98, 0, lying ? 0.37 : 0.32, 0.36],
-      [0.52, 1.04, 0, 0.26, 0.36],
-      [0.74, 1.09, 0, 0.18, 0.28],
-      [0.86, 1.12, 0, 0.1, 0.17],
+      [-0.96, 1.12, 0, 0.06, 0.09],
+      [-0.91, 1.09, 0, 0.2, 0.215],
+      [-0.78, 1.055, 0, 0.295, 0.315],
+      [-0.61, 1.055, 0, 0.305, 0.345],
+      [-0.43, 1.035, 0, 0.3, 0.325],
+      [-0.21, 0.985, 0, lying ? 0.4 : 0.36, 0.355],
+      [0.08, 0.965, 0, lying ? 0.425 : 0.375, 0.378],
+      [0.3, 1, 0, lying ? 0.37 : 0.33, 0.37],
+      [0.48, 1.045, 0, 0.31, 0.4],
+      [0.59, 1.04, 0, 0.29, 0.4],
+      [0.73, 1.015, 0, 0.23, 0.33],
+      [0.83, 1.02, 0, 0.14, 0.215],
+      [0.9, 1.055, 0, 0.058, 0.1],
     ]),
-    coat,
+    (t, _side, top) => {
+      const mantle =
+        T.MathUtils.smoothstep(t, 0.43, 0.72) *
+        T.MathUtils.smoothstep(top, -0.34, 0.72);
+      const light = 255 - Math.round(42 * mantle);
+      return [
+        (light << 16) | ((light - 4) << 8) | (light - 9),
+        1 - 0.5 * T.MathUtils.smoothstep(-top, 0.55, 0.96),
+      ];
+    },
     0,
-    16,
+    24,
+    "vertical",
   );
-  ball([0.49, 1.39 + drop, 0], [0.2, 0.17, 0.11], 0xe4ddd2, 0, 0.12);
-  // Pin bones break up the smooth line of the rump.
-  for (const s of [-1, 1])
-    ball([-0.68, 1.28 + drop, s * 0.15], [0.14, 0.07, 0.07], coat, 0, 0.2);
-  const down = pose === "grazing";
+  // Lift just the dorsal ridge so the hump blends into the shoulders.
+  const skin = torso.attributes.position;
+  for (let i = 0; i < skin.count; i++) {
+    const x = (skin.getX(i) - 0.535) / 0.196,
+      z = skin.getZ(i) / 0.153;
+    const lift =
+      0.147 *
+      Math.exp(-x * x - z * z) *
+      T.MathUtils.smoothstep(skin.getY(i) - drop, 1.12, 1.36);
+    skin.setY(i, skin.getY(i) + lift);
+  }
+  torso.computeVertexNormals();
   const neck: Ring[] = down
     ? [
-        [0.62, 1.13, 0, 0.16, 0.28],
-        [0.95, 0.95, 0, 0.115, 0.2],
-        [1.13, 0.68, 0, 0.1, 0.14],
-        [1.2, 0.5, 0, 0.09, 0.11],
+        [0.54, 1.11, 0, 0.226, 0.284],
+        [0.78, 1.014, 0, 0.22, 0.285],
+        [1, 0.84, 0, 0.178, 0.24],
+        [1.15, 0.625, 0, 0.133, 0.175],
+        [1.206, 0.47, 0, 0.095, 0.117],
       ]
     : [
-        [0.62, 1.13, 0, 0.16, 0.28],
-        [0.93, 1.27, 0, 0.115, 0.2],
-        [1.13, 1.42, 0, 0.1, 0.13],
-        [1.22, 1.46, 0, 0.085, 0.1],
+        [0.55, 1.05, 0, 0.237, 0.305],
+        [0.745, 1.102, 0, 0.228, 0.29],
+        [0.914, 1.18, 0, 0.18, 0.243],
+        [1.073, 1.303, 0, 0.144, 0.19],
+        [1.165, 1.4, 0, 0.117, 0.13],
       ];
-  loft(rings(neck), coat, 1);
-  const tilt = down ? -1.38 : -0.62,
-    [hx, hy] = down ? [1.17, 0.56] : [1.16, 1.48];
+  loft(
+    rings(neck),
+    (_t, _side, top) => (top < -0.6 ? cream : [0xe0d1c2, 1]),
+    1,
+    16,
+  );
+  // The loose fold of skin under the throat moves with the neck.
+  loft(
+    rings(
+      down
+        ? [
+            [0.58, 0.798, 0, 0.104, 0.118],
+            [0.79, 0.76, 0, 0.077, 0.174],
+            [0.929, 0.695, 0, 0.05, 0.145],
+            [1.11, 0.51, 0, 0.035, 0.072],
+          ]
+        : [
+            [0.55, 0.803, 0, 0.115, 0.13],
+            [0.73, 0.869, 0, 0.079, 0.228],
+            [0.855, 0.919, 0, 0.051, 0.23],
+            [0.97, 1.035, 0, 0.045, 0.19],
+            [1.129, 1.203, 0, 0.061, 0.139],
+            [1.195, 1.275, 0, 0.055, 0.073],
+          ],
+    ),
+    (_t, _side, top) => (top < -0.55 ? cream : shade),
+    1,
+    12,
+    "vertical",
+  );
+
+  // Build the skull, ears and horns in a common frame for all three poses.
+  const tilt = down ? -1.31 : -0.79,
+    [hx, hy] = down ? [1.19, 0.52] : [1.125, 1.462];
   const at = (along: number, over: number, z = 0): Vec => [
     hx + along * Math.cos(tilt) - over * Math.sin(tilt),
     hy + drop + along * Math.sin(tilt) + over * Math.cos(tilt),
     z,
   ];
   loft(
-    (
-      [
-        [0, 0, 0.075, 0.09],
-        [0.11, 0.01, 0.112, 0.125],
-        [0.25, -0.005, 0.092, 0.108],
-        [0.4, -0.015, 0.066, 0.076],
-        [0.49, -0.02, 0.07, 0.067],
-      ] as [number, number, number, number][]
-    ).map(([a, o, w, h]): Ring => [...at(a, o), w, h]),
-    coat,
+    [
+      [...at(-0.064, 0), 0.061, 0.073],
+      [...at(0.005, 0.004), 0.133, 0.134],
+      [...at(0.104, 0.002), 0.16, 0.153],
+      [...at(0.17, -0.006), 0.152, 0.15],
+      [...at(0.243, -0.016), 0.124, 0.121],
+      [...at(0.343, -0.012), 0.095, 0.093],
+      [...at(0.409, -0.013), 0.099, 0.083],
+      [...at(0.45, -0.015), 0.081, 0.062],
+    ],
+    (t, side, top) => {
+      if (t > 0.77 || top < -0.65) return cream;
+      if (top > 0.7 && Math.abs(side) < 0.33 && t > 0.13)
+        return [0xfff8e8, 0.38];
+      if (t > 0.26 && t < 0.59 && Math.abs(side) > 0.7) return shade;
+      return fur;
+    },
     1,
+    20,
   );
-  ball(at(0.515, -0.02), [0.045, 0.058, 0.066], nose, 1, tilt);
+  // Chin, lip and broad nasal pad.
+  ball(at(0.396, -0.068), [0.083, 0.05, 0.085], cream, 1, tilt);
+  ball(at(0.421, -0.05), [0.071, 0.016, 0.099], 0x493332, 1, tilt + 0.09);
+  ball(at(0.453, 0.006), [0.068, 0.063, 0.103], 0x4a3936, 1, tilt);
   for (const s of [-1, 1]) {
-    ball(at(0.2, 0.045, s * 0.094), [0.024, 0.021, 0.014], 0x17110f, 1, tilt);
     ball(
-      at(0.05, 0.0, s * 0.2),
-      [0.05, 0.026, 0.125],
-      0xd8c5b4,
+      at(0.491, 0.033, s * 0.061),
+      [0.023, 0.012, 0.02],
+      0x180f10,
+      1,
+      tilt - 0.47,
+    );
+    ball(
+      at(0.166, 0.053, s * 0.133),
+      [0.049, 0.034, 0.023],
+      [0x927a6c, 0.9],
       1,
       tilt,
-      s * 0.42,
     );
-    const base = at(0.03, 0.1, s * 0.062),
-      tip = at(-0.1, 0.34, s * 0.13),
-      mid = at(-0.07, 0.2, s * 0.155);
+    ball(
+      at(0.165, 0.057, s * 0.149),
+      [0.033, 0.021, 0.015],
+      eye,
+      1,
+      tilt + 0.36,
+    );
+    ball(at(0.16, 0.067, s * 0.164), [0.005, 0.005, 0.004], 0xfff5dc, 1);
+    ball(
+      at(0.137, 0.082, s * 0.12),
+      [0.062, 0.028, 0.024],
+      [0xe6d8c9, 1],
+      1,
+      tilt + 0.29,
+    );
+    // Cupped pendant ears, with a warm inner surface facing forwards.
     loft(
       [
-        [...base, 0.026, 0.026],
-        [...mid, 0.02, 0.02],
-        [...tip, 0.005, 0.005],
+        [...at(0.065, -0.036, s * 0.103), 0.028, 0.036],
+        [...at(0.071, -0.055, s * 0.184), 0.034, 0.063],
+        [...at(0.11, -0.094, s * 0.274), 0.034, 0.076],
+        [...at(0.168, -0.136, s * 0.344), 0.022, 0.049],
+        [...at(0.219, -0.154, s * 0.367), 0.005, 0.009],
       ],
-      horn,
+      (t, side) =>
+        side * s < -0.45 && t > 0.19 && t < 0.9 ? [0xb57b6a, 0.4] : fur,
       1,
-      7,
+      12,
+      "level",
+    );
+    loft(
+      [
+        [...at(0.018, 0.069, s * 0.087), 0.057, 0.059],
+        [...at(-0.019, 0.116, s * 0.134), 0.043, 0.048],
+        [...at(-0.072, 0.165, s * 0.199), 0.031, 0.036],
+        [...at(-0.161, 0.205, s * 0.229), 0.023, 0.024],
+        [...at(-0.243, 0.238, s * 0.201), 0.013, 0.014],
+        [...at(-0.292, 0.268, s * 0.166), 0.002, 0.002],
+      ],
+      (t) =>
+        t < 0.15
+          ? 0x766254
+          : t < 0.33
+            ? 0xaa9376
+            : t < 0.5
+              ? 0x92806c
+              : t < 0.65
+                ? 0x69594c
+                : 0x302825,
+      1,
+      10,
     );
   }
-  // Dewlap: a thin fold from the jaw to the brisket.
-  if (!down)
-    loft(
-      rings([
-        [1.12, 1.25, 0, 0.02, 0.05],
-        [0.97, 1.05, 0, 0.026, 0.12],
-        [0.8, 0.86, 0, 0.032, 0.1],
-        [0.62, 0.76, 0, 0.05, 0.06],
-      ]),
-      0xe8dfd3,
-      0,
-      8,
-    );
   for (const s of [-1, 1]) {
     if (lying) {
+      // Knees out, cannons folded back and hooves tucked under the brisket.
       loft(
         [
-          [0.55, 0.3, s * 0.2, 0.1, 0.11],
-          [0.86, 0.16, s * 0.24, 0.065, 0.065],
-          [0.72, 0.07, s * 0.22, 0.05, 0.05],
-          [0.5, 0.06, s * 0.2, 0.045, 0.045],
+          [0.487, 0.557, s * 0.165, 0.1, 0.128],
+          [0.47, 0.359, s * 0.232, 0.118, 0.136],
+          [0.539, 0.199, s * 0.276, 0.097, 0.108],
+          [0.74, 0.123, s * 0.284, 0.071, 0.074],
+          [0.835, 0.095, s * 0.27, 0.069, 0.074],
+          [0.869, 0.076, s * 0.255, 0.044, 0.043],
         ],
-        coat,
+        fur,
       );
       loft(
         [
-          [-0.6, 0.33, s * 0.27, 0.11, 0.19],
-          [-0.3, 0.19, s * 0.37, 0.085, 0.11],
-          [-0.12, 0.08, s * 0.39, 0.05, 0.055],
-          [-0.45, 0.06, s * 0.42, 0.042, 0.042],
+          [0.838, 0.078, s * 0.26, 0.057, 0.059],
+          [0.735, 0.062, s * 0.24, 0.055, 0.055],
+          [0.504, 0.057, s * 0.205, 0.046, 0.048],
+          [0.404, 0.056, s * 0.196, 0.052, 0.048],
         ],
-        coat,
+        shade,
+      );
+      ball([0.365, 0.054, s * 0.19], [0.086, 0.047, 0.059], hoof);
+      loft(
+        [
+          [-0.757, 0.574, s * 0.155, 0.089, 0.119],
+          [-0.692, 0.386, s * 0.207, 0.153, 0.21],
+          [-0.552, 0.233, s * 0.282, 0.155, 0.188],
+          [-0.349, 0.143, s * 0.338, 0.104, 0.122],
+          [-0.245, 0.11, s * 0.365, 0.062, 0.076],
+        ],
+        fur,
+      );
+      loft(
+        [
+          [-0.289, 0.109, s * 0.352, 0.073, 0.083],
+          [-0.419, 0.094, s * 0.384, 0.067, 0.073],
+          [-0.625, 0.067, s * 0.357, 0.054, 0.053],
+          [-0.767, 0.066, s * 0.289, 0.051, 0.052],
+        ],
+        shade,
       );
       continue;
     }
-    for (const [x, step] of [
-      [0.54, s * 0.055],
-      [-0.66, -s * 0.07],
-    ]) {
-      const hind = x < 0;
+    for (const hind of [false, true]) {
+      const x = hind ? -0.694 - s * 0.055 : 0.548 + s * (down ? 0.098 : 0.05),
+        z = s * 0.175;
+      const leg: Ring[] = hind
+        ? [
+            [-0.68, 1.23, s * 0.105, 0.076, 0.094],
+            [-0.692, 1.04, s * 0.157, 0.151, 0.212],
+            [-0.647, 0.807, s * 0.179, 0.14, 0.183],
+            [-0.607, 0.689, z, 0.102, 0.123],
+            [x - 0.016, 0.5, z, 0.072, 0.085],
+            [x - 0.066, 0.435, z, 0.055, 0.065],
+          ]
+        : [
+            [0.536, 1.24, s * 0.107, 0.078, 0.102],
+            [0.546, 1.024, s * 0.16, 0.145, 0.152],
+            [0.492, 0.758, s * 0.187, 0.12, 0.119],
+            [0.513, 0.666, z, 0.095, 0.095],
+            [(x + 0.518) / 2, 0.502, z, 0.061, 0.067],
+            [x - 0.012, 0.421, z, 0.057, 0.062],
+          ];
       loft(
         [
-          [x, 0.97, s * 0.15, 0.1, hind ? 0.2 : 0.13],
-          [
-            x + (hind ? 0.07 : 0.01),
-            0.71,
-            s * 0.17,
-            0.078,
-            hind ? 0.12 : 0.085,
-          ],
-          [x - (hind ? 0.08 : 0) + step * 0.5, 0.45, s * 0.16, 0.053, 0.062],
-          [x - (hind ? 0.04 : 0) + step, 0.22, s * 0.155, 0.04, 0.043],
-          [x + step, 0.07, s * 0.155, 0.052, 0.055],
+          ...leg,
+          [x - (hind ? 0.054 : 0.009), 0.331, z, 0.044, 0.049],
+          [x - 0.031, 0.198, z, 0.038, 0.042],
+          [x - 0.035, 0.143, z, 0.052, 0.056],
+          [x, 0.073, z, 0.05, 0.052],
         ],
-        coat,
-        0,
-        9,
+        (t) => (t > 0.93 ? [0xe6d7c4, 0.69] : t > 0.62 ? cream : [0xf3ebe1, 1]),
       );
-      ball([x + step + 0.02, 0.04, s * 0.155], [0.075, 0.045, 0.06], hoof);
+      // Two weight-bearing toes with a level sole.
+      for (const toe of [-1, 1])
+        loft(
+          [
+            [x, 0.092, z + toe * 0.022, 0.024, 0.045],
+            [x + 0.013, 0.064, z + toe * 0.028, 0.03, 0.064],
+            [x + 0.027, 0.015, z + toe * 0.033, 0.031, 0.078],
+            [x + 0.027, 0.002, z + toe * 0.033, 0.031, 0.078],
+          ],
+          (t) => (t < 0.28 ? 0x756251 : hoof),
+          0,
+          8,
+        );
     }
   }
-  loft(
-    rings([
-      [-0.9, 1.22, 0, 0.032, 0.032],
-      [-0.99, 1.03, 0, 0.022, 0.022],
-      [-1.0, 0.74, 0, 0.016, 0.016],
-    ]),
-    coat,
-    2,
-    7,
-  );
-  ball([-1.0, 0.65 + drop, 0], [0.036, 0.13, 0.036], hoof, 2);
-  return { geometry: geometry(), pivot: [0.7, 1.1 + drop] };
+  const tail: Ring[] = lying
+    ? [
+        [-0.903, 0.688, 0, 0.037, 0.036],
+        [-0.986, 0.472, 0.038, 0.023, 0.022],
+        [-0.99, 0.198, 0.15, 0.019, 0.018],
+        [-0.88, 0.06, 0.31, 0.017, 0.016],
+        [-0.775, 0.044, 0.368, 0.032, 0.033],
+        [-0.579, 0.034, 0.42, 0.008, 0.01],
+      ]
+    : [
+        [-0.87, 1.298, 0, 0.046, 0.043],
+        [-0.982, 1.124, 0, 0.029, 0.027],
+        [-1.015, 0.785, 0.027, 0.018, 0.017],
+        [-1.012, 0.568, 0.045, 0.016, 0.016],
+        [-1.023, 0.444, 0.067, 0.038, 0.042],
+        [-1.047, 0.247, 0.059, 0.009, 0.01],
+      ];
+  loft(tail, (t) => (t > 0.61 ? hoof : fur), 2, 9);
+  return { geometry: geometry(), pivot: [0.67, 1.08 + drop] };
 }
 
 // Sitting on its haunches, hands on its knees, with the tail hanging behind.
 function macaque() {
   const { loft, ball, geometry } = body();
-  const fur = 0xffffff,
-    skin = 0xdba58a;
+  const skin = 0xd69b81;
   loft(
     [
       [-0.06, 0.02, 0, 0.1, 0.09],
@@ -405,9 +586,8 @@ function macaque() {
       [0.01, 0.35, 0, 0.088, 0.075],
       [0.03, 0.41, 0, 0.05, 0.05],
     ],
-    fur,
+    (_t, _side, top) => (top < -0.5 ? [0xefe3cd, 0.44] : fur),
   );
-  ball([0.035, 0.18, 0], [0.05, 0.11, 0.075], 0xe8dcc8);
   for (const s of [-1, 1]) {
     loft(
       [
@@ -423,7 +603,8 @@ function macaque() {
     );
     loft(
       [
-        [0.01, 0.34, s * 0.085, 0.036, 0.036],
+        [0.01, 0.369, s * 0.048, 0.02, 0.02],
+        [0.01, 0.332, s * 0.083, 0.036, 0.036],
         [0.045, 0.24, s * 0.13, 0.027, 0.027],
         [0.12, 0.185, s * 0.125, 0.019, 0.019],
       ],
@@ -433,12 +614,45 @@ function macaque() {
     );
     ball([0.145, 0.185, s * 0.12], [0.03, 0.016, 0.021], skin);
     ball([0.02, 0.495, s * 0.083], [0.018, 0.025, 0.014], skin, 1);
-    ball([0.107, 0.508, s * 0.026], [0.008, 0.009, 0.009], 0x1b1310, 1);
+    ball([0.032, 0.494, s * 0.089], [0.012, 0.017, 0.009], 0x844e42, 1);
+    ball([0.101, 0.506, s * 0.025], [0.019, 0.016, 0.02], 0x985848, 1);
+    ball([0.116, 0.505, s * 0.025], [0.008, 0.009, 0.01], eye, 1);
+    ball([0.123, 0.509, s * 0.026], [0.002, 0.002, 0.002], 0xffeed5, 1);
+    ball(
+      [0.104, 0.521, s * 0.024],
+      [0.013, 0.009, 0.028],
+      0xe1b099,
+      1,
+      0,
+      -s * 0.06,
+    );
+    ball([0.139, 0.475, s * 0.007], [0.004, 0.003, 0.004], 0x542c29, 1);
+    // Fingers curl over each knee.
+    for (const finger of [-1, 0, 1])
+      ball(
+        [0.167, 0.174, s * 0.12 + finger * 0.011],
+        [0.009, 0.014, 0.006],
+        skin,
+        0,
+        0.4,
+      );
   }
   ball([0.03, 0.49, 0], [0.078, 0.082, 0.077], fur, 1);
   ball([0.078, 0.485, 0], [0.04, 0.056, 0.05], skin, 1);
   ball([0.11, 0.465, 0], [0.034, 0.029, 0.031], skin, 1);
-  ball([0.022, 0.562, 0], [0.056, 0.026, 0.048], 0x94836f, 1); // the bonnet
+  ball([0.14, 0.454, 0], [0.003, 0.002, 0.018], 0x693531, 1);
+  loft(
+    [
+      [-0.054, 0.534, 0, 0.014, 0.009],
+      [-0.012, 0.551, 0, 0.065, 0.034],
+      [0.052, 0.553, 0, 0.066, 0.029],
+      [0.096, 0.536, 0, 0.036, 0.007],
+    ],
+    [0xc9b69c, 1],
+    1,
+    12,
+    "vertical",
+  );
   loft(
     [
       [-0.13, 0.07, 0, 0.021, 0.021],
@@ -456,8 +670,57 @@ function macaque() {
 // The lean, prick-eared dog of every Indian street.
 function pariah(asleep: boolean) {
   const { loft, ball, geometry } = body();
-  const coat = 0xffffff,
-    muzzle = 0x4d3a2f;
+  const bib: Pigment = [0xffefd3, 0.16],
+    sable: Pigment = [0xc5ac94, 0.97];
+  const part = asleep ? 0 : 1;
+  const head = (x: number, y: number, z = 0): Vec =>
+    asleep ? [x - 0.535, y - 0.607, z - 0.176] : [x, y, z];
+  loft(
+    [
+      [...head(0.327, 0.689), 0.03, 0.042],
+      [...head(0.371, 0.703), 0.065, 0.072],
+      [...head(0.428, 0.7), 0.073, 0.077],
+      [...head(0.47, 0.688), 0.062, 0.06],
+      [...head(0.503, 0.674), 0.045, 0.04],
+      [...head(0.568, 0.666), 0.034, 0.031],
+      [...head(0.59, 0.671), 0.026, 0.024],
+    ],
+    (t, side, top) =>
+      t > 0.69
+        ? 0x594034
+        : top < -0.61 || (top > 0.72 && Math.abs(side) < 0.2)
+          ? bib
+          : fur,
+    part,
+    16,
+    "vertical",
+  );
+  ball(head(0.536, 0.642), [0.049, 0.013, 0.03], 0x322421, part, -0.05);
+  ball(head(0.593, 0.678), [0.019, 0.016, 0.026], eye, part, 0.12);
+  for (const s of [-1, 1]) {
+    loft(
+      [
+        [...head(0.383, 0.739, s * 0.041), 0.041, 0.025],
+        [...head(0.374, 0.777, s * 0.058), 0.035, 0.019],
+        [...head(0.358, 0.814, s * 0.067), 0.022, 0.012],
+        [...head(0.342, 0.851, s * 0.073), 0.003, 0.003],
+      ],
+      (t, _side, top) =>
+        t > 0.78 ? sable : top < -0.67 && t > 0.13 ? [0xa56854, 0.38] : fur,
+      part,
+      12,
+    );
+    ball(
+      head(0.465, 0.715, s * 0.052),
+      [0.019, asleep ? 0.003 : 0.013, 0.009],
+      eye,
+      part,
+      0.38,
+    );
+    if (!asleep)
+      ball(head(0.475, 0.72, s * 0.059), [0.003, 0.003, 0.003], 0xfff6de, part);
+    ball(head(0.451, 0.736, s * 0.045), [0.018, 0.007, 0.01], bib, part, 0.3);
+  }
   if (asleep) {
     // Curled on its side with the nose tucked against the hind leg.
     const curl = (a: number, r: number, y: number): Vec => [
@@ -467,178 +730,209 @@ function pariah(asleep: boolean) {
     ];
     loft(
       [
-        [...curl(-0.5, 0.22, 0.1), 0.06, 0.07],
+        [...curl(-0.55, 0.215, 0.105), 0.074, 0.082],
         [...curl(0.3, 0.23, 0.125), 0.115, 0.12],
-        [...curl(1.5, 0.22, 0.115), 0.12, 0.105],
+        [...curl(1.5, 0.22, 0.115), 0.12, 0.111],
         [...curl(2.7, 0.22, 0.125), 0.12, 0.12],
-        [...curl(3.6, 0.22, 0.11), 0.07, 0.08],
+        [...curl(3.6, 0.22, 0.11), 0.079, 0.089],
+        [...curl(4.05, 0.226, 0.091), 0.061, 0.067],
       ],
-      coat,
-    );
-    loft(
-      [
-        [...curl(3.5, 0.22, 0.12), 0.06, 0.065],
-        [...curl(4.15, 0.24, 0.11), 0.062, 0.067],
-        [...curl(4.7, 0.2, 0.09), 0.038, 0.04],
-        [...curl(5.05, 0.17, 0.07), 0.026, 0.026],
-      ],
-      coat,
-    );
-    ball(curl(5.2, 0.16, 0.07), [0.022, 0.02, 0.022], 0x1d1614);
-    for (const r of [0.17, 0.3])
-      ball(curl(3.75, r, 0.18), [0.035, 0.05, 0.015], 0xb7916f, 0, 0.5);
-    loft(
-      [
-        [...curl(0.1, 0.14, 0.05), 0.04, 0.045],
-        [...curl(4.9, 0.1, 0.035), 0.025, 0.025],
-        [-0.09, 0.025, -0.1, 0.022, 0.018],
-      ],
-      coat,
+      (_t, side) => (side > 0.55 ? bib : fur),
       0,
-      8,
+      16,
+      "level",
+    );
+    ball([0.099, 0.084, -0.034], [0.127, 0.082, 0.073], fur, 0, 0.18, -0.19);
+    loft(
+      [
+        [0.128, 0.086, -0.063, 0.045, 0.04],
+        [0.064, 0.036, -0.083, 0.031, 0.03],
+        [-0.039, 0.026, -0.11, 0.025, 0.019],
+      ],
+      bib,
+      0,
+      9,
     );
     loft(
       [
-        [...curl(-0.45, 0.24, 0.08), 0.026, 0.026],
-        [...curl(-0.95, 0.31, 0.04), 0.024, 0.024],
-        [...curl(-1.5, 0.31, 0.03), 0.013, 0.013],
+        [...curl(-0.28, 0.255, 0.104), 0.036, 0.034],
+        [...curl(-0.65, 0.319, 0.057), 0.033, 0.032],
+        [...curl(-1.09, 0.321, 0.034), 0.029, 0.029],
+        [...curl(-1.52, 0.31, 0.033), 0.024, 0.023],
+        [...curl(-1.94, 0.293, 0.032), 0.006, 0.007],
       ],
-      coat,
+      (t) => (t > 0.69 ? bib : sable),
       0,
-      7,
+      9,
     );
     return { geometry: geometry(), pivot: [0, 0] };
   }
   loft(
     [
-      [-0.34, 0.47, 0, 0.05, 0.06],
-      [-0.27, 0.46, 0, 0.092, 0.11],
-      [-0.06, 0.455, 0, 0.083, 0.09],
-      [0.16, 0.44, 0, 0.098, 0.13],
-      [0.28, 0.48, 0, 0.073, 0.11],
-      [0.34, 0.51, 0, 0.04, 0.06],
+      [-0.352, 0.461, 0, 0.037, 0.043],
+      [-0.286, 0.45, 0, 0.103, 0.114],
+      [-0.138, 0.457, 0, 0.083, 0.093],
+      [-0.028, 0.438, 0, 0.094, 0.105],
+      [0.148, 0.427, 0, 0.123, 0.144],
+      [0.233, 0.454, 0, 0.108, 0.141],
+      [0.308, 0.476, 0, 0.064, 0.093],
+      [0.335, 0.49, 0, 0.031, 0.051],
     ],
-    coat,
+    (_t, _side, top) => (top < -0.66 ? bib : top > 0.67 ? [0xe5d1b8, 1] : fur),
+    0,
+    16,
+    "vertical",
   );
   loft(
     [
-      [0.24, 0.5, 0, 0.066, 0.09],
-      [0.34, 0.61, 0, 0.053, 0.062],
-      [0.4, 0.69, 0, 0.055, 0.055],
+      [0.195, 0.467, 0, 0.08, 0.096],
+      [0.264, 0.547, 0, 0.089, 0.1],
+      [0.332, 0.615, 0, 0.065, 0.08],
+      [0.382, 0.686, 0, 0.055, 0.056],
     ],
-    coat,
+    (_t, _side, top) => (top < -0.54 ? bib : fur),
     1,
   );
-  loft(
-    [
-      [0.35, 0.71, 0, 0.045, 0.05],
-      [0.42, 0.715, 0, 0.064, 0.064],
-      [0.5, 0.69, 0, 0.044, 0.044],
-      [0.59, 0.67, 0, 0.026, 0.027],
-    ],
-    coat,
-    1,
-  );
-  ball([0.575, 0.665, 0], [0.04, 0.025, 0.027], muzzle, 1);
-  ball([0.61, 0.677, 0], [0.013, 0.013, 0.016], 0x171110, 1);
   for (const s of [-1, 1]) {
-    ball(
-      [0.39, 0.79, s * 0.044],
-      [0.03, 0.058, 0.014],
-      0xc7a384,
-      1,
-      0.22,
-      s * 0.25,
-    );
-    ball([0.48, 0.722, s * 0.039], [0.011, 0.01, 0.008], 0x171110, 1);
-    for (const [x, step] of [
-      [0.2, s * 0.03],
-      [-0.26, -s * 0.045],
-    ]) {
-      const hind = x < 0;
+    for (const hind of [true, false]) {
+      const x = hind ? -0.269 - s * 0.041 : 0.203 + s * 0.03,
+        z = s * 0.068;
+      const upper: Ring[] = hind
+        ? [
+            [-0.271, 0.521, s * 0.035, 0.028, 0.033],
+            [-0.261, 0.411, z, 0.063, 0.089],
+            [-0.196, 0.29, z, 0.042, 0.054],
+            [x - 0.032, 0.161, z, 0.024, 0.026],
+          ]
+        : [
+            [0.197, 0.535, s * 0.039, 0.036, 0.038],
+            [0.175, 0.391, z, 0.056, 0.063],
+            [0.16, 0.29, z, 0.033, 0.039],
+            [x - 0.012, 0.155, z, 0.019, 0.021],
+          ];
       loft(
         [
-          [x, 0.42, s * 0.055, 0.042, hind ? 0.08 : 0.05],
-          [
-            x + (hind ? 0.05 : -0.01),
-            0.28,
-            s * 0.06,
-            0.029,
-            hind ? 0.043 : 0.031,
-          ],
-          [x - (hind ? 0.05 : 0) + step, 0.15, s * 0.058, 0.019, 0.02],
-          [x + step, 0.03, s * 0.058, 0.019, 0.02],
+          ...upper,
+          [x - 0.012, 0.077, z, 0.017, 0.019],
+          [x, 0.029, z, 0.022, 0.026],
         ],
-        coat,
+        (t) => (t > 0.72 ? bib : fur),
         0,
-        8,
+        10,
       );
-      ball(
-        [x + step + 0.018, 0.018, s * 0.058],
-        [0.037, 0.02, 0.023],
-        0xd6c3a8,
-      );
+      ball([x + 0.012, 0.022, z], [0.038, 0.021, 0.027], bib);
+      for (const toe of [-1, 0, 1])
+        ball([x + 0.037, 0.014, z + toe * 0.016], [0.021, 0.014, 0.011], bib);
     }
   }
   loft(
     [
-      [-0.32, 0.5, 0, 0.026, 0.026],
-      [-0.43, 0.6, 0, 0.026, 0.026],
-      [-0.39, 0.71, 0, 0.022, 0.022],
-      [-0.3, 0.69, 0, 0.012, 0.012],
+      [-0.29, 0.49, 0, 0.032, 0.032],
+      [-0.416, 0.562, 0, 0.03, 0.032],
+      [-0.429, 0.667, 0, 0.027, 0.027],
+      [-0.366, 0.718, 0.012, 0.023, 0.023],
+      [-0.284, 0.69, 0.031, 0.017, 0.018],
+      [-0.267, 0.641, 0.048, 0.004, 0.005],
     ],
-    coat,
+    (t) => (t > 0.71 ? bib : sable),
     2,
-    7,
+    9,
   );
   return { geometry: geometry(), pivot: [0.26, 0.53] };
 }
 
 function egret() {
   const { loft, ball, geometry } = body();
+  const snow = 0xfffdf4,
+    pearl = 0xe3e5e4,
+    straw = 0xf1c58c;
   loft(
     [
-      [-0.24, 0.3, 0, 0.012, 0.01],
-      [-0.12, 0.345, 0, 0.05, 0.047],
-      [0.02, 0.37, 0, 0.062, 0.062],
-      [0.11, 0.39, 0, 0.03, 0.035],
+      [-0.235, 0.316, 0, 0.023, 0.012],
+      [-0.126, 0.343, 0, 0.067, 0.055],
+      [0.012, 0.356, 0, 0.075, 0.074],
+      [0.082, 0.375, 0, 0.062, 0.064],
+      [0.119, 0.392, 0, 0.036, 0.038],
     ],
-    0xffffff,
+    (_t, _side, top) => (top < -0.5 ? pearl : snow),
   );
   loft(
     [
-      [0.08, 0.39, 0, 0.026, 0.03],
-      [0.15, 0.46, 0, 0.018, 0.02],
-      [0.1, 0.55, 0, 0.015, 0.016],
-      [0.14, 0.61, 0, 0.021, 0.022],
-      [0.18, 0.612, 0, 0.012, 0.012],
+      [0.07, 0.371, 0, 0.042, 0.052],
+      [0.142, 0.43, 0, 0.031, 0.036],
+      [0.131, 0.483, 0, 0.022, 0.026],
+      [0.095, 0.549, 0, 0.02, 0.021],
+      [0.112, 0.596, 0, 0.021, 0.025],
+      [0.152, 0.609, 0, 0.023, 0.026],
+      [0.18, 0.606, 0, 0.015, 0.017],
     ],
-    0xffffff,
+    (t, _side, top) => (t > 0.59 && top > 0.35 ? straw : snow),
+    1,
+    12,
+  );
+  loft(
+    [
+      [0.163, 0.606, 0, 0.016, 0.016],
+      [0.207, 0.602, 0, 0.01, 0.011],
+      [0.275, 0.59, 0, 0.001, 0.001],
+    ],
+    (t, _side, top) => (t > 0.82 || top < -0.3 ? 0xb66422 : 0xf6b539),
     1,
     8,
   );
-  loft(
-    [
-      [0.17, 0.612, 0, 0.011, 0.011],
-      [0.26, 0.6, 0, 0.003, 0.003],
-    ],
-    0xe2a43a,
-    1,
-    6,
-  );
   for (const s of [-1, 1]) {
-    ball([0.153, 0.618, s * 0.019], [0.005, 0.005, 0.004], 0x171110, 1);
+    ball([0.156, 0.613, s * 0.022], [0.009, 0.009, 0.005], 0xecad3a, 1);
+    ball([0.157, 0.614, s * 0.026], [0.005, 0.005, 0.003], eye, 1);
+    // Overlapping flight feathers below the rounded leading edge.
     loft(
       [
-        [0, 0.33, s * 0.026, 0.009, 0.009],
-        [-0.015, 0.17, s * 0.026, 0.007, 0.007],
-        [0.005, 0.005, s * 0.026, 0.007, 0.007],
-        [0.06, 0.005, s * 0.03, 0.005, 0.004],
+        [-0.235, 0.337, s * 0.028, 0.009, 0.005],
+        [-0.104, 0.369, s * 0.054, 0.029, 0.039],
+        [0.009, 0.378, s * 0.055, 0.031, 0.051],
+        [0.069, 0.37, s * 0.042, 0.011, 0.017],
       ],
-      0x35302b,
+      (_t, _side, top) => (top < -0.46 ? pearl : snow),
       0,
-      5,
+      12,
+      "vertical",
     );
+    for (let i = 0; i < 3; i++) {
+      const y = 0.342 - i * 0.012;
+      loft(
+        [
+          [-0.232 + i * 0.031, y - 0.022, s * 0.032, 0.003, 0.003],
+          [-0.133 + i * 0.025, y, s * 0.064, 0.011, 0.012],
+          [-0.02, y + 0.019, s * 0.07, 0.011, 0.015],
+        ],
+        i === 0 ? snow : pearl,
+        0,
+        7,
+      );
+    }
+    const z = s * 0.032,
+      x = 0.008 + s * 0.034;
+    loft(
+      [
+        [0.006, 0.33, z, 0.014, 0.015],
+        [-0.019, 0.218, z, 0.008, 0.008],
+        [-0.026, 0.17, z, 0.01, 0.011],
+        [x, 0.013, z, 0.006, 0.006],
+      ],
+      0x4e483e,
+      0,
+      7,
+    );
+    for (const toe of [-1, 0, 1])
+      loft(
+        [
+          [x - 0.008, 0.009, z, 0.006, 0.006],
+          [x + 0.03, 0.006, z + toe * 0.014, 0.004, 0.004],
+          [x + (toe ? 0.059 : 0.081), 0.003, z + toe * 0.029, 0.001, 0.002],
+        ],
+        0x514739,
+        0,
+        5,
+      );
   }
   return { geometry: geometry(), pivot: [0.09, 0.4] };
 }
@@ -668,11 +962,17 @@ const MOTION = `
     turn+=.05*sin(clock*5.1);
     vec3 q=position-vec3(PIVOT,0.);
     float nod=NOD*sin(clock*1.7);
-    q.xy=mat2(cos(nod),sin(nod),-sin(nod),cos(nod))*q.xy;
-    q.xz=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*q.xz;
+    mat2 pitch=mat2(cos(nod),sin(nod),-sin(nod),cos(nod));
+    mat2 yaw=mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+    q.xy=pitch*q.xy;
+    q.xz=yaw*q.xz;
+    vec3 n=objectNormal;
+    n.xy=pitch*n.xy;
+    n.xz=yaw*n.xz;
     // Ease the skin back onto the shoulders so the neck bends, not breaks.
     float free=smoothstep(0.,.16,distance(position.xy,vec2(PIVOT))*REACH);
     transformed=mix(position,q+vec3(PIVOT,0.),free);
+    objectNormal=normalize(mix(objectNormal,n,free));
   }else if(uv.x>1.5){
     float swish=.5+.5*sin(clock*.83);
     transformed.z+=LASH*swish*sin(clock*WAG)*smoothstep(0.,.5,distance(position.xy,vec2(TAIL)));
@@ -689,7 +989,7 @@ type Motion = [
 ];
 const motion: Record<Species, Motion> = {
   cow: [0.31, 0.5, 0.05, 0.3, 4.2],
-  grazing: [0.42, 0.24, 0.07, 0.26, 4.7],
+  grazing: [0.42, 0.24, 0.032, 0.26, 4.7],
   resting: [0.24, 0.42, 0.04, 0.16, 4.2],
   monkey: [0.75, 0.95, 0.08, 0.13, 2.2],
   dog: [0.6, 0.66, 0.06, 0.22, 10.5],
@@ -726,16 +1026,32 @@ export function createFauna() {
       WAG: glsl(wag),
       PIVOT: pair(pivot),
       TAIL: pair(tails[kind] ?? [-0.9, 1.22]),
-      REACH: glsl(kind === "egret" || kind === "monkey" ? 3 : 1),
+      REACH: glsl(
+        kind === "egret" || kind === "monkey" ? 3 : kind === "dog" ? 1 : 0.48,
+      ),
     }).reduce((text, [word, value]) => text.replaceAll(word, value), MOTION);
     material.onBeforeCompile = (shader) => {
       shader.uniforms.time = windTime;
       shader.vertexShader =
         "uniform float time;\n" +
-        patchShader(shader.vertexShader, [
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\n{" + code + "\n}",
-        ]);
+        patchShader(
+          shader.vertexShader,
+          [
+            "#include <color_vertex>",
+            `#include <color_vertex>
+            #ifdef USE_INSTANCING_COLOR
+              vColor.rgb = color.rgb * mix(vec3(1.), instanceColor.rgb, uv.y);
+            #endif`,
+          ],
+          // Pose the surface and its normals together before lighting.
+          ["#include <begin_vertex>", ""],
+          [
+            "#include <beginnormal_vertex>",
+            "#include <beginnormal_vertex>\n#include <begin_vertex>\n{" +
+              code +
+              "\n}",
+          ],
+        );
     };
     material.customProgramCacheKey = () => "fauna-" + kind;
     made = { geometry, material };
