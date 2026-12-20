@@ -10,6 +10,7 @@ import {
 
 export const STONE = 1,
   GLASS = 2,
+  GOLD = 3,
   CLIFF = 6,
   PAVING = 7,
   TILE_ROOF = 8,

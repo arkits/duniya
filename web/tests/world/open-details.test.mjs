@@ -1205,6 +1205,32 @@ test("the Bandra platform is level, and reached by its ramps but not from the tr
   }
 });
 
+test("only the paving meets the Haji Ali courtyard walking plane at both detail levels", () => {
+  const build = createMonuments(new T.MeshStandardMaterial());
+  const site = LANDMARKS.find((s) => s.id === "hajiAli");
+  const tile = { landmarks: [site], ox: site.x, oz: site.z };
+  // Probe the local mesh before applying the island's rotation and lift.
+  const caster = new T.Raycaster(
+    new T.Vector3(),
+    new T.Vector3(0, -1, 0),
+    0,
+    1.1,
+  );
+  for (const fine of [false, true]) {
+    const [mesh] = finish(build(tile, fine));
+    for (const x of [-12, 0, 12]) {
+      caster.ray.origin.set(x, 1, 13);
+      const hits = caster.intersectObject(mesh);
+      assert.equal(
+        hits.length,
+        1,
+        `overlapping surfaces at x=${x}, fine=${fine}`,
+      );
+      assert.ok(Math.abs(hits[0].point.y) < 0.001);
+    }
+  }
+});
+
 test("the entire Haji Ali walk reaches the mainland footpath without a step into the sea", async (t) => {
   const open = await loadMap(t);
   const site = open.landmarks.find((s) => s.id === "hajiAli");

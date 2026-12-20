@@ -40,15 +40,27 @@ export function seaWalls(w: Workshop) {
     // The revetment falls away to a fixed sea level as the deck rises.
     const rock = (row: number, j: number) => {
       const k = j * 71 + row * 17 + side;
-      const z =
-        start + 0.81 + j * 1.78 + 0.83 * (row % 2) + 0.27 * Math.sin(k * 17);
       const r = 1.03 + 0.37 * Math.sin(k * 27) ** 2;
+      // Even the longest rotated corner must stop inside the parapet,
+      // clear of both the walk and the courtyard at its foot.
+      const stretch = 1.28,
+        reach = stretch * r;
+      const z =
+        start +
+        Math.max(
+          reach,
+          0.81 + j * 1.78 + 0.83 * (row % 2) + 0.27 * Math.sin(k * 17),
+        );
+      const offset = Math.max(
+        reach - 0.32,
+        0.81 + row * 1.42 + 0.28 * Math.cos(k * 21),
+      );
       put(
         new T.DodecahedronGeometry(r)
-          .scale(1.12, 0.91, 1.28)
+          .scale(1.12, 0.91, stretch)
           .rotateY(k)
           .rotateX(0.45 * Math.sin(k * 38)),
-        side * (edge + 0.81 + row * 1.42 + 0.28 * Math.cos(k * 21)),
+        side * (edge + offset),
         height(z) * (1 - row * 0.32) -
           1.02 -
           row * 0.37 +

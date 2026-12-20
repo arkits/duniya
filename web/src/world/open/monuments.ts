@@ -6,6 +6,7 @@ import {
   kanheri,
   STONE,
   GLASS,
+  GOLD,
   CLIFF,
   PAVING,
   TILE_ROOF,
@@ -21,7 +22,7 @@ import { YARD, yardColour } from "./station-yard.ts";
 import { districtBuilders } from "./districts.ts";
 import { props } from "./district-props.ts";
 import { bandraPlatforms, bookingArch, stationClock } from "./bandra.ts";
-import { seaWalls } from "./causeway.ts";
+import { hajiAli, marbleColour } from "./haji-ali.ts";
 import { TILE } from "./geo.ts";
 import { courts, forecourt, GARLAND } from "./forecourts.ts";
 import { airfield } from "./airfield.ts";
@@ -35,7 +36,7 @@ import { GAUGE } from "./rail-track.ts";
 import { BALLAST, TRACK, railway } from "./railway.ts";
 import { HALF } from "./juhu-airfield.ts";
 import { RUNWAY } from "./juhu-mesh.ts";
-import { CAUSEWAY, STAIRS, summitPlanters } from "./landmarks.ts";
+import { STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
 import type { Tile } from "../../types/open-world.ts";
 import { withSamples } from "./samples.ts";
@@ -43,9 +44,7 @@ import { finish, type Steps } from "./steps.ts";
 
 type Workshop = ReturnType<typeof workshop>;
 
-const GOLD = 3,
-  MOON = 4,
-  SCREEN = 5,
+const MOON = 4,
   BEACON = 38,
   CAB = 39;
 const limestone = 0xe6dcc0,
@@ -276,10 +275,8 @@ export const monumentShader = {
       float flap=fract(vLocal.y*5.);
       float ridge=cos(32.*dot(vLocal.xz,vec2(vFace.z,-vFace.x)));
       paint*=(.81+.28*patina)*(.87+detail*(.18*ridge+.24*flap));
-    }else if(finish==${SCREEN}.){
-      vec2 grille=fract(vec2(atan(vLocal.x,vLocal.z)*34.38,vLocal.y*2.9))-.5;
-      paint*=.77-.68*(1.-smoothstep(.29,.46,abs(grille.x)+abs(grille.y)));
     }
+    ${marbleColour}
     ${cricketColour}
     diffuseColor.rgb=paint*(.86+.22*patina)*(.68+.32*smoothstep(0.,2.,vLocal.y));
     glow=finish==${LAMP}.?vColor.rgb*1.7:vec3(0.);
@@ -994,152 +991,6 @@ function basilica({ box, ring, panel, put, orbit, fine }: Workshop) {
     ),
   );
   cross(0, 22.78, 16.82);
-}
-
-// White marble complex on its own sea wall. The path rises gently to meet
-// the mainland, with its crossing clear between the two rows of posts.
-function hajiAli(w: Workshop) {
-  const { box, ring, panel, put, orbit, fine } = w;
-  const marble = 0xf3f0e6,
-    shade = 0xc3c5b9,
-    teal = 0x185d51;
-  const { start, end, width, rise } = CAUSEWAY;
-  box(0, -2, 0, 40, 4, 36, 0x8d8270, STONE);
-  box(0, -0.13, 0, 40.1, 0.26, 36.1, limestone, PAVING);
-  const angle = Math.atan2(rise, end - start);
-  const slope = (
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    d: number,
-    colour: number,
-    finish = 0,
-  ) =>
-    put(
-      new T.BoxGeometry(w, h, d).rotateX(-angle),
-      x,
-      y + rise / 2,
-      (start + end) / 2,
-      colour,
-      finish,
-    );
-  const len = Math.hypot(end - start, rise);
-  slope(0, -2.15, width, 4, len + 0.14, 0x8b8175);
-  slope(0, -0.105, width, 0.21, len, 0xb7a388, PAVING);
-  seaWalls(w);
-  for (const side of [-1, 1]) {
-    box(side * 19.81, 0.31, 0, 0.42, 0.62, 36, marble, STONE);
-    box(side * 11.45, 0.31, 17.79, 17.1, 0.62, 0.42, marble, STONE);
-  }
-  box(0, 0.31, -17.79, 40, 0.62, 0.42, marble, STONE);
-  // A curved bulb with a projecting shoulder, drum and brass finial.
-  function dome(x: number, y: number, z: number, r: number) {
-    const profile = [
-      [0.86, 0],
-      [0.86, 0.15],
-      [0.96, 0.32],
-      [1, 0.54],
-      [0.94, 0.83],
-      [0.79, 1.04],
-      [0.51, 1.21],
-      [0.21, 1.35],
-      [0.065, 1.47],
-      [0, 1.52],
-    ];
-    const lathe = new T.LatheGeometry(
-      profile.map(([u, v]) => new T.Vector2(u * r, v * r)),
-      fine ? 32 : 16,
-    );
-    put(lathe, x, y, z, marble);
-    ring(x, y, z, r * 0.94, 0.1 * r, shade);
-    ring(x, y + 1.39 * r, z, 0.113 * r, 0.15 * r, gilt, 0.113 * r, GOLD, 12);
-    ring(x, y + 1.53 * r, z, 0.065 * r, 0.34 * r, gilt, 0, GOLD, 12);
-  }
-  box(0, 3.68, -1, 18, 7.36, 15, marble, STONE);
-  for (const y of [0.31, 6.72, 7.43]) box(0, y, -1, 18.6, 0.28, 15.6, marble);
-  ring(0, 7.48, -1, 5.43, 1.28, shade);
-  dome(0, 8.68, -1, 5.5);
-  for (const side of [-1, 1])
-    for (const z of [-8, 6]) {
-      const x = 8.48 * side;
-      ring(x, 0, z, 0.91, 8.52, marble, 0.77, 0, 8);
-      ring(x, 8.52, z, 1.04, 0.28, shade);
-      dome(x, 8.8, z, 0.92);
-    }
-  // Stepped arch surrounds, a carved screen and a recessed central entrance.
-  const arch = (
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    colour: number,
-  ) => {
-    const edge = [
-      [0, 0],
-      [1, 0],
-      [1, 0.6],
-      [0.94, 0.7],
-      [0.81, 0.74],
-      [0.78, 0.81],
-      [0.6, 0.84],
-      [0.53, 0.91],
-      [0.3, 0.94],
-      [0, 1],
-    ];
-    panel(
-      x,
-      y,
-      z,
-      [
-        ...edge,
-        ...edge
-          .slice(1, -1)
-          .reverse()
-          .map(([u, v]) => [-u, v]),
-      ].map(([u, v]) => [u * w, v * h]),
-      colour,
-    );
-  };
-  for (let j = -2; j <= 2; j++) {
-    const x = j * 3.22,
-      y = j ? 1.23 : 0.04,
-      h = j ? 4.49 : 6.1;
-    arch(x, y, 6.53, 1.46, h, shade);
-    arch(x, y, 6.56, 1.27, h - 0.15, j ? teal : 0x30281f);
-    if (fine && j)
-      for (let k = -3; k <= 3; k++)
-        box(x + k * 0.31, 2.84, 6.59, 0.061, 3.13, 0.062, limestone);
-    if (fine)
-      for (const s of [-1, 1])
-        ring(x + s * 1.51, 0, 6.57, 0.127, 6.63, marble, 0.116, 0, 8);
-  }
-  if (fine)
-    for (const s of [-1, 1])
-      for (let i = 0; i < 4; i++) {
-        const z = -5.98 + i * 3.28;
-        box(s * 9.02, 3.5, z, 0.11, 4.1, 1.95, teal);
-        for (let j = -2; j <= 2; j++)
-          box(s * 9.09, 3.5, z + j * 0.36, 0.1, 4.12, 0.078, marble);
-        box(s * 9.15, 5.64, z, 0.45, 0.19, 2.51, marble);
-      }
-  // The minaret has three projecting balconies and an open lantern.
-  const x = 13,
-    z = -3;
-  ring(x, 0, z, 1.96, 21, marble, 1.13, STONE, 12);
-  for (const y of [6, 12, 18, 21]) {
-    const r = 2.56 - y * 0.032;
-    ring(x, y - 0.65, z, r * 0.69, 0.65, shade, r);
-    ring(x, y, z, r, 0.23, marble);
-    ring(x, y + 0.23, z, r - 0.08, 0.53, limestone, r - 0.08, SCREEN);
-  }
-  ring(x, 21, z, 0.92, 2.85, teal);
-  orbit(8, (s, c) =>
-    ring(x + s * 1.19, 21, z + c * 1.19, 0.125, 2.98, marble, 0.125, 0, 6),
-  );
-  ring(x, 23.9, z, 1.64, 0.24, marble);
-  dome(x, 24.1, z, 1.53);
 }
 
 function gilbert({ box, ring, put, orbit, fine, later }: Workshop) {
