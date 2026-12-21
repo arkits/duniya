@@ -84,6 +84,7 @@ import {
   upset,
 } from "./crowd/commuters.ts";
 import { calm, MOB, scare, swingOf, witness } from "./crowd/mood.ts";
+import { createStrays } from "./crowd/strays.ts";
 import { populate } from "./crowd/crowd.ts";
 import { shoppingBag } from "./crowd/shopping.ts";
 import { dressCommuter } from "./crowd/commuter-wardrobe.ts";
@@ -324,6 +325,8 @@ type StreetAssets = [
   tempo: GLTF,
   fleet: GLTF,
   grip: GLTF,
+  cat: GLTF,
+  dog: GLTF,
   sun: Awaited<ReturnType<typeof world>>,
   faceAtlas: T.Texture,
   finishAtlas: T.Texture,
@@ -406,6 +409,8 @@ const [
   tempo,
   fleet,
   grip,
+  cat,
+  dog,
   sun,
   faceAtlas,
   finishAtlas,
@@ -424,6 +429,8 @@ const [
     "tempo",
     "models/fleet",
     "models/taxi-grip",
+    "models/cat",
+    "models/dog",
   ]
     .map((n): Promise<unknown> => track(loader.loadAsync(`/${n}.glb`)))
     .concat(
@@ -2488,6 +2495,15 @@ const street = {
     return (!on || on.kerb) && open.clear({ x, z }, r);
   },
 };
+const commuterFeet = walkers.map((h) => h.root.position);
+const strays = createStrays(
+  scene,
+  street,
+  cat.scene,
+  dog.scene,
+  shadow,
+  (sound, at) => audio.stray(sound, earshot(at, sound === "meow" ? 5 : 8)),
+);
 const updateCrowd = await track(
   populate(
     scene,
@@ -2926,6 +2942,7 @@ async function visit(at: XZ) {
 const VISIT_REACH = 2500; // m: from out at sea to its swimmers
 // On foot and done with whatever was going on, ready to be put somewhere else.
 function setOut() {
+  strays.reset();
   pilot?.park(true);
   pilot = nearPlane = null;
   sidearms.clear();
@@ -3113,6 +3130,7 @@ function resetWorld() {
   streetTraffic.reset();
   for (const f of fugitives) f.root.visible = false;
   updateCrowd.reset();
+  strays.reset();
   resetCommuters();
 }
 // Back to the starting taxi in Fort (R, 1, or after being busted or wasted).
@@ -4499,6 +4517,8 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   );
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active || !!pilot);
+  if (currentArena || pilot) strays.reset();
+  else strays.update(dt, pos, !!active, updateCrowd.sim.active, commuterFeet);
   for (const a of updateCrowd.blows)
     if (Math.abs(a.y - p.y) < 1) struck(a, a.mood.power);
   if (!pilot && !active && !currentArena && !jump.airborne && !swim.on)

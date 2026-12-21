@@ -755,6 +755,13 @@ export function cityAudio<S extends Synth>(synth: S) {
     ...synth,
     unlock,
     mute,
+    stray(call: "meow" | "bark", place: Place) {
+      play(call, {
+        gain: call === "meow" ? 0.29 : 0.38,
+        rate: 0.92 + 0.16 * Math.random(),
+        place,
+      });
+    },
     punch(strength = 0.5) {
       const heavy = strength > 0.6;
       if (

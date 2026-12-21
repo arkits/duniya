@@ -31,6 +31,8 @@ export const TAKES = {
   glass: 3,
   "fare-paid": 1,
   whoosh: 1,
+  meow: 2,
+  bark: 2,
   crow: 4,
   crows: 2,
   train: 3,

@@ -81,6 +81,13 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 | `bullet-body`     | Single bullet hitting a clothed body, deep heavy meaty thud with a short wet smack, one single hit, no gunshot, no voice, dry, close-mic                                            |
 | `bullet-car`      | Single bullet punching through a car door panel, heavy dull low thunk of thick sheet metal, one single hit, no ringing, no ricochet, no gunshot, dry, close-mic                     |
 
+## Street animals
+
+ElevenLabs Sound Effects v2 generated the following takes. Each generation ID corresponds to the numbered file in `sound-takes/raw` and the trimmed mono clip in `public/audio`.
+
+- `meow-1.mp3` (mXcouLeyGwCs1GdPh6Os) and `meow-2.mp3` (JsolyelWeucScBgu7XkF) — A single short inquisitive meow from an adult domestic cat, rising then falling, close and dry, isolated, no human voices or background.
+- `bark-1.mp3` (D9D23ni3jICY8vER4RKk) and `bark-2.mp3` (mbpbo410nLFVnh4yXr8Q) — Medium sized Indian street dog barks twice in quick succession, alert, slightly raspy, close and dry, isolated, no human voices or background.
+
 ## Police loudspeaker
 
 In a chase, the nearest police vehicle that sees the player calls them out every 7 to 14 seconds (`hails()` in `city-audio.ts`). Drivers hear `police-driver` or `police-anyone`, and people on foot only `police-anyone`.
