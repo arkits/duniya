@@ -7,6 +7,7 @@ import * as T from "three";
 import { distanceOut, isOpen } from "../../src/world/open/geo.ts";
 import { createSignals } from "../../src/world/open/signals.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
+import { createPhysics } from "../../src/physics/solver.ts";
 import { box, overlap } from "./overlap.mjs";
 import {
   createStreetTraffic,
@@ -246,7 +247,7 @@ test("a car thrown off the road is a wreck", () => {
   assert.ok(car.root.position.equals(at));
 });
 
-test("traffic waits for someone in the road, not on the pavement", () => {
+test("traffic waits for someone crossing, goes round who stands there", () => {
   const sim = city(1),
     car = cruising(sim),
     ahead = (m, side = 0) => {
@@ -257,16 +258,98 @@ test("traffic waits for someone in the road, not on the pavement", () => {
         z: z - Math.cos(yaw) * m - Math.sin(yaw) * side,
       };
     };
-  const person = ahead(14);
+  const person = { ...ahead(14), vx: 0.5 };
   for (let k = 0; k < 120; k++) sim.step([], [person]);
   assert.ok(car.v < 0.3, `${car.v} m/s`);
   assert.ok(
     Math.hypot(car.root.position.x - person.x, car.root.position.z - person.z) >
       2.5,
   );
-  const aside = ahead(14, -7);
+  const aside = { ...ahead(14, -7), vx: 0.5 };
   for (let k = 0; k < 60; k++) sim.step([], [aside]);
   assert.ok(car.v > 1, "still waiting");
+  // Never touching them, and past them before long.
+  const still = ahead(14),
+    { street } = car,
+    body = {
+      x: still.x,
+      y: 0,
+      z: still.z,
+      wide: 0.2,
+      long: 0.2,
+      sin: 0,
+      cos: 1,
+    };
+  let by = false;
+  for (let k = 0; k < 30 * 15 && !by; k++) {
+    sim.step([], [still]);
+    assert.ok(overlap(box(car.root), body) <= 0, "brushed against them");
+    const { x, z } = car.root.position,
+      yaw = car.root.rotation.y;
+    by =
+      car.street !== street ||
+      (still.x - x) * Math.sin(yaw) + (still.z - z) * Math.cos(yaw) > 3;
+  }
+  assert.ok(by, "still behind them");
+});
+
+test("nobody gets stuck behind the player where the game starts", () => {
+  // In the road, beside the taxi.
+  const taxi = make(0, 0, 0, false);
+  taxi.position.set(78.55, 0, 27.32);
+  for (const seed of [11, 1, 2]) {
+    const sim = city(trafficCount("medium"), { seed }),
+      held = new Map();
+    sim.pos.set(76.74, 0, 31);
+    for (let k = 0; k < 30 * 60; k++) {
+      sim.step([taxi], [{ x: 76.74, z: 31 }]);
+      for (const c of live(sim)) {
+        const { x, z } = c.root.position,
+          near = Math.hypot(x - 76.74, z - 31) < 8,
+          still = near && c.v < 0.3 && !c.root.userData.waiting;
+        held.set(c, still ? (held.get(c) ?? 0) + DT : 0);
+        assert.ok(held.get(c) < 8, "stuck in front of the player");
+        assert.equal(c.charge, 0, "drove at someone there was room to pass");
+        if (!k) assert.ok(Math.hypot(x - 76.74, z - 31) > 20, "on top of them");
+      }
+    }
+  }
+});
+
+test("a driver the player keeps blocking runs them over, sooner or later", () => {
+  const waits = [];
+  for (const seed of [3, 5, 8, 13, 21]) {
+    const sim = city(1, { seed }),
+      car = cruising(sim),
+      player = new T.Group(),
+      physics = createPhysics({
+        cars: [],
+        movers: sim.traffic,
+        roadClear: () => true,
+      });
+    let t = 0;
+    for (let k = 0; k < 30 * 120; k++) {
+      if (physics.knocks.state(player)?.down) break;
+      // Not counting red lights.
+      if (!car.root.userData.waiting) t += DT;
+      // Always right in front, whichever way it turns.
+      if (!car.charge) {
+        const p = streets.along(
+          car.street,
+          car.along + (car.half + (k ? 3.6 : 11.6)) * car.dir,
+        );
+        const off = car.across * car.dir;
+        player.position.set(p.x + p.dz * off, 0, p.z - p.dx * off);
+      }
+      sim.pos.copy(player.position);
+      sim.step([], physics.people);
+      physics.step(DT, { foot: { root: player } });
+    }
+    assert.ok(physics.knocks.state(player)?.down, "stood there for ever");
+    waits.push(t);
+  }
+  assert.ok(Math.min(...waits) > 5, `after ${waits}`);
+  assert.ok(Math.max(...waits) - Math.min(...waits) > 3, `after ${waits}`);
 });
 
 test("there is no traffic for whoever is out at sea", () => {

@@ -4072,6 +4072,7 @@ function stepTraffic(dt: number, pos: T.Vector3) {
     { x: -Math.sin(yaw), z: -Math.cos(yaw) },
     force.sirens.map((c) => c.root).concat(blaring() ? cruiser.root : []),
     onFoot,
+    !!arrest || !!dying || physics.busy(player.root),
   );
 }
 // A hard enough hit, shove or long scrape throws the rider off.

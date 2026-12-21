@@ -18,6 +18,10 @@
 // Each one steers toward a point a little way ahead on its line, which rounds
 // the corners where one street leads into the next. They do wait at red lights,
 // and behind whoever is waiting there.
+//
+// They brake for people on foot and go round those who stand in the road. Who
+// cannot get round the player sits there honking (gameplay/city-audio.ts) until
+// their patience, different every time, runs out, and then drives on anyway.
 import { distanceOut } from "../world/open/geo.ts";
 import { FILL, PARAPET, localStreet } from "../world/open/streets.ts";
 import { DROP, PLINTH } from "../world/open/decks.ts";
@@ -50,6 +54,8 @@ interface Body extends Point {
   car: StreetCar | null;
   /** On foot: to wait for, and to leave room around. */
   person: boolean;
+  walks: boolean; // and on the move
+  player: boolean;
 }
 /** The same as one driver sees it, along their own way and across it. */
 interface Seen {
@@ -62,6 +68,7 @@ interface Seen {
   v: number; // m/s their way, negative for who comes toward them
 }
 
+const CLEAR = 22; // m around the player that stay free on arrival
 const SPAWN = 85; // m from the player that the nearest vehicles appear at
 const BEHIND = 230; // m at which the furthest do, unless it is down the road
 const SLACK = 40; // m further off at which they are recycled
@@ -75,6 +82,9 @@ const SIGHT = 45; // m that a driver looks ahead
 const ASIDE = 0.2; // m left to either side of a vehicle that squeezes through
 const CLOSE = 1.2; // m between bumpers at rest, less for a two-wheeler
 const APART = 3; // m from anyone on foot, and from what is not traffic
+const BERTH = { still: 0.5, walks: 1 }; // m left beside someone on foot
+const TEMPER = [5, 25]; // s held up by the player, at least and at most
+const CHARGE = 3; // s after that in which the driver stops for nobody
 const PARKED = 2.3; // m from the kerb that a row of parked cars takes up
 const TURNED = 0.6; // rad from the way of the street: no longer along it
 const OVER = 1.4; // m past the usual line that overtaking goes
@@ -87,6 +97,7 @@ const POOL: Record<Density, number> = { low: 110, medium: 170, high: 240 };
 export const trafficCount = (density: Density) =>
   Math.round(POOL[density] * (lowDetail() ? 2 / 3 : 1));
 const ON_FOOT = { wide: 0.2, long: 0.2 };
+const berth = (body: Body) => (body.walks ? BERTH.walks : BERTH.still);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
@@ -255,6 +266,8 @@ export function createStreetTraffic(
       whim: rand(),
       think: rand(),
       back: 0,
+      temper: 0,
+      charge: 0,
       bold: !police && rand() < 0.5,
       live: false,
       knocked: false,
@@ -286,6 +299,7 @@ export function createStreetTraffic(
   function retire(car: StreetCar) {
     car.live = car.knocked = car.rejoin = car.wreck = false;
     car.v = car.lastSpeed = car.blocked = car.back = 0;
+    car.temper = car.charge = 0;
     car.next = car.from = car.was = car.behind = null;
     delete car.root.userData.waiting;
     car.root.visible = false;
@@ -344,6 +358,7 @@ export function createStreetTraffic(
         sz = p.z + p.dx * off;
       const away = Math.hypot(sx - pos.x, sz - pos.z);
       if (!served(sx, sz) || !ready(sx, sz)) continue;
+      if (away < CLEAR) continue;
       if (
         !near &&
         (watched(sx, p.y, sz, pos, look) ||
@@ -373,6 +388,8 @@ export function createStreetTraffic(
         live: true,
         blocked: 0,
         back: 0,
+        temper: 0,
+        charge: 0,
         line,
         aim: line,
         along: at,
@@ -411,6 +428,8 @@ export function createStreetTraffic(
       ...(half === undefined ? ON_FOOT : footprint(root)),
       car,
       person: half === undefined,
+      walks: false,
+      player: false,
     });
   }
 
@@ -478,6 +497,15 @@ export function createStreetTraffic(
     }
   }
 
+  /** Whether someone just stands there in the road ahead. */
+  function standing() {
+    for (let i = 0; i < met; i++) {
+      const { body, ahead } = seen[i];
+      if (body.person && !body.walks && ahead > 0) return true;
+    }
+    return false;
+  }
+
   /**
    * The line across the road that gets a driver on fastest, to within what the
    * change is worth: past a slow one, through a gap that is wide enough or into
@@ -493,6 +521,7 @@ export function createStreetTraffic(
         !car.was &&
         localStreet(car.street) &&
         (car.blocked > 2 ||
+          standing() ||
           (car.bold && Math.min(car.s, car.street.length - car.s) > 25)),
       out = over ? from - OVER : Math.max(from - OVER, Math.min(from, car.aim)),
       wish = from + (to - from) * car.whim;
@@ -500,8 +529,8 @@ export function createStreetTraffic(
       let pace = cruise;
       for (let i = 0; i < met; i++) {
         const o = seen[i];
-        if (o.body.person) continue; // they are waited for
-        const need = wide + o.wide + ASIDE,
+        const need =
+            wide + o.wide + (o.body.person ? berth(o.body) + 0.1 : ASIDE),
           off = Math.max(
             Math.min(o.line, o.bound) - line,
             line - Math.max(o.line, o.bound),
@@ -511,6 +540,8 @@ export function createStreetTraffic(
         if (room < (o.ahead < 0 ? 0.4 + Math.max(0, o.v - car.v) : 0.4)) {
           // Alongside, or about to be: no way past it, nor any closer to it.
           const side = Math.sign(o.line - car.across);
+          // Nor is it beside who has come up right behind.
+          if (o.ahead < 0 && Math.abs(o.line - car.across) < need / 2) continue;
           if (off < need && off < Math.abs(o.line - car.across)) return -1e3;
           if ((o.line - line) * side < 0) return -1e3;
           if (o.ahead > 0 && off < need)
@@ -540,7 +571,10 @@ export function createStreetTraffic(
   }
 
   const between = [0, 0]; // from and to where nobody is beside the last one
-  /** How fast it may go for who is ahead, and what that is. Sets `between`. */
+  /**
+   * How fast it may go for who is ahead, what that is, and whether it would
+   * run someone over. Sets `between`.
+   */
   function follow(car: StreetCar) {
     const { wide, long } = footprint(car.root),
       low = Math.min(car.across, car.line),
@@ -548,7 +582,8 @@ export function createStreetTraffic(
       close = car.root.userData.bike ? CLOSE / 2 : CLOSE;
     let pace = Infinity,
       room = Infinity,
-      lead = null as Seen | null;
+      lead = null as Seen | null,
+      afoot = false;
     between[0] = -Infinity;
     between[1] = Infinity;
     for (let i = 0; i < met; i++) {
@@ -556,6 +591,7 @@ export function createStreetTraffic(
         off = Math.max(low - o.line, o.line - high, 0),
         clear = off - wide - o.wide;
       if (clear > 1.2) continue;
+      if (o.body.player && car.charge) continue;
       const gap = o.ahead - long - o.long;
       // Nobody moves over onto who is beside them.
       if (Math.abs(o.ahead) < long + o.long + 0.3 && !o.body.person) {
@@ -566,22 +602,28 @@ export function createStreetTraffic(
       }
       // Between others it is only so much faster than they are.
       if (o.body.car && clear > 0 && Math.abs(o.ahead) < long + o.long + 1) {
-        if (clear < 0.7 && o.v > -0.5)
+        if (clear < 0.7 && o.v > -0.5 && !car.charge)
           pace = Math.min(pace, Math.max(0, o.v) + 2.5 + 6 * clear);
         continue;
       }
-      if (o.ahead <= 0 || clear > (o.body.person ? 1 : ASIDE / 2)) continue;
+      if (o.ahead <= 0) continue;
+      if (clear > (o.body.person ? berth(o.body) : ASIDE / 2)) {
+        // Past someone's elbow, but not at full speed.
+        if (o.body.person && gap < 8) pace = Math.min(pace, 2 + 6 * clear);
+        continue;
+      }
       const free = (o.v < -0.5 ? gap / 2 : gap) - (o.body.car ? close : APART),
         most =
           Math.max(0, o.v) +
           (free > 0 ? Math.min(free * 1.2, Math.sqrt(10 * free)) : -2);
       if (most < pace) pace = most;
+      afoot ||= o.body.person && gap < APART + 2;
       if (gap < room) {
         room = gap;
         lead = o;
       }
     }
-    return { pace: Math.max(0, pace), room, lead };
+    return { pace: Math.max(0, pace), room, lead, afoot };
   }
 
   /** Whether a car may nose forward as it stands without touching anything. */
@@ -596,7 +638,7 @@ export function createStreetTraffic(
         dz = body.z - z - fz * 0.4,
         cos = Math.abs(fx * body.fx + fz * body.fz),
         sin = Math.abs(fx * body.fz - fz * body.fx),
-        pad = body.person ? 1.2 : 0.1;
+        pad = body.walks ? 1.2 : body.person ? 0.4 : 0.1;
       if (dx * fx + dz * fz < 0) continue;
       // Two boxes are apart if they are so along an axis of either.
       if (
@@ -735,12 +777,18 @@ export function createStreetTraffic(
     );
   }
 
-  function step(car: StreetCar, dt: number, sirens: Object3D[]) {
+  function step(
+    car: StreetCar,
+    dt: number,
+    sirens: Object3D[],
+    spare: boolean,
+  ) {
     const { root, street, dir } = car,
       { bike } = root.userData,
       { wide } = footprint(root);
+    car.charge = Math.max(0, car.charge - dt);
     survey(car);
-    let { pace, room, lead } = follow(car);
+    let { pace, room, lead, afoot } = follow(car);
     const red = redAhead(car);
     // Nobody eases past a queue at a light while it is red. It passes back
     // which light: two that merge into one row would wait for each other.
@@ -757,10 +805,31 @@ export function createStreetTraffic(
     if (queued) car.blocked = 0;
     else if (car.v < 0.4 && room < APART + 0.5) car.blocked += dt;
     else if (room > 5) car.blocked = 0;
-    // Out from behind what does not move, but never at someone's shins. It may
-    // take backing up first.
+    // How long a driver puts up with the player in the way is anyone's guess.
+    // Nobody minds at a red light.
+    if (!lead?.body.player) {
+      if (room > 5) car.temper = 0;
+    } else if (!queued && !car.police && car.v < 0.4 && room < APART + 1) {
+      car.temper ||= TEMPER[0] + rand() * (TEMPER[1] - TEMPER[0]);
+      if (!spare && (car.temper -= dt) <= 0) {
+        car.temper = 0;
+        car.charge = CHARGE;
+        car.aim = car.line = lead.line;
+        car.back = 0;
+        ({ pace, room, lead, afoot } = follow(car));
+      }
+    }
+    // Out from behind what does not move, and past someone who stands there if
+    // there is room beside them. It may take backing up first.
     const { blocked } = car;
-    if (blocked > 1 && pace < 1.2 && lead && !lead.body.person) {
+    if (
+      blocked > 1 &&
+      pace < 1.2 &&
+      lead &&
+      (!lead.body.person ||
+        (!lead.body.walks &&
+          Math.abs(car.aim - lead.line) > wide + lead.wide + BERTH.still))
+    ) {
       if (!car.back && mayCreep(car)) pace = 1.2;
       else if (!lead.body.car || lead.body.car.wreck) {
         // Not back over the junction it came from.
@@ -777,6 +846,7 @@ export function createStreetTraffic(
     car.behind = lead?.body.car ?? null;
     if (
       car.behind &&
+      !afoot &&
       blocked >
         (car.behind.wreck || deadlocked(car) ? PATIENCE : 4 * PATIENCE) *
           car.pace
@@ -832,7 +902,7 @@ export function createStreetTraffic(
       // Attention wanders, and the car with it.
       if (rand() < 0.04) car.whim = rand();
       // Where the next street begins, everyone goes where they are headed.
-      if (left > reach && !from && !to)
+      if (left > reach && !from && !to && !car.charge)
         car.aim = pickLine(
           giveWay ? { ...car, whim: 1, bold: false } : car,
           band,
@@ -878,7 +948,10 @@ export function createStreetTraffic(
       want = Math.atan2(root.position.x - tx, root.position.z - tz),
       turn = wrap(want - root.rotation.y);
     const bend = Math.max(0, Math.abs(turn) - 0.1),
-      corner = Math.max(3.2, cruise * (1 - Math.min(0.8, bend * 1.6))),
+      corner = Math.max(
+        car.charge ? 8 : 3.2,
+        cruise * (1 - Math.min(0.8, bend * 1.6)),
+      ),
       target = Math.max(
         0,
         Math.min(
@@ -892,7 +965,10 @@ export function createStreetTraffic(
     const wanted = car.back ? -1.2 : target;
     car.v +=
       Math.sign(wanted - car.v) *
-      Math.min(Math.abs(wanted - car.v), (wanted < car.v ? 9 : 2.6) * dt);
+      Math.min(
+        Math.abs(wanted - car.v),
+        (wanted < car.v ? 9 : car.charge ? 9 : 2.6) * dt,
+      );
     // Full lock at a crawl, to get out from behind something, and the other way
     // in reverse.
     const rolls = Math.abs(car.v);
@@ -995,7 +1071,8 @@ export function createStreetTraffic(
    * @param others parked cars, police vans and the player's car
    * @param look unit view direction, to spawn out of sight
    * @param sirens patrol vehicles to make way for
-   * @param people on foot, to wait for where they stand in the road
+   * @param people on foot, to wait for or steer round in the road
+   * @param spare the player is in no state to be run over
    */
   function update(
     dt: number,
@@ -1003,7 +1080,8 @@ export function createStreetTraffic(
     others: Object3D[],
     look: XZ,
     sirens: Object3D[] = [],
-    people: XZ[] = [],
+    people: (XZ & { vx?: number; vz?: number })[] = [],
+    spare = false,
   ) {
     dt = Math.min(dt, 0.1);
     // Nothing to do far from any street.
@@ -1014,9 +1092,19 @@ export function createStreetTraffic(
       (!before || Math.hypot(pos.x - before.x, pos.z - before.z) > JUMP);
     // Not there yet until the ground is.
     const loading = arriving && served(pos.x, pos.z) && !ready(pos.x, pos.z);
+    const walked =
+      before && !arriving
+        ? Math.hypot(pos.x - before.x, pos.z - before.z) / dt
+        : 0;
     before = loading || !here ? null : { x: pos.x, z: pos.z };
     bodies.length = 0;
-    const onFoot = (x: number, y: number, z: number) =>
+    const onFoot = (
+      x: number,
+      y: number,
+      z: number,
+      speed: number,
+      player = false,
+    ) =>
       bodies.push({
         x,
         y,
@@ -1027,6 +1115,8 @@ export function createStreetTraffic(
         ...ON_FOOT,
         car: null,
         person: true,
+        walks: speed > 0.3,
+        player,
       });
     for (const c of traffic) if (c.live) addBody(c.root, c);
     for (const o of others)
@@ -1036,11 +1126,15 @@ export function createStreetTraffic(
       )
         addBody(o as Vehicle, null);
     // At the wheel, the player is where their car is.
-    if (!others.some((o) => o.position === pos)) onFoot(pos.x, pos.y, pos.z);
-    for (const { x, z } of people)
+    const afoot = !others.some((o) => o.position === pos);
+    if (afoot) onFoot(pos.x, pos.y, pos.z, walked, true);
+    for (const { x, z, vx = 0, vz = 0 } of people) {
+      // The solver counts the player among them.
+      if (afoot && Math.hypot(x - pos.x, z - pos.z) < 0.6) continue;
       streets.roads(x, z, (street, d, y) => {
-        if (d < street.half) onFoot(x, y, z);
+        if (d < street.half) onFoot(x, y, z, Math.hypot(vx, vz));
       });
+    }
     let spawned = 0;
     for (const [i, car] of traffic.entries()) {
       if (!car.live) {
@@ -1068,7 +1162,7 @@ export function createStreetTraffic(
       if (car.rejoin) rejoin(car);
       if (car.root.userData.fire) car.wreck = true;
       if (car.wreck) car.v = 0;
-      else step(car, dt, sirens);
+      else step(car, dt, sirens, spare);
     }
   }
 

@@ -42,6 +42,8 @@ export interface StreetCar extends TrafficEntry {
   /** Who it is held up by. */
   behind?: StreetCar | null;
   back: number; // s left of backing up, from behind something in the road
+  temper: number; // s of patience left with the player in the way, 0 if not
+  charge: number; // s left of driving on regardless of them
   bold: boolean; // overtakes over the middle of the road
   next?: Heading | null;
   /** The side it came from, if that ran beside or up a ramp. */
