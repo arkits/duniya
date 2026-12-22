@@ -144,6 +144,11 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Swift",
     "WagonR",
     "Esteem",
+    "EvoIX",
+    "Santro",
+    "Indica",
+    "Octavia",
+    "Corolla",
     "Thar",
     "Scorpio",
     "Bolero",
@@ -191,7 +196,19 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     const speedometer = cabin.root.getObjectByName("km/h");
     assert.ok(speedometer, name);
     if (
-      ["Nano", "Swift", "WagonR", "Esteem", "Thar", "Scorpio"].includes(name)
+      [
+        "EvoIX",
+        "Santro",
+        "Indica",
+        "Octavia",
+        "Corolla",
+        "Nano",
+        "Swift",
+        "WagonR",
+        "Esteem",
+        "Thar",
+        "Scorpio",
+      ].includes(name)
     ) {
       const speedX = active.worldToLocal(
         speedometer.getWorldPosition(new T.Vector3()),
@@ -207,7 +224,16 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     }
     assert.equal(
       !!cabin.root.getObjectByName("RPM"),
-      ["Swift", "Thar", "Scorpio", "Esteem"].includes(name),
+      [
+        "EvoIX",
+        "Indica",
+        "Octavia",
+        "Corolla",
+        "Swift",
+        "Thar",
+        "Scorpio",
+        "Esteem",
+      ].includes(name),
       name,
     );
     const bay = cabin.root.getObjectByName("PatientBay");
@@ -232,7 +258,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     fp.toggle(active);
     assert.equal(fp.update({ ...frame, dt: 0.5 }), 0, name);
   }
-  assert.equal(eyes.size, 16);
+  assert.equal(eyes.size, 21);
 });
 
 test("an auto's driver looks out under the hood, not from inside it", () => {

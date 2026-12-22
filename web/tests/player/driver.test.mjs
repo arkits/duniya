@@ -20,7 +20,7 @@ async function load(name) {
   );
 }
 const MODELS =
-  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV".split(
+  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem EvoIX Santro Indica Octavia Corolla Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV".split(
     " ",
   );
 function parked(model) {

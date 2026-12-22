@@ -396,7 +396,11 @@ function marutiCluster(cluster: Group, mat: MeshStandardMaterial) {
 function clusterFace(root: Group, mat: MeshStandardMaterial, p: CabinLayout) {
   const nano = p.wheel === "round",
     sport = p.wheel === "sport",
-    twin = sport || ["Thar", "Scorpio", "Esteem"].includes(p.model),
+    twin =
+      sport ||
+      ["Thar", "Scorpio", "Esteem", "Octavia", "Corolla", "Indica"].includes(
+        p.model,
+      ),
     classic = p.wheel === "classic";
   const cluster = group(
     root,

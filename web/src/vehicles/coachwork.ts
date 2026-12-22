@@ -116,6 +116,7 @@ function transfers() {
   label(4, "MH 01 AZ 8793", "#efb02b", "#171816");
   label(5, "MUMBAI", "#17232b", "#eecd85");
   label(6, "BLOW HORN", "#1b2224", "#ebce84", 0.82);
+  label(7, "E-METER", "#121a18", "#ff6344", 0.79);
   const tex = finished(new T.CanvasTexture(a));
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -144,7 +145,8 @@ function bodyKit(reflection: T.CubeTexture, atlas: T.CanvasTexture) {
   ) {
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) {
-      if (row === -1) uv.setXY(i, 0.25, 0.065);
+      // The labels fill the left half. Plain trim samples the white half.
+      if (row === -1) uv.setXY(i, 0.75, 0.5);
       else
         uv.setXY(
           i,
@@ -569,7 +571,101 @@ function sedanKit(reflection: T.CubeTexture, atlas: T.CanvasTexture) {
   return mesh();
 }
 function autoKit(reflection: T.CubeTexture, atlas: T.CanvasTexture) {
-  const { box, plate, bar, ring, mesh } = bodyKit(reflection, atlas);
+  const { add, box, plate, bar, pipe, ring, mesh } = bodyKit(reflection, atlas);
+  // A wrapped front mudguard, with rolled edges clearing the steering fork.
+  const gold = 0xe6a21a;
+  const guard = new T.PlaneGeometry(1, 1, 10, 22);
+  const { position, uv } = guard.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const k = uv.getX(i) * 2 - 1,
+      a = uv.getY(i) * 2.36 - 0.84;
+    const r = 0.341 - 0.043 * k ** 4;
+    position.setXYZ(
+      i,
+      0.143 * k,
+      0.272 + r * Math.cos(a),
+      -1.09 - r * Math.sin(a),
+    );
+  }
+  guard.computeVertexNormals();
+  add(guard, gold, 0.22, 0.26);
+  // Fare meter facing the driver, fixed to the left windscreen upright.
+  bar([-0.603, 1.118, -0.952], [-0.435, 1.206, -0.926], 0.019, steel);
+  box(-0.435, 1.246, -0.921, 0.259, 0.158, 0.129, enamel, 0.026);
+  box(-0.435, 1.256, -0.855, 0.226, 0.086, 0.012, steel, 0.005);
+  plate(-0.435, 1.256, -0.847, 0.214, 0.075, 7);
+  for (let i = -1; i <= 1; i++)
+    box(
+      -0.435 + i * 0.052,
+      1.193,
+      -0.85,
+      0.032,
+      0.014,
+      0.009,
+      i === 1 ? 0xaf3222 : seal,
+      0.003,
+    );
+  // Padded divider behind the driver and a grab rail for the rear bench.
+  bar([-0.669, 1.13, -0.146], [0.669, 1.13, -0.146], 0.021, steel);
+  box(0, 0.954, -0.076, 0.524, 0.364, 0.104, leather, 0.044, 0.098);
+  for (let i = -3; i <= 3; i++)
+    box(i * 0.059, 0.958, -0.126, 0.047, 0.267, 0.016, 0x603d2b, 0.008, 0.098);
+  for (const s of [-1, 1]) {
+    const lip = Array.from({ length: 17 }, (_, i) => {
+      const a = (i / 16) * 2.36 - 0.84;
+      return [
+        s * 0.143,
+        0.272 + 0.298 * Math.cos(a),
+        -1.09 - 0.298 * Math.sin(a),
+      ];
+    });
+    pipe(lip, 0.011, steel);
+    box(s * 0.85, 1.34, -0.987, 0.108, 0.175, 0.012, steel, 0.006);
+    // Canvas rain curtains stowed under the roof with two webbing straps.
+    bar([s * 0.699, 1.594, 0.158], [s * 0.699, 1.594, 0.801], 0.058, vinyl);
+    for (const z of [0.246, 0.716]) {
+      bar(
+        [s * 0.699, 1.594, z - 0.022],
+        [s * 0.699, 1.594, z + 0.022],
+        0.065,
+        canvas,
+      );
+      box(s * 0.759, 1.594, z, 0.014, 0.036, 0.043, steel, 0.004);
+    }
+    pipe(
+      [
+        [s * 0.67, 1.507, 0.145],
+        [s * 0.67, 1.44, 0.242],
+        [s * 0.67, 1.196, 0.242],
+        [s * 0.67, 1.13, 0.145],
+      ],
+      0.014,
+      chrome,
+    );
+    bar([s * 0.67, 1.412, 0.242], [s * 0.67, 1.222, 0.242], 0.021, leather);
+    box(s * 0.726, 0.301, -0.42, 0.142, 0.015, 0.51, seal, 0.005);
+    for (let i = 0; i < 8; i++)
+      box(s * 0.726, 0.311, -0.637 + i * 0.062, 0.125, 0.009, 0.012, steel);
+    // Rear wheel spats and flexible splash aprons.
+    const arch = Array.from({ length: 17 }, (_, i) => {
+      const a = (Math.PI * i) / 16;
+      return [
+        s * 0.774,
+        0.268 + 0.317 * Math.sin(a),
+        0.803 + 0.317 * Math.cos(a),
+      ];
+    });
+    pipe(arch, 0.028, enamel);
+    pipe(
+      arch.map(([, y, z]) => [s * 0.798, y, z]),
+      0.007,
+      steel,
+    );
+    box(s * 0.674, 0.218, 1.117, 0.21, 0.268, 0.024, seal, 0.009, -0.104);
+    box(s * 0.674, 0.133, 1.141, 0.173, 0.019, 0.008, gold);
+    bar([s * 0.691, 0.353, 1.403], [s * 0.71, 0.353, 1.212], 0.034, steel);
+  }
+
   for (const s of [-1, 1]) {
     bar([s * 0.601, 1.103, -1.177], [s * 0.577, 1.698, -1.054], 0.026, seal);
     ring(s * 0.44, 0.871, -1.306, 0.104, 0.014, chrome);

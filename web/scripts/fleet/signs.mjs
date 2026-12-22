@@ -3,7 +3,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import * as T from "three";
 const width = 2048,
-  height = 1536;
+  height = 1664;
 const c = createCanvas(width, height).getContext("2d");
 const rects = new Map();
 const ink = "#121d33",
@@ -264,14 +264,27 @@ for (const [i, plate] of [
   "MH 01 P 1983",
   "MH 02 ER 6108",
   "MH 04 LK 0220",
+  "MH 01 AP 0909",
+  "MH 02 BX 1086",
+  "MH 04 DE 1405",
+  "MH 01 BA 1910",
+  "MH 02 AY 1794",
 ].entries())
-  tile("plate" + (13 + i), i * 340, 1024, 340, 104, white, (w, h) => {
-    border(w, h, ink, 4, 4);
-    text(plate, 179, 54, 58, 288, ink);
-    c.fillStyle = navy;
-    c.fillRect(9, 9, 19, 86);
-    text("IND", 18, 64, 11, 17, white);
-  });
+  tile(
+    "plate" + (13 + i),
+    (i < 3 ? i : i - 3) * 340,
+    i < 3 ? 1024 : 1536,
+    340,
+    104,
+    white,
+    (w, h) => {
+      border(w, h, ink, 4, 4);
+      text(plate, 179, 54, 58, 288, ink);
+      c.fillStyle = navy;
+      c.fillRect(9, 9, 19, 86);
+      text("IND", 18, 64, 11, 17, white);
+    },
+  );
 tile("padmini", 1020, 1024, 338, 104, ink, () =>
   text("P A D M I N I", 169, 52, 62, 304, ivory),
 );
@@ -339,6 +352,26 @@ tile("dial", 1738, 1256, 280, 280, ink, () => {
   c.fillRect(-48, 61, 96, 27);
   text("05182.7", 0, 75, 19, 85, ink);
 });
+for (const [i, [key, badge]] of [
+  ["EvoIX", "EVOLUTION IX"],
+  ["Santro", "SANTRO Xing"],
+  ["Indica", "Indica V2"],
+  ["Octavia", "OCTAVIA"],
+  ["Corolla", "COROLLA"],
+  ["Maruti800", "MARUTI 800"],
+].entries())
+  tile(
+    key,
+    1700 + (i % 2) * 174,
+    1536 + Math.floor(i / 2) * 42,
+    174,
+    42,
+    "#22262a",
+    (w, h) => {
+      border(w, h, "#b7baba", 2, 2);
+      text(badge, w / 2, h / 2, 31, w - 14, white);
+    },
+  );
 export const atlas = new T.DataTexture(
   c.getImageData(0, 0, width, height).data,
   width,

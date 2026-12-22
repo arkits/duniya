@@ -20,7 +20,7 @@ async function load() {
   );
   // Decode geometry and glTF extras in Node, with a stand-in for the sign atlas.
   globalThis.self = globalThis;
-  globalThis.createImageBitmap = async () => ({ width: 2048, height: 1536 });
+  globalThis.createImageBitmap = async () => ({ width: 2048, height: 1664 });
   try {
     const { scene } = await new GLTFLoader().parseAsync(
       file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
@@ -40,6 +40,11 @@ const names = [
   "Swift",
   "WagonR",
   "Esteem",
+  "EvoIX",
+  "Santro",
+  "Indica",
+  "Octavia",
+  "Corolla",
   "Thar",
   "Scorpio",
   "Bolero",

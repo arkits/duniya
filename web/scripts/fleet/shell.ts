@@ -54,6 +54,11 @@ function car(spec: Profile) {
     scorpio = name === "Scorpio",
     wagon = name === "WagonR",
     esteem = name === "Esteem",
+    evo = name === "EvoIX",
+    santro = name === "Santro",
+    indica = name === "Indica",
+    octavia = name === "Octavia",
+    corolla = name === "Corolla",
     suv = thar || scorpio;
   const nose = sections[0][0],
     tail = sections.at(-1)![0],
@@ -85,7 +90,7 @@ function car(spec: Profile) {
         : sill;
     const y = mix(Math.max(sill, bottom), belt(z), t);
     const flare =
-      (swift ? 0.028 : 0.012) *
+      (evo ? 0.039 : swift ? 0.028 : 0.012) *
       Math.exp(-(((Math.hypot(dist, y - r) - arch) / 0.125) ** 2));
     const roll = shoulder * (t ** 8 + 0.49 * (1 - t) ** 5);
     const crease = 0.012 * Math.sin(t * 2 * pi) * (thar ? 0 : 1);
@@ -134,7 +139,15 @@ function car(spec: Profile) {
         const z = a + size * Math.cos(theta);
         const x =
           beam(z) +
-          (thar ? 0.099 : scorpio ? 0.045 : swift ? 0.021 : 0.007) -
+          (thar
+            ? 0.099
+            : scorpio
+              ? 0.045
+              : evo
+                ? 0.035
+                : swift
+                  ? 0.021
+                  : 0.007) -
           v * v * (suv ? 0.023 : 0.008);
         return [s * x, Math.max(sill, r + size * Math.sin(theta)), z];
       };
@@ -153,13 +166,14 @@ function car(spec: Profile) {
     for (const z of doorCuts) {
       line(
         rubber,
-        steps(16, (t) =>
-          flank(
+        steps(16, (t) => {
+          const [x, y, along] = flank(
             s,
             z + (z === doorEnd ? (nano ? -0.22 : -0.08) : 0) * (1 - t) ** 2,
             t,
-          ),
-        ),
+          );
+          return [x + s * 0.0025, y, along];
+        }),
         0.0042,
       );
     }
@@ -213,21 +227,64 @@ function car(spec: Profile) {
     }
     if (nano) {
       // The rear-engine intake rises into the rear door shut line.
-      surface(rubber, 8, 2, (u: number, v: number) => [
-        s * (beam(0.5) + 0.002),
-        0.273 + 0.342 * u,
-        0.414 + 0.336 * u + 0.085 * v * (1 - 0.91 * u * u),
-      ]);
+      const scoop: Panel = (u, v) => [
+        s * (0.757 + 0.006 * Math.sin(pi * v)),
+        0.286 + 0.382 * u,
+        0.364 + 0.352 * u + 0.08 * u * u + (0.123 - 0.092 * u) * v,
+      ];
+      surface(rubber, 12, 3, scoop);
+      for (const v of [0, 1])
+        line(
+          "paint",
+          steps(12, (u) => scoop(u, v)),
+          0.013,
+        );
+      for (let i = 1; i < 7; i++)
+        line(
+          vinyl,
+          steps(3, (v) => scoop(i / 7, v)),
+          0.006,
+        );
       line(
         "paint",
         [
-          [s * 0.746, 0.36, -0.69],
-          [s * 0.757, 0.408, 0.145],
-          [s * 0.762, 0.489, 0.524],
-          [s * 0.755, 0.606, 0.746],
+          [s * 0.749, 0.32, -0.718],
+          [s * 0.753, 0.335, -0.022],
+          [s * 0.755, 0.392, 0.323],
+          [s * 0.759, 0.498, 0.589],
         ],
-        0.012,
+        0.013,
       );
+    }
+    if (santro || indica || octavia || corolla) {
+      const trim = corolla ? "paint" : vinyl;
+      const y = santro ? 0.545 : indica ? 0.508 : octavia ? 0.592 : 0.608;
+      // A broad protective moulding, interrupted at the door shuts.
+      const joints = [
+        lower,
+        ...doorCuts.filter((z) => z > lower && z < upper),
+        upper,
+      ];
+      for (let i = 1; i < joints.length; i++) {
+        const z0 = joints[i - 1],
+          z1 = joints[i];
+        if (z1 - z0 < 0.05) continue;
+        const strip: Panel = (u, v) => {
+          const z = mix(z0 + 0.009, z1 - 0.009, u);
+          return [
+            s * (beam(z) + 0.006 + 0.012 * Math.sin(pi * v)),
+            y + z * 0.03 + v * (santro ? 0.067 : 0.047),
+            z,
+          ];
+        };
+        surface(trim, 10, 4, strip);
+        if (octavia)
+          line(
+            chrome,
+            steps(10, (t) => strip(t, 0.84)),
+            0.004,
+          );
+      }
     }
     if (esteem || scorpio || wagon) {
       line(
@@ -336,7 +393,7 @@ function car(spec: Profile) {
 
   // Rounded roof rails. The same edge curves form the glass and its surround.
   const rw = width - spec.taper;
-  const rise = thar ? 0.016 : wagon || scorpio ? 0.035 : nano ? 0.122 : 0.086;
+  const rise = spec.rise ?? 0.086;
   function roofEdge(z: number) {
     return (
       roof - 0.043 - rise * ((2 * (z - header)) / (back - header) - 1) ** 2
@@ -396,6 +453,19 @@ function car(spec: Profile) {
       }
   }
   for (const s of sides) {
+    if (nano) {
+      // A stationary triangular pane behind the rear door.
+      line(
+        rubber,
+        steps(10, (v) => paneEdge(s, 0.926, 0.811, v)),
+        0.016,
+      );
+      line(
+        "paint",
+        steps(10, (v) => paneEdge(s, 0.951, 0.836, v)),
+        0.014,
+      );
+    }
     if (nano)
       line(
         rubber,
@@ -431,18 +501,28 @@ function car(spec: Profile) {
       const last = i === breaks.length - 1;
       const window: Panel = (u, v) =>
         paneEdge(s, mix(z0, z1, u), mix(h0, h1, u), v);
+      if (last && (corolla || evo || indica || octavia || santro)) {
+        // A painted sail panel beyond the rear door, following the glass rake.
+        surface("paint", 8, 10, window, s > 0);
+        line(
+          "paint",
+          steps(10, (v) => window(0, v)),
+          0.018,
+        );
+        continue;
+      }
       frame(
         window,
         0.05,
         last ? (swift ? 0.48 : nano ? 0.219 : 0.164) : 0.05,
-        swift || (thar && last) ? vinyl : "paint",
+        swift || evo || (thar && last) ? vinyl : "paint",
         s > 0,
       );
       if (swift && last)
         box(vinyl, s * 0.805, 1.255, 1.066, 0.04, 0.145, 0.04, 0.016, -0.177);
       if (i > 1 || swift)
         line(
-          swift || thar ? rubber : "paint",
+          swift || evo || thar ? rubber : "paint",
           steps(10, (v) => window(0, v)),
           0.026,
         );

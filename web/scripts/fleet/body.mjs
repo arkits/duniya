@@ -283,7 +283,50 @@ export function wheel(style, dual) {
       ],
     );
   const split = style === "split" || style === "trail";
-  if (style === "alloy" || split) {
+  if (style === "nano") {
+    // Three-lug wheel covers with a scalloped ring of cooling slots.
+    spin(
+      [0xc9c9bf, 0.5, 0.37],
+      [
+        [0.63, 0.33],
+        [0.56, 0.354],
+        [0.39, 0.35],
+        [0.29, 0.38],
+        [0, 0.39],
+      ],
+    );
+    for (let i = 0; i < 9; i++)
+      pieces.push(
+        tinted(
+          new T.CircleGeometry(0.082, 10)
+            .scale(1, 0.53, 1)
+            .rotateY(pi / 2)
+            .translate(0.358, 0.503, 0)
+            .rotateX((i * 2 * pi) / 9),
+          vinyl,
+        ),
+      );
+  } else if (style === "rally") {
+    spin(graphite, [
+      [0.58, 0.257],
+      [0, 0.257],
+    ]);
+    pieces.push(
+      tinted(
+        new T.BoxGeometry(0.062, 0.44, 0.161).translate(0.289, 0, 0.381),
+        [0xc92a17, 0.22, 0.33],
+      ),
+    );
+    for (let i = 0; i < 7; i++)
+      pieces.push(
+        tinted(
+          new T.BoxGeometry(0.075, 0.461, 0.079)
+            .translate(0.325, 0.387, 0)
+            .rotateX((i * 2 * pi) / 7),
+          [0xd6bb81, 0.71, 0.29],
+        ),
+      );
+  } else if (style === "alloy" || split) {
     spin(rubber, [
       [0.58, 0.255],
       [0, 0.255],
@@ -335,22 +378,29 @@ export function wheel(style, dual) {
       [0, 0.426],
     ]);
   else {
-    spin(lorry ? vinyl : steel, [
-      [0.32, 0.285],
-      [0.32, 0.32],
-      [0.19, 0.33],
-      [0.17, 0.39],
-      [0, 0.39],
-    ]);
-    const n = lorry ? 8 : style === "nano" ? 3 : style === "trail" ? 5 : 4;
+    if (style !== "nano")
+      spin(lorry ? vinyl : steel, [
+        [0.32, 0.285],
+        [0.32, 0.32],
+        [0.19, 0.33],
+        [0.17, 0.39],
+        [0, 0.39],
+      ]);
+    const n = lorry
+      ? 8
+      : style === "nano"
+        ? 3
+        : style === "trail" || style === "rally"
+          ? 5
+          : 4;
     for (let i = 0; i < n; i++)
       pieces.push(
         tinted(
           new T.CylinderGeometry(0.037, 0.037, 0.066, 6)
             .rotateZ(pi / 2)
-            .translate(0.35, 0.249, 0)
+            .translate(style === "nano" ? 0.384 : 0.35, 0.249, 0)
             .rotateX((i * 2 * pi) / n),
-          chrome,
+          style === "nano" ? graphite : chrome,
         ),
       );
   }

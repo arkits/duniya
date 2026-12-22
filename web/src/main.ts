@@ -967,6 +967,11 @@ const cars = [
   vehicle(65.9, 66, 0, false, regional.parked.Punjab),
   vehicle(65.9, -134, 0, false, regional.parked.WaterTanker),
   vehicle(137.9, -42, 0, false, regional.parked.Konkan),
+  vehicle(137.62, -20, 0, false, regional.parked.Santro),
+  vehicle(137.62, -29, 0, false, regional.parked.Indica),
+  vehicle(137.62, -55, 0, false, regional.parked.Octavia),
+  vehicle(137.62, -65, 0, false, regional.parked.Corolla),
+  vehicle(150.45, -42, pi, false, regional.parked.EvoIX),
 ];
 // Replace the decorative kerb bikes with usable ones on the road side
 // of each kerb. Leave pull-out clearance at both ends and around parked cars.
@@ -1661,6 +1666,11 @@ const parkedModels: { model: Model; share?: number; coat?: number }[] = [
   regional.parked.Scorpio,
   regional.parked.Maruti800,
   regional.parked.MarutiOmni,
+  regional.parked.EvoIX,
+  regional.parked.Santro,
+  regional.parked.Indica,
+  regional.parked.Octavia,
+  regional.parked.Corolla,
   regional.parked.Padmini,
   regional.parked.Avenger,
 ].map((model) => ({ model }));

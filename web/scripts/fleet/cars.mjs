@@ -52,14 +52,16 @@ const cars = [
     axles: [-1.09, 1.085],
     roof: 1.405,
     inset: 0.105,
-    cabin: [-1.01, -0.44, 1.08, 1.481],
+    cabin: [-1.01, -0.44, 1.187, 1.503],
     posts: [0.17],
     profile: [
       [-1.59, 0.724, 0.66],
+      [-1.566, 0.759, 0.689],
       [-1.46, 0.795, 0.704],
       [-1.01, 0.884, 0.717],
       [0.17, 0.896, 0.72],
-      [1.481, 0.935, 0.708],
+      [1.24, 0.921, 0.716],
+      [1.503, 0.935, 0.708],
       [1.59, 0.911, 0.68],
     ],
   },
@@ -98,6 +100,12 @@ function passengerCar(spec, i) {
     halfWidth: width,
     mass,
     wheelbase: axles[1] - axles[0],
+    ...(maruti
+      ? {
+          doorCuts: [a + 0.04, posts[0], axles[1] - 0.105],
+          doorZ: (a + 0.04 + posts[0]) / 2,
+        }
+      : {}),
   });
   const { root, box, rod, line, surface, cabin } = kit;
   // Rounded shoulders on the saloon and superminis, crisp folds on the
@@ -333,6 +341,50 @@ function passengerCar(spec, i) {
         0.028,
       );
     }
+    if (maruti) {
+      // Fixed triangular rear quarterlight, the filler flap and pressed sill.
+      line(
+        rubber,
+        Array.from({ length: 9 }, (_, j) => sideWindow(s, 1.062, 0.896, j / 8)),
+        0.016,
+      );
+      surface(
+        "paint",
+        2,
+        8,
+        (u, v) => {
+          const [x, y, z] = sideWindow(s, mix(1.34, d, u), mix(1.029, c, u), v);
+          return [x + s * 0.006, y, z];
+        },
+        s > 0,
+      );
+      box(vinyl, s * 0.719, 0.41, 0.001, 0.022, 0.041, 1.504, 0.009);
+      box(amber, s * 0.721, 0.74, -1.125, 0.021, 0.034, 0.079, 0.009);
+      if (s < 0)
+        line(
+          vinyl,
+          [
+            [-0.715, 0.706, 1.196],
+            [-0.715, 0.839, 1.196],
+            [-0.714, 0.839, 1.349],
+            [-0.714, 0.706, 1.349],
+            [-0.715, 0.706, 1.196],
+          ],
+          0.004,
+        );
+      for (const ax of axles)
+        box(
+          rubber,
+          s * 0.608,
+          0.212,
+          ax + 0.327,
+          0.177,
+          0.202,
+          0.021,
+          0.009,
+          -0.143,
+        );
+    }
     const wipe = [
       screen(-1, s > 0 ? 0.56 : 0.115, 0.084),
       screen(-1, s > 0 ? 0.892 : 0.481, 0.157),
@@ -353,6 +405,30 @@ function passengerCar(spec, i) {
     },
     true,
   );
+  if (maruti) {
+    for (let i = 1; i <= 7; i++)
+      line(
+        [0x765844, 0.16, 0.44],
+        Array.from({ length: 11 }, (_, j) =>
+          screen(1, 0.062 + j * 0.0876, 0.074 + i * 0.1),
+        ),
+        0.0017,
+      );
+    line(
+      rubber,
+      [
+        screen(1, 0.512, 0.061),
+        screen(1, 0.718, 0.142),
+        screen(1, 0.89, 0.178),
+      ],
+      0.01,
+    );
+    box("brake", 0, top - 0.017, c + 0.037, 0.227, 0.031, 0.053, 0.014);
+    for (let i = -9; i <= 9; i++) {
+      const [x, y, z] = deck(0.5 + i * 0.037, a - 0.052);
+      box(vinyl, x, y + 0.002, z, 0.027, 0.008, 0.071, 0.003, -0.19);
+    }
+  }
   const seat = posts[0] - 0.09;
   cabin(
     width * 0.45,
@@ -369,7 +445,7 @@ function passengerCar(spec, i) {
   return kit.finish();
 }
 
-function fascia({ box, disc, ring, sign, rod, add }, i, l, fw, rw) {
+function fascia({ box, disc, ring, sign, rod, add, line }, i, l, fw, rw) {
   const ambassador = i === 0,
     maruti = i === 1,
     bolero = i === 2;
@@ -461,14 +537,71 @@ function fascia({ box, disc, ring, sign, rod, add }, i, l, fw, rw) {
         0.017,
       );
   }
-  disc(chrome, 0, gy, -l - 0.091, 0.049, 0.022);
-  disc(vinyl, 0, gy, -l - 0.105, 0.036, 0.012);
-  rod(
-    chrome,
-    [-0.027, gy - 0.012, -l - 0.117],
-    [0.027, gy + 0.012, -l - 0.117],
-    0.007,
-  );
+  if (maruti) {
+    // The small Suzuki grille crest sits between the square, ribbed reflectors.
+    for (const s of sides) {
+      line(
+        chrome,
+        [
+          [s * 0.045, gy + s * 0.023, -l - 0.092],
+          [s * 0.007, gy + s * 0.044, -l - 0.092],
+          [-s * 0.035, gy + s * 0.021, -l - 0.092],
+          [s * 0.032, gy - s * 0.021, -l - 0.092],
+        ],
+        0.008,
+      );
+      box(amber, s * 0.658, gy, -l + 0.011, 0.044, 0.137, 0.128, 0.015);
+      box(lens, s * 0.466, 0.366, -l - 0.118, 0.203, 0.047, 0.016, 0.006);
+      box(vinyl, s * 0.466, 0.366, -l - 0.13, 0.16, 0.023, 0.015, 0.006);
+      for (const dir of sides) {
+        box(
+          vinyl,
+          s * 0.676,
+          0.361,
+          dir * (l - 0.097),
+          0.078,
+          0.18,
+          0.335,
+          0.035,
+        );
+        box(
+          rubber,
+          s * 0.454,
+          0.423,
+          dir * (l + 0.114),
+          0.396,
+          0.021,
+          0.014,
+          0.005,
+        );
+      }
+    }
+    box(rubber, 0, 0.247, -l - 0.011, 0.849, 0.081, 0.057, 0.018);
+    for (let i = -3; i <= 3; i++)
+      box(vinyl, i * 0.111, 0.246, -l - 0.044, 0.021, 0.074, 0.014);
+    line(
+      vinyl,
+      [
+        [-0.592, 0.906, l + 0.005],
+        [-0.568, 0.516, l + 0.005],
+        [0.568, 0.516, l + 0.005],
+        [0.592, 0.906, l + 0.005],
+      ],
+      0.005,
+    );
+    sign("Maruti800", -0.391, 0.812, l + 0.01, 0.233, 0.047);
+    disc(steel, -0.438, 0.203, l + 0.016, 0.033, 0.176);
+    disc(rubber, -0.438, 0.203, l + 0.109, 0.026, 0.011);
+  } else {
+    disc(chrome, 0, gy, -l - 0.091, 0.049, 0.022);
+    disc(vinyl, 0, gy, -l - 0.105, 0.036, 0.012);
+    rod(
+      chrome,
+      [-0.027, gy - 0.012, -l - 0.117],
+      [0.027, gy + 0.012, -l - 0.117],
+      0.007,
+    );
+  }
   for (const s of sides) {
     if (ambassador) {
       disc("paint", s * 0.559, 0.75, -l + 0.032, 0.163, 0.203);
@@ -534,8 +667,32 @@ function fascia({ box, disc, ring, sign, rod, add }, i, l, fw, rw) {
       0.029,
     );
     box("brake", x, y, l + 0.05, w, h, 0.045, 0.022);
-    box(amber, x, y + h * 0.257, l + 0.071, w * 0.94, h * 0.227, 0.027, 0.011);
-    box(lens, x, y - h * 0.201, l + 0.074, w * 0.94, h * 0.114, 0.022, 0.007);
+    if (maruti) {
+      box(amber, x + s * 0.107, y, l + 0.074, 0.088, 0.122, 0.016, 0.006);
+      box(lens, x - s * 0.111, y, l + 0.074, 0.074, 0.122, 0.016, 0.006);
+      for (let k = -1; k <= 1; k++)
+        box(
+          [0x881213, 0.35, 0.2],
+          x,
+          y + 0.03 * k,
+          l + 0.077,
+          0.121,
+          0.005,
+          0.012,
+        );
+    } else {
+      box(
+        amber,
+        x,
+        y + h * 0.257,
+        l + 0.071,
+        w * 0.94,
+        h * 0.227,
+        0.027,
+        0.011,
+      );
+      box(lens, x, y - h * 0.201, l + 0.074, w * 0.94, h * 0.114, 0.022, 0.007);
+    }
     box("brake", s * (rw - 0.155), bumperY, l + 0.117, 0.118, 0.033, 0.013);
   }
   if (bolero) {

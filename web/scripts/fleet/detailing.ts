@@ -25,6 +25,96 @@ const sample = (fn: (t: number) => Point, n = 12) =>
 // the lamp at one station, from the inboard corner around to the wing.
 type Lamp = [Point, Point][];
 const headlamps: Partial<Record<Profile["name"], Lamp>> = {
+  EvoIX: [
+    [
+      [0.403, 0.561, -2.184],
+      [0.414, 0.716, -2.185],
+    ],
+    [
+      [0.594, 0.555, -2.182],
+      [0.589, 0.741, -2.166],
+    ],
+    [
+      [0.748, 0.611, -2.155],
+      [0.737, 0.765, -2.117],
+    ],
+    [
+      [0.835, 0.71, -2.019],
+      [0.828, 0.783, -2.004],
+    ],
+  ],
+  Santro: [
+    [
+      [0.316, 0.553, -1.724],
+      [0.394, 0.769, -1.705],
+    ],
+    [
+      [0.49, 0.575, -1.726],
+      [0.531, 0.845, -1.631],
+    ],
+    [
+      [0.674, 0.638, -1.654],
+      [0.638, 0.88, -1.491],
+    ],
+    [
+      [0.74, 0.781, -1.49],
+      [0.69, 0.885, -1.398],
+    ],
+  ],
+  Indica: [
+    [
+      [0.343, 0.564, -1.789],
+      [0.35, 0.704, -1.783],
+    ],
+    [
+      [0.535, 0.571, -1.779],
+      [0.546, 0.761, -1.68],
+    ],
+    [
+      [0.698, 0.631, -1.701],
+      [0.703, 0.82, -1.553],
+    ],
+    [
+      [0.796, 0.761, -1.513],
+      [0.739, 0.822, -1.473],
+    ],
+  ],
+  Octavia: [
+    [
+      [0.391, 0.587, -2.198],
+      [0.432, 0.769, -2.197],
+    ],
+    [
+      [0.586, 0.59, -2.196],
+      [0.597, 0.782, -2.193],
+    ],
+    [
+      [0.736, 0.593, -2.168],
+      [0.723, 0.781, -2.157],
+    ],
+    [
+      [0.803, 0.643, -2.074],
+      [0.792, 0.784, -2.076],
+    ],
+  ],
+  Corolla: [
+    [
+      [0.371, 0.579, -2.172],
+      [0.42, 0.737, -2.169],
+    ],
+    [
+      [0.549, 0.585, -2.168],
+      [0.574, 0.802, -2.087],
+    ],
+    [
+      [0.733, 0.667, -2.101],
+      [0.712, 0.864, -1.929],
+    ],
+    [
+      [0.815, 0.8, -1.894],
+      [0.767, 0.876, -1.836],
+    ],
+  ],
   Nano: [
     [
       [0.369, 0.574, -1.498],
@@ -121,6 +211,77 @@ const headlamps: Partial<Record<Profile["name"], Lamp>> = {
   ],
 };
 
+// The liftback has a square lamp block. The two saloons wrap round the wings.
+const tailLamps: Partial<Record<Profile["name"], Lamp>> = {
+  Octavia: [
+    [
+      [0.515, 0.555, 2.196],
+      [0.515, 0.908, 2.196],
+    ],
+    [
+      [0.712, 0.567, 2.194],
+      [0.713, 0.911, 2.194],
+    ],
+    [
+      [0.821, 0.59, 2.067],
+      [0.821, 0.915, 2.067],
+    ],
+  ],
+  Corolla: [
+    [
+      [0.462, 0.652, 2.17],
+      [0.49, 0.882, 2.17],
+    ],
+    [
+      [0.671, 0.59, 2.166],
+      [0.642, 0.959, 2.165],
+    ],
+    [
+      [0.79, 0.647, 2.087],
+      [0.778, 0.984, 2.071],
+    ],
+    [
+      [0.846, 0.877, 1.896],
+      [0.83, 0.965, 1.869],
+    ],
+  ],
+  EvoIX: [
+    [
+      [0.446, 0.666, 2.185],
+      [0.456, 0.81, 2.183],
+    ],
+    [
+      [0.679, 0.606, 2.18],
+      [0.679, 0.899, 2.18],
+    ],
+    [
+      [0.792, 0.62, 2.137],
+      [0.803, 0.92, 2.122],
+    ],
+    [
+      [0.86, 0.798, 1.925],
+      [0.847, 0.92, 1.932],
+    ],
+  ],
+  Santro: [
+    [
+      [0.499, 0.608, 1.723],
+      [0.509, 1.027, 1.723],
+    ],
+    [
+      [0.628, 0.611, 1.719],
+      [0.623, 1.027, 1.719],
+    ],
+    [
+      [0.728, 0.692, 1.636],
+      [0.727, 1.028, 1.635],
+    ],
+    [
+      [0.766, 0.814, 1.491],
+      [0.762, 0.986, 1.489],
+    ],
+  ],
+};
 function light(kit: Kit, s: number, lamp: Lamp, tail = false) {
   const { line, surface } = kit;
   const rails = [0, 1].map(
@@ -223,12 +384,98 @@ function grille(
 }
 
 function emblem(
-  { line, disc, ring }: Kit,
+  { line, disc, ring, surface }: Kit,
   name: Profile["name"],
   y: number,
   z: number,
 ) {
   const dir = Math.sign(z);
+  if (name === "EvoIX") {
+    for (let i = 0; i < 3; i++) {
+      const a = (i * 2 * pi) / 3;
+      const diamond = (x: number, dy: number): Point => [
+        x * Math.cos(a) - dy * Math.sin(a),
+        y + x * Math.sin(a) + dy * Math.cos(a),
+        z,
+      ];
+      surface(chrome, 1, 1, (u: number, v: number) =>
+        diamond(0.019 * (u - v), 0.032 * (u + v)),
+      );
+    }
+    return;
+  }
+  if (
+    name === "Santro" ||
+    name === "Corolla" ||
+    name === "Nano" ||
+    name === "Indica"
+  ) {
+    const oval = (w: number, h: number, dy = 0) =>
+      line(
+        chrome,
+        sample(
+          (t) => [
+            w * Math.sin(2 * pi * t),
+            y + dy + h * Math.cos(2 * pi * t),
+            z,
+          ],
+          24,
+        ),
+        0.005,
+      );
+    oval(0.061, 0.039);
+    if (name === "Corolla") {
+      oval(0.014, 0.036);
+      oval(0.05, 0.014, 0.013);
+    } else if (name === "Santro") {
+      for (const s of sides)
+        line(
+          chrome,
+          [
+            [s * 0.017 - 0.014, y - 0.027, z],
+            [s * 0.017 + 0.014, y + 0.027, z],
+          ],
+          0.006,
+        );
+      line(
+        chrome,
+        [
+          [-0.019, y - 0.004, z],
+          [0.019, y + 0.004, z],
+        ],
+        0.006,
+      );
+    } else {
+      for (const s of sides)
+        line(
+          chrome,
+          [
+            [s * 0.049, y + 0.015, z],
+            [s * 0.016, y + 0.008, z],
+            [s * 0.007, y - 0.009, z],
+            [s * 0.005, y - 0.034, z],
+          ],
+          0.006,
+        );
+    }
+    return;
+  }
+  if (name === "Octavia") {
+    disc(vinyl, 0, y, z, 0.055, 0.012);
+    ring(chrome, 0, y, z + dir * 0.006, 0.052, 0.005);
+    const green = [0x62a74b, 0.36, 0.23];
+    for (let i = 0; i < 3; i++)
+      line(
+        green,
+        [
+          [-0.033 + i * 0.012, y + 0.023, z + dir * 0.009],
+          [0.002, y - 0.016, z + dir * 0.009],
+          [0.034, y - 0.016, z + dir * 0.009],
+        ],
+        0.006,
+      );
+    return;
+  }
   if (name === "Swift" || name === "WagonR" || name === "Esteem") {
     for (const s of sides)
       line(
@@ -250,7 +497,7 @@ function emblem(
         [
           [s * 0.034, y + 0.014, z + dir * 0.011],
           [s * 0.009, y + 0.009, z + dir * 0.012],
-          [s * (name === "Nano" ? 0.004 : 0.025), y - 0.025, z + dir * 0.011],
+          [s * 0.025, y - 0.025, z + dir * 0.011],
         ],
         0.006,
       );
@@ -367,6 +614,70 @@ function interior(kit: Kit, spec: Profile) {
   );
 }
 
+// The GSR's exposed intercooler, pressed bonnet extractor and two-post wing.
+function rallyTrim(kit: Kit, deck: Panel, fz: number, rz: number) {
+  const { box, disc, ring, surface, line } = kit;
+  grille(kit, fz - 0.009, 0.635, 0.808, 0.153, 0.048, 4, false, false);
+  emblem(kit, "EvoIX", 0.639, fz - 0.026);
+  grille(kit, fz - 0.009, 0.346, 0.987, 0.26, -0.047, 0, false, false);
+  for (let i = 0; i < 10; i++)
+    box(steel, 0, 0.243 + i * 0.019, fz - 0.017, 0.848, 0.009, 0.009);
+  box(vinyl, 0, 0.171, fz + 0.019, 1.649, 0.052, 0.121, 0.018);
+  for (const s of sides) {
+    box(vinyl, s * 0.659, 0.349, fz - 0.002, 0.237, 0.265, 0.051, 0.025);
+    for (let i = 0; i < 4; i++)
+      box(
+        graphite,
+        s * 0.659,
+        0.273 + 0.052 * i,
+        fz - 0.032,
+        0.22,
+        0.014,
+        0.023,
+      );
+    if (s < 0) {
+      disc(rubber, -0.505, 0.501, fz - 0.018, 0.05, 0.03);
+      ring(vinyl, -0.505, 0.501, fz - 0.037, 0.047, 0.009);
+    }
+    // Skirts and wing endplates follow the flare of each arch.
+    box("paint", s * 0.845, 0.186, 0, 0.11, 0.117, 1.889, 0.025);
+    box("paint", s * 0.661, 1.133, 1.972, 0.064, 0.347, 0.213, 0.027, 0.29);
+    box("paint", s * 0.661, 1.291, 2.014, 0.072, 0.073, 0.321, 0.028, 0.08);
+    for (let i = 0; i < 2; i++) {
+      const x = s * (0.538 + 0.143 * i),
+        r = i ? 0.096 : 0.065;
+      disc(garnet, x, 0.744, rz - 0.025, r, 0.023);
+      ring("brake", x, 0.744, rz - 0.01, r * 0.8, 0.013);
+    }
+  }
+  box(graphite, 0, 1.287, 2.02, 1.331, 0.047, 0.21, 0.023, 0.11);
+  box("brake", 0, 0.997, 2.125, 0.302, 0.024, 0.025, 0.008);
+  const vent: Panel = (u, v) => {
+    const [x, y, z] = deck(
+      0.5 + (u - 0.5) * (0.488 - 0.096 * v),
+      mix(-1.83, -1.503, v),
+    );
+    return [x, y + 0.009, z];
+  };
+  surface(rubber, 12, 7, vent);
+  for (const k of [0, 1])
+    line(
+      "paint",
+      sample((t) => vent(k, t)),
+      0.016,
+    );
+  for (let i = 0; i <= 5; i++)
+    line(
+      graphite,
+      sample((t) => vent(t, i / 5)),
+      0.009,
+    );
+  box(vinyl, 0, 0.23, rz - 0.017, 1.19, 0.157, 0.089, 0.027);
+  for (const x of [-0.35, -0.14, 0.14, 0.35])
+    box(rubber, x, 0.2, rz - 0.008, 0.019, 0.113, 0.114);
+  disc(steel, -0.488, 0.207, rz, 0.066, 0.125);
+  disc(rubber, -0.488, 0.207, rz + 0.063, 0.056, 0.01);
+}
 export function detailing(
   kit: Kit,
   spec: Profile,
@@ -380,7 +691,13 @@ export function detailing(
     thar = name === "Thar",
     scorpio = name === "Scorpio",
     wagon = name === "WagonR",
-    esteem = name === "Esteem";
+    esteem = name === "Esteem",
+    evo = name === "EvoIX",
+    santro = name === "Santro",
+    indica = name === "Indica",
+    octavia = name === "Octavia",
+    corolla = name === "Corolla",
+    saloon = esteem || evo || octavia || corolla;
   const { roof, back } = carLayouts[name];
   const nose = sections[0][0],
     tail = sections.at(-1)![0];
@@ -410,7 +727,51 @@ export function detailing(
     0.023,
   );
   if (nano) {
-    grille(kit, fz - 0.009, 0.267, 0.904, 0.095, 0.078, 2, false, false);
+    // Curved lower intake and the bonnet shut line between the swept lamps.
+    const smile: Panel = (u, v) => {
+      const k = 2 * u - 1;
+      return [
+        k * (0.397 + 0.045 * v),
+        0.218 + 0.083 * v + 0.038 * k * k,
+        fz - 0.011 + 0.006 * k * k,
+      ];
+    };
+    kit.surface(rubber, 20, 4, smile);
+    for (const h of [0, 0.48, 1])
+      line(
+        vinyl,
+        sample((t) => smile(t, h)),
+        0.009,
+      );
+    line(
+      vinyl,
+      sample((t) => deck(0.058 + 0.884 * t, -1.479 + 0.025 * (2 * t - 1) ** 2)),
+      0.005,
+    );
+    for (const k of sides)
+      line(
+        "paint",
+        sample((t) =>
+          deck(0.5 + k * (0.31 + 0.101 * t), mix(-1.456, -1.132, t)),
+        ),
+        0.011,
+      );
+    disc(steel, 0, 0.168, rz - 0.023, 0.032, 0.115);
+    disc(rubber, 0, 0.168, rz + 0.038, 0.024, 0.01);
+    for (const k of sides) {
+      box(vinyl, k * 0.351, 0.619, tail + 0.002, 0.237, 0.113, 0.027, 0.013);
+      for (let i = -1; i <= 1; i++)
+        box(
+          "paint",
+          k * 0.351,
+          0.62 + 0.032 * i,
+          tail + 0.017,
+          0.245,
+          0.012,
+          0.019,
+          0.005,
+        );
+    }
     grille(kit, rz + 0.009, 0.419, 0.993, 0.204, -0.126, 4, false, false);
     for (const s of sides)
       line(
@@ -424,6 +785,8 @@ export function detailing(
       );
     const [, y, z] = deck(0.5, -1.459);
     emblem(kit, name, y + 0.01, z - 0.026);
+  } else if (evo) {
+    rallyTrim(kit, deck, fz, rz);
   } else if (thar) {
     grille(kit, nose - 0.022, 0.918, 0.831, 0.442, 0.095, 6, true, false);
     box(steel, 0, 0.518, fz + 0.001, 0.96, 0.198, 0.068, 0.032);
@@ -449,20 +812,32 @@ export function detailing(
         );
       box(vinyl, s * 0.703, 1.159, -1.657, 0.079, 0.123, 0.043, 0.012);
     }
-  } else {
-    const gy = swift ? 0.52 : scorpio ? 0.951 : wagon ? 0.708 : 0.614;
+  } else if (spec.grille) {
+    const [gy, width, height] = spec.grille;
     grille(
       kit,
       fz - 0.009,
       gy,
-      swift ? 0.909 : scorpio ? 0.864 : 0.736,
-      swift ? 0.407 : scorpio ? 0.282 : wagon ? 0.206 : 0.167,
+      width,
+      height,
       swift ? 0.135 : 0.056,
-      scorpio ? 7 : swift ? 9 : 3,
-      scorpio,
+      octavia ? 17 : scorpio ? 7 : swift ? 9 : 3,
+      scorpio || octavia,
       !swift,
     );
-    emblem(kit, name, gy + (swift ? 0.104 : 0), fz - 0.038);
+    if (corolla || indica || santro)
+      for (const dy of [-0.033, 0.033])
+        box(
+          chrome,
+          0,
+          gy + dy,
+          fz - 0.023,
+          corolla ? 0.736 : 0.587,
+          0.014,
+          0.018,
+          0.004,
+        );
+    emblem(kit, name, gy + (swift ? 0.104 : octavia ? 0.095 : 0), fz - 0.038);
     if (!swift)
       grille(
         kit,
@@ -488,8 +863,16 @@ export function detailing(
         x = (s * (a[0] + b[0])) / 2,
         y = (a[1] + b[1]) / 2,
         z = (a[2] + b[2]) / 2 - 0.024;
-      const r = nano || esteem ? 0.057 : 0.068;
-      const tilt = nano ? 0.66 : wagon ? 0.24 : 0.1;
+      const r = nano || esteem || evo || octavia ? 0.057 : 0.068;
+      const tilt = nano
+        ? 0.66
+        : santro
+          ? 0.34
+          : indica || corolla
+            ? 0.42
+            : wagon
+              ? 0.24
+              : 0.1;
       kit.add(
         lens,
         new T.CylinderGeometry(r, r, 0.022, 24)
@@ -515,20 +898,22 @@ export function detailing(
         0.009,
       );
     }
-    const x = s * (fw / 2 - (nano ? 0.147 : 0.159)),
-      y = fy - (nano ? 0.019 : 0.029);
-    box(
-      vinyl,
-      x,
-      y,
-      fz + 0.009,
-      nano ? 0.126 : 0.213,
-      nano ? 0.078 : 0.136,
-      0.054,
-      0.026,
-    );
-    disc(lens, x, y, fz - 0.038, nano ? 0.026 : 0.041, 0.019);
-    ring(steel, x, y, fz - 0.047, nano ? 0.031 : 0.046, 0.005);
+    if (!evo) {
+      const x = s * (fw / 2 - (nano ? 0.147 : 0.159)),
+        y = fy - (nano ? 0.019 : 0.029);
+      box(
+        vinyl,
+        x,
+        y,
+        fz + 0.009,
+        nano ? 0.126 : 0.213,
+        nano ? 0.078 : 0.136,
+        0.054,
+        0.026,
+      );
+      disc(lens, x, y, fz - 0.038, nano ? 0.026 : 0.041, 0.019);
+      ring(steel, x, y, fz - 0.047, nano ? 0.031 : 0.046, 0.005);
+    }
     box(
       "brake",
       s * (rw * 0.5 - 0.133),
@@ -546,7 +931,40 @@ export function detailing(
         tail + 0.038 - 0.165 * u ** 1.6,
       ]);
     }
-    if (swift || esteem) {
+    const rearLamp = tailLamps[name];
+    if (rearLamp) light(kit, s, rearLamp, true);
+    else if (indica) {
+      // The Indica's tall lamps follow the outer edges of the rear glass.
+      const stack: Panel = (u, v) => {
+        const t = Math.max(0, (v - 0.42) / 0.58);
+        const [x, y, z] = screen(1, 0.5 + s * 0.5, t * 0.945);
+        return [
+          x + s * (0.124 * u - 0.105 + 0.027 * Math.sin(pi * v)),
+          y - 0.258 * Math.max(0, 1 - v / 0.42),
+          z + 0.093 * (1 - t) ** 3 + 0.019 - 0.057 * u * u,
+        ];
+      };
+      for (const [lo, hi, mat] of [
+        [0, 0.22, "brake"],
+        [0.22, 0.38, lens],
+        [0.38, 0.5, amber],
+        [0.5, 1, "brake"],
+      ] as const)
+        kit.surface(mat, 6, 8, (u: number, v: number) =>
+          stack(u, mix(lo, hi, v)),
+        );
+      for (const k of [0, 1]) {
+        line(
+          garnet,
+          sample((t) => stack(k, t)),
+          0.011,
+        );
+        kit.surface(garnet, 12, 1, (u: number, v: number) => {
+          const [x, y, z] = stack(k, u);
+          return [x - s * 0.026 * v, y, z - 0.124 * v];
+        });
+      }
+    } else if (swift || esteem) {
       light(
         kit,
         s,
@@ -649,7 +1067,7 @@ export function detailing(
         );
     }
   }
-  if (!nano && !thar) {
+  if (!nano && !thar && !evo) {
     const y = scorpio ? 0.407 : 0.248;
     box(vinyl, 0, y, rz - 0.004, rw * 0.762, 0.064, 0.043, 0.018);
     disc(steel, -0.469, y - 0.053, rz - 0.026, 0.038, 0.109);
@@ -669,16 +1087,26 @@ export function detailing(
     emblem(
       kit,
       name,
-      nano ? 0.91 : esteem ? 0.811 : swift ? 0.884 : 0.974,
+      nano
+        ? 0.91
+        : esteem
+          ? 0.811
+          : saloon
+            ? 0.872
+            : santro || indica
+              ? 0.916
+              : swift
+                ? 0.884
+                : 0.974,
       tail + 0.024,
     );
     if (!nano)
       box(
-        wagon || esteem ? chrome : vinyl,
+        wagon || saloon ? chrome : vinyl,
         0,
-        esteem ? 0.789 : swift ? 0.776 : 0.893,
+        saloon ? 0.789 : indica || santro ? 0.826 : swift ? 0.776 : 0.893,
         tail + 0.025,
-        wagon ? 0.948 : 0.351,
+        wagon ? 0.948 : octavia || corolla ? 0.817 : 0.351,
         0.036,
         0.058,
         0.016,
@@ -709,10 +1137,11 @@ export function detailing(
   for (const s of sides) {
     const y = s < 0 ? frontY : rearY,
       z = s < 0 ? fz - 0.053 : nano || thar ? rz + 0.04 : tail + 0.04;
-    box(rubber, 0, y, z - s * 0.028, 0.461, 0.125, 0.054, 0.009);
+    const x = evo && s < 0 ? 0.55 : 0;
+    box(rubber, x, y, z - s * 0.028, 0.461, 0.125, 0.054, 0.009);
     sign(
       "plate" + spec.plate,
-      0,
+      x,
       y,
       z + s * 0.002,
       0.443,
@@ -720,17 +1149,40 @@ export function detailing(
       s < 0 ? pi : 0,
     );
   }
-  if (!esteem) {
+  if (saloon && !evo && !esteem) {
+    const [, y, z] = screen(1, 0.5, 0.108);
+    box(vinyl, 0, y, z - 0.029, 0.327, 0.061, 0.106, 0.021);
+    box("brake", 0, y, z + 0.028, 0.276, 0.034, 0.019, 0.007);
+  }
+  if (!saloon) {
     const [, y, z] = screen(1, 0.5, 0.897);
     box(vinyl, 0, y, z - 0.026, 0.319, 0.055, 0.073, 0.016);
     box("brake", 0, y, z + 0.014, 0.267, 0.029, 0.019);
-    if (!thar)
+    if (nano) {
+      for (let i = 1; i <= 6; i++)
+        line(
+          [0x6f4932, 0.1, 0.32],
+          sample((t) => screen(1, 0.104 + t * 0.792, 0.088 + i * 0.108)),
+          0.0019,
+        );
       box(
-        nano ? vinyl : "paint",
+        "paint",
         0,
-        roof - (nano ? 0.122 : swift ? 0.114 : 0.069),
+        roof - 0.128,
+        back + 0.016,
+        1.08,
+        0.051,
+        0.164,
+        0.023,
+        0.17,
+      );
+    } else if (!thar)
+      box(
+        "paint",
+        0,
+        roof - (swift || santro || indica ? 0.114 : 0.069),
         back + 0.039,
-        nano ? 1.041 : 1.194,
+        1.194,
         0.056,
         0.202,
         0.026,

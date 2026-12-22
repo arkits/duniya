@@ -469,6 +469,35 @@ function glass(b: ReturnType<typeof batch>, p: CabinLayout, paint: number) {
           -0.042,
         );
     }
+    if (p.model === "EvoIX") {
+      // Keep the extractor visible over the dashboard at the same setback
+      // from the windscreen as the exterior bonnet.
+      for (let i = 0; i < 6; i++) {
+        const setback = 0.414 + i * 0.054;
+        box(
+          0,
+          0.973 + setback * slope,
+          front - setback,
+          0.586 + i * 0.028,
+          0.022,
+          0.055,
+          rubber,
+          0.005,
+          slope,
+        );
+        box(
+          0,
+          0.987 + setback * slope,
+          front - setback,
+          0.586 + i * 0.028,
+          0.008,
+          0.012,
+          0x44474a,
+          0.003,
+          slope,
+        );
+      }
+    }
     if (p.model === "Scorpio") {
       box(0, 0.967, front - 0.552, 0.648, 0.077, 0.391, paint, 0.035, -0.062);
     }
