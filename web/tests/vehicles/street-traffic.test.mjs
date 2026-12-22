@@ -37,9 +37,9 @@ function city(count, options) {
         signals,
         covers: isOpen,
         streamer: { tileAt: () => ({ ready: true }) },
-        height: (x, z) => streets.surfaceAt(x, z)?.y ?? 0,
+        height: (x, z, feet) => streets.surfaceAt(x, z, feet)?.y ?? 0,
       },
-      make,
+      options?.make ?? make,
       { count, ...options },
     ),
     pos = new T.Vector3(64, 0, 31);
@@ -107,14 +107,88 @@ test("Fort's traffic keeps left, stops at red and never gets stuck", () => {
         assert.ok(across < 1.6 && across > -5, `${across} m across`);
       if (across > 0) over++;
       for (const d of here.slice(i + 1))
-        if (overlap(box(c.root), box(d.root)) > 0.15) touching++;
+        if (overlap(box(c.root), box(d.root)) > 0.01) touching++;
     }
   }
   assert.ok(samples > 4000, `${samples} samples`);
-  assert.ok(touching / samples < 0.02, `${touching} of ${samples} overlap`);
+  assert.equal(touching, 0, `${touching} of ${samples} overlap`);
   assert.ok(over / samples < 0.08, `${over} of ${samples} on the wrong side`);
   assert.ok(waited > 1000, `${waited} frames at a red light`);
   assert.ok(through.size > 5, `${through.size} drove out of the Fort`);
+});
+
+/** Cars, lorries, autos and motorcycles, in their real sizes. */
+function fleet() {
+  const sizes = [
+    [1.119, 0.878], // Swift
+    [2.404, 1.123], // Konkan lorry
+    [1.19], // taxi
+    [1.868, 0.962], // ambulance
+    [0.852, 0.749], // Nano
+  ];
+  let big = 0,
+    small = 0;
+  return (_x, _z, _yaw, little) => {
+    const root = new T.Group();
+    if (little)
+      root.userData =
+        small++ % 3
+          ? { half: 0.668, halfWidth: 0.39, bike: true }
+          : { half: 0.65 };
+    else {
+      const [half, halfWidth] = sizes[big++ % sizes.length];
+      root.userData = halfWidth ? { half, halfWidth, model: "car" } : { half };
+    }
+    return root;
+  };
+}
+
+test("no vehicle ever drives into another, nor stands there for good", () => {
+  const deck = streets.decks.find((d) => d.name === "J. J. Flyover"),
+    top = streets.along(deck, deck.length / 2, {}),
+    // Left at an angle across one side of the flyover.
+    old = new T.Group();
+  old.userData = { half: 1.19 };
+  old.position.set(top.x + top.dz * 2.5, top.y, top.z - top.dx * 2.5);
+  old.rotation.y = Math.atan2(-top.dx, -top.dz) + 1.1;
+  for (const [x, y, z, cars] of [
+    [64, 0, 31, []],
+    [top.x, top.y, top.z, [old]],
+  ]) {
+    const sim = city(trafficCount("medium"), { make: fleet() }),
+      since = new Map(),
+      passed = new Set();
+    let moving = 0,
+      samples = 0;
+    sim.pos.set(x, y, z);
+    for (let k = 0; k < 30 * 75; k++) {
+      sim.step(cars);
+      const here = live(sim),
+        boxes = [...here.map((c) => c.root), ...cars].map(box);
+      for (const [i, c] of here.entries()) {
+        samples++;
+        moving += Math.abs(c.v) > 1;
+        const still = Math.abs(c.v) < 0.2 ? (since.get(c) ?? 0) + DT : 0;
+        since.set(c, still);
+        if (still > 45) assert.fail(`${c.root.position.toArray()} for 45 s`);
+        const past = (c.s - deck.length / 2) * c.dir;
+        if (cars.length && c.street === deck && past > 5 && past < 20)
+          passed.add(c);
+        // Whoever is in another one takes longer than that to get out.
+        if (k % 5) continue;
+        const a = boxes[i];
+        for (let j = i + 1; j < boxes.length; j++) {
+          const b = boxes[j];
+          if (Math.abs(a.x - b.x) > 8 || Math.abs(a.z - b.z) > 8) continue;
+          const deep = overlap(a, b);
+          if (deep > 0.01)
+            assert.fail(`${deep} m into each other at ${a.x}, ${a.z}`);
+        }
+      }
+    }
+    assert.ok(moving / samples > 0.6, `${moving} of ${samples} moving`);
+    if (cars.length) assert.ok(passed.size > 5, `${passed.size} got past it`);
+  }
 });
 
 test("nobody keeps to a lane, and two-wheelers go between the rest", () => {

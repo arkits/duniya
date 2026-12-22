@@ -532,13 +532,13 @@ test("street traffic keeps left, on the asphalt, and never overlaps", () => {
       moved += c.v > 1;
       if (!streets.paved(q.x, q.z)) off++;
       for (const d of live.slice(i + 1))
-        if (overlap(box(c.root), box(d.root)) > 0.15) touching++;
+        if (overlap(box(c.root), box(d.root)) > 0.01) touching++;
     }
   }
   assert.ok(samples > 800, `${samples} samples`);
   assert.ok(moved / samples > 0.6, `${moved} of ${samples} moving`);
   assert.ok(off / samples < 0.01, `${off} of ${samples} off the road`);
-  assert.ok(touching / samples < 0.01, `${touching} overlaps`);
+  assert.equal(touching, 0, `${touching} overlaps`);
   // Whatever its width, it has room between the middle and the kerb.
   for (const street of streets.streets)
     for (const wide of [0.39, 0.85, 1.2]) {

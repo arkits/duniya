@@ -19,6 +19,17 @@ export interface Heading {
 }
 /** From and to how many metres left of the middle of a street. */
 export type Band = readonly [number, number];
+/** A way across a junction, from one side of it to another. */
+export interface Crossing {
+  node: number;
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  dx: number; // the way it goes in
+  dz: number;
+  held: boolean; // still waiting at the side
+}
 export interface StreetCar extends TrafficEntry {
   small: boolean;
   pace: number;
@@ -42,6 +53,14 @@ export interface StreetCar extends TrafficEntry {
   /** Who it is held up by. */
   behind?: StreetCar | null;
   back: number; // s left of backing up, from behind something in the road
+  asked: number; // s left in which someone ahead wants it to back up
+  wait: number; // s until it goes forward again after that
+  held: number; // s it has waited at a junction for a gap
+  stuck: number; // s it has got nowhere
+  /** Who it has run up against. */
+  against?: StreetCar | null;
+  /** The way it is taking across a junction, or will once there is room. */
+  crossing?: Crossing | null;
   temper: number; // s of patience left with the player in the way, 0 if not
   charge: number; // s left of driving on regardless of them
   bold: boolean; // overtakes over the middle of the road
