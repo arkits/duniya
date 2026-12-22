@@ -6,7 +6,7 @@ import { hangingCloth, shopAwnings } from "../../src/world/shop-fabric.ts";
 import { awningAt, AWNING_WALL } from "../../src/world/shop-layout.ts";
 import { cartCanopy } from "../../src/world/cart-canopy.ts";
 import { dressFort } from "../../src/world/fort-frontages.ts";
-import { weatherAt } from "../../src/gameplay/city-time.ts";
+import { skyAt } from "../../src/gameplay/city-time.ts";
 import { setupAtmosphere } from "../../src/render/atmosphere.ts";
 import {
   palmFrond,
@@ -76,7 +76,7 @@ test("the shadow key crosses to the promenade while the sunset stays over water"
   };
   lightAt(beach);
   assert.deepEqual(offset, day, "visiting the market does not change the time");
-  lightAt(beach, null, 0, {}, weatherAt(19.25 * 60));
+  lightAt(beach, null, 0, {}, skyAt(19.25 * 60));
   // From over the city, which is +x on the beach's own axes.
   const inland = (v) => v.x * CHOWPATTY.cos - v.z * CHOWPATTY.sin;
   assert.ok(inland(offset) > 0 && offset.y > 0);

@@ -40,9 +40,9 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 
 ### Time and weather
 
-Open **Esc → Time of day** to preview the city at any minute. Drag the slider, use the arrow keys or pick Dawn, Noon, Rain, Sunset or Midnight. Choose Done and resume play to continue from that time.
+Open **Esc → Time & weather** to preview the city at any minute. Drag the slider, use the arrow keys or pick Dawn, Noon, Sunset or Midnight. The row below sets the weather, which has nothing to do with the hour: Clear, Cloudy, Rain and Mist stay until you pick something else, and Random picks another one each time you press it. Choose Done and resume play to continue from that time.
 
-The city starts at 15:30. One game minute passes per second of play, so a full day takes 24 minutes. Mist lifts after sunrise, showers pass around 14:00 and 22:00, and the streetlights come on at dusk. The clock stops while paused and in boss arenas, which have their own lighting.
+The city starts at 15:30. One game minute passes per second of play, so a full day takes 24 minutes. The streetlights come on at dusk. The weather is random from the start: a spell lasts one and a half to five minutes of play, clear skies come up most often, and clouds gather before a shower. The odds are in `src/gameplay/weather.ts`. The clock stops while paused and in boss arenas, which have their own lighting.
 
 ### Phones and tablets
 

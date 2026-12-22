@@ -40,6 +40,12 @@ import { createGulls } from "./gulls.ts";
 import { createWaterLife } from "./water-models.ts";
 import { LANDMARKS } from "./landmarks.ts";
 import { POLE, seeThrough } from "../../render/see-through.ts";
+import {
+  glowGeometry,
+  glowMaterial,
+  placeGlow,
+} from "../../render/lamp-glow.ts";
+import { PARAPET_TOP } from "./decks.ts";
 import { drawSignal, lampColors, signalShapes } from "../signal-post.ts";
 import { SIGNAL_LIGHTS } from "../signal-cycle.ts";
 import { across, paving } from "./road-mesh.ts";
@@ -1356,6 +1362,9 @@ export function createKit({
       );
     return g;
   })();
+  const streetGlow = glowGeometry(),
+    // The posts on a flyover stand on its parapets.
+    deckGlow = glowGeometry(0.24 - PARAPET_TOP);
   const signal = signalModel(clock);
   // Electricity poles, and the wires they carry drawn as Fort's are.
   const poleShapes = poleModels(),
@@ -2103,6 +2112,29 @@ export function createKit({
       // tall as the tile is wide, which puts every street in every puddle.
       for (const p of parts) if (p) p.userData.still = true;
       parts.push(...plumes(tile, fine));
+      // Far tiles draw no posts, only their light.
+      for (const [geometry, list, owners] of [
+        [streetGlow, tile.posts, tile.posts],
+        [deckGlow, tile.deckPosts ?? [], null],
+      ] as const) {
+        const glow = instances(
+          geometry,
+          glowMaterial,
+          list.length,
+          (m, k) => {
+            const { x, y, z, yaw, rise } = list[k];
+            m.setMatrixAt(
+              k,
+              placeGlow(matrix, x - tile.ox, y, z - tile.oz, yaw, rise),
+            );
+          },
+          false,
+          owners,
+        );
+        if (!glow) continue;
+        glow.userData.still = true;
+        parts.push(glow);
+      }
       if (fine) {
         details.add(group, tile);
         yield;

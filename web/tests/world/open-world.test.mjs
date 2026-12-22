@@ -256,6 +256,37 @@ test("each gap in the Fort's perimeter opens onto a street at its level", () => 
   }
 });
 
+test("lamps stand on both kerbs, close enough for their light to meet", () => {
+  const tile = tileUnder(900, -1400),
+    key = tileKey(tile.tx, tile.tz);
+  const { posts, trees } = scatter(tile, streets, key, () => false);
+  let metres = 0,
+    dark = 0;
+  for (const { street, k } of streets.inTile(key)) {
+    if (street.span) continue;
+    for (let s = street.s[k]; s < street.s[k + 1]; s += 4) {
+      const { x, z } = streets.along(street, s);
+      // Lamps past the seam belong to the next tile.
+      if (tileDistance(tile.tx, tile.tz, x, z) > 0) continue;
+      const inside =
+        Math.min(x - tile.ox, z - tile.oz, tile.ox + TILE - x) > 40 &&
+        tile.oz + TILE - z > 40;
+      if (!inside) continue;
+      metres += 4;
+      if (!posts.some((p) => Math.hypot(p.x - x, p.z - z) < 26)) dark += 4;
+    }
+  }
+  assert.ok(metres > 1000, `${metres} m of streets`);
+  assert.ok(dark < metres * 0.03, `${dark} of ${metres} m without a lamp`);
+  for (const p of posts) {
+    assert.ok(!streets.paved(p.x, p.z), "off the asphalt");
+    assert.ok(Math.abs(p.rise) < 0.3);
+    for (const q of posts)
+      assert.ok(p === q || Math.hypot(p.x - q.x, p.z - q.z) >= 7);
+    for (const t of trees) assert.ok(Math.hypot(p.x - t.x, p.z - t.z) > 1);
+  }
+});
+
 test("trees and lamps repeat, and keep off the asphalt", () => {
   const [x, z] = [SIGHTS[7].x, SIGHTS[7].z],
     tile = tileUnder(x, z),

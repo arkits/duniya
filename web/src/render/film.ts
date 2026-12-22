@@ -207,7 +207,10 @@ export function createFilm(
       u.hazeColor.value.lerp(fogColor.set(r, g, b), Math.max(cloud, dark));
     }
     u.haze.value.set(
-      g.density * (1 - 0.62 * (z.lookout ?? 0)),
+      // The grades are set for murky weather. Clear air has a third of it.
+      g.density *
+        (1 - 0.62 * (z.lookout ?? 0)) *
+        (scene.userData.filmGrade ? 1 : 0.35 + 0.65 * (z.murk ?? 0)),
       g.falloff,
       g.start,
       g.sunPower,

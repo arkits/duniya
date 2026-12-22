@@ -70,7 +70,7 @@ import { SEA_LINK, toSiteX, toSiteZ } from "../sites.ts";
 import { seaLinkClear } from "../../districts/sealink.ts";
 import { createSignals } from "./signals.ts";
 import { createWiring, POLE } from "./wires.ts";
-import { LAMPS, scattering } from "./scatter.ts";
+import { LAMPS, offPoles, scattering } from "./scatter.ts";
 import { shopDisplays } from "../shop-displays.ts";
 import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
@@ -308,7 +308,9 @@ export async function createOpenWorld(
       const b = solid(x, z, 0, (s) => s.style != null && s.tile === tile);
       return b ? b.y + b.h : null;
     });
-    for (const p of tile.wiring.poles) {
+    const { poles } = tile.wiring;
+    tile.posts = offPoles(tile.posts, poles);
+    for (const p of poles) {
       const r = p.model === 2 ? 0.12 : 0.15,
         item: Pole = {
           x: p.x,

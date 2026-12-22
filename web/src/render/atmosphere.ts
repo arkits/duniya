@@ -16,7 +16,8 @@ import { armourWashGLSL } from "../districts/tetrapod.ts";
 import { aerial, aerialWeights } from "./aerial.ts";
 import { siteGLSL } from "./site-glsl.ts";
 import { CHOWPATTY, SEA_LINK, siteLight, type Frame } from "../world/sites.ts";
-import { START_TIME, weatherAt } from "../gameplay/city-time.ts";
+import { START_TIME, skyAt } from "../gameplay/city-time.ts";
+import { lightLamps } from "./lamp-glow.ts";
 import type { Mood } from "../world/open/moods.ts";
 
 // Reference afternoon light for the static environment probe. The live
@@ -32,9 +33,9 @@ export const SUN_DIR = Object.freeze([
 // Displayed (sRGB) colour shared by fog, the dome below the horizon and the
 // haze band, so they meet without a seam after tone mapping.
 export const HAZE_SRGB = 0xded6c9;
-export const FOG_DENSITY = 0.00325;
-// Clearer air over the streamed map, where the hills give the view depth.
-export const OPEN_FOG = 0.00115;
+// Of clear air. Streets stay crisp for several blocks, and the edge of the
+// streamed map (1.8 km) still fades out. The weather adds to it.
+export const FOG_DENSITY = 0.00085;
 export const SEA_LEVEL = -1.55;
 export const SHORE_X = -13;
 
@@ -128,7 +129,7 @@ function skyMaterial() {
     uniforms: T.UniformsUtils.merge([T.UniformsLib.fog, {}]),
     vertexShader: `varying vec3 vDir;
 void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 vDir;uniform float windTime;
+    fragmentShader: `varying vec3 vDir;uniform float windTime,murk;
 #include <fog_pars_fragment>
 ${SKY_GLSL}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -137,7 +138,7 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}
 void main(){
   vec3 d=normalize(vDir);
-  vec3 col=mix(skyBase(d),vec3(.79,.75,.64),.21);
+  vec3 col=mix(skyBase(d),vec3(.79,.75,.64),mix(.06,.21,murk));
   col=mix(col,skyBase(d),dusk);
   float mu=dot(d,SUN);
   float up=smoothstep(.015,.3,d.y);
@@ -155,6 +156,7 @@ void main(){
 
   // Sunlit haze below the cloud deck warms the view down the avenue.
   float sunHaze=(1.-smoothstep(.04,.44,d.y))*(.25+.58*pow(max(mu,0.),4.));
+  sunHaze*=mix(mix(.2,1.,golden),1.,murk);
   col=mix(col,mix(vec3(.91,.79,.615),vec3(1.08,.62,.27),golden),sunHaze*(1.-.35*golden)*(1.-.8*dusk));
   // sun disc + glare, hidden behind thick cloud
   // The low sun is wide and soft enough to look at.
@@ -178,8 +180,8 @@ void main(){
   #include <colorspace_fragment>
   // haze band in display space: identical to scene fog at the horizon
   #ifdef USE_FOG
-  float haze=1.-smoothstep(-.005,.106,d.y);
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,max(haze,.12*(1.-up)));
+  float haze=1.-smoothstep(-.005,mix(.05,.106,murk),d.y);
+  gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,max(haze,mix(.03,.12,murk)*(1.-up)));
   #endif
 }`,
   });
@@ -365,9 +367,6 @@ void main(){
 /** An offset on a place's own axes, turned to the map's. */
 const facing = ({ cos, sin }: Frame, x: number, y: number, z: number) =>
   new T.Vector3(x * cos + z * sin, y, z * cos - x * sin);
-/** The haze, moved to that of each place by how much of its light there is. */
-const clearer = (density: number, ...air: [density: number, k: number][]) =>
-  air.reduce((d, [own, k]) => d + (own - d) * k, density);
 
 /**
  * Builds sky, sea, haze, environment lighting and the sun.
@@ -413,6 +412,7 @@ export function setupAtmosphere(
 
   const skyMat = skyMaterial();
   skyMat.uniforms.windTime = windTime;
+  const murk = (skyMat.uniforms.murk = { value: 0 });
   const sky = new T.Mesh(new T.SphereGeometry(10, 48, 24), skyMat);
   sky.frustumCulled = false;
   sky.renderOrder = -1000;
@@ -492,7 +492,7 @@ export function setupAtmosphere(
     SUN: { value: direction },
   };
   for (const m of [skyMat, seaMat]) Object.assign(m.uniforms, skyUniforms);
-  const dayFog = new T.Color(0xe3d4c1),
+  const dayFog = new T.Color(0xcdd8df),
     duskFog = new T.Color(0x645c66),
     nightFog = new T.Color(0x344264),
     rainFog = new T.Color(0x98aab5),
@@ -522,6 +522,7 @@ export function setupAtmosphere(
     lookout: 0,
     cloud: 0,
     dark: 0,
+    murk: 0,
   };
   // open: 0 in the Fort .. 1 out on the streamed map.
   function lightAt(
@@ -534,7 +535,7 @@ export function setupAtmosphere(
       dusk: hills = 0,
       lookout = 0,
     }: Partial<Mood> = {},
-    weather = weatherAt(START_TIME),
+    weather = skyAt(START_TIME),
   ) {
     windTime.value = performance.now() * 0.001;
     const { night: market, bridge, harbour } = siteLight(pos.x, pos.z);
@@ -556,6 +557,9 @@ export function setupAtmosphere(
     golden.value = gold;
     gloam.value = rose;
     overcast.value = cloud;
+    // How much of the view the weather takes away.
+    murk.value = Math.max(mist, rain, 0.5 * cloud);
+    lightLamps(lamps);
     wet.value = weather.wet;
     Object.assign(zones, {
       night: lamps,
@@ -566,9 +570,11 @@ export function setupAtmosphere(
       lookout,
       cloud,
       dark,
+      murk: murk.value,
     });
     Object.assign(aerial, aerialWeights(zones));
     aerial.shafts *= (1 - cloud) * (1 - rose);
+    aerial.depth *= 0.35 + 0.65 * murk.value;
     beach?.setNight(0.07 + 0.93 * lamps);
     scene
       .fog!.color.copy(dayFog)
@@ -580,15 +586,9 @@ export function setupAtmosphere(
       .lerp(duskFog, lamps)
       .lerp(nightFog, dark);
     (scene.fog as T.FogExp2).density =
-      clearer(
-        T.MathUtils.lerp(FOG_DENSITY, OPEN_FOG, open),
-        [0.0015, bridge],
-        [0.0021, harbour],
-        [0.0023, market],
-      ) +
-      0.0071 * forest -
-      0.00072 * lookout +
-      (0.0034 * mist + 0.001 * cloud + 0.003 * rain) * (1 - 0.8 * lookout);
+      FOG_DENSITY * (1 - 0.5 * lookout) +
+      0.003 * forest +
+      (0.003 * mist + 0.0004 * cloud + 0.0016 * rain) * (1 - 0.8 * lookout);
 
     const sodium = market * lamps;
     scene.environmentIntensity =

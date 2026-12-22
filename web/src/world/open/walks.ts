@@ -92,6 +92,20 @@ export function walkPoint({ walk: w, s, off }: Route) {
     z: w.z + w.cos * s - w.sin * across,
   };
 }
+/** Within `margin` of where somebody on one of these routes may tread. */
+export const onWalk = (x: number, z: number, margin: number) =>
+  walks.some((w) => {
+    const dx = x - w.x,
+      dz = z - w.z,
+      s = dx * w.sin + dz * w.cos,
+      across = Math.abs(dx * w.cos - dz * w.sin);
+    // Friends walk up to 1.5 of its spread to either side.
+    return (
+      s > w.start - margin &&
+      s < w.end + margin &&
+      across < 1.5 * w.spread + margin
+    );
+  });
 export function followWalk(r: Route) {
   const { start, end } = r.walk;
   if (r.s <= start + 1) r.dir = 1;

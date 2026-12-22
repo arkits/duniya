@@ -44,7 +44,9 @@ import { setupAtmosphere } from "../render/atmosphere.ts";
 import { createCableMesh } from "../districts/sealink-cables.ts";
 import * as T from "three";
 import { patchShader } from "../render/patch-shader.ts";
-import type { Post } from "../physics/props.ts";
+import { glowGeometry, glowMaterial, placeGlow } from "../render/lamp-glow.ts";
+import { avenueLamps, moreLamps, type FortLamp } from "./fort-lamps.ts";
+import type { Post, Prop } from "../physics/props.ts";
 import type { Batch, Face, Wire } from "../types/dressing.ts";
 import type { architecture } from "./architecture.ts";
 import type { Lot } from "./street-layout.ts";
@@ -334,30 +336,16 @@ export async function world(
         (projectRoad as (s: typeof shader) => void)(shader);
         shader.uniforms.roadWear = { value: wear };
         shader.uniforms.wetness = sun.userData.wet;
-        shader.uniforms.evening = evening;
         shader.fragmentShader =
-          "uniform float wetness,evening;uniform sampler2D roadWear;\n" +
+          "uniform float wetness;uniform sampler2D roadWear;\n" +
           shader.fragmentShader;
-        shader.fragmentShader = patchShader(
-          shader.fragmentShader,
-          [
-            "#include <roughnessmap_fragment>",
-            `#include <roughnessmap_fragment>
+        shader.fragmentShader = patchShader(shader.fragmentShader, [
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
           roughnessFactor=clamp(.59+roughnessFactor*.4+.13*grit+trench*mix(.09,-.136,fresh)-.108*seal-.28*oil,.32,.96);
           roughnessFactor*=1.-.42*wetness;
           diffuseColor.rgb*=1.-.22*wetness;`,
-          ],
-          [
-            "#include <emissivemap_fragment>",
-            `#include <emissivemap_fragment>
-          // Pools of sodium light beneath the alternating avenue lamps.
-          float lampZ=floor((metric.z+168.)/28.)*28.-154.;
-          float lampX=72.*floor((metric.x+36.)/72.)+6.32*(1.-2.*mod((lampZ+238.)/28.,2.));
-          vec2 fromLamp=(metric.xz-vec2(lampX,lampZ))*vec2(.14,.11);
-          float pool=max(0.,1.-dot(fromLamp,fromLamp));
-          totalEmissiveRadiance+=diffuseColor.rgb*vec3(3.2,1.68,.64)*pool*pool*evening;`,
-          ],
-        );
+        ]);
       };
     }
     mat.customProgramCacheKey = () => snippet;
@@ -1178,18 +1166,25 @@ export async function world(
         "#include <emissivemap_fragment>\n totalEmissiveRadiance*=4.*evening;",
       ]);
   };
-  for (let x of roads)
-    for (let z = -154; z < KERB.z - 9; z += 28) {
-      const s = (z + 238) % 56 === 0 ? 1 : -1,
-        a = x + s * 8.32;
-      yard.declare("fortLamp", a, z, { w: 0.26, d: 0.26, h: 7.8 }, () => {
-        posts.push([a, z]);
-        beam(new V(a, 0, z), new V(a, 7, z), 0.132, 0x464747);
-        beam(new V(a, 6.98, z), new V(a - s * 2, 7.76, z), 0.1, 0x555453);
-        box(a - s * 2, 7.73, z, 1, 0.16, 0.39, 0x31363a);
-        put(cube, bulb, 0xffedbc, a - s * 2, 7.63, z, 0.83, 0.04, 0.32);
-      });
-    }
+  const lit: [T.Matrix4, Prop | null][] = [];
+  function streetLamp({ x, z, arm: [u, v] }: FortLamp) {
+    const shape = { w: 0.26, d: 0.26, h: 7.8 };
+    const prop = yard.declare("fortLamp", x, z, shape, () => {
+      const a = x + 2 * u,
+        b = z + 2 * v,
+        [w, d] = u ? [1, 0.39] : [0.39, 1];
+      posts.push([x, z]);
+      beam(new V(x, 0, z), new V(x, 7, z), 0.132, 0x464747);
+      beam(new V(x, 6.98, z), new V(a, 7.76, b), 0.1, 0x555453);
+      box(a, 7.73, b, w, 0.16, d, 0x31363a);
+      put(cube, bulb, 0xffedbc, a, 7.63, b, 0.83 * w, 0.04, 0.82 * d);
+    });
+    lit.push([
+      placeGlow(new T.Matrix4(), x, 0, z, Math.atan2(u, v)),
+      prop ?? null,
+    ]);
+  }
+  avenueLamps().forEach(streetLamp);
   // Direction boards and suspended cables on the market side
   function sign(lines: string[]) {
     const map = canvas(1024, (c) => {
@@ -1301,6 +1296,19 @@ export async function world(
       declare: yard.declare,
     });
   }
+  moreLamps(posts).forEach(streetLamp);
+  const glow = new T.InstancedMesh(
+    glowGeometry(0.25, 7.62, 2), // over the kerbs
+    glowMaterial,
+    lit.length,
+  );
+  lit.forEach(([m], i) => glow.setMatrixAt(i, m));
+  ownInstances(
+    glow,
+    lit.map(([, prop]) => prop),
+  );
+  glow.name = "FortLampGlow";
+  scene.add(glow);
   for (const { geo, mat, items } of groups.values()) {
     // Split dense batches (including the few, detailed trees) so shadow
     // and reflection cameras can skip geometry on distant blocks.

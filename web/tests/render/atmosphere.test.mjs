@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { weatherAt } from "../../src/gameplay/city-time.ts";
+import { skyAt } from "../../src/gameplay/city-time.ts";
+import { AIR } from "../../src/gameplay/weather.ts";
 import {
   setupAtmosphere,
   SUN_DIR,
@@ -53,15 +54,15 @@ test("environment map is finite, bright enough below the horizon", () => {
   assert.ok(minLower > 0.2, `lower hemisphere too dark: ${minLower}`);
 });
 
-test("sky, street lights and water share a clock and forecast", () => {
+test("sky, street lights and water share a clock and the weather", () => {
   const scene = new T.Scene();
   const sun = setupAtmosphere(scene);
   const { sky, sea, evening, lightAt, offset } = sun.userData;
   const u = sky.material.uniforms;
   for (const name of ["SUN", "MOON", "night", "evening", "overcast", "wet"])
     assert.equal(u[name], sea.material.uniforms[name], name);
-  function at(hour) {
-    lightAt({ x: 72, z: 56 }, null, 0, {}, weatherAt(hour * 60));
+  function at(hour, air = AIR.clear) {
+    lightAt({ x: 72, z: 56 }, null, 0, {}, skyAt(hour * 60, air));
     assert.ok(offset.y > 0);
     return sun.intensity;
   }
@@ -70,9 +71,10 @@ test("sky, street lights and water share a clock and forecast", () => {
   const noon = at(12);
   const haze = scene.fog.density;
   assert.equal(evening.value, 0);
-  assert.ok(at(14) < noon);
+  assert.ok(at(12, AIR.rain) < noon);
   assert.equal(u.overcast.value, 1);
   assert.ok(scene.fog.density > haze);
+  assert.ok(sun.userData.zones.murk > 0.9);
   assert.equal(u.wet.value, 1);
   at(17);
   assert.ok(u.SUN.value.x < 0);
@@ -81,4 +83,20 @@ test("sky, street lights and water share a clock and forecast", () => {
   assert.equal(u.night.value, 1);
   assert.ok(u.SUN.value.y < 0 && u.MOON.value.y > 0);
   assert.ok(offset.clone().normalize().dot(u.MOON.value) > 0.999);
+});
+
+test("clear air leaves the end of a long street in view, day and night", () => {
+  const scene = new T.Scene();
+  const { lightAt, zones } = setupAtmosphere(scene).userData;
+  // What is left of something this far off, as three's FogExp2 has it.
+  const seen = (metres) => Math.exp(-((scene.fog.density * metres) ** 2));
+  for (const hour of [0, 6, 12, 15.5, 18])
+    for (const x of [72, 900]) {
+      lightAt({ x, z: 56 }, null, x > 500 ? 1 : 0, {}, skyAt(hour * 60));
+      assert.equal(zones.murk, 0);
+      assert.ok(seen(400) > 0.85, `${hour} h: ${seen(400)}`);
+      assert.ok(seen(1800) < 0.15, "the edge of the map still fades out");
+    }
+  lightAt({ x: 72, z: 56 }, null, 0, {}, skyAt(720, AIR.mist));
+  assert.ok(seen(400) < 0.3, "mist is still mist");
 });

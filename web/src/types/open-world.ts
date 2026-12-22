@@ -57,6 +57,7 @@ export interface Tree extends Point {
 }
 export interface LampPost extends Point {
   yaw: number; // facing the carriageway
+  rise: number; // of the street, m per m to the left of whoever faces it
   district: number; // on its sign, -1 for none
 }
 export interface Furniture extends Box {

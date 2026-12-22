@@ -13,7 +13,9 @@ export const DROP = 0.08; // m to the street below from which there is one
 export const GIRDER = 1.35; // m from the road to the underside of a girder
 export const PIER = { along: 1.5, across: 2.4 },
   PLINTH = { along: 2.3, across: 3.2 }; // the kerbed block it stands on
-const LAMPS = 32; // m between lamp posts
+/** m from a deck to the concrete its lamps stand on. */
+export const PARAPET_TOP = 0.84;
+const LAMPS = 32; // m between pairs of lamp posts
 export const SINK = 1; // m that what stands on the ground goes into it
 
 export type Vec = [x: number, y: number, z: number];
@@ -165,7 +167,7 @@ export function piersIn(streets: Streets, key: string) {
   return list;
 }
 
-/** Lamp posts on the parapets, by turns on either side. */
+/** Lamp posts on both parapets. */
 export function deckLamps(streets: Streets, key: string): LampPost[] {
   const list: LampPost[] = [];
   for (const { street, k } of streets.decksIn(key))
@@ -176,15 +178,20 @@ export function deckLamps(streets: Streets, key: string): LampPost[] {
     ) {
       const c = cutAt(streets, street, n * LAMPS);
       if (c.y - c.floor < 1.5) continue;
-      const side = n % 2 ? 1 : -1,
-        [x, , z] = beside(c, (street.half + 0.46) * side, 0);
-      list.push({
-        x,
-        y: c.y + 0.84, // on the concrete
-        z,
-        yaw: Math.atan2(c.dz * side, -c.dx * side),
-        district: -1,
-      });
+      const a = cutAt(streets, street, Math.max(0, n * LAMPS - 5)),
+        b = cutAt(streets, street, Math.min(street.length, n * LAMPS + 5));
+      const slope = (b.y - a.y) / 10;
+      for (const side of [-1, 1]) {
+        const [x, , z] = beside(c, (street.half + 0.46) * side, 0);
+        list.push({
+          x,
+          y: c.y + PARAPET_TOP,
+          z,
+          yaw: Math.atan2(c.dz * side, -c.dx * side),
+          rise: -side * slope,
+          district: -1,
+        });
+      }
     }
   return list;
 }

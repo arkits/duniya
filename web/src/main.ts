@@ -18,9 +18,10 @@ import {
   START_TIME,
   advanceTime,
   clockText,
-  forecast,
-  weatherAt,
+  describeSky,
+  skyAt,
 } from "./gameplay/city-time.ts";
+import { createWeather, type Weather } from "./gameplay/weather.ts";
 import { createRain } from "./render/rain.ts";
 import { underwater } from "./render/underwater.ts";
 import { createPauseMenu, isSoundKey } from "./gameplay/pause-menu.ts";
@@ -2783,18 +2784,28 @@ const gallery = createGallery({
   onClose: () => pause.show(),
 });
 let cityMinutes = START_TIME;
-let weather = weatherAt(cityMinutes);
+const cityWeather = createWeather();
+let weather = skyAt(cityMinutes, cityWeather.air);
 let previewTime = false;
 addEventListener("resize", () => {
   if (pause.open) previewTime = true;
 });
+/** The hour or the weather jumped: nothing drawn before resembles it. */
+function relight() {
+  previewTime = true;
+  render.resetHistory("time of day");
+  puddles.invalidate();
+}
 const pause = createPauseMenu({
   cityTime: () => (currentArena ? null : cityMinutes),
+  cityWeather,
   onTime(minutes) {
     cityMinutes = minutes;
-    previewTime = true;
-    render.resetHistory("time of day");
-    puddles.invalidate();
+    relight();
+  },
+  onWeather(choice) {
+    cityWeather.choose(choice);
+    relight();
   },
   logo: assets["/loading/duniya.svg"],
   hud: $("hud"),
@@ -4352,7 +4363,7 @@ function floatCamera(focus: XZ & { y: number }) {
   camera.lookAt(focus.x, focus.y, focus.z);
 }
 function lightCity(pos: T.Vector3) {
-  weather = weatherAt(cityMinutes);
+  weather = skyAt(cityMinutes, cityWeather.air);
   sun.userData.lightAt(
     pos,
     sites.chowpatty,
@@ -4375,7 +4386,10 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       player,
     });
   else {
-    if (loaded()) cityMinutes = advanceTime(cityMinutes, dt);
+    if (loaded()) {
+      cityMinutes = advanceTime(cityMinutes, dt);
+      cityWeather.advance(dt);
+    }
     lightCity(pos);
   }
   for (const site of landmarks)
@@ -4638,7 +4652,9 @@ function photoDetails(): PhotoDetails {
   if (!currentArena)
     rows.push([
       "City time",
-      clockText(cityMinutes) + " · " + forecast(cityMinutes),
+      clockText(cityMinutes) +
+        " · " +
+        describeSky(cityMinutes, cityWeather.air),
     ]);
   if (active) {
     const u = active.userData,
@@ -4848,8 +4864,9 @@ function benchGame() {
       yaw = to;
       pitch = clampPitch(down);
     },
-    clock(minutes: number) {
+    clock(minutes: number, sky: Weather = "clear") {
       cityMinutes = minutes;
+      cityWeather.choose(sky);
       render.resetHistory("time of day");
       puddles.invalidate();
     },

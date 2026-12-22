@@ -1,3 +1,5 @@
+import { AIR, type Air } from "./weather.ts";
+
 // One minute in Mumbai passes per second of simulation. Keep fractional
 // minutes between frames, even though the menu only shows whole minutes.
 export const START_TIME = 15 * 60 + 30;
@@ -14,16 +16,9 @@ function rise(x: number, start: number, end: number) {
   return t * t * (3 - 2 * t);
 }
 
-// A repeatable coastal forecast. Cloud banks arrive before the showers,
-// then the road stays wet for a while as they clear.
-export function weatherAt(minutes: number) {
+/** Where the sun is, and how far the light of day has gone. */
+function daylight(minutes: number) {
   const hour = minutes / 60;
-  const pulse = (centre: number, peak: number, width: number) =>
-    1 - rise(Math.abs(hour - centre), peak, width);
-  const mist = pulse(6, 0.4, 2.8);
-  const cloud = pulse(13.8, 0.65, 1.65) + 0.9 * pulse(22, 0.5, 1.7);
-  const rain = pulse(14, 0.24, 0.88) + 0.75 * pulse(22.15, 0.15, 0.75);
-  const wet = Math.max(rain, pulse(14.5, 0.4, 1.4), pulse(22.6, 0.3, 1.3));
   // Sunrise at 06:15 and sunset at 18:15. Let the lamps come on
   // before the last colour drains from the sky.
   const angle = ((hour - 6.25) * Math.PI) / 12;
@@ -39,18 +34,21 @@ export function weatherAt(minutes: number) {
     dusk,
     evening,
     night,
-    cloud,
-    mist,
-    rain,
-    wet,
   };
 }
 
-export function forecast(minutes: number) {
-  const w = weatherAt(minutes);
+/** The sky at an hour of the day (weather.ts has nothing to do with it). */
+export const skyAt = (minutes: number, air: Readonly<Air> = AIR.clear) => ({
+  ...daylight(minutes),
+  ...air,
+});
+
+/** In a word or two, for the pause menu. */
+export function describeSky(minutes: number, air: Readonly<Air>) {
+  const w = skyAt(minutes, air);
   if (w.rain > 0.05) return "Showers";
   if (w.cloud > 0.45) return "Overcast";
-  if (w.mist > 0.32) return "Morning mist";
+  if (w.mist > 0.32) return "Mist";
   if (w.night > 0.6) return "Clear night";
   if (w.dusk > 0.6) return "Twilight";
   if (w.golden > 0.45) return "Golden hour";

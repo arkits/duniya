@@ -3,9 +3,10 @@ import test from "node:test";
 import {
   advanceTime,
   clockText,
-  weatherAt,
-  forecast,
+  skyAt,
+  describeSky,
 } from "../../src/gameplay/city-time.ts";
+import { AIR, WEATHERS } from "../../src/gameplay/weather.ts";
 
 test("city time keeps fractional minutes, pauses and rolls over at midnight", () => {
   assert.equal(advanceTime(1439.75, 0), 1439.75);
@@ -16,21 +17,31 @@ test("city time keeps fractional minutes, pauses and rolls over at midnight", ()
   assert.equal(clockText(1439.99), "23:59");
 });
 
-test("fog lifts in the morning and rain leaves wet roads after the cloud passes", () => {
-  assert.equal(forecast(390), "Morning mist");
-  assert.equal(forecast(720), "Clear skies");
-  assert.equal(forecast(840), "Showers");
-  assert.equal(forecast(1065), "Golden hour");
-  assert.equal(forecast(0), "Clear night");
-  assert.equal(weatherAt(900).rain, 0);
-  assert.ok(weatherAt(900).wet > 0);
-  assert.ok(weatherAt(22 * 60).rain > 0);
+test("the weather is the same at any hour, and the sun in any weather", () => {
+  const names = [360, 720, 1065, 0].map((m) => describeSky(m, AIR.clear));
+  assert.deepEqual(names, [
+    "Twilight",
+    "Clear skies",
+    "Golden hour",
+    "Clear night",
+  ]);
+  for (let minute = 0; minute < 1440; minute += 30) {
+    assert.equal(describeSky(minute, AIR.rain), "Showers");
+    assert.equal(describeSky(minute, AIR.cloudy), "Overcast");
+    assert.equal(describeSky(minute, AIR.mist), "Mist");
+    for (const w of WEATHERS) {
+      const { cloud, rain, mist, wet, ...sun } = skyAt(minute, AIR[w]);
+      assert.deepEqual({ cloud, rain, mist, wet }, AIR[w]);
+      const clear = skyAt(minute);
+      for (const key in sun) assert.equal(sun[key], clear[key], key);
+    }
+  }
 });
 
-test("the whole forecast blends continuously across midnight", () => {
+test("daylight blends continuously across midnight", () => {
   for (let minute = 0; minute < 1440; minute++) {
-    const { angle, height, ...w } = weatherAt(minute);
-    const next = weatherAt(advanceTime(minute, 1));
+    const { angle, height, ...w } = skyAt(minute);
+    const next = skyAt(advanceTime(minute, 1));
     assert.ok(Math.abs(height - next.height) < 0.005);
     assert.ok(Math.abs(Math.cos(angle) - Math.cos(next.angle)) < 0.005);
     for (const [key, value] of Object.entries(w)) {

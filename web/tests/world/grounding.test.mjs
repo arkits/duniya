@@ -77,7 +77,7 @@ scene.traverse((mesh) => {
   const kind = mesh.geometry.type;
   // Boxes and the straight 9-sided poles; bent palm trunks (12 sides) are
   // canMove() posts whose bounding boxes lean away from their base.
-  if (kind !== "BoxGeometry" && mesh.geometry.parameters.radialSegments !== 9)
+  if (kind !== "BoxGeometry" && mesh.geometry.parameters?.radialSegments !== 9)
     return;
   mesh.geometry.computeBoundingBox();
   for (let i = 0; i < mesh.count; i++) {

@@ -4,7 +4,8 @@
 // Arrow keys or W/S move, Enter picks, N switches the sound, Esc steps back out.
 
 /** Setting, label, its choices (a switch without) and a note. */
-import { clockText, forecast } from "./city-time.ts";
+import { clockText, describeSky } from "./city-time.ts";
+import type { createWeather, WeatherChoice } from "./weather.ts";
 import type { createGraphics } from "../render/graphics.ts";
 import type { GraphicsOptions } from "../render/graphics.ts";
 
@@ -196,7 +197,7 @@ const graphicsRow = ([key, label, choices, note]: GraphicsRow) =>
 const ITEMS = [
   ["resume", "Resume"],
   ["map", "City map"],
-  ["time", "Time of day"],
+  ["time", "Time & weather"],
   ["photos", "Photos"],
   ["controls", "Controls"],
   ["settings", "Settings"],
@@ -207,11 +208,21 @@ const ITEMS = [
 export const isSoundKey = (e: KeyboardEvent) =>
   e.code === "KeyN" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey;
 
+const SKIES: [WeatherChoice, string][] = [
+  ["random", "Random"],
+  ["clear", "Clear"],
+  ["cloudy", "Cloudy"],
+  ["rain", "Rain"],
+  ["mist", "Mist"],
+];
+
 export function createPauseMenu({
   hud,
   where,
   cityTime,
+  cityWeather,
   onTime,
+  onWeather,
   canRestart,
   canTravel,
   onResume,
@@ -228,7 +239,9 @@ export function createPauseMenu({
   hud: HTMLElement;
   where?: () => string | null | undefined;
   cityTime: () => number | null;
+  cityWeather: Pick<ReturnType<typeof createWeather>, "air" | "choice">;
   onTime: (minutes: number) => void;
+  onWeather: (choice: WeatherChoice) => void;
   canRestart: () => boolean;
   canTravel: () => boolean;
   onResume: () => void;
@@ -276,7 +289,7 @@ export function createPauseMenu({
         <span>${REPO}</span>
       </a>
     </div>
-    <section class="timeline" aria-label="Time of day">
+    <section class="timeline" aria-label="Time and weather">
       <header>
         <output for="city-time"></output>
         <span class="forecast"></span>
@@ -287,9 +300,14 @@ export function createPauseMenu({
       <div class="presets">
         <button type="button" value="390">Dawn</button>
         <button type="button" value="720">Noon</button>
-        <button type="button" value="840">Rain</button>
         <button type="button" value="1065">Sunset</button>
         <button type="button" value="0">Midnight</button>
+      </div>
+      <div class="weathers" role="group" aria-label="Weather">
+        ${SKIES.map(
+          ([id, label]) =>
+            `<button type="button" value="${id}">${label}</button>`,
+        ).join("")}
       </div>
     </section>
     <section class="panel" data-panel="controls" aria-label="Controls">
@@ -353,6 +371,9 @@ export function createPauseMenu({
     sliderOut = find(".row output"),
     timeButton = find<HTMLButtonElement>('[data-id="time"]'),
     timeSlider = find<HTMLInputElement>("#city-time"),
+    skies = Array.from(
+      root.querySelectorAll<HTMLButtonElement>(".weathers button"),
+    ),
     invert = find('[name="invertY"]') as HTMLInputElement,
     fps = find('[name="showFps"]') as HTMLInputElement,
     potholes = find('[name="potholes"]') as HTMLInputElement,
@@ -371,7 +392,9 @@ export function createPauseMenu({
     timeSlider.value = String(Math.floor(minutes));
     timeSlider.setAttribute("aria-valuetext", text);
     find(".timeline output").textContent = text;
-    find(".forecast").textContent = forecast(minutes);
+    find(".forecast").textContent = describeSky(minutes, cityWeather.air);
+    for (const b of skies)
+      b.setAttribute("aria-pressed", String(b.value === cityWeather.choice));
     timeButton.querySelector("span")!.dataset.clock = text;
   }
   function chooseTime(minutes: number) {
@@ -383,6 +406,11 @@ export function createPauseMenu({
   );
   for (const b of root.querySelectorAll<HTMLButtonElement>(".presets button"))
     b.addEventListener("click", () => chooseTime(Number(b.value)));
+  for (const b of skies)
+    b.addEventListener("click", () => {
+      onWeather(b.value as WeatherChoice);
+      showTime(cityTime() ?? timeSlider.valueAsNumber);
+    });
   find(".done").addEventListener("click", closePanel);
 
   function syncInputs() {

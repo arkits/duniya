@@ -3,6 +3,7 @@
 // they cover what costs the most: crowds, traffic, streaming, wet roads,
 // lamps, crashes, the sea and the arenas.
 import { SEA_LINK, toMapX, toMapZ } from "../world/sites.ts";
+import type { Weather } from "../gameplay/weather.ts";
 import type { XZ } from "../types/vehicles.ts";
 
 /** What main.ts lets a scenario do. */
@@ -22,8 +23,8 @@ export interface Game {
   hold(code: string, on?: boolean): void;
   press(code: string): void;
   look(yaw: number, pitch?: number): void;
-  /** Minutes past midnight, which also decides the weather. */
-  clock(minutes: number): void;
+  /** Minutes past midnight, and the weather, which then stays as it is. */
+  clock(minutes: number, sky?: Weather): void;
   crime(stars: number): void;
   explode(ahead: number): void;
   attack(on: boolean): void;
@@ -165,7 +166,7 @@ export const scenarios: Record<string, Scenario> = {
     seconds: 20,
     async setup(g) {
       nightRun.reset();
-      g.clock(WET_NIGHT);
+      g.clock(WET_NIGHT, "rain");
       await g.ride(BHULESHWAR, NAGPADA);
     },
     step: nightRun.step,
@@ -218,7 +219,7 @@ export const scenarios: Record<string, Scenario> = {
     about: "The beach in a shower, crowd and surf",
     seconds: 12,
     async setup(g) {
-      g.clock(SHOWERS);
+      g.clock(SHOWERS, "rain");
       await g.travel("Digit2");
     },
     step: (g, t) => g.look(g.yaw + (t > 0 ? 0.5 / 60 : 0), 0.146),

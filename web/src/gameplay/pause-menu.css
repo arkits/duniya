@@ -621,7 +621,7 @@
 #pause[data-panel="time"] .timeline {
   display: block;
 }
-#pause .timeline :is(header, .hours, .presets) {
+#pause .timeline :is(header, .hours, .presets, .weathers) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -648,8 +648,15 @@
   cursor: pointer;
 }
 #pause .timeline .done,
-#pause .presets button:is(:hover, :focus-visible) {
+#pause :is(.presets, .weathers) button:is(:hover, :focus-visible) {
   background: var(--gold);
+  color: var(--ink);
+}
+#pause .weathers button[aria-pressed="true"] {
+  color: var(--gold);
+  box-shadow: inset 0 -2px var(--gold);
+}
+#pause .weathers button[aria-pressed="true"]:is(:hover, :focus-visible) {
   color: var(--ink);
 }
 #pause .timeline .done {
@@ -680,9 +687,12 @@
   letter-spacing: 0.1em;
   color: #fbf3e1af;
 }
-#pause .presets {
+#pause :is(.presets, .weathers) {
   border-top: 1px solid #ffffff26;
   padding-top: 9px;
+}
+#pause .presets {
+  padding-bottom: 9px;
 }
 @media (max-width: 500px), (max-height: 460px) {
   #pause .timeline {

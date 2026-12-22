@@ -9,6 +9,7 @@ import { onLanding } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
 import { finish } from "./steps.ts";
 import { KERB, atCrossing, localStreet } from "./streets.ts";
+import { onWalk } from "./walks.ts";
 import type {
   Furniture,
   LampPost,
@@ -16,10 +17,12 @@ import type {
   Tile,
   Tree,
 } from "../../types/open-world.ts";
+import type { XZ } from "../../types/vehicles.ts";
 import type { Street, StreetPoint } from "../../types/streets.ts";
 
-export const LAMPS = 36; // metres between street lamps, on alternate sides
+export const LAMPS = 36; // metres between pairs of street lamps, one on each kerb
 const SLOT = LAMPS / 6; // two extra pitches between each lamp and tree
+const SHIFTS = [0, 1, -1, 2, -2, 3, -3]; // slots a lamp may move, to clear a junction
 
 export function hash(a: number, b: number, salt = 0) {
   let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ salt;
@@ -162,6 +165,10 @@ function furnitureAt(
   };
 }
 
+/** Those with room beside every electricity pole (wires.ts). */
+export const offPoles = <P extends XZ>(posts: P[], poles: XZ[]) =>
+  posts.filter((p) => poles.every((q) => Math.hypot(q.x - p.x, q.z - p.z) > 2));
+
 /**
  * @param blocked true inside a building
  * @returns trees have { x, y, z, size,
@@ -226,7 +233,80 @@ export function* scattering(
       });
     }
   }
-  const p = {} as StreetPoint;
+  const p = {} as StreetPoint,
+    foot = {} as StreetPoint,
+    before = {} as StreetPoint,
+    after = {} as StreetPoint;
+  /** The way across has to stay open, also where the street bends. */
+  const besideCrossing = (street: Street, x: number, z: number) =>
+    street.crossings.some((s) => {
+      const q = streets.along(street, s, before),
+        dx = x - q.x,
+        dz = z - q.z;
+      return (
+        Math.abs(dx * q.dz - dz * q.dx) < street.half + FOOTPATH &&
+        Math.abs(dx * q.dx + dz * q.dz) < 2.5
+      );
+    });
+  /** A lamp `n` slots along a street, or as near to it as one can stand. */
+  function light(street: Street, n: number, side: number, signed: boolean) {
+    for (const by of SHIFTS) {
+      const s = (n + by) * SLOT,
+        first = signed && !by; // these stand wherever the street allows
+      if (s < 0 || s > street.length) continue;
+      if (atCrossing(street, s, 3.5)) continue;
+      streets.along(street, s, foot);
+      const off = (street.half + 0.6) * side,
+        x = foot.x - foot.dz * off,
+        z = foot.z + foot.dx * off;
+      if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
+      if (!first) {
+        // A corner is the kerb of the other street too, crossings and all.
+        const on = streets.surfaceAt(x, z);
+        if (on?.street && besideCrossing(on.street, x, z)) continue;
+        // Entrances and the walks round the sights stay open.
+        if (
+          inGrounds(x, z, 1.2) ||
+          inDistrict(x, z, 1.2) ||
+          onLanding(x, z, 1.2) ||
+          onWalk(x, z, 0.6)
+        )
+          continue;
+      }
+      // Two streets share a corner. One lamp there is enough.
+      if (posts.some((q) => (q.x - x) ** 2 + (q.z - z) ** 2 < 49)) return;
+      raise(street, n + by, side, first, x, z);
+      return;
+    }
+  }
+  function raise(
+    street: Street,
+    n: number,
+    side: number,
+    signed: boolean,
+    x: number,
+    z: number,
+  ) {
+    const s = n * SLOT;
+    // Hang a plate on the first lamp past a junction, then every 144 m.
+    const sign =
+      signed &&
+      foot.y - groundAt(tile, x, z) <= 1.5 &&
+      localStreet(street) &&
+      (n % 24 === 6 || atCrossing(street, s, 29));
+    const a = Math.max(0, s - 5),
+      b = Math.min(street.length, s + 5);
+    streets.along(street, a, before);
+    streets.along(street, b, after);
+    posts.push({
+      district: sign ? streets.district(x, z) : -1,
+      x,
+      y: foot.y + 0.14,
+      z,
+      yaw: Math.atan2(foot.dz * side, -foot.dx * side),
+      rise: (side * (before.y - after.y)) / (b - a || 1),
+    });
+  }
   for (const { street, k } of streets.inTile(key)) {
     if (street.span) continue;
     yield;
@@ -236,13 +316,16 @@ export function* scattering(
     for (let n = Math.ceil(from / SLOT); n * SLOT < to; n++) {
       const extra = n % 3 !== 0;
       if (extra && !local) continue;
-      const s = n * SLOT;
+      const s = n * SLOT,
+        side = Math.floor(n / 6) % 2 ? 1 : -1,
+        lamp = n % 6 === 0;
+      if (lamp) light(street, n, side, true);
+      // Across from the tree that stands halfway to the next pair.
+      if (n % 3 === 0) light(street, n, -side, false);
       // Leave both landings open, including the tactile strip.
       if (atCrossing(street, s, 3.5)) continue;
       streets.along(street, s, p);
-      const side = Math.floor(n / 6) % 2 ? 1 : -1,
-        lamp = n % 6 === 0,
-        off = (street.half + (lamp ? 0.6 : 2.42)) * side,
+      const off = (street.half + 2.42) * side,
         x = p.x - p.dz * off,
         z = p.z + p.dx * off;
       const prop = furnitureAt(tile, streets, street, n, p, -side, blocked);
@@ -261,23 +344,11 @@ export function* scattering(
           prop.district = streets.district(prop.x, prop.z);
         furniture.push(prop);
       }
+      if (lamp) continue;
       if (extra && (n % 3 !== 2 || s < 12 || street.length - s < 12)) continue;
       if (!isOpen(x, z) || streets.paved(x, z, street, 1)) continue;
       const bridge = p.y - groundAt(tile, x, z) > 1.5;
-      if (lamp) {
-        // Hang a plate on the first lamp past a junction, then every 144 m.
-        const sign =
-          !bridge &&
-          localStreet(street) &&
-          (n % 24 === 6 || atCrossing(street, s, 29));
-        posts.push({
-          district: sign ? streets.district(x, z) : -1,
-          x,
-          y: p.y + 0.14,
-          z,
-          yaw: Math.atan2(p.dz * side, -p.dx * side),
-        });
-      } else if (!bridge && street.half < 11) {
+      if (!bridge && street.half < 11) {
         const on = streets.surfaceAt(x, z);
         if (
           !on?.kerb ||

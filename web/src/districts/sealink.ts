@@ -19,6 +19,7 @@ import * as T from "three";
 import { finished, inShader } from "../render/texture-budget.ts";
 import { createCableMesh } from "./sealink-cables.ts";
 import { tetrapodGeometry, weatherTetrapods } from "./tetrapod.ts";
+import { glowGeometry, glowMaterial, placeGlow } from "../render/lamp-glow.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import { SEA_LINK } from "../world/sites.ts";
 
@@ -1623,9 +1624,21 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
       continue;
     lampXs.push(x);
   }
+  const glows: T.Matrix4[] = [];
   for (const x of lampXs) {
-    const h = deckHeight(x);
+    const h = deckHeight(x),
+      slope = (deckHeight(x + 5) - deckHeight(x - 5)) / 10;
     for (const s of [-1, 1]) {
+      glows.push(
+        placeGlow(
+          new T.Matrix4(),
+          x,
+          h,
+          s * 10.05,
+          s > 0 ? Math.PI : 0,
+          -s * slope,
+        ),
+      );
       const zb = s * 10.05,
         topY = h + 11.5,
         tip = new V(x, h + 11.9, s * 7.6);
@@ -1835,6 +1848,13 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
     group.add(heaps);
     meshes.rocks = heaps;
   }
+  const glow = new T.InstancedMesh(
+    glowGeometry(0.25, 11.75, 2.5),
+    glowMaterial,
+    glows.length,
+  );
+  glows.forEach((m, i) => glow.setMatrixAt(i, m));
+  group.add((meshes.glow = glow));
   group.position.set(SEA_LINK.x, 0, SEA_LINK.z);
   group.rotation.y = SEA_LINK.yaw;
   group.traverse((o) => {

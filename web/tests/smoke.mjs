@@ -74,15 +74,21 @@ try {
   await p.keyboard.press("Escape");
   // Set an exact minute and keep that time while the menu is open.
   await p.click('#pause [data-id="time"]');
-  await p.click('#pause .presets [value="840"]');
+  await p.click('#pause .presets [value="720"]');
   const clock = p.locator("#city-time");
-  assert.equal(await clock.getAttribute("aria-valuetext"), "14:00");
+  assert.equal(await clock.getAttribute("aria-valuetext"), "12:00");
   await frame();
   await clock.press("ArrowRight");
   await p.keyboard.press("Escape");
   await p.click('#pause [data-id="time"]');
-  assert.equal(await clock.inputValue(), "841");
+  assert.equal(await clock.inputValue(), "721");
+  // The weather is a choice of its own and leaves the clock alone.
+  await p.click('#pause .weathers [value="rain"]');
+  assert.equal(await p.locator("#pause .forecast").textContent(), "Showers");
+  assert.equal(await clock.inputValue(), "721");
+  await frame();
   await p.click('#pause .presets [value="0"]');
+  assert.equal(await p.locator("#pause .forecast").textContent(), "Showers");
   await frame();
   await p.click("#pause .done");
   await p.keyboard.press("Escape");

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { FOOTPATH, TILE, tileKey } from "../../src/world/open/geo.ts";
-import { scatter } from "../../src/world/open/scatter.ts";
+import { offPoles, scatter } from "../../src/world/open/scatter.ts";
 import { createSignals } from "../../src/world/open/signals.ts";
 import { finish } from "../../src/world/open/steps.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
@@ -92,10 +92,13 @@ test("poles keep off the carriageway, the lamps and the traffic lights", () => {
     const { posts, trees } = scatter(tile, streets, key, () => false);
     const { poles } = finish(wiring.tile(key, () => null));
     assert.ok(poles.length > 10, key);
+    // Hardly any lamp has to give way to one.
+    const lamps = offPoles(posts, poles);
+    assert.ok(lamps.length > posts.length * 0.95, key);
     for (const p of poles) {
       assert.ok(!streets.paved(p.x, p.z), "on the asphalt");
       assert.ok(streets.surfaceAt(p.x, p.z).edge > FOOTPATH - 1, "at the kerb");
-      for (const q of [...posts, ...trees, ...lights])
+      for (const q of [...lamps, ...trees, ...lights])
         assert.ok(
           Math.hypot(q.x - p.x, q.z - p.z) > 2,
           `pole at ${p.x.toFixed(1)}, ${p.z.toFixed(1)} on top of another`,
