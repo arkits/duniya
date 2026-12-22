@@ -53,6 +53,8 @@ export type Workshop = {
    * site at once would hold up a frame for long.
    */
   later: (draw: () => void) => void;
+  /** Light falls on the ground from here at night. */
+  shine: (x: number, y: number, z: number) => void;
   /** A stall, whose wares can be shot off it. Drawn later. */
   stall: (draw: () => void) => void;
   /** Within one: what is drawn inside is one thing for sale. */

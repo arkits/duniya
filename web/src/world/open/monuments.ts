@@ -12,6 +12,11 @@ import {
   TILE_ROOF,
   LAMP,
 } from "./heritage.ts";
+import {
+  glowGeometry,
+  glowMaterial,
+  placeGlow,
+} from "../../render/lamp-glow.ts";
 import { patchShader } from "../../render/patch-shader.ts";
 import { windTime } from "../../render/breeze.ts";
 import { stocktake } from "../../physics/shelves.ts";
@@ -344,7 +349,8 @@ export function workshop(fine: boolean) {
     color = grown(color, 3);
   }
   const stock = stocktake<Run>(),
-    stalls: Stocked[] = [];
+    stalls: Stocked[] = [],
+    flames: T.Vector3[] = [];
   let open: T.Box3 | null = null; // round the stall being drawn
   const corner = new T.Vector3();
   const queue: (() => void)[] = [];
@@ -503,7 +509,12 @@ export function workshop(fine: boolean) {
     later,
     stall,
     ware: stock.ware,
+    shine: (x: number, y: number, z: number) => {
+      flames.push(new T.Vector3(x, y, z));
+    },
     stalls,
+    /** Where its lit lanterns burn. */
+    flames,
     /** All that was put off, and then the geometry of everything. */
     *geometry(): Steps<T.BufferGeometry> {
       for (const draw of queue) {
@@ -1354,6 +1365,23 @@ export function createMonuments(
   /** Gets the stalls among them as they are drawn. */
   shelves = new Set<Shelf>(),
 ) {
+  // Lanterns stand about 3.8 m over the paving, and light a small round of it.
+  const lanternGlow = glowGeometry(-3.8, 0, 0, [10, 10]),
+    flames = new Map<string, T.Vector3[]>();
+  /** The light of a site's lanterns, where the site stands. */
+  function lanternLight(key: string, site: T.Mesh) {
+    const at = flames.get(key);
+    if (!at?.length) return [];
+    const glow = new T.InstancedMesh(lanternGlow, glowMaterial, at.length);
+    at.forEach(({ x, y, z }, i) =>
+      glow.setMatrixAt(i, placeGlow(new T.Matrix4(), x, y, z, 0)),
+    );
+    glow.name = "lantern light";
+    glow.position.copy(site.position);
+    glow.rotation.copy(site.rotation);
+    glow.computeBoundingSphere();
+    return [glow];
+  }
   const geometries = new Map<string, T.BufferGeometry>(),
     stocked = new Map<string, Stocked[]>();
   function open(key: string, mesh: T.Mesh, tile: Tile) {
@@ -1403,6 +1431,7 @@ export function createMonuments(
         const geometry = yield* tools.geometry();
         geometries.set(key, geometry);
         if (fine) stocked.set(key, tools.stalls);
+        flames.set(key, tools.flames);
       }
       const mesh = new T.Mesh(geometries.get(key), material);
       mesh.position.set(s.x - tile.ox, s.y, s.z - tile.oz);
@@ -1416,7 +1445,7 @@ export function createMonuments(
         (s.id === "dharavi" || s.id === "juhu" || s.id === "borivali")
       )
         mesh.customDepthMaterial = fabricDepth;
-      meshes.push(mesh);
+      meshes.push(mesh, ...lanternLight(key, mesh));
     }
     if (fine)
       for (const s of courts) {

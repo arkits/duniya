@@ -18,6 +18,7 @@ import {
 } from "../world/open/district-layout.ts";
 import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
+import { COMPLEXION_GLSL, lightComplexion } from "./complexion.ts";
 import { crowdBags, marketGrip } from "./shopping.ts";
 import { shoeContacts } from "./contacts.ts";
 import { padKeys, weighKeys } from "./pose-keys.ts";
@@ -309,12 +310,14 @@ float printDetail(vec2 repeats){
 }
 vec3 clothDye(vec3 color,float seed){
  float luma=dot(color,vec3(.25,.62,.13));
- return mix(color,vec3(luma),.085)*(.77+.17*fract(seed*19.));
+ // Sun and the washing stone take the edge off every dye, some more than others.
+ return mix(color,vec3(luma)*vec3(1.03,1.,.95),.16+.16*fract(seed*7.7))*(.77+.17*fract(seed*19.));
 }
 `;
 const BODY_FRAGMENT =
   PRINT +
   FACE_FRAGMENT +
+  COMPLEXION_GLSL +
   `
 varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
 uniform float stand;uniform float skinRef;
@@ -377,7 +380,7 @@ const BODY_COLOR =
  if(footballKit||cricketKit||sweeper)kind=0.;
  float shirtFold=bit(mask,131072.)>.5?1.:clamp(fold,.71,1.25);
  vec3 top=(police?vColor.rgb:weave(vColor.rgb,kind,garment,vExtra.z))*shirtFold*.95;
- vec3 bottom=vBottom.rgb*fold*.95;
+ vec3 bottom=mix(vBottom.rgb,vec3(dot(vBottom.rgb,vec3(.25,.62,.13))),.24)*fold*.95;
  vec3 shoe=mix(vec3(.035,.025,.02),vec3(.25,.15,.08),vStyle.w)*fold;
  vec3 c=mix(tex*vec3(.9,.82,.76),skin,skinM);
  c=mix(c,hair,hairM);
@@ -491,8 +494,14 @@ const BODY_COLOR =
   float belt=smoothstep(.555*H,.56*H,garment.y)*(1.-smoothstep(.585*H,.59*H,garment.y));
   c=mix(c,vec3(.04,.025,.015)*fold,belt*max(topW,legW));
  }
- if(police)c=uniformColour(c,garment,kind,fold,vColor.rgb);
- diffuseColor.rgb=portrait(c,skinTone(vBottom.w));`;
+ if(police){
+  c=uniformColour(c,garment,kind,fold,vColor.rgb);
+  // Khaki that has been to the laundry a hundred times.
+  float cloth=max(topW,max(legW,vZone.y));
+  c=mix(c,vec3(dot(c,vec3(.25,.62,.13)))*vec3(1.08,1.,.8),.42*cloth);
+ }
+ c=portrait(c,skinTone(vBottom.w));
+ diffuseColor.rgb=complexion(c,skinTone(vBottom.w),garment,H,hairM*(1.-topW),footW,max(topW,legW));`;
 
 const GARMENT_VERTEX = `
 attribute vec3 capRest; uniform float stand;
@@ -635,11 +644,17 @@ const GARMENT_COLOR =
     u<2.5?vec3(.54,.48,.38):u<3.5?vec3(.031,.094,.122):vec3(.004,.011,.026);
  } else if(piece>6.5){
   float dye=fract(seed*31.);
+  if(t==${PIECES.knit}.){
+   // A cotton skullcap, white or cream, now and then black.
+   c=mix(vec3(.74,.72,.66),vec3(.62,.52,.36),smoothstep(.55,.8,dye));
+   if(dye>.86)c=vec3(.03,.029,.032);
+  }else{
   vec3 canvas=dye<.25?vec3(.025,.096,.126):dye<.5?vec3(.32,.059,.041):dye<.75?vec3(.11,.164,.073):vec3(.046,.055,.098);
   c=u<1.5?gold:u<2.5?vec3(.018,.014,.013):u<3.5?canvas:
    u<4.5?vec3(.93,.835,.66):u<5.5?vec3(.153,.065,.024):u<6.5?vec3(.41,.45,.46):
    u<7.5?vec3(.017,.035,.05):u<8.5?mix(vec3(.012,.01,.009),vec3(.32,.3,.28),vExtra.y):
    mix(canvas,vec3(.88,.37,.046),.48);
+  }
  } else if(piece>5.5){
   ${LATHI_COLOUR}
  } else if(piece>4.5){
@@ -865,6 +880,7 @@ export async function loadCrowd(
       UNIFORM +
       patchShader(s.fragmentShader, ["#include <color_fragment>", BODY_COLOR]);
     if (light) lightMarketVisitor(s, light);
+    lightComplexion(s);
     shadeFabric(
       s,
       "vec2(garment.x + .62 * garment.z, garment.y) * 3. + vExtra.z",

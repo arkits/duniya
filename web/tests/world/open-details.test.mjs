@@ -15,6 +15,7 @@ import { createSim, POSE } from "../../src/crowd/crowd-ai.ts";
 import { createStreetCrowd } from "../../src/crowd/street-crowd.ts";
 import { loadMap } from "./load-map.mjs";
 import { walks, walkPoint, followWalk } from "../../src/world/open/walks.ts";
+import { glowMaterial } from "../../src/render/lamp-glow.ts";
 import { createMonuments } from "../../src/world/open/monuments.ts";
 import { finish } from "../../src/world/open/steps.ts";
 import {
@@ -1609,6 +1610,27 @@ test("market fabrics have anchored and loose edges in the merged meshes", () => 
       if (Math.floor(uv.getX(i)) === cloth) rows.add(uv.getY(i));
     assert.ok(rows.has(0) && rows.has(1) && rows.size >= 4, id);
   }
+});
+
+test("the lanterns of the promenades light the paving around them", () => {
+  const build = createMonuments(new T.MeshStandardMaterial());
+  for (const id of ["worli", "carter", "csmt"])
+    for (const fine of [true, false]) {
+      const site = [...LANDMARKS, ...districts].find((s) => s.id === id);
+      const [model, light] = finish(
+        build({ landmarks: [site], ox: 0, oz: 0 }, fine),
+      );
+      assert.equal(light?.material, glowMaterial, id);
+      assert.deepEqual(light.position, model.position);
+      assert.equal(light.rotation.y, model.rotation.y);
+      const m = new T.Matrix4();
+      for (let i = 0; i < light.count; i++) {
+        light.getMatrixAt(i, m);
+        // The volume hangs from the flame down to the paving.
+        const foot = m.elements[13] + light.geometry.userData.ground.x;
+        if (id === "csmt") assert.ok(Math.abs(foot) < 0.45, `${foot}`);
+      }
+    }
 });
 
 test("no landmark is built in one go", () => {

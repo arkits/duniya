@@ -7,7 +7,6 @@
 import * as T from "three";
 import { VIEW_POS_GLSL } from "./post/pass.ts";
 
-const REACH = [14, 10.5]; // m from the middle of the light, along and across
 const DEEP = 0.6, // m below the ground that a lamp still lights, and above it
   TALL = 5;
 
@@ -15,8 +14,14 @@ const DEEP = 0.6, // m below the ground that a lamp still lights, and above it
  * Both, in the frame of a post whose arm points along +Z.
  * @param floor m from the foot of the post up to the ground
  * @param up m from there to the lamp, and `out` along the arm
+ * @param reach m from the middle of the light, along the street and across
  */
-export function glowGeometry(floor = 0, up = 7.6, out = 2.2) {
+export function glowGeometry(
+  floor = 0,
+  up = 7.6,
+  out = 2.2,
+  reach = [14, 10.5],
+) {
   const box = new T.BoxGeometry(2, 1, 2).toNonIndexed(),
     corners = [
       [-1, -1],
@@ -34,7 +39,7 @@ export function glowGeometry(floor = 0, up = 7.6, out = 2.2) {
     const u = array[i],
       y = array[i + 1] > 0 ? TALL : -DEEP,
       v = array[i + 2];
-    position.push(u * REACH[0], floor + y, out + v * REACH[1]);
+    position.push(u * reach[0], floor + y, out + v * reach[1]);
     place.push(u, y, v);
     halo.push(0);
   }
@@ -48,7 +53,7 @@ export function glowGeometry(floor = 0, up = 7.6, out = 2.2) {
   g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
   g.setAttribute("place", new T.Float32BufferAttribute(place, 3));
   g.setAttribute("halo", new T.Float32BufferAttribute(halo, 1));
-  g.userData.ground = new T.Vector2(floor, out);
+  g.userData.ground = new T.Vector4(floor, out, reach[0], reach[1]);
   return g;
 }
 
@@ -132,7 +137,6 @@ export const lightMaterial = (
     blendDst: T.OneFactor,
     vertexShader: `
     attribute float halo;
-    uniform vec2 ground;
     flat varying mat4 toPost;
     void main(){
       mat4 post=modelViewMatrix*instanceMatrix;
@@ -145,7 +149,7 @@ export const lightMaterial = (
     fragmentShader: `${VIEW_POS_GLSL}
     uniform highp sampler2D depth;
     uniform float lit,fogDensity;
-    uniform vec2 ground;
+    uniform vec4 ground;
     flat varying mat4 toPost;
     void main(){
       // The first pixel of each 2x2 block, as the composite expects.
@@ -155,7 +159,7 @@ export const lightMaterial = (
       vec3 vp=viewPosAt((vec2(pixel)+.5)/vec2(textureSize(depth,0)),d);
       vec3 p=(toPost*vec4(vp,1.)).xyz;
       float up=p.y-ground.x;
-      vec2 st=vec2(p.x,p.z-ground.y)/vec2(${REACH[0].toFixed(1)},${REACH[1].toFixed(1)});
+      vec2 st=vec2(p.x,p.z-ground.y)/ground.zw;
       float k=1.-dot(st,st);
       if(k<=0.||up<-${DEEP}||up>${TALL.toFixed(1)})discard;
       float haze=fogDensity*length(vp);

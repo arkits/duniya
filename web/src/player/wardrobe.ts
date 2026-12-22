@@ -119,6 +119,13 @@ function jacket(shader: T.WebGLProgramParametersWithUniforms) {
       "#include <map_fragment>",
       `
       #include <map_fragment>
+      // The bleached patches between the seams are painted on, and from
+      // behind they read as marbling. Even them out against their
+      // surroundings, which leaves the weave, the seams and the creases.
+      const vec3 grey = vec3(.2126,.7152,.0722);
+      float patch_ = dot(textureLod(map,vMapUv,4.6).rgb,grey);
+      float around = dot(textureLod(map,vMapUv,6.6).rgb,grey);
+      diffuseColor.rgb *= pow(clamp((around+.004)/(patch_+.004),.5,1.5),.8);
       vec3 p = jacketRest;
       #ifdef FITTED_JACKET
         p /= .97;
@@ -167,7 +174,7 @@ export function dressPlayer(body: T.Object3D) {
           mat.onBeforeCompile = clothes;
           if (mat.name.endsWith("_Cloth")) {
             mat.onBeforeCompile = jacket;
-            if (kabir) mat.color.setRGB(0.69, 0.77, 0.89);
+            if (kabir) mat.color.setRGB(0.46, 0.51, 0.62);
             else {
               mat.defines.FITTED_JACKET = "";
               mat.color.setRGB(0.76, 0.83, 0.97);

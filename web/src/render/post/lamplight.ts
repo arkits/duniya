@@ -11,7 +11,7 @@ export function createLamplight(renderer: T.WebGLRenderer) {
   const depth = { value: null as T.DepthTexture | null },
     projInv = { value: new T.Matrix4() },
     fogDensity = { value: 0 },
-    ground = { value: new T.Vector2() };
+    ground = { value: new T.Vector4() };
   const material = lightMaterial(
     { depth, projInv, fogDensity, ground },
     depthDefines(renderer),

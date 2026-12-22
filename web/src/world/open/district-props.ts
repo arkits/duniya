@@ -6,7 +6,7 @@ export const iron = 0x2e3839,
   tin = 9;
 export type Point = [number, number, number];
 
-export function props({ box, put, ring, stall, ware, fine }: Workshop) {
+export function props({ box, put, ring, stall, ware, shine, fine }: Workshop) {
   function bar(a: Point, b: Point, width: number, color: number, finish = 0) {
     const vec = new T.Vector3(...b).sub(new T.Vector3(...a));
     const g = new T.BoxGeometry(width, vec.length(), width);
@@ -45,6 +45,7 @@ export function props({ box, put, ring, stall, ware, fine }: Workshop) {
     );
   }
   function lantern(x: number, y: number, z: number, h: number, lit = false) {
+    if (lit) shine(x, y + h + 0.23, z);
     ring(x, y, z, 0.08, h, iron, 0.05, 0, 8);
     ring(x, y, z, 0.2, h * 0.16, iron, 0.11, 0, 8);
     ring(

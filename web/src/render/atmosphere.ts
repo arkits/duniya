@@ -598,12 +598,16 @@ export function setupAtmosphere(
 
     const sodium = market * lamps;
     scene.environmentIntensity =
-      (0.7 - 0.12 * gold - 0.37 * lamps - 0.11 * dark) * (1 - 0.22 * cloud);
+      (0.7 - 0.09 * gold - 0.37 * lamps - 0.11 * dark) * (1 - 0.22 * cloud);
     fill.color
       .copy(dayFillColor)
       .lerp(stormLight, cloud)
       .lerp(moonLight, lamps);
-    fill.intensity = 0.72 + 0.12 * cloud * (1 - lamps) - 0.44 * lamps;
+    fill.intensity =
+      0.72 +
+      0.12 * cloud * (1 - lamps) -
+      0.44 * lamps -
+      0.09 * gold * (1 - lamps);
     bounce.color
       .copy(dayBounce)
       .lerp(stormLight, cloud)
@@ -618,7 +622,7 @@ export function setupAtmosphere(
       .lerp(moonLight, lamps)
       .lerp(lampLight, sodium);
     sun.intensity = T.MathUtils.lerp(
-      (4.75 - 0.9 * forest - 1.25 * gold - 2.6 * rose) * (1 - 0.88 * cloud),
+      (4.75 - 0.9 * forest - 0.55 * gold - 3.3 * rose) * (1 - 0.88 * cloud),
       0.74 - 0.27 * cloud + 0.85 * market,
       lamps,
     );

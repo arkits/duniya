@@ -680,7 +680,7 @@ function materials(
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
-        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
+        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
         uniform sampler2D asphaltMap;${WEATHER_GLSL}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
@@ -727,6 +727,8 @@ function materials(
           vec2 dx=dFdx(q)*scale,dy=dFdy(q)*scale;
           base=wall<16.?textureGrad(neighbourhoodMap,uv,dx,dy).rgb
                         :textureGrad(neighbourhoodMap2,uv,dx,dy).rgb;
+          oNear=roof?0.:1.-smoothstep(.1,.24,fp);
+          if(oNear>0.)oRelief=sqrt(dot(base,vec3(.3,.59,.11)));
           base*=mix(vec3(1.),paint*1.18,.68)*(.9+.2*fract(seed*17.));
         }else if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.
@@ -767,6 +769,7 @@ function materials(
             vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
             vec3 retail=id==11.?oFront(id,uv,sx,sy):shopDisplay(id,local,seed,bay,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
+            oRelief=oNear=0.;
             bare=step(.47,abs(uv.x-.5));
             base=mix(retail,paint*vec3(.4,.375,.33),bare);
             if(v<0.||v>storey){
@@ -808,7 +811,18 @@ function materials(
         }
         oGlass=style>1.5&&style<2.5&&!roof&&v>3.6?1.:0.;
         diffuseColor.rgb=base;`,
-      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);totalEmissiveRadiance+=oLit;`,
+      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);
+        totalEmissiveRadiance+=oLit;`,
+      // Ledges and sills stand out as far as they are bright. The dark of a
+      // window is a room, and stays flat.
+      normal: `
+        if(oNear>0.){
+          vec3 X=dFdx(-vViewPosition),Y=dFdy(-vViewPosition);
+          vec3 tx=cross(Y,normal),ty=cross(normal,X);
+          vec3 rise=(tx*dFdx(oRelief)+ty*dFdy(oRelief))/(dot(X,tx)+sign(dot(X,tx))*1.e-7);
+          rise*=.085;
+          normal=normalize(normal-oNear*smoothstep(.15,.4,oRelief)*rise*min(1.,.7/max(.001,length(rise))));
+        }`,
     },
     { ...maps, evening },
   );
