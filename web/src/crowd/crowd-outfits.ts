@@ -40,6 +40,8 @@ export const PIECES = {
   plait: 1048576,
   curls: 2097152,
   part: 4194304,
+  /** Brushed back on men, worn open on women. */
+  crop: 8388608,
 };
 
 export const SARI = [
@@ -140,7 +142,7 @@ export function dress(
       bottom: khaki,
       drape: khaki,
       sleeve: 0,
-      mask: P.belt,
+      mask: P.belt | P.crop,
     };
   }
   if (role === "police" && !child) {
@@ -304,8 +306,11 @@ export function styleResident(
   if (!(o.mask & P.cap) && !female && roll() < 0.14) o.mask |= P.knit;
   if (!(o.mask & (P.cap | P.knit))) {
     const style = (seed * 47) % 1;
-    if (style < 0.33) o.mask |= P.curls;
-    else if (style < 0.66) o.mask |= P.part;
+    // Open hair is for the young, with nothing woven or pinned into it.
+    const open = !(o.mask & (P.flowers | P.plait) || o.hair);
+    if (style < 0.22) o.mask |= P.curls;
+    else if (style < 0.6 || (female && !open)) o.mask |= P.part;
+    else o.mask |= P.crop;
   }
   if (roll() < (o.hair ? 0.61 : 0.19)) o.mask |= P.glasses;
   else if (!child && roll() < 0.15) o.mask |= P.shades;

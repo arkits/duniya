@@ -608,17 +608,24 @@ export function reduceDetail(
     caster,
     coarse = () => false,
     loose,
+    skip,
     nearest,
   }: {
     distance?: number;
     ratio?: number;
     error?: number;
     /** An even simpler shape for shadow maps. */
-    caster?: { ratio: number; error: number };
+    caster?: {
+      ratio: number;
+      error: number;
+      skip?: (vertex: number) => boolean;
+    };
     /** Other reasons to simplify. */
     coarse?: () => boolean;
     /** Collapse across hard edges too. */
     loose?: boolean;
+    /** Vertices whose triangles the simple shape does without. */
+    skip?: (vertex: number) => boolean;
     /**
      * m to the closest of a batch. Before it is far enough off for the above,
      * leave out what shifts its surface by a fraction of a pixel.
@@ -626,8 +633,9 @@ export function reduceDetail(
     nearest?: () => number;
   } = {},
 ) {
-  reduceIndex(mesh.geometry, ratio, error, undefined, loose);
-  if (caster) reduceCaster(mesh.geometry, caster.ratio, caster.error);
+  reduceIndex(mesh.geometry, ratio, error, undefined, loose, skip);
+  if (caster)
+    reduceCaster(mesh.geometry, caster.ratio, caster.error, caster.skip);
   const far = () => {
     if (distance < 0 || coarse()) return true;
     if (!open || distance === Infinity) return open?.mirror !== undefined;

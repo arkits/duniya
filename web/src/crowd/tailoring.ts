@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { POSE } from "./crowd-ai.ts";
 import { PIECES as P } from "./crowd-outfits.ts";
+import { CENTRE, haircuts } from "./hair.ts";
 
 const V = (x?: number, y?: number, z?: number) => new T.Vector3(x, y, z);
 const point = (p: Float32Array, i: number) => V().fromArray(p, 3 * i);
@@ -621,7 +622,7 @@ export function tailorGarments(
   for (const s of [-1, 1]) {
     const x = 0.033 * s - 0.005;
     wear(
-      new T.TorusGeometry(0.026, 0.0028, 4, 14)
+      new T.TorusGeometry(0.0255, 0.0017, 5, 20)
         .scale(1.1, 0.8, 1)
         .translate(x, 0.003, 0.102),
       frames,
@@ -638,10 +639,11 @@ export function tailorGarments(
       tube(
         [
           V(0.061 * s - 0.005, 0.007, 0.102),
-          V(0.076 * s, 0.005, 0.085),
-          V(0.083 * s, 0.002, 0.002),
+          // The scans hold their heads a little to one side of this frame.
+          V(0.071 * s - 0.005, 0.005, 0.083),
+          V(0.078 * s - 0.005, 0.002, 0.002),
         ],
-        0.0026,
+        0.0017,
       ),
       frames,
       dark,
@@ -678,47 +680,29 @@ export function tailorGarments(
       );
     }
   }
-  wear(box(-0.005, 0.007, 0.105, 0.016, 0.004, 0.006), frames, dark);
-  // Fit two hair silhouettes in the same local frame as the glasses. An
-  // uneven crown breaks up the outline, with a tighter curl at the temples.
-  const crown = new T.SphereGeometry(1, 44, 26);
-  const scalp = crown.attributes.position;
-  for (let i = 0; i < scalp.count; i++) {
-    const x = scalp.getX(i),
-      y = scalp.getY(i),
-      z = scalp.getZ(i);
-    const lock =
-      Math.sin(18 * x + 6 * y) * Math.cos(16 * z - 8 * y) +
-      0.55 * Math.sin(29 * y + 14 * z) * Math.cos(27 * x);
-    const r = 1 + 0.061 * lock;
-    scalp.setXYZ(
-      i,
-      -0.006 + x * 0.098 * r,
-      (female ? 0.06 : 0.067) + y * 0.091 * r + z * 0.019,
-      z * 0.107 * r - 0.009,
-    );
+  wear(box(-0.005, 0.007, 0.104, 0.013, 0.0028, 0.004), frames, dark);
+  // The haircuts lie on the scalp of this very scan.
+  const inwards = face.clone().invert(),
+    skull: T.Vector3[] = [];
+  for (let i = 0; i < bodies[0].length / 3; i++) {
+    const p = point(bodies[0], i);
+    if (p.y < (female ? 1.52 : 1.62)) continue;
+    p.applyMatrix4(inwards);
+    // The teeth and the back of the eyes are in there too.
+    if (p.distanceTo(V(0, 0.03, 0)) > 0.062) skull.push(p);
   }
-  wear(crown, P.curls, hair);
-  // A shallow part curves away from the forehead. Raise the longer
-  // section and taper it at the temples and the back of the head.
-  const sweep = new T.SphereGeometry(1, 40, 20);
-  const wave = sweep.attributes.position;
-  for (let i = 0; i < wave.count; i++) {
-    const x = wave.getX(i),
-      y = wave.getY(i),
-      z = wave.getZ(i);
-    const s = x + 0.36 * z + 0.075 * y;
-    const part = Math.exp(-s * s * 68);
-    const lift = 0.009 * smooth(s, -0.24, 0.38);
-    const r = 1 - 0.054 * part + 0.008 * Math.cos(y * 19 + x * 8 + 5 * z);
-    wave.setXYZ(
-      i,
-      -0.006 + x * 0.092 * r,
-      (female ? 0.058 : 0.069) + y * 0.075 * r + lift + z * 0.012,
-      z * 0.11 * r - 0.007,
-    );
+  for (const { mask, position, strand, index } of haircuts(skull, female)) {
+    const offset = start();
+    for (const j of index) indices.push(offset + j);
+    for (let i = 0; i < position.length / 3; i++) {
+      const p = V()
+        .fromArray(position, i * 3)
+        .applyMatrix4(face);
+      pieces.push(7, mask, strand[i * 2], strand[i * 2 + 1]);
+      for (const [j, m] of head.entries())
+        extra[j].push(...p.clone().applyMatrix4(m).toArray());
+    }
   }
-  wear(sweep, P.part, hair);
   if (female) {
     // Interleaved locks taper below the bun, gathered with a ribbon.
     for (let i = 0; i < 8; i++) {
@@ -778,24 +762,24 @@ export function tailorGarments(
     };
     knit(
       [
-        [0.098, 0.055],
-        [0.101, 0.086],
-        [0.093, 0.12],
-        [0.077, 0.146],
-        [0.049, 0.162],
-        [0.018, 0.17],
-        [0, 0.168],
+        [0.093, 0.056],
+        [0.097, 0.08],
+        [0.0945, 0.112],
+        [0.083, 0.134],
+        [0.057, 0.15],
+        [0.02, 0.155],
+        [0, 0.155],
       ],
       canvas,
     );
     knit(
       [
-        [0.069, 0.032],
-        [0.1, 0.025],
-        [0.107, 0.031],
-        [0.108, 0.063],
-        [0.105, 0.071],
-        [0.094, 0.073],
+        [0.075, 0.046],
+        [0.094, 0.044],
+        [0.0975, 0.048],
+        [0.0985, 0.066],
+        [0.0975, 0.071],
+        [0.093, 0.073],
       ],
       accent,
     );
@@ -993,6 +977,8 @@ export function tailorGarments(
     triangles.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
   }
   return {
+    /** The middle of the head in each pose. */
+    heads: head.map((m) => CENTRE.clone().applyMatrix4(face).applyMatrix4(m)),
     gAttr: new T.Float32BufferAttribute([...attr.array, ...pieces], 4),
     gIndex: new T.Uint16BufferAttribute([...triangles, ...indices], 1),
     gPos: gear.map((p, i) => Float32Array.from([...p, ...extra[i]])),

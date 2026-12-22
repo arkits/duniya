@@ -19,6 +19,7 @@ import {
 import { TEA_HOUSE } from "../world/shop-layout.ts";
 import { fruitCarts } from "../world/market.ts";
 import { COMPLEXION_GLSL, lightComplexion } from "./complexion.ts";
+import { lightHair, roundHair, thinHair } from "./hair.ts";
 import { crowdBags, marketGrip } from "./shopping.ts";
 import { shoeContacts } from "./contacts.ts";
 import { padKeys, weighKeys } from "./pose-keys.ts";
@@ -98,6 +99,7 @@ import {
   isStriding,
 } from "./crowd-ai.ts";
 import { runningKeys } from "./running.ts";
+import { swingArms } from "./arm-swing.ts";
 import { streetBrooms, sweepingFrames } from "./sweeping.ts";
 import { alley } from "../world/litter.ts";
 import { fightFrames } from "./fist-fight.ts";
@@ -298,8 +300,10 @@ const BODY_VERTEX =
   `
 attribute vec4 zone;attribute vec3 patternPoint;
 attribute vec4 oBottom;attribute vec4 oDrape;attribute vec4 oStyle;attribute vec4 oExtra;
-varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
+varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;flat varying float vMouth;
 uniform float stand;
+// See speech(): the open mouth is packed with the complexion.
+float mouth(){return floor(oBottom.w*.5)/15.;}
 `;
 // Average the print once a repeat spans only a few pixels. Filtering
 // before fract avoids gold flecks flashing on moving, distant residents.
@@ -319,7 +323,7 @@ const BODY_FRAGMENT =
   FACE_FRAGMENT +
   COMPLEXION_GLSL +
   `
-varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;
+varying vec4 vZone;varying vec3 garment;varying vec4 vBottom;varying vec4 vDrape;flat varying vec4 vStyle;varying vec4 vExtra;flat varying float vMouth;
 uniform float stand;uniform float skinRef;
 float bit(float m,float b){return mod(floor(m/b),2.);}
 vec3 skinTone(float t){return mix(vec3(.437,.252,.17),vec3(.117,.054,.035),t);}
@@ -388,6 +392,11 @@ const BODY_COLOR =
  // the neck, skin or sleeve at the wrists.
  float cloth=bare*(1.-skinM)*(1.-hairM)*(1.-step(.86*H,garment.y));
  c=mix(c,step(.7*H,garment.y)>.5?top:mix(skin,top,sleeve),cloth);
+ // The scan's white collar stands up behind the neck, above the shirt.
+ if(H>1.8 && !police){
+  float nape=smoothstep(.835,.845,garment.y/H)*(1.-smoothstep(.9,.91,garment.y/H))*(1.-smoothstep(-.01,.03,garment.z))*bare;
+  c=mix(c,bit(mask,131072.)>.5?skinTone(vBottom.w)*.8:top*.9,nape*(1.-smoothstep(.12,.3,chroma)*(1.-smoothstep(.45,.6,val)))*(1.-hairM));
+ }
  // Shape the neck opening and separate sleeve cuffs from bare hands.
  float y=garment.y/H;
  if(!police){
@@ -500,7 +509,7 @@ const BODY_COLOR =
   float cloth=max(topW,max(legW,vZone.y));
   c=mix(c,vec3(dot(c,vec3(.25,.62,.13)))*vec3(1.08,1.,.8),.42*cloth);
  }
- c=portrait(c,skinTone(vBottom.w));
+ c=portrait(c,skinTone(vBottom.w),vExtra.z,vMouth);
  diffuseColor.rgb=complexion(c,skinTone(vBottom.w),garment,H,hairM*(1.-topW),footW,max(topW,legW));`;
 
 const GARMENT_VERTEX = `
@@ -513,7 +522,8 @@ const GARMENT_HIDE = `
  {
   float piece=gAttr.x,mask=oStyle.x;
   float on=piece<.5?bit(mask,1.):piece<1.5?bit(mask,2.):piece<2.5?bit(mask,4.):piece<3.5?bit(mask,8.):piece<4.5?bit(mask,16.):1.;
-  if(piece==7.)on=gAttr.y==${PIECES.glasses | PIECES.shades}.?max(bit(mask,256.),bit(mask,512.)):bit(mask,gAttr.y);
+  if(piece==7.)on=gAttr.y==${PIECES.glasses | PIECES.shades}.?max(bit(mask,256.),bit(mask,512.)):
+    gAttr.y==${PIECES.part | PIECES.curls | PIECES.crop}.?max(max(bit(mask,${PIECES.part}.),bit(mask,${PIECES.curls}.)),bit(mask,${PIECES.crop}.)):bit(mask,gAttr.y);
   bool fruit=piece==5. && sellingFruit();
   if(fruit){
     on=gAttr.y;
@@ -644,7 +654,8 @@ const GARMENT_COLOR =
     u<2.5?vec3(.54,.48,.38):u<3.5?vec3(.031,.094,.122):vec3(.004,.011,.026);
  } else if(piece>6.5){
   float dye=fract(seed*31.);
-  if(t==${PIECES.knit}.){
+  if(u>9.5)c=hairStrands(u,vG.w,vExtra.y,step(abs(t-${PIECES.curls}.),.5),seed);
+  else if(t==${PIECES.knit}.){
    // A cotton skullcap, white or cream, now and then black.
    c=mix(vec3(.74,.72,.66),vec3(.62,.52,.36),smoothstep(.55,.8,dye));
    if(dye>.86)c=vec3(.03,.029,.032);
@@ -775,6 +786,7 @@ export async function loadCrowd(
       }
     }
   }
+  swingArms(bodyPos, zone, female);
   const standing = new T.BufferAttribute(bodyPos[0], 3);
   let height = 0;
   for (let i = 1; i < bodyPos[0].length; i += 3)
@@ -802,14 +814,8 @@ export async function loadCrowd(
   worn.setAttribute("position", new T.BufferAttribute(gPos[0], 3));
   worn.setAttribute("gAttr", gAttr);
   gPos.push(...runningKeys(worn, height));
-  ({ gIndex, gAttr, gPos } = tailorGarments(
-    bodyPos,
-    gPos,
-    gAttr,
-    gIndex,
-    female,
-    zone,
-  ));
+  const tailored = tailorGarments(bodyPos, gPos, gAttr, gIndex, female, zone);
+  ({ gIndex, gAttr, gPos } = tailored);
   const capRest = new T.BufferAttribute(gPos[0], 3);
   const frames = bodyPos.map((p) => {
     const g = new T.BufferGeometry();
@@ -822,13 +828,14 @@ export async function loadCrowd(
   });
   weldNormals(frames);
   morphs(frames);
-  const garments = gPos.map((p) => {
+  const garments = gPos.map((p, pose) => {
     const g = new T.BufferGeometry();
     g.setIndex(gIndex);
     g.setAttribute("gAttr", gAttr);
     g.setAttribute("capRest", capRest);
     g.setAttribute("position", new T.BufferAttribute(p, 3));
     g.computeVertexNormals();
+    roundHair(g, tailored.heads[pose], gAttr);
     return g;
   });
   addCamera(garments[POSE.photo], female);
@@ -850,6 +857,7 @@ export async function loadCrowd(
   const bodyTransform = `
     #include <morphtarget_vertex>
     transformed=seatedArm(transformed,1.)+faceOffset;
+    if(oBottom.w>=2.)transformed.y-=jawDrop(vPortrait,mouth());
     // Tuck the scanned jacket hem and waist tie under the wrap.
     float tuck=step(1.,mod(oStyle.x,4.))*smoothstep(.78,.95,patternPoint.y)*
       (1.-smoothstep(1.054,1.137,patternPoint.y))*max(zone.x,zone.z);
@@ -871,7 +879,7 @@ export async function loadCrowd(
         ],
         [
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n vZone=zone;garment=patternPoint;vBottom=oBottom;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;",
+          "#include <begin_vertex>\n vZone=zone;garment=patternPoint;vMouth=mouth();vBottom=vec4(oBottom.rgb,mod(oBottom.w,2.));vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;",
         ],
         ["#include <morphtarget_vertex>", bodyTransform],
       );
@@ -942,6 +950,7 @@ export async function loadCrowd(
         GARMENT_COLOR,
       ]);
     if (light) lightMarketVisitor(s, light);
+    lightHair(s);
     shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)", 1.5);
   };
   gMat.customProgramCacheKey = () =>
@@ -2600,7 +2609,8 @@ export async function populate(
           ratio: small ? 0.04 : 0.3,
           error: small ? 0.025 : 0.008,
           loose: small,
-          caster: CASTER,
+          skip: thinHair(garment.attributes.gAttr, small ? undefined : 3),
+          caster: { ...CASTER, skip: thinHair(garment.attributes.gAttr) },
           coarse,
         });
       cloth.name = "Resident clothing";
@@ -3098,7 +3108,6 @@ export async function populate(
       // Talking: a little of the other two gestures; whoever has the floor
       // in a chat gestures in bursts, phrase by phrase.
       const phase = a.gesture + elapsed * (0.98 + 0.09 * a.gesture);
-      a.speak = T.MathUtils.damp(a.speak ?? 0, a.talking ?? 0, 3, a.dt ?? 0);
       const burst =
         a.speak *
         Math.max(0, Math.sin(elapsed * 1.3 + a.gesture * 2)) ** 2 *
@@ -3132,6 +3141,10 @@ export async function populate(
       const alpha = a.wasTalking ? 1 - Math.exp(-7 * a.dt) : 1;
       const j = (pose + 1) % 3,
         k = (pose + 2) % 3;
+      // With nothing to say, the arms hang: the first of the three poses.
+      const quiet = 0.78 * (1 - a.speak!) * (a.role === "ordering" ? 0 : 1);
+      if (j === 0) w[0] += quiet * (1 - w[0] - w[1]);
+      if (k === 0) w[1] += quiet * (1 - w[0] - w[1]);
       mix[j] += (w[0] - mix[j]) * alpha;
       mix[k] += (w[1] - mix[k]) * alpha;
       mix[pose] = 1 - mix[j] - mix[k];
@@ -3161,6 +3174,19 @@ export async function populate(
         (0.75 + 0.25 * Math.sin(elapsed * 6 + a.gesture));
       b.mesh.setMorphAt(i, one);
     }
+  }
+  /** How far someone's mouth is open, 0 to 1: syllables, in phrases. */
+  function speech(a: Agent) {
+    if (!(a.speak > 0.05)) return 0;
+    const t = elapsed + 3 * a.gesture,
+      phrase = T.MathUtils.smoothstep(
+        Math.sin(t * 1.7) + Math.sin(t * 0.73),
+        -0.9,
+        -0.3,
+      );
+    const syllable =
+      0.5 + 0.32 * Math.sin(t * 17) + 0.3 * Math.sin(t * 10.7 + 1);
+    return T.MathUtils.clamp(a.speak * phrase * syllable, 0, 1);
   }
   const yawQ = new T.Quaternion(),
     tiltQ = new T.Quaternion(),
@@ -3347,6 +3373,7 @@ export async function populate(
       const i = fall ? 0 : (b as Batch).n++;
       if (!fall) (b as Batch).nearest = Math.min((b as Batch).nearest, lens);
       a.dt = dt;
+      a.speak = T.MathUtils.damp(a.speak ?? 0, a.talking ?? 0, 3, dt);
       // The middle of all the keys has both feet off the ground.
       const sink =
         !fall && a.pose === POSE.run ? (1 - a.bound!) * RUN_LIFT * a.scale : 0;
@@ -3576,6 +3603,8 @@ export async function populate(
       if (rider) a.extra[3] = a.pitch = a.twist = 0;
       write(b.attrs, b.mesh, i, a);
       a.extra[3] = idling;
+      if (!fall && lens < 12 ** 2)
+        b.attrs.oBottom.setW(i, a.look3.a[3] + 2 * Math.round(15 * speech(a)));
       if (chai) b.attrs.oPose.setW(i, 0.1 + 0.8 * a.sip);
       if (composing)
         b.attrs.oPose.setW(i, crowdPosture(POSE.photo, false, a.review));

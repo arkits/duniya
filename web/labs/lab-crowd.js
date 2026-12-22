@@ -1,5 +1,7 @@
 // Crowd test bench: a lineup of pedestrians in warm daylight.
 // URL params: ?view=line|near|far|back &rows=<n>
+// ?talk=<0 to 1> opens their mouths.
+// ?heads=<n> frames eight heads from the n-th on, &turn=<degrees> from in front.
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { populate } from "../src/crowd/crowd.ts";
@@ -43,7 +45,8 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const rows = +(P.get("rows") ?? 3);
+const heads = P.get("heads"),
+  rows = heads ? 1 : +(P.get("rows") ?? 3);
 const people = [];
 const roles = [null, null, null, "police", "photo", null, null];
 for (let r = 0; r < rows; r++)
@@ -103,7 +106,41 @@ const VIEWS = {
 const [cp, ct] = VIEWS[P.get("view") ?? "line"];
 camera.position.set(...cp);
 controls.target.set(...ct);
-controls.update();
+const turn = T.MathUtils.degToRad(+(P.get("turn") ?? 0)),
+  portrait = new T.PerspectiveCamera(5, innerWidth / innerHeight, 0.05, 200);
+/** Eight people in two rows, each through a long lens of their own. */
+function headshots() {
+  const w = innerWidth / 4,
+    h = innerHeight / 2,
+    m = new T.Matrix4();
+  portrait.aspect = w / h;
+  portrait.updateProjectionMatrix();
+  renderer.setScissorTest(true);
+  for (let i = 0; i < 8; i++) {
+    const x = (+heads + i) * 1.3;
+    // Whoever stands there says how tall they are.
+    let top = 1.7,
+      yaw = 0;
+    for (const o of scene.children)
+      if (o.name === "Residents")
+        for (let k = 0; k < o.count; k++) {
+          o.getMatrixAt(k, m);
+          if (Math.hypot(m.elements[12] - x, m.elements[14]) > 0.4) continue;
+          top = 1.8 * m.elements[5];
+          yaw = Math.atan2(m.elements[8], m.elements[10]);
+        }
+    controls.target.set(x, top - 0.1, 0);
+    portrait.position
+      .set(Math.sin(yaw + turn), 0.03, Math.cos(yaw + turn))
+      .multiplyScalar(6.5)
+      .add(controls.target);
+    portrait.lookAt(controls.target);
+    const box = [(i % 4) * w, i < 4 ? h : 0, w, h];
+    renderer.setViewport(...box);
+    renderer.setScissor(...box);
+    renderer.render(scene, portrait);
+  }
+}
 const pos = new T.Vector3(1e3, 0, 1e3);
 let last = performance.now();
 window.__frames = 0;
@@ -113,6 +150,14 @@ renderer.setAnimationLoop((now) => {
   // The crowd culls around the player; keep the lineup centred.
   pos.set(10, 0, 30);
   update(dt, pos, camera.position);
-  renderer.render(scene, camera);
+  if (P.has("talk"))
+    scene.traverse((o) => {
+      if (o.name !== "Residents") return;
+      const look = o.geometry.attributes.oBottom;
+      for (let i = 0; i < o.count; i++)
+        look.setW(i, (look.getW(i) % 2) + 2 * Math.round(15 * P.get("talk")));
+    });
+  if (heads) headshots();
+  else renderer.render(scene, camera);
   window.__frames++;
 });

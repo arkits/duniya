@@ -101,6 +101,11 @@ float portraitMask(vec3 p,float id){
 export const FACE_VERTEX =
   coords +
   `
+/** How far the lower lip and the chin drop at a point, in metres. */
+float jawDrop(vec3 p,float open){
+ float w=smoothstep(.062,.071,-p.y)*(1.-smoothstep(.1,.125,-p.y));
+ return open*.0085*w*(1.-smoothstep(.034,.064,abs(p.x)))*smoothstep(-.05,-.005,p.z);
+}
 // Reconstruct the scan normal with a 5.6 mm stencil. Sampling a filtered
 // mip avoids amplifying small depth errors in the scans around the lips.
 float scanZ(vec2 p,float id){
@@ -145,7 +150,16 @@ vec3 fitFace(vec3 point, vec3 eye, float angle, float id, inout vec3 n){
 export const FACE_FRAGMENT =
   coords +
   `
-vec3 portrait(vec3 original,vec3 skin){
+uniform float windTime;
+// Everyone blinks every few seconds, now and then twice.
+float blink(float seed){
+ float beat=windTime*(.21+.12*fract(seed*7.3))+seed*61.;
+ float n=floor(beat),at=fract(beat)*4.;
+ float twice=step(.8,fract(sin(n*12.99+seed*78.2)*43758.5));
+ at-=.34*twice*step(.27,at);
+ return smoothstep(0.,.05,at)*(1.-smoothstep(.08,.2,at));
+}
+vec3 portrait(vec3 original,vec3 skin,float seed,float open){
  if(vFaceId<.5)return original;
  float w=portraitMask(vPortrait,vFaceId);
  // Carry the beard under the jaw instead of cutting it off at the chin.
@@ -186,6 +200,23 @@ vec3 portrait(vec3 original,vec3 skin){
  }
  float teeth=vFaceId==6.?(1.-smoothstep(.002,.005,abs(vPortrait.y+.068)))*(1.-smoothstep(.012,.021,abs(vPortrait.x))):0.;
  c=mix(c,vec3(min(.46,v*v*.29)),max(eye,teeth)*smoothstep(.83,1.24,v));
+ float shut=blink(seed);
+ if(shut>0.){
+   // The upper lid comes down to the lower one, lashes first.
+   vec2 e=vec2(abs(vPortrait.x)-.0315,vPortrait.y);
+   float bow=.0055-e.x*e.x*17.,lid=mix(bow,-.0042+e.x*e.x*6.,shut);
+   float inside=(1.-smoothstep(.0125,.0155,abs(e.x)))*(1.-smoothstep(bow+.001,bow+.004,e.y));
+   float shade=.83-.2*smoothstep(.004,.0,abs(e.y-bow));
+   vec3 closed=mix(skin*shade,skin*.13,1.-smoothstep(.0004,.0016,abs(e.y-lid)));
+   c=mix(c,closed,inside*smoothstep(lid-.0012,lid-.0004,e.y));
+ }
+ if(open>.01){
+   vec2 m=vec2(vPortrait.x/.0215,(vPortrait.y+.0665)/(.0008+.0042*open));
+   float gape=1.-smoothstep(.72,1.05,length(m));
+   // The upper teeth just show.
+   vec3 mouth=mix(vec3(.035,.008,.007),vec3(.33,.29,.24),smoothstep(.1,.5,m.y)*step(abs(m.x),.62)*.8);
+   c=mix(c,mouth,gape*smoothstep(.0,.2,open));
+ }
  return mix(original,c,w);
 }
 `;

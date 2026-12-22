@@ -1,3 +1,4 @@
+import { windTime } from "../render/breeze.ts";
 import * as T from "three";
 import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
 import { commuterFace, hairGrey, FACE_VERTEX, FACE_FRAGMENT } from "./faces.ts";
@@ -308,6 +309,7 @@ export function dressStandIn(
   s.uniforms.style = { value: style };
   s.uniforms.faceAtlas = { value: faceAtlas };
   s.uniforms.faceId = { value: faceAtlas ? face : 0 };
+  s.uniforms.windTime = windTime;
   s.uniforms.complexion = { value: tone };
   const vars = "varying vec3 cut;flat varying float section;\n";
   s.vertexShader =
@@ -328,7 +330,7 @@ export function dressStandIn(
     patchShader(s.fragmentShader, [
       "#include <roughnessmap_fragment>",
       `if(section<${PORTRAIT - 0.5}){${CLOTH}}
-      else diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73);
+      else diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73,vFaceId*.37+complexion.g,0.);
       #include <roughnessmap_fragment>`,
     ]);
 }
@@ -430,6 +432,7 @@ export function dressCommuter(
         fade(s);
         s.uniforms.faceAtlas = { value: faceAtlas };
         s.uniforms.faceId = { value: face };
+        s.uniforms.windTime = windTime;
         s.uniforms.complexion = { value: tone };
         s.vertexShader =
           FACE_VERTEX +
@@ -452,7 +455,7 @@ export function dressCommuter(
           patchShader(s.fragmentShader, [
             "#include <color_fragment>",
             `#include <color_fragment>
-           diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73);`,
+           diffuseColor.rgb=portrait(diffuseColor.rgb,complexion*.73,vFaceId*.37+complexion.g,0.);`,
           ]);
       };
     } else if (o.name === "Curls") {

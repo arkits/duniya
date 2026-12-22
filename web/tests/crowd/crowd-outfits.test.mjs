@@ -80,10 +80,10 @@ test("adult height, builds and accessories vary independently", () => {
     if (args.seated || o.mask & PIECES.shawl)
       assert.equal(o.mask & (PIECES.pack | PIECES.sling), 0);
     assert.ok(!(o.mask & PIECES.glasses && o.mask & PIECES.shades));
-    const hair = o.mask & (PIECES.curls | PIECES.part);
+    const hair = o.mask & (PIECES.curls | PIECES.part | PIECES.crop);
     if (hair) {
       assert.equal(o.mask & (PIECES.cap | PIECES.knit), 0);
-      assert.ok(hair === PIECES.curls || hair === PIECES.part);
+      assert.ok([PIECES.curls, PIECES.part, PIECES.crop].includes(hair));
     }
   }
   const span = (a) => Math.max(...a) - Math.min(...a);
@@ -93,6 +93,7 @@ test("adult height, builds and accessories vary independently", () => {
   for (const name of [
     "vest",
     "curls",
+    "crop",
     "part",
     "knit",
     "pack",

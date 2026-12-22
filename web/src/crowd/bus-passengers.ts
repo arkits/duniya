@@ -4,6 +4,7 @@ import { reduceDetail } from "../render/culling.ts";
 import { POSE } from "./crowd-ai.ts";
 import { dress, styleResident, PIECES } from "./crowd-outfits.ts";
 import { chooseFace, hairGrey } from "./faces.ts";
+import { thinHair } from "./hair.ts";
 import type { Agent, CrowdModel, PersonLook } from "../types/crowd.ts";
 import type { RiderLook } from "./crowd.ts";
 import type { Outfit } from "./crowd-outfits.ts";
@@ -195,7 +196,12 @@ export function seatBus(
       cloth.receiveShadow = true;
       cloth.name = "Passenger clothing";
       // Behind a window, the folds hardly show.
-      reduceDetail(cloth, { distance: -1, ratio: 0.3, error: 0.008 });
+      reduceDetail(cloth, {
+        distance: -1,
+        ratio: 0.3,
+        error: 0.008,
+        skip: thinHair(garment.attributes.gAttr, 3),
+      });
       cabin.add(cloth);
     }
     batches.push({ motion, pose, ...attrs } as Seated);

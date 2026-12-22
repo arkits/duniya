@@ -194,6 +194,7 @@ export function compactIndex(
  * @param ratio share of the triangles to aim for
  * @param error largest shift of the surface, in geometry units
  * @param loose also across hard edges
+ * @param skip vertices whose triangles are left out from the start
  */
 export function reduceIndex(
   geometry: BufferGeometry,
@@ -201,12 +202,24 @@ export function reduceIndex(
   error = 0.012,
   lists = reduced,
   loose = false,
+  skip?: (vertex: number) => boolean,
 ) {
   if (lists.has(geometry)) return;
   lists.set(geometry, null);
-  simplifyLater(geometry, { ratio, error, loose }, (index) =>
-    lists.set(geometry, pack(geometry, index.array)),
-  );
+  let from = geometry;
+  if (skip && geometry.index) {
+    const { array } = geometry.index,
+      kept: number[] = [];
+    for (let i = 0; i < array.length; i += 3)
+      if (!skip(array[i])) kept.push(array[i], array[i + 1], array[i + 2]);
+    from = new BufferGeometry().setIndex(kept);
+    from.setAttribute("position", geometry.attributes.position);
+  }
+  const use = (index: BufferAttribute) =>
+    lists.set(geometry, pack(geometry, index.array));
+  simplifyLater(from, { ratio, error, loose }, use, () => {
+    if (from !== geometry) use(from.index!);
+  });
 }
 
 /** The same, for shadow maps alone. Nothing else is drawn from it. */
@@ -214,7 +227,8 @@ export const reduceCaster = (
   geometry: BufferGeometry,
   ratio: number,
   error: number,
-) => reduceIndex(geometry, ratio, error, casters);
+  skip?: (vertex: number) => boolean,
+) => reduceIndex(geometry, ratio, error, casters, false, skip);
 
 /**
  * Draw `mesh` from its reduced index in shadow maps (unless `shadows` is false)
