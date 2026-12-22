@@ -3,6 +3,8 @@ import { createAO } from "./post/ao.ts";
 import { createBloom } from "./post/bloom.ts";
 import { createBustedPass } from "./post/busted.ts";
 import { createComposite } from "./post/composite.ts";
+import { createLamplight } from "./post/lamplight.ts";
+import { drawn as lampsDrawn } from "./lamp-glow.ts";
 import {
   createAA,
   isTemporal,
@@ -28,7 +30,7 @@ import type { MirrorPart } from "./culling.ts";
 import type { wetAsphalt } from "./monsoon.ts";
 
 // Frame pipeline: the scene renders into a multisampled linear HDR target,
-// then half-res ambient occlusion, a bloom mip chain, one composite (AO,
+// then half-res ambient occlusion and street lamp light, a bloom mip chain, one composite (AO, lamps,
 // aerial haze, bloom, exposure, ACES, grade, vignette) into an 8-bit display
 // target, anti-aliasing, and a lens pass (sharpen, fringe, grain) to the
 // screen. Every stage lives in post/ behind createX(renderer, { quality }).
@@ -81,6 +83,7 @@ export function createFilm(
   shareShaders(renderer, elsewhere);
   const ao = createAO(renderer, { quality });
   const bloom = createBloom(renderer, { quality });
+  const lamplight = createLamplight(renderer);
   const composite = createComposite(renderer);
   const lens = createLens(renderer, { quality, lens: LENS });
   const timer = createGpuTimer(renderer);
@@ -140,6 +143,7 @@ export function createFilm(
       else pass.setSize(...share(mode === aaMode));
     ao.setSize(...share(aoOn));
     bloom.setSize(...share(bloomOn));
+    lamplight.setSize(w, h);
     u.aoPixel.value.set(1 / Math.ceil(w / 2), 1 / Math.ceil(h / 2));
     u.aspect.value = w / h;
   }
@@ -285,6 +289,7 @@ export function createFilm(
   function draw() {
     timer.begin("scene");
     renderer.setRenderTarget(frame);
+    lampsDrawn.length = 0;
     withMipBias(aaMode === "taau" ? biasFor(height / size.y) : 0, () =>
       culling.drawMain(() => renderer.render(scene, camera)),
     );
@@ -293,6 +298,14 @@ export function createFilm(
     timer.begin("ao");
     if (aoOn) ao.render(frame.depthTexture, camera);
     timer.end();
+    timer.begin("lamps");
+    const fog = scene.fog as T.FogExp2 | null;
+    u.lampsOn.value = lamplight.render(
+      frame.depthTexture,
+      camera,
+      fog?.density ?? 0,
+    );
+    timer.end();
     timer.begin("bloom");
     if (bloomOn) bloom.render(frame.texture);
     timer.end();
@@ -300,6 +313,7 @@ export function createFilm(
     u.source.value = frame.texture;
     u.depth.value = frame.depthTexture;
     u.ao.value = ao.texture;
+    u.lamps.value = lamplight.texture;
     u.bloom.value = bloom.texture;
     u.bloomLevels.value = bloom.levels;
     u.projInv.value.copy(camera.projectionMatrixInverse);

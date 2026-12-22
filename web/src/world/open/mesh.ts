@@ -1364,7 +1364,7 @@ export function createKit({
   })();
   const streetGlow = glowGeometry(),
     // The posts on a flyover stand on its parapets.
-    deckGlow = glowGeometry(0.24 - PARAPET_TOP);
+    deckGlow = glowGeometry(-PARAPET_TOP, 7.6);
   const signal = signalModel(clock);
   // Electricity poles, and the wires they carry drawn as Fort's are.
   const poleShapes = poleModels(),

@@ -70,6 +70,8 @@ export function createComposite(renderer: T.WebGLRenderer) {
     depth: { value: null as T.DepthTexture | null },
     ao: { value: null as T.Texture | null },
     bloom: { value: null as T.Texture | null },
+    lamps: { value: null as T.Texture | null },
+    lampsOn: { value: false },
     aoPixel: { value: new T.Vector2() },
     aoStrength: { value: 1 },
     projInv: { value: new T.Matrix4() },
@@ -103,7 +105,9 @@ export function createComposite(renderer: T.WebGLRenderer) {
   const pass = fullscreen(
     u,
     `${VIEW_POS_GLSL}
-uniform sampler2D source,depth,ao,bloom;
+uniform sampler2D source,ao,bloom,lamps;
+uniform highp sampler2D depth;
+uniform bool lampsOn;
 uniform vec2 aoPixel,sunUv;
 uniform mat4 camWorld;
 uniform vec3 sunDir,hazeColor,hazeSun,wb,lift,gamma,gain,shadowTint,highlightTint;
@@ -137,6 +141,20 @@ float occlusion(vec2 uv,float z){
     vec2 f=1.-abs((uv-p)/aoPixel);
     float w=max(f.x*f.y,1e-3)/(1e-3+abs(s.g-z)/(.05*z+.02));
     sum+=s.r*w;wsum+=w;
+  }
+  return sum/wsum;
+}
+// The same for the light of the street lamps, against the depth of the pixels
+// it was worked out for.
+float lamplight(vec2 uv,float z){
+  ivec2 last=textureSize(lamps,0)-1;
+  vec2 at=(uv*vec2(textureSize(depth,0))-.5)*.5,base=floor(at),f=at-base;
+  float sum=0.,wsum=1e-6;
+  for(int j=0;j<2;j++)for(int i=0;i<2;i++){
+    ivec2 p=clamp(ivec2(base)+ivec2(i,j),ivec2(0),last);
+    float there=-viewPosAt(uv,max(texelFetch(depth,p*2,0).r,1e-7)).z;
+    float w=max((i==0?1.-f.x:f.x)*(j==0?1.-f.y:f.y),1e-3)/(1e-3+abs(there-z)/(.05*z+.02));
+    sum+=texelFetch(lamps,p,0).r*w;wsum+=w;
   }
   return sum/wsum;
 }
@@ -177,6 +195,12 @@ void main(){
     float a=occlusion(v,z);
     if(debugView>.5){gl_FragColor=vec4(vec3(a),1.);return;}
     c*=aoTint(a,c,aoStrength);
+  }
+  // Street lamps, warm on each surface's own colour. What is already bright
+  // gains little, and where many lamps meet the light levels off.
+  if(lampsOn&&!sky){
+    float lamp=1.-exp(-2.2*lamplight(v,z));
+    c+=vec3(1.,.62,.3)*.34*lamp*mix(c,vec3(luma(c)),.5)/(luma(c)+.018);
   }
   vec3 dir=normalize((camWorld*vec4(vp,0.)).xyz);
   // The surface can cut across the lens: judge each pixel a little way out.

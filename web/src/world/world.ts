@@ -1298,7 +1298,7 @@ export async function world(
   }
   moreLamps(posts).forEach(streetLamp);
   const glow = new T.InstancedMesh(
-    glowGeometry(0.25, 7.62, 2), // over the kerbs
+    glowGeometry(0, 7.62, 2),
     glowMaterial,
     lit.length,
   );

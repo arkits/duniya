@@ -1849,7 +1849,7 @@ export async function createSeaLink(scene: T.Scene, { base = "/" } = {}) {
     meshes.rocks = heaps;
   }
   const glow = new T.InstancedMesh(
-    glowGeometry(0.25, 11.75, 2.5),
+    glowGeometry(0, 11.75, 2.5),
     glowMaterial,
     glows.length,
   );
