@@ -39,7 +39,8 @@ test("foliage and its shadow bend together without losing leaf shading", async (
     const shader = {
       uniforms: {},
       vertexShader: "#include <begin_vertex>",
-      fragmentShader: "#include <lights_fragment_end>",
+      fragmentShader:
+        "#include <normal_fragment_maps>\n#include <lights_fragment_end>",
     };
     mat.onBeforeCompile(shader);
     assert.equal(shader.uniforms.windTime, windTime);
@@ -47,6 +48,8 @@ test("foliage and its shadow bend together without losing leaf shading", async (
   };
   const view = compile(foliage);
   assert.match(view.fragmentShader, /indirectDiffuse/);
+  assert.match(view.fragmentShader, /normal \*= faceDirection/);
+  assert.match(view.fragmentShader, /directionalLights\[0\]/);
   assert.match(view.vertexShader, /attribute float flex/);
   assert.equal(view.vertexShader, compile(windDepth).vertexShader);
 });

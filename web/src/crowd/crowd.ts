@@ -556,6 +556,11 @@ const GARMENT_HIDE = `
        float flare=t*t*(.005+.014*push)*(.62+.55*wave);
        transformed.xz+=flare*vec2(cos(u*6.283185),sin(u*6.283185));
        transformed.y+=flare*.42;
+       // Each step throws the cloth to the other side, the hem last.
+       float walking=mod(floor(oStyle.x/${PIECES.walking}.),2.);
+       float throw_=walking*t*t*sin(windTime*5.4+oExtra.z*31.-t*1.7);
+       transformed.x+=.017*throw_;
+       transformed.z-=.012*walking*t*t;
      }
    }
   }
@@ -864,6 +869,7 @@ export async function loadCrowd(
       s,
       "vec2(garment.x + .62 * garment.z, garment.y) * 3. + vExtra.z",
       "max(max(topW,legW),sleeve * vZone.y)",
+      1.5,
     );
   };
   mat.customProgramCacheKey = () => (light ? "crowd-body-lit" : "crowd-body");
@@ -920,7 +926,7 @@ export async function loadCrowd(
         GARMENT_COLOR,
       ]);
     if (light) lightMarketVisitor(s, light);
-    shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)");
+    shadeFabric(s, "vec2(u * 3.,t * 2.) + seed", "1. - step(2.5,piece)", 1.5);
   };
   gMat.customProgramCacheKey = () =>
     light ? "crowd-garment-lit" : "crowd-garment";
@@ -1116,6 +1122,17 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
      p.y+=.006*breath*chest-.027*p.x*shift*(hip-chest);
      p.z+=.006*breath*chest;
    }
+ }
+ if(walking>.5){
+   // No two people walk alike: some stoop, some lead with the chest. The
+   // head stays over the leading foot, held level against the lean.
+   float seed=oExtra.z;
+   float up=rest.y/stand;
+   float upper=max(held,smoothstep(.5,.8,up));
+   float lean=mix(.012,.05,fract(seed*13.7))*(1.-kid);
+   float stoop=.03*smoothstep(.45,1.,fract(seed*41.3))*(1.-kid);
+   p.z+=lean*upper+stoop*smoothstep(.72,.94,up)*(1.-held);
+   p.y-=(.35*lean+.3*stoop)*smoothstep(.74,.95,up)*(1.-held);
  }
  // Loaded hand. Form the grip in rest space and ease the
  // forearm back into the walking clip towards the shoulder.

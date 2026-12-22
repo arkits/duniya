@@ -42,7 +42,8 @@ export const SHORE_X = -13;
 const ZENITH = [0.07, 0.2, 0.52];
 const HORIZON = [0.6, 0.7, 0.8];
 const SUN_TINT = [1.0, 0.93, 0.82];
-const GROUND = [0.3, 0.3, 0.29];
+// Sunlit dust, stone and tarmac, which light the shade from below.
+const GROUND = [0.42, 0.36, 0.285];
 
 // Clear-sky radiance for a unit direction (JS twin of GLSL skyBase).
 export function skyRadiance([x, y, z]: [number, number, number]) {
@@ -72,10 +73,11 @@ export function skyEnvironmentData(w = 128, h = 64) {
       // average cloud cover lifts and greys the upper sky a little
       const cloud = th > 0.12 ? 0.12 : 0;
       const k = (j * w + i) * 4;
-      // keep ambient fairly neutral so shade isn't saturated blue
+      // Keep the ambient neutral: walls and haze all round a street send most
+      // of the light into its shade, not the blue overhead.
       const lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
       for (let n = 0; n < 3; n++) {
-        const v = c[n] + (lum - c[n]) * 0.4;
+        const v = c[n] + (lum - c[n]) * 0.62;
         data[k + n] = v + (0.78 - v) * cloud;
       }
       data[k + 3] = 1;
@@ -135,7 +137,8 @@ ${SKY_GLSL}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
-float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s;}
+// fine octaves of noise; the rest are taken at their average.
+float fbm(vec2 p,int fine){float s=0.,a=.5;for(int i=0;i<fine;i++){s+=a*noise(p);p=p*2.03+7.1;a*=.5;}return s+a-.0156;}
 void main(){
   vec3 d=normalize(vDir);
   vec3 col=mix(skyBase(d),vec3(.79,.75,.64),mix(.06,.21,murk));
@@ -144,12 +147,15 @@ void main(){
   float up=smoothstep(.015,.3,d.y);
   // Fair-weather cumulus on a flat cloud deck, lit from the sun side.
   vec2 q=d.xz/max(d.y+.08,.04)*1.9+vec2(11.,3.)-windTime*vec2(.021,.01);
-  vec2 w=vec2(fbm(q*.5),fbm(q*.5+5.2));
-  float n=fbm(q+w*1.4);
-  float cover=smoothstep(.56,.74,n+.35*overcast);
-  float lit=fbm(q+w*1.4+SUN.xz*.35);
+  vec2 w=vec2(fbm(q*.5,3),fbm(q*.5+5.2,3));
+  float n=fbm(q+w*1.4,6);
+  float fair=1.-overcast;
+  float cover=smoothstep(.56-.02*fair,.74-.04*fair,n+.35*overcast);
+  float lit=fbm(q+w*1.4+SUN.xz*.35,4);
   float shade=clamp(.5+(n-lit)*5.,0.,1.);
-  vec3 cloud=mix(vec3(.52,.58,.68),vec3(1.18,1.15,1.08),shade);
+  // The middle of a cloud is deep enough to keep the sun off its underside.
+  float belly=smoothstep(.6,.8,n);
+  vec3 cloud=mix(vec3(.6,.65,.73),vec3(1.2,1.17,1.1),clamp(shade+.3-.55*belly,0.,1.));
   cloud+=${v3(SUN_TINT)}*.35*pow(max(mu,0.),12.);
   cloud=mix(cloud,mix(vec3(.5,.38,.4),vec3(1.25,.74,.42),shade)*(.72+.5*pow(max(mu,0.),3.)),golden);
   cloud=mix(cloud,mix(vec3(.36,.34,.44),vec3(.94,.6,.56),shade),dusk);
@@ -174,7 +180,7 @@ void main(){
   cloud=mix(cloud,mix(vec3(.12,.16,.22),vec3(.61,.66,.72),shade),overcast);
   cloud=mix(cloud,mix(vec3(.018,.023,.05),vec3(.096,.105,.16),shade),evening);
   cloud*=1.-night*.55;
-  col=mix(col,cloud,cover*up*min(1.,.33+.4*golden+.67*overcast));
+  col=mix(col,cloud,cover*up*min(1.,.82+.18*overcast));
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -592,12 +598,12 @@ export function setupAtmosphere(
 
     const sodium = market * lamps;
     scene.environmentIntensity =
-      (0.6 - 0.1 * gold - 0.27 * lamps - 0.11 * dark) * (1 - 0.22 * cloud);
+      (0.7 - 0.12 * gold - 0.37 * lamps - 0.11 * dark) * (1 - 0.22 * cloud);
     fill.color
       .copy(dayFillColor)
       .lerp(stormLight, cloud)
       .lerp(moonLight, lamps);
-    fill.intensity = 0.44 + 0.28 * cloud * (1 - lamps) - 0.16 * lamps;
+    fill.intensity = 0.72 + 0.12 * cloud * (1 - lamps) - 0.44 * lamps;
     bounce.color
       .copy(dayBounce)
       .lerp(stormLight, cloud)

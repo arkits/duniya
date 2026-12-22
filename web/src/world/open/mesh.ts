@@ -19,6 +19,8 @@ import {
 } from "./geo.ts";
 import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { KERB } from "./streets.ts";
+import { WEATHER_GLSL } from "../../render/weathering.ts";
+import { shineThrough } from "../../render/leaf-light.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { reduceScenery } from "../../render/culling.ts";
@@ -84,7 +86,10 @@ type TextureName =
   | "hoardings"
   | "boards";
 export interface KitOptions {
-  textures: Record<TextureName, T.Texture> & { wear?: T.Texture };
+  textures: Record<TextureName, T.Texture> & {
+    wear?: T.Texture;
+    bark?: T.Texture;
+  };
   streets: Streets;
   seaMaterial: T.ShaderMaterial;
   low?: boolean;
@@ -291,6 +296,7 @@ function materials(
     hoardings,
     boards,
     wear,
+    bark: barkMap,
   }: KitOptions["textures"],
   evening: T.IUniform<number>,
   wetness: T.IUniform<number>,
@@ -370,9 +376,15 @@ function materials(
         base=mix(base,scree,verge);
         vec3 yard=mix(dust,weeds,smoothstep(.43,.69,patches+.45*grain));
         yard*=.59+1.6*grain+.41*litter;
-        paved*=.69+1.55*grain;
         yard=mix(yard,paved,smoothstep(.46,.54,tread));
         base=mix(base*mix(1.,.82+.36*patches,1.-green),yard,plot);
+        // Blades, twigs and pebbles, and tussocks wide enough to see from
+        // further off, both over their own average so the colour stays. The
+        // woods have their litter already, and paving and sand have neither.
+        float rough_=step(vColor.r,.37)*(1.-wood*(1.-plot))*(1.-plot*smoothstep(.46,.54,tread));
+        vec3 strewn=leaves/(textureLod(floorMap,vAt.xz*.22,8.).rgb+.01);
+        float tussock=texture2D(asphaltMap,vAt.zx*.043+patches*.2).g/(textureLod(asphaltMap,vAt.zx,9.).g+.004);
+        base*=mix(vec3(1.),clamp(strewn,.3,2.2)*mix(1.,clamp(tussock,.5,1.6),.55),.75*rough_);
         wetFilm=0.;
         sandSlope=vec2(0.);
         // The wet strip reflects the sky. Higher up, let the low sun
@@ -532,13 +544,13 @@ function materials(
         float worn=oNoise(at*vec2(.11,.13)),streak=oNoise(vec2(vLane.x*2.3,s*.11)),
           blot=oNoise(at*.63+3.);
         // Sun-bleached bitumen, a little different from one stretch to the next.
-        vec3 base=vec3(.102,.098,.092)*grain*(.7+.42*worn+.2*blot)*(.5+2.5*fine);
+        vec3 base=vec3(.182,.169,.15)*grain*(.7+.42*worn+.2*blot)*(.5+2.5*fine);
         float lanes=half_<5.9?1.:half_>10.&&core<.1?3.:2.,width=(half_-core-1.)/lanes;
         // Fort's streets are darker and smoother. Meet them without a seam.
         vec2 outside=max(vec2(0.),abs(at-vec2(${((FORT.x0 + FORT.x1) / 2).toFixed(1)},0.))-vec2(${((FORT.x1 - FORT.x0) / 2).toFixed(1)},${FORT.z1.toFixed(1)}));
         float gone=length(outside);
         float fort=1.-smoothstep(0.,70.,gone+30.*(worn-.5)*smoothstep(0.,30.,gone));
-        base*=mix(vec3(1.),vec3(.7,.64,.58),fort);
+        base*=mix(vec3(1.),vec3(.85,.82,.8),fort);
         rPolish+=.12*fort;
         // Tyres polish two dark bands into each lane, and engines drip between
         // them. Both are lost where traffic turns.
@@ -668,7 +680,8 @@ function materials(
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
-        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}`,
+        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
+        uniform sampler2D asphaltMap;${WEATHER_GLSL}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
         float local=floor(vLook.z*.5+.25),tint=vLook.z-local*2.;
@@ -679,6 +692,9 @@ function materials(
         float v=vIn.y;
         float wide=floor((abs(vSide.x)>.5?vSize.z:vSize.x)*2.+.5)*.5;
         vec3 paint=oTint(tint),base=paint*.5;
+        // How much bare plaster shows, for the grain laid over it below. The
+        // photographs bring some of their own.
+        float bare=.42;
         float fp=fwidth(u)+fwidth(v),height=floor(vSize.y+.5)-${SUNK.toFixed(1)};
         float bayCount=oBays(wide);
         float bay=(across/wide+.5)*bayCount;
@@ -751,8 +767,12 @@ function materials(
             vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
             vec3 retail=id==11.?oFront(id,uv,sx,sy):shopDisplay(id,local,seed,bay,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
-            base=mix(retail,paint*.41,step(.47,abs(uv.x-.5)));
-            if(v<0.||v>storey)base=paint*.32;
+            bare=step(.47,abs(uv.x-.5));
+            base=mix(retail,paint*vec3(.4,.375,.33),bare);
+            if(v<0.||v>storey){
+              base=paint*vec3(.32,.3,.27);
+              bare=1.;
+            }
           }
         }
         if(evening>0.&&!roof){
@@ -772,6 +792,9 @@ function materials(
           // Monsoon streaks, and grime where the wall meets the ground.
           float damp=oNoise(vec2(u*.9,v*.07+seed*40.));
           base*=.78+.34*damp;
+          vec2 on=vec2(u,v);
+          float grit=clamp(wGrain(on*.55),.35,1.8)-1.,blotch=clamp(wGrain(on*.061+.37),.4,1.7)-1.;
+          base*=1.+bare*(.3*grit+.34*blotch);
           base*=.62+.38*smoothstep(0.,2.2,v);
           base*=.7+.3*smoothstep(0.,1.6,height-v);
         }else{
@@ -813,22 +836,28 @@ function materials(
       map: sprays,
       alphaTest: 0.36,
       side: T.DoubleSide,
-      roughness: 0.92,
+      roughness: 0.78,
     }),
     "sprigs",
     {
-      ...leafy,
-      head: `varying vec3 vAt,vLeaf;varying float vUp;${NOISE}`,
+      pars: leafy.pars + "attribute float depth;varying float vDepth;",
+      vertex: leafy.vertex + "vDepth=depth;",
+      head: `varying vec3 vAt,vLeaf;varying float vUp,vDepth;${NOISE}`,
       color: `${LEAF}
         float leaf=dot(diffuseColor.rgb,vec3(.3,.59,.11));
         vec3 pigment=vLeaf;
-        if(vMapUv.y<.5&&vLeaf.r>.129)
+        // Young leaves at the tips are yellower, old ones inside bluer.
+        pigment*=mix(vec3(1.06,1.04,.84),vec3(.66,.8,.95),smoothstep(.05,.7,vDepth+.5*(n-.5)));
+        if(vMapUv.y<.5&&vMapUv.x>.5&&vLeaf.r>.129)
           pigment=vLeaf.r>.29?vec3(.74,.03,.21):vLeaf.r>.138?vec3(.95,.125,.028):vec3(.94,.6,.045);
         else if(vLeaf.r>.29)pigment=vec3(.09,.17,.04);
-        diffuseColor.rgb=pigment*(.5+2.1*leaf)*(.6+.7*n)*(.5+.75*smoothstep(.42,1.,vUp));`,
+        diffuseColor.rgb=pigment*(.2+2.75*leaf)*(.66+.6*n)*(1.12-.74*vDepth);`,
+      // A tuft is lit by which way it faces, whichever side of a card shows.
+      normal: "normal*=faceDirection;",
     },
     {},
   );
+  shineThrough(sprigs, "1.-.8*vDepth");
   const palmLeaves = windMaterial(
     new T.MeshStandardMaterial({
       map: frond ?? null,
@@ -856,16 +885,22 @@ function materials(
     { evening },
   );
   const bark = shade(
-    new T.MeshStandardMaterial({ roughness: 1 }),
+    new T.MeshStandardMaterial({
+      map: barkMap ?? null,
+      bumpMap: barkMap ?? null,
+      bumpScale: 1.6,
+      roughness: 0.95,
+    }),
     "bark",
     {
       pars: "varying vec3 vAt;",
       vertex: "vAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;",
       head: `varying vec3 vAt;${NOISE}`,
       color: `
-      float rings=oNoise(vAt.xz*28.+vAt.y*1.4);
-      float moss=oNoise(vAt.xz*4.+vAt.y*.9);
-      diffuseColor.rgb=mix(vec3(.073,.042,.026),vec3(.14,.126,.073),moss)*(.45+1.2*rings);`,
+      // Lichen in pale patches, moss low down.
+      float patches=oNoise(vAt.xz*3.+vAt.y*1.1);
+      diffuseColor.rgb*=.62+.62*patches;
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.9,1.,.78),smoothstep(.5,.8,oNoise(vAt.zx*2.3+vAt.y*.7)));`,
     },
     {},
   );
@@ -1008,16 +1043,30 @@ function materials(
     "monument",
     {
       ...monumentShader,
-      head: monumentShader.pars + NOISE + "uniform sampler2D boards;vec3 glow;",
+      head:
+        monumentShader.pars +
+        NOISE +
+        "uniform sampler2D boards,asphaltMap;vec3 glow;" +
+        WEATHER_GLSL,
     },
-    { boards: { value: boards }, breeze: windTime },
+    {
+      boards: { value: boards },
+      asphaltMap: maps.asphaltMap,
+      breeze: windTime,
+    },
   );
   const detail = shade(
     new T.MeshStandardMaterial({ roughness: 0.82 }),
     "detail",
     {
       ...detailShader,
-      head: detailShader.pars + NOISE + FRONTAGES + DISPLAY_SHADER,
+      head:
+        detailShader.pars +
+        NOISE +
+        FRONTAGES +
+        DISPLAY_SHADER +
+        "uniform sampler2D asphaltMap;" +
+        WEATHER_GLSL,
     },
     maps,
   );
@@ -1147,51 +1196,73 @@ function signalModel(clock: T.IUniform<number>) {
 
 /**
  * A tree top one unit tall with the ground at y = 0: leaf sprays from the
- * Fort's sheet, set in tufts around a low dome. Normals point away from the
- * middle, so the crown is lit as one soft mass.
+ * Fort's sheet, set in tufts over a few billows. Normals point out of the
+ * billow and the crown, so light rolls over them as over one soft mass, and
+ * `depth` tells how far inside the crown a leaf is, where little light gets.
  */
 function canopy(sprays: number, every = 4) {
-  const position = [],
-    normal = [],
-    uv = [],
-    index = [];
+  const position: number[] = [],
+    normal: number[] = [],
+    uv: number[] = [],
+    depth: number[] = [],
+    index: number[] = [];
   const random = (k: number) => {
     const v = Math.sin(k * 127.1) * 43758.5453;
     return v - Math.floor(v);
   };
-  const middle = new T.Vector3(0, 0.62, 0),
+  const middle = new T.Vector3(0, 0.6, 0),
+    heart = new T.Vector3(),
     out = new T.Vector3(),
     side = new T.Vector3(),
     point = new T.Vector3(),
     n = new T.Vector3();
+  const billows = sprays > 20 ? 7 : 3;
   for (let k = 0; k < sprays; k++) {
-    const turn = k * 2.39996,
-      rise = -0.45 + 1.4 * ((k + 0.5) / sprays),
+    const lobe = k % billows,
+      ring = Math.ceil((sprays - lobe) / billows),
+      share = (Math.floor(k / billows) + 0.5) / ring,
+      turn = k * 2.39996,
+      // The top billow is a dome. The others also hang down a little.
+      rise = (lobe ? -0.62 : -0.2) + (lobe ? 1.5 : 1.18) * share,
       flat = Math.sqrt(Math.max(0.04, 1 - Math.min(1, rise * rise)));
+    const around =
+        (lobe * 2 * Math.PI) / (billows - 1) + random(lobe + 9) * 0.5,
+      reach = lobe ? 0.2 + 0.05 * random(lobe + 3) : 0;
+    heart.set(
+      Math.cos(around) * reach,
+      lobe ? 0.52 + 0.15 * random(lobe + 21) : 0.74,
+      Math.sin(around) * reach,
+    );
     out.set(Math.cos(turn) * flat, rise, Math.sin(turn) * flat).normalize();
     side
       .set(-out.z, 0, out.x)
       .normalize()
-      .applyAxisAngle(out, (random(k) - 0.5) * 2.4);
-    const from = 0.05 + 0.13 * random(k + 70),
-      length = 0.27 + 0.1 * random(k + 140),
-      wide = length * 0.62,
+      .applyAxisAngle(out, (random(k) - 0.5) * 2.6);
+    const from = 0.01 + 0.06 * random(k + 70),
+      length = 0.2 + 0.075 * random(k + 140),
+      wide = length * 0.6,
       flower = sprays > 20 && k > 12 && k % every < 1,
-      tile = flower ? 1 : k % 3 ? 0 : 1,
+      // Blossom or broad leaves: tiles of tree-texture.mjs.
+      tile = flower ? 3 : 0,
       base = position.length / 3;
     for (const v of [0, 1])
       for (const u of [0, 1]) {
         point
-          .copy(middle)
+          .copy(heart)
           .addScaledVector(out, from + length * v)
           .addScaledVector(side, (u - 0.5) * 2 * wide);
-        point.y -= 0.05 * v;
-        n.copy(point).sub(middle).normalize();
-        n.y = Math.abs(n.y) * 0.6 + 0.35;
+        point.y -= 0.045 * v;
+        n.copy(point).sub(middle).normalize().multiplyScalar(0.75);
+        n.addScaledVector(out, 0.7);
+        n.y += 0.25;
         n.normalize();
         position.push(...point);
         normal.push(...n);
-        uv.push((tile + u) / 2, ((flower ? 0 : 1) + v) / 2);
+        uv.push(((tile % 2) + u) / 2, (1 - Math.floor(tile / 2) + v) / 2);
+        const open = point.distanceTo(middle) / 0.42;
+        depth.push(
+          Math.max(0, Math.min(1, 1.25 - open - 0.55 * (point.y - 0.6))),
+        );
       }
     index.push(base, base + 1, base + 3, base, base + 3, base + 2);
   }
@@ -1199,8 +1270,88 @@ function canopy(sprays: number, every = 4) {
   g.setAttribute("position", new T.Float32BufferAttribute(position, 3));
   g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("depth", new T.Float32BufferAttribute(depth, 1));
   g.setIndex(index);
   return g;
+}
+
+/** Repeats the bark round a stem and along it. */
+function tileUv(
+  { attributes: { uv } }: T.BufferGeometry,
+  x: number,
+  y: number,
+) {
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, uv.getX(i) * x, uv.getY(i) * y);
+}
+
+/**
+ * A trunk one unit tall that flares into its roots and forks into the billows
+ * of canopy(). Fluted, so that it never shows the outline of a prism.
+ */
+function trunkGeometry(low: boolean) {
+  const limb = (
+    path: Vec3[],
+    radii: number[],
+    sides: number,
+    flare = 0,
+  ): T.BufferGeometry => {
+    const g = new T.CylinderGeometry(1, 1, 1, sides, path.length - 1, true),
+      { position, uv } = g.attributes,
+      rows = path.length - 1;
+    for (let i = 0; i < position.count; i++) {
+      const row = rows - Math.floor(i / (sides + 1)),
+        a = ((i % (sides + 1)) / sides) * 2 * Math.PI,
+        [x, y, z] = path[row],
+        foot = row === 0 ? flare : 0,
+        r = radii[row] * (1 + (0.09 + foot) * Math.sin(3 * a + 1.3 * row));
+      position.setXYZ(i, x + r * Math.sin(a), y, z + r * Math.cos(a));
+      uv.setXY(i, ((i % (sides + 1)) / sides) * (sides > 6 ? 3 : 1), y * 5);
+    }
+    g.computeVertexNormals();
+    // The seam up the back: both edges face the same way.
+    const { normal } = g.attributes;
+    for (let row = 0; row <= rows; row++) {
+      const a = row * (sides + 1),
+        b = a + sides,
+        n = new T.Vector3()
+          .fromBufferAttribute(normal, a)
+          .add(new T.Vector3().fromBufferAttribute(normal, b))
+          .normalize();
+      normal.setXYZ(a, n.x, n.y, n.z);
+      normal.setXYZ(b, n.x, n.y, n.z);
+    }
+    return g;
+  };
+  return mergeGeometries([
+    limb(
+      [
+        [0, 0, 0],
+        [0.004, 0.09, 0],
+        [0.02, 0.32, 0.012],
+        [0.005, 0.56, 0.03],
+        [-0.02, 0.8, 0.01],
+        [0, 1.06, 0],
+      ],
+      [0.125, 0.079, 0.063, 0.06, 0.037, 0.012],
+      low ? 6 : 9,
+      0.13,
+    ),
+    ...[0.4, 1.9, 3.3, 5].map((a, i) => {
+      const x = Math.cos(a),
+        z = Math.sin(a),
+        y = 0.46 + 0.055 * i;
+      return limb(
+        [
+          [0, y, 0.02],
+          [x * 0.2, y + 0.19, z * 0.2],
+          [x * 0.47, y + 0.3, z * 0.47],
+        ],
+        [0.047, 0.034, 0.011],
+        low ? 3 : 5,
+      );
+    }),
+  ]);
 }
 
 /** Height of a tree from its canopy radius. */
@@ -1238,7 +1389,7 @@ export function createKit({
     shelves,
   );
   const block = new T.BoxGeometry().translate(0, 0.5, 0);
-  const crown = canopy(low ? 28 : 40);
+  const crown = canopy(low ? 35 : 56);
   // Distant canopies need a round lighting response more than extra faces.
   const bush = new T.IcosahedronGeometry(1, 0);
   bush.setAttribute("normal", bush.attributes.position.clone());
@@ -1248,7 +1399,7 @@ export function createKit({
   const flora = createFlora(
     mats.palmLeaves,
     mats.sprigs,
-    canopy(38, 1.5),
+    canopy(42, 1.5),
     shrub,
     low,
     seaMaterial?.uniforms,
@@ -1256,15 +1407,7 @@ export function createKit({
   const fauna = createFauna(),
     plumes = createPlumes(low),
     gulls = createGulls(low);
-  const trunk = mergeGeometries([
-    new T.CylinderGeometry(0.042, 0.078, 1, 6, 1, true).translate(0, 0.5, 0),
-    ...[-1, 1].map((s) =>
-      new T.CylinderGeometry(0.016, 0.044, 0.59, 4, 1, true)
-        .translate(0, 0.295, 0)
-        .rotateZ(s * 0.91)
-        .translate(0, s > 0 ? 0.6 : 0.49, 0),
-    ),
-  ]);
+  const trunk = trunkGeometry(low);
   // Fold a low-poly frond along its rib. All fronds in a crown share an
   // instance, using the same cutout texture as the Fort palms.
   const palmTop = mergeGeometries(
@@ -1302,6 +1445,7 @@ export function createKit({
   const stem = palmStem.attributes.position;
   for (let i = 0; i < stem.count; i++)
     stem.setX(i, stem.getX(i) + 0.6 * (stem.getY(i) / 8) ** 2);
+  tileUv(palmStem, 1, 5);
   palmStem.computeVertexNormals();
   const roots = mergeGeometries(
     Array.from({ length: 5 }, (_, k) =>
@@ -1311,6 +1455,7 @@ export function createKit({
         .rotateY(k * 1.2566),
     ),
   );
+  tileUv(roots, 1, 2);
   function palmInstances(
     tile: Tile,
     palms: Tree[],

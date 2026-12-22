@@ -16,6 +16,7 @@
 //   open.update(x, z, vx, vz)     every frame: stream, and show or hide
 //   await open.prime(x, z)        before a teleport
 //   open.place(x, z), open.street(x, z), open.paint(ctx, ...)   HUD and maps
+import { treeMaterials } from "../trees.ts";
 import { paintCricket } from "./cricket-layout.ts";
 import { paintAirport, paintStands } from "./airfield.ts";
 import { createAirplanes } from "./airplanes.ts";
@@ -150,6 +151,7 @@ export async function createOpenWorld(
     chart,
     pumps,
     bronze,
+    { bark },
   ] = await Promise.all([
     get("map.json").then((r) => r.json()),
     get("overview.bin").then((r) => r.arrayBuffer()),
@@ -170,6 +172,7 @@ export async function createOpenWorld(
     new T.ImageLoader().loadAsync(base + "chart.webp"),
     loadPetrolPumps(resolve("/models/bhar-lo.glb")),
     loadEkta(resolve("/models/ekta.glb")),
+    treeMaterials(),
   ]);
   const streets = createStreets(map),
     bumps = createRoadBumps(streets),
@@ -193,6 +196,7 @@ export async function createOpenWorld(
       hoardings,
       boards,
       wear,
+      bark: bark.map!, // shared with the trees of the Fort
     },
     streets,
     low: quality === "low",

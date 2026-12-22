@@ -63,6 +63,9 @@ export function shadeFabric(
   shader: T.WebGLProgramParametersWithUniforms,
   uv: string,
   mask: string,
+  // How deep the folds of the hanging cloth are. Unlike the weave, these are
+  // wide enough to see across a street.
+  drape = 0,
 ) {
   shader.uniforms.fabricRelief = { value: (twill ??= makeTwill()) };
   shader.fragmentShader =
@@ -85,6 +88,17 @@ export function shadeFabric(
         normal = normalize(normal + faceDirection * fibres * scaleT *
           (warp * weaveSample.x + weft * weaveSample.y));
         diffuseColor.rgb *= 1. + fibres * weaveSample.b;
+        ${
+          drape
+            ? `
+        float hang = (${mask}) * (1. - smoothstep(28., 60., length(vViewPosition)));
+        // Stretched downwards, the way cloth falls.
+        vec4 folds = texture2D(fabricRelief, clothUV * vec2(.34,.17) + .31) - 128./255.;
+        normal = normalize(normal + faceDirection * hang * scaleT * ${drape.toFixed(2)} *
+          (warp * folds.x + weft * folds.y * .5));
+        diffuseColor.rgb *= 1. + hang * ${(drape * 0.8).toFixed(2)} * clamp(folds.b, -.4, .25);`
+            : ""
+        }
         roughnessFactor = clamp(roughnessFactor + fibres * weaveSample.a * .38, .24, 1.);
       `,
       ],

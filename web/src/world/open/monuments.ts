@@ -40,6 +40,7 @@ import { HALF } from "./juhu-airfield.ts";
 import { RUNWAY } from "./juhu-mesh.ts";
 import { STAIRS, summitPlanters } from "./landmarks.ts";
 import * as T from "three";
+import { WEATHER_NORMAL } from "../../render/weathering.ts";
 import type { Tile } from "../../types/open-world.ts";
 import { withSamples } from "./samples.ts";
 import { finish, type Steps } from "./steps.ts";
@@ -84,6 +85,7 @@ export const monumentShader = {
     float patina=oNoise(vLocal.xz*1.6+vLocal.y*.47);
     float detail=1.-smoothstep(.08,.38,fwidth(p.x)+fwidth(p.y));
     vec3 paint=vColor.rgb;
+    vec2 relief=vec2(0.);
     if((finish>=10.&&finish<26.)||(finish>=40.&&finish<44.)||(finish>=48.&&finish<60.)){
       float id=finish<26.?finish-10.:finish<48.?finish-24.:finish-28.;
       vec2 cell=vec2(mod(id,4.),7.-floor(id*.25));
@@ -243,7 +245,11 @@ export const monumentShader = {
       q.x+=.5*mod(floor(q.y),2.);
       vec2 edge=abs(fract(q)-.5);
       float joint=smoothstep(.43,.49,max(edge.x,edge.y));
-      paint*=.85+.25*oHash(floor(q))-.23*joint*detail;
+      // No two blocks came from the same bed of the quarry.
+      float bed=oHash(floor(q)),warm=oHash(floor(q)+37.);
+      paint*=mix(vec3(.93,.98,1.04),vec3(1.06,1.,.9),warm)*(.74+.4*bed)*(1.-.45*joint*detail);
+      vec2 chamfer=smoothstep(.39,.47,edge)*(1.-smoothstep(.48,.5,edge));
+      relief=detail*.5*chamfer*sign(fract(q)-.5);
     }else if(finish==${YARD}.){
       ${yardColour}
     }else if(finish==${PAVING}.){
@@ -280,6 +286,12 @@ export const monumentShader = {
     }
     ${marbleColour}
     ${cricketColour}
+    wSlope=vec2(0.);
+    if(finish<.5||finish==${STONE}.||finish==${PAVING}.||finish==${PLASTER}.||finish==34.){
+      float upright=1.-step(.6,abs(vFace.y));
+      paint=weathered(paint,upright>.5?p:vLocal.xz,upright,vLocal.y);
+    }
+    wSlope+=relief;
     diffuseColor.rgb=paint*(.86+.22*patina)*(.68+.32*smoothstep(0.,2.,vLocal.y));
     glow=finish==${LAMP}.?vColor.rgb*1.7:vec3(0.);
     if(finish==${BEACON}.){
@@ -295,6 +307,7 @@ export const monumentShader = {
     if(abs(vFinish-33.)<.5)roughnessFactor=mix(.76,.29,smoothstep(.42,.74,oNoise(vLocal.xz*.7)));
     if(abs(vFinish-35.)<.5)roughnessFactor=.38;
     totalEmissiveRadiance+=glow;`,
+  normal: WEATHER_NORMAL("vFace"),
 };
 
 // A unit box, to place without making a geometry for each: the sites have

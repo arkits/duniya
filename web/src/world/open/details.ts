@@ -80,6 +80,7 @@ export const detailShader = {
   color: `
     float finish=floor(vFinish+.5);
     vec3 paint=vPaint;
+    wSlope=vec2(0.);
     vec2 dx=dFdx(vPanel),dy=dFdy(vPanel);
     float a=fwidth(vPanel.x),b=fwidth(vPanel.y);
     float wear=oNoise(vAt.xz*1.9+vAt.y*.7);
@@ -132,6 +133,13 @@ export const detailShader = {
       float panel=finish-${SIGN}.;
       paint=panel<8.?shopDisplay(mod(panel,2.),floor(panel*.5),vPaint.r,0.,vPanel,dx,dy)
                     :oFront(panel,vPanel,dx,dy);
+    }
+    // Batches turn each piece, so work out which way this face looks.
+    vec3 facing=normalize(cross(dFdx(vAt),dFdy(vAt)));
+    if(finish<.5){
+      bool lying=abs(facing.y)>.6;
+      paint=weathered(paint,lying?vAt.xz:vec2(dot(vAt.xz,normalize(vec2(-facing.z,facing.x)+1.e-5)),vAt.y),lying?0.:.6,9.);
+      wSlope=vec2(0.);
     }
     diffuseColor.rgb=paint*(.76+.42*wear);`,
 };

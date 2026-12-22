@@ -1,5 +1,6 @@
 import * as T from "three";
 import { windMaterial } from "../render/breeze.ts";
+import { shineThrough } from "../render/leaf-light.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import { POLE, seeThrough } from "../render/see-through.ts";
 
@@ -85,14 +86,23 @@ function materials(
     alphaTest: 0.36,
     roughness: 0.92,
   });
-  // Let a little of the sky fill through thin leaves on the shaded side.
   foliage.onBeforeCompile = (shader) => {
-    shader.fragmentShader = patchShader(shader.fragmentShader, [
-      "#include <lights_fragment_end>",
-      `#include <lights_fragment_end>
-       reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.19;`,
-    ]);
+    shader.fragmentShader = patchShader(
+      shader.fragmentShader,
+      // Lit by which way the tuft faces, whichever side of a card shows.
+      [
+        "#include <normal_fragment_maps>",
+        "#include <normal_fragment_maps>\nnormal *= faceDirection;",
+      ],
+      // Let a little of the sky fill through thin leaves on the shaded side.
+      [
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+         reflectedLight.indirectDiffuse += diffuseColor.rgb * 0.12;`,
+      ],
+    );
   };
+  shineThrough(foliage);
   return {
     bark: seeThrough(
       new T.MeshStandardMaterial({
@@ -355,7 +365,28 @@ export function treeGeometry(name: string, seed: number) {
       }
     }
   }
-  return { bark: bark.geometry(), foliage: foliage.geometry() };
+  return {
+    bark: bark.geometry(),
+    foliage: rounded(foliage.geometry(), height),
+  };
+}
+
+/** Turn the normals of loose cards out of the crown they belong to. */
+function rounded(leaves: T.BufferGeometry, height: number) {
+  const { position, normal } = leaves.attributes,
+    heart = new V(0, height * 0.62, 0),
+    out = new V(),
+    own = new V();
+  for (let i = 0; i < position.count; i++) {
+    out.fromBufferAttribute(position, i).sub(heart).normalize();
+    own.fromBufferAttribute(normal, i);
+    if (own.dot(out) < 0) own.negate();
+    out.addScaledVector(own, 0.45);
+    out.y += 0.2;
+    out.normalize();
+    normal.setXYZ(i, out.x, out.y, out.z);
+  }
+  return leaves;
 }
 
 export function palmFrond() {

@@ -370,7 +370,7 @@ export async function world(
     float scuff=texture2D(scars,coord*.27).g;
     float aa=min(.063,fwidth(grit)*.44+fwidth(scuff)*.26);
     float coverage=smoothstep(.059-aa,.119+aa,.56*grit+.44*scuff);
-    vec3 asphalt=vec3(.94,.88,.82)*wear*.52;
+    vec3 asphalt=vec3(2.3,2.1,1.87)*wear*.52;
     diffuseColor.rgb=mix(asphalt,diffuseColor.rgb,
       (.07+.71*coverage)*clamp(.68+1.47*(wear+grit),.5,1.));`,
   );
@@ -581,7 +581,8 @@ export async function world(
       diffuseColor.rgb*=.66+.34*smoothstep(.0,.79,abs(lane-8.));
       // Dust gathers in the channels at the edge of the road.
       diffuseColor.rgb+=vec3(.052,.035,.016)*debris*grit;
-      diffuseColor.rgb*=vec3(1.,.95,.88);
+      // Years of sun bleach the binder and leave the grey-brown stone showing.
+      diffuseColor.rgb=diffuseColor.rgb*vec3(2.7,2.48,2.2)+vec3(.012,.0104,.008)*(.6+grit);
     `,
     ),
   );
