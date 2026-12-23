@@ -166,7 +166,7 @@ test("upper shopfronts share one wind-driven laundry batch with moving shadows",
   const panels = new T.InstancedMesh(
     new T.PlaneGeometry(),
     new T.MeshStandardMaterial({ map: new T.Texture(image) }),
-    6,
+    12, // washing hangs from about one row in six
   );
   for (let i = 0; i < panels.count; i++)
     panels.setMatrixAt(
@@ -174,7 +174,7 @@ test("upper shopfronts share one wind-driven laundry batch with moving shadows",
       new T.Matrix4()
         .makeRotationY(Math.PI / 2)
         .scale(new T.Vector3(12, 9, 1))
-        .setPosition(60, 8.15, 12 * i + 6),
+        .setPosition(60, 8.15, 12 * i - 42),
     );
   scene.add(panels);
   dressFort(scene, new Map([[image, "/market.jpg"]]));

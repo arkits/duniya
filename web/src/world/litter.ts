@@ -95,7 +95,7 @@ export function scatterLitter(
             kind: loose[Math.floor(rnd(k + 2) * loose.length)],
             street,
             yaw: rnd(k + 3) * Math.PI * 2,
-            size: 0.92 + 0.58 * rnd(k + 4),
+            size: 0.72 + 0.46 * rnd(k + 4),
           });
       }
     }

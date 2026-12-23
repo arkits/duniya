@@ -148,6 +148,7 @@ export function createLitter(
   const { g, mat, cell } = wrappers(map, room);
   const paper = batch("Roadside litter", g, mat, room);
   const plastic = new T.MeshStandardMaterial({
+    color: 0xc4b8a6, // road dust
     vertexColors: true,
     roughness: 0.62,
     side: T.DoubleSide,
@@ -224,7 +225,10 @@ export function createLitter(
         w * (kind < 3 || kind === 8 || kind === 9 ? 1.55 : 0.48),
         w * (0.82 + 0.21 * Math.cos(yaw)),
       );
-      mesh.setColorAt(mesh.count, tint.setScalar(0.72 + 0.2 * Math.sin(yaw)));
+      mesh.setColorAt(
+        mesh.count,
+        tint.setRGB(0.6, 0.54, 0.46).multiplyScalar(1 + 0.3 * Math.sin(yaw)),
+      );
     } else dummy.scale.setScalar(size);
     dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count++, dummy.matrix);

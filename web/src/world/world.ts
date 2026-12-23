@@ -43,6 +43,7 @@ import { streetDress } from "./street-dress.ts";
 import { setupAtmosphere } from "../render/atmosphere.ts";
 import { createCableMesh } from "../districts/sealink-cables.ts";
 import * as T from "three";
+import { FADE_GLSL } from "../render/weathering.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import { glowGeometry, glowMaterial, placeGlow } from "../render/lamp-glow.ts";
 import { avenueLamps, moreLamps, type FortLamp } from "./fort-lamps.ts";
@@ -321,6 +322,7 @@ export async function world(
         ]);
       shader.fragmentShader =
         "uniform sampler2D detail,scars;uniform float storey;varying vec3 metric;varying vec3 axis;\n" +
+        FADE_GLSL +
         patchShader(shader.fragmentShader, [
           "#include <color_fragment>",
           `
@@ -440,7 +442,12 @@ export async function world(
                  (1.-smoothstep(.037,.194,runoff));
       float lime=smoothstep(.165,.37,plaster)*.24;
       vec3 paint=diffuseColor.rgb;
-      paint=mix(paint,vec3(dot(paint,vec3(.299,.587,.114)))*vec3(1.1,1.01,.91),.17+lime);
+      paint=faded(paint,.3+lime);
+      // Soot settles in broad patches and washes down in long thin streaks.
+      float soot=texture2D(detail,wallUV*.037+.31).g;
+      float streak=texture2D(detail,wallUV*vec2(.83,.021)+.57).g;
+      paint*=1.-.3*(1.-smoothstep(.06,.15,soot));
+      paint*=mix(vec3(1.),vec3(.66,.64,.6),1.-smoothstep(.055,.115,streak));
       diffuseColor.rgb=paint*(.965+lime)*(1.-damp*vec3(.39,.42,.45));`,
     );
   }
@@ -582,7 +589,7 @@ export async function world(
       // Dust gathers in the channels at the edge of the road.
       diffuseColor.rgb+=vec3(.052,.035,.016)*debris*grit;
       // Years of sun bleach the binder and leave the grey-brown stone showing.
-      diffuseColor.rgb=diffuseColor.rgb*vec3(2.7,2.48,2.2)+vec3(.012,.0104,.008)*(.6+grit);
+      diffuseColor.rgb=diffuseColor.rgb*vec3(2.8,2.48,2.12)+vec3(.012,.0104,.008)*(.6+grit);
     `,
     ),
   );
@@ -769,7 +776,7 @@ export async function world(
               23,
               24,
               -pi / 2,
-              j % 2 ? 0xebe1d3 : 0xffffff,
+              j % 2 ? 0xc6bba8 : 0xd2cabb,
             );
           if (place && single)
             place(
@@ -793,14 +800,14 @@ export async function world(
               47,
               24,
               pi / 2,
-              0xffffff,
+              0xd6cdbd,
             );
           const naturalLevels = 1 + Math.floor(rand() * 2.6);
           const heritage = art && i === 0 && k === 3 && l < 3 && j === 0;
           const levels = imported ? 0 : heritage ? 2 : naturalLevels,
             height = levels * 9 + 3.65;
           const style = Math.floor(rand() * 4),
-            color = [0xe8d1ae, 0xb8cacc, 0xe9ab87, 0xe8cc88][style];
+            color = [0xc9bca5, 0xa9b1ae, 0xbda493, 0xbfb397][style];
           // Keep the original four-bay fronts behind projecting balconies.
           // Use the same finish on every storey and return of a corner lot.
           const panel =

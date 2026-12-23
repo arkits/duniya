@@ -103,10 +103,10 @@ function workshop() {
   }
   return { box, lathe, beam, add, bake };
 }
-const pale = 0xf2dab0,
-  buff = 0xd8bb8e,
+const pale = 0xb9a583,
+  buff = 0x9f8963,
   dark = 0x725335,
-  stone = 0xb89971;
+  stone = 0x877353;
 // Cut a six-petal flower against a recessed, shaded field. The projecting
 // rim, petal ridges and boss catch sunlight even at grazing angles.
 function rosette(

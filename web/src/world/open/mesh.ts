@@ -19,7 +19,7 @@ import {
 } from "./geo.ts";
 import { coverAt, groundAt, heightAt } from "./tile.ts";
 import { KERB } from "./streets.ts";
-import { WEATHER_GLSL } from "../../render/weathering.ts";
+import { FADE_GLSL, WEATHER_GLSL } from "../../render/weathering.ts";
 import { shineThrough } from "../../render/leaf-light.ts";
 import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
@@ -681,7 +681,7 @@ function materials(
         vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
         uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
-        uniform sampler2D asphaltMap;${WEATHER_GLSL}`,
+        uniform sampler2D asphaltMap;${WEATHER_GLSL}${FADE_GLSL}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
         float local=floor(vLook.z*.5+.25),tint=vLook.z-local*2.;
@@ -761,6 +761,7 @@ function materials(
           base=mix(vec3(.3,.33,.35),paint*.42,.5)*rib;
           base=mix(base,vec3(.07,.09,.1),step(abs(v-vSize.y+${SUNK.toFixed(1)}+1.5),.5)*step(.14,fract(u/3.2)));
         }else base=vec3(.34,.32,.29);
+        if(!roof)base=faded(base,.18);
         // The bake points local +Z at the street. Shops occupy whole bays
         // here. Tower podiums wrap in glass; workshops get a loading door.
         if(!roof&&v<storey+.13){

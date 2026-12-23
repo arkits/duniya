@@ -207,7 +207,7 @@ export function perimeter({
       nz = Math.round(Math.cos(yaw));
     const style = (index * 3 + Math.floor(index / 5)) % 4;
     const heritage = style === 2;
-    const finish = [0xc4b393, 0xb5c1ba, 0xb59973, 0xdfb18a][style];
+    const finish = [0xbcb09a, 0xa9b1ae, 0xa9967b, 0xc0a68f][style];
     const wall = heritage && art ? art.fort : surfaces[style];
     const levels = 1 + ((index + style) % 3);
     const height = 3.65 + levels * 9;

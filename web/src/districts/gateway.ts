@@ -635,6 +635,26 @@ vec3 grime(vec3 p,float y){
 }
 `;
 
+// The photographs are richer than the buildings are. Salt and sun leave the
+// Gateway a pale buff with little between one block and the next, and the
+// Taj grey between white dressings, not brick red.
+const BUFF = `
+  float tone=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+  diffuseColor.rgb=mix(diffuseColor.rgb,tone*(masonryP.x>-49.&&masonryP.z<-149.?vec3(1.03,1.,.93):vec3(1.13,.985,.75)),.6)*pow(.24/max(tone,.04),.42);`;
+const FADE: Record<string, string> = {
+  stone: BUFF,
+  trim: BUFF,
+  carve: BUFF,
+  facade: `
+  float tone=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+  float brick=smoothstep(.035,.1,diffuseColor.r-1.32*diffuseColor.g);
+  diffuseColor.rgb=mix(
+    mix(diffuseColor.rgb,tone*vec3(1.02,1.,.97),.8)*1.42,
+    (.02+.75*tone)*vec3(1.05,1.,.92),brick);`,
+  paving: `
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*vec3(1.05,1.,.9),.34);`,
+};
+
 // Break up visible tiling by modulating with the same map at a much larger scale.
 function antiTile(
   mat: T.MeshStandardMaterial,
@@ -773,6 +793,14 @@ function materials(tx: Record<string, T.Texture<HTMLImageElement>>) {
     soil: S({ map: rep(tx.basalt, 1.3), color: 0x77442b, roughness: 1 }),
     paint: S({ color: 0xffffff, roughness: 0.6 }),
   };
+  // Tiles bleached to a dusty terracotta.
+  m.dome.onBeforeCompile = (s) => {
+    s.fragmentShader = patchShader(s.fragmentShader, [
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.102,.062),.6);`,
+    ]);
+  };
   // The camera's local shadow map cannot cover the full 200 m promenade.
   // Derive architectural occlusion from portico depth and cornice overhang.
   for (const key of [
@@ -848,6 +876,7 @@ function materials(tx: Record<string, T.Texture<HTMLImageElement>>) {
           `#include <color_fragment>
         vec3 gp = abs(masonryP-vec3(-80., .59, -160.));
         float y = masonryP.y - .59;
+        ${FADE[key] ?? ""}
         ${key === "paving" ? "" : "if (gp.x < 18. && gp.z < 11.5) diffuseColor.rgb *= grime(masonryP, y);"}
         // Deep arch soffit and graduated shadow down the entrance reveal.
         if(gp.x < 17. && gp.z < 10.5) {

@@ -23,7 +23,8 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
   const V = T.Vector3;
   const windows = [0x345951, 0x525e65, 0x426875, 0x824d33, 0x5e6357, 0xa57b55];
   const linen = [
-    0xb34532, 0x18385b, 0xe8d3a5, 0xb06828, 0x36605c, 0x943b52, 0xc0b9a7,
+    0x8f5a4c, 0x3b4c61, 0xd8ccb2, 0x9a7650, 0x5b7270, 0x85596a, 0xc0b9a7,
+    0xd9d6cc,
   ];
   const cast = new T.Matrix4();
   let count = 0;
@@ -136,7 +137,7 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
             box(a, sill + 1.07, 0.34, 0.66, 1.94, 0.06, frame, angle);
             for (const b of [0.17, 0.93, 1.94])
               box(a, sill + b, 0.38, 0.675, 0.066, 0.053, 0x514634, angle);
-          } else if (shade < 0.58) {
+          } else if (shade < 0.4) {
             const n = 1 + Math.floor(3 * rnd());
             for (let j = 0; j < n; j++) {
               const a = u + (j - n * 0.5) * 0.35;
@@ -160,7 +161,7 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
                   [0.88, 0.8 + rnd(), 1],
                 );
             }
-          } else if (shade < 0.76) {
+          } else if (shade < 0.66) {
             box(
               u,
               sill + 2.13,
@@ -179,7 +180,7 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
               );
           }
         }
-        if (!near || rnd() > 0.49) continue;
+        if (!near || rnd() > 0.17) continue;
         const u = choose([-3.7, 0, 3.7]);
         const cable = (t: number) =>
           place(

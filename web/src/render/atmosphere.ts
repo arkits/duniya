@@ -510,6 +510,7 @@ export function setupAtmosphere(
     lampLight = new T.Color(0xffb97c),
     moonLight = new T.Color(0x99beff),
     dayFillColor = fill.color.clone(),
+    wallLight = new T.Color(0xf6e6d0),
     stormLight = new T.Color(0xd0e1f4),
     lowSun = new T.Color(0xffbb80),
     afterSun = new T.Color(0xffc9ad);
@@ -597,14 +598,26 @@ export function setupAtmosphere(
       (0.003 * mist + 0.0004 * cloud + 0.0016 * rain) * (1 - 0.8 * lookout);
 
     const sodium = market * lamps;
+    // Walls and paving on both sides pass the daylight on into the shade of a
+    // street. Open ground by the water has only the sky.
+    const street =
+      (1 - 0.55 * open) *
+      (1 - Math.max(harbour, bridge, market)) *
+      (1 - forest) *
+      (1 - lamps) *
+      (1 - 0.6 * cloud) *
+      (1 - 0.5 * rose);
     scene.environmentIntensity =
-      (0.7 - 0.09 * gold - 0.37 * lamps - 0.11 * dark) * (1 - 0.22 * cloud);
+      (0.7 + 0.42 * street - 0.09 * gold - 0.37 * lamps - 0.11 * dark) *
+      (1 - 0.22 * cloud);
     fill.color
       .copy(dayFillColor)
+      .lerp(wallLight, 0.6 * street)
       .lerp(stormLight, cloud)
       .lerp(moonLight, lamps);
     fill.intensity =
       0.72 +
+      1 * street +
       0.12 * cloud * (1 - lamps) -
       0.44 * lamps -
       0.09 * gold * (1 - lamps);
@@ -622,7 +635,8 @@ export function setupAtmosphere(
       .lerp(moonLight, lamps)
       .lerp(lampLight, sodium);
     sun.intensity = T.MathUtils.lerp(
-      (4.75 - 0.9 * forest - 0.55 * gold - 3.3 * rose) * (1 - 0.88 * cloud),
+      (4.75 - 0.5 * street - 0.9 * forest - 0.55 * gold - 3.3 * rose) *
+        (1 - 0.88 * cloud),
       0.74 - 0.27 * cloud + 0.85 * market,
       lamps,
     );

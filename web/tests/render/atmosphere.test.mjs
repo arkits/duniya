@@ -100,3 +100,21 @@ test("clear air leaves the end of a long street in view, day and night", () => {
   lightAt({ x: 72, z: 56 }, null, 0, {}, skyAt(720, AIR.mist));
   assert.ok(seen(400) < 0.3, "mist is still mist");
 });
+
+test("daylight carries into the shade of a street, but not onto open water", () => {
+  const scene = new T.Scene();
+  const { lightAt } = setupAtmosphere(scene).userData;
+  const fill = scene.children.find((o) => o.isHemisphereLight);
+  function shade(pos, open, hour, air = AIR.clear) {
+    lightAt(pos, null, open, {}, skyAt(hour * 60, air));
+    return fill.intensity + scene.environmentIntensity;
+  }
+  const fort = { x: 72, z: 56 },
+    plaza = { x: 411, z: 409 }; // before the Gateway
+  const day = shade(fort, 0, 12);
+  assert.ok(day > shade(fort, 1, 12), "the streamed map is more open");
+  assert.ok(shade(fort, 1, 12) > shade(plaza, 1, 12) + 0.3);
+  assert.ok(day > shade(fort, 0, 12, AIR.rain));
+  // After dark there is no daylight for the walls to pass on.
+  assert.ok(Math.abs(shade(fort, 0, 0) - shade(plaza, 0, 0)) < 1e-9);
+});

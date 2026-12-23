@@ -37,3 +37,15 @@ export const WEATHER_NORMAL = (face: string) => `
     :vec3(${face}.z,0.,-${face}.x)*wSlope.x+vec3(0.,wSlope.y,0.);
   normal=normalize(normal+(viewMatrix*vec4(flat_,0.)).xyz);
 }`;
+
+/**
+ * Years of sun on distemper, taking the strongest colours furthest. c: linear
+ * colour. least: how far even the quietest go, 0..1.
+ */
+export const FADE_GLSL = `
+vec3 faded(vec3 c,float least){
+  float vivid=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+  return mix(c,vec3(dot(c,vec3(.299,.587,.114)))*vec3(1.11,1.01,.84),
+    min(.86,least+.62*smoothstep(.12,.55,vivid)));
+}
+`;
