@@ -20,6 +20,12 @@ export interface Lot {
   levels: number;
   heritage?: boolean;
   imported?: boolean;
+  /** The half of the front, by the sign of u, its projecting bays take. */
+  bays?: number;
+  /** How far window hoods and condensers stand out of the wall. */
+  relief?: number;
+  /** Tiled, so nothing can stand on it. */
+  pitched?: boolean;
   [detail: string]: any;
 }
 export interface Slot {
@@ -72,6 +78,22 @@ const hash = (a: number, b: number, c = 0) => {
   h = Math.imul(h ^ (h >>> 15) ^ Math.imul(c + 3, 83492791), 2246822519);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 };
+/**
+ * The half of a front to build bays on: the other one from the wall hoarding
+ * where a corner lot faces a side street, and otherwise either.
+ */
+export function baySide({
+  i,
+  j,
+  k,
+  l,
+  yaw,
+}: Pick<Lot, "i" | "j" | "k" | "l" | "yaw">) {
+  const cross = Math.abs(Math.sin(yaw)) < 0.5;
+  if (cross && (k === 0 || k === 3))
+    return (k === 3 ? -1 : 1) * Math.sign(Math.cos(yaw));
+  return hash(i * 5 + k, j * 3 + l, 23) < 0.5 ? -1 : 1;
+}
 // Local (u along the wall, t out from the lot centre) to world.
 export function toWorld(
   f: Pick<Lot, "a" | "b" | "yaw">,
@@ -124,9 +146,9 @@ export function layoutFrontage(frontage: Lot[]) {
     if (!f.imported && (f.style === 0 || f.style === 2 || r1 < 0.35)) {
       for (const u of [-3, 3]) {
         const r = hash(f.i * 3 + (u > 0 ? 1 : 0), f.j + f.k * 2, f.l);
-        if (r > 0.8) continue;
+        if (r > 0.8 || (f.bays ?? 0) * u > 0) continue;
         const wide = 4.8 + Math.floor(r * 4) * 0.3;
-        const [x, z] = toWorld(f, u, 6.1);
+        const [x, z] = toWorld(f, u, 6.1 + (f.relief ?? 0));
         boards.push({
           x,
           y: 4.36 + (r > 0.4 && f.style !== 1 && f.style !== 3 ? 3 : 0),
@@ -141,7 +163,7 @@ export function layoutFrontage(frontage: Lot[]) {
       }
     }
     // Rooftop hoardings on low lots facing a street, turned toward traffic.
-    if (!f.imported && f.levels === 1 && r2 < 0.42) {
+    if (!f.imported && !f.pitched && f.levels === 1 && r2 < 0.42) {
       const turn = (r2 < 0.21 ? 1 : -1) * 0.42;
       const [x, z] = toWorld(f, r2 < 0.21 ? 2.2 : -2.2, 3.4);
       hoardings.push({
@@ -161,7 +183,7 @@ export function layoutFrontage(frontage: Lot[]) {
     if (!f.imported && corner && crossStreet && f.height > 12 && r3 < 0.8) {
       const east = f.k === 3 ? 1 : -1;
       const u = east * Math.cos(f.yaw) * 2.6;
-      const [x, z] = toWorld(f, u, 6.02);
+      const [x, z] = toWorld(f, u, 6.02 + (f.relief ?? 0));
       const tall = f.height > 21 && r1 > 0.5;
       hoardings.push({
         x,

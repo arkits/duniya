@@ -1,4 +1,14 @@
 import { facadeAtlases } from "./facade-atlas.ts";
+import {
+  balconies,
+  closedBays,
+  frontRelief,
+  HOOD,
+  REVEAL,
+  roofTerrace,
+  tiledRoof,
+} from "./fort-fronts.ts";
+import type { FrontName } from "./fort-fronts.ts";
 import { palmFrond } from "./trees.ts";
 import { windDepth, windMaterial } from "../render/breeze.ts";
 import { finished, inShader } from "../render/texture-budget.ts";
@@ -50,8 +60,9 @@ import { avenueLamps, moreLamps, type FortLamp } from "./fort-lamps.ts";
 import type { Post, Prop } from "../physics/props.ts";
 import type { Batch, Face, Wire } from "../types/dressing.ts";
 import type { architecture } from "./architecture.ts";
+import { baySide } from "./street-layout.ts";
 import type { Lot } from "./street-layout.ts";
-import type { Exits } from "./fort-perimeter.ts";
+import type { Exits, PlasterLot } from "./fort-perimeter.ts";
 const V = T.Vector3,
   pi = Math.PI;
 let seed = 714;
@@ -292,6 +303,7 @@ export async function world(
       .get(key)!
       .items.push([dummy.matrix.clone(), new T.Color(c), yard.owner]);
   }
+  const noStrip = new T.Vector4(0, 0, 0, 0);
   // Project weathering in metres so elongated structures keep the same grain.
   for (const texture of [concrete, grain].map(inShader))
     texture.wrapS = texture.wrapT = T.RepeatWrapping;
@@ -304,6 +316,8 @@ export async function world(
       shader.uniforms.scars = { value: repair };
       shader.uniforms.detail = { value: texture };
       shader.uniforms.storey = { value: mat.userData.storey };
+      shader.uniforms.bleach = { value: mat.userData.bleach ?? 0.3 };
+      shader.uniforms.strip = { value: mat.userData.strip ?? noStrip };
       shader.vertexShader =
         "varying vec3 metric;varying vec3 axis;\n" +
         patchShader(shader.vertexShader, [
@@ -321,7 +335,7 @@ export async function world(
       `,
         ]);
       shader.fragmentShader =
-        "uniform sampler2D detail,scars;uniform float storey;varying vec3 metric;varying vec3 axis;\n" +
+        "uniform sampler2D detail,scars;uniform float storey;uniform vec4 strip;uniform float bleach;varying vec3 metric;varying vec3 axis;\n" +
         FADE_GLSL +
         patchShader(shader.fragmentShader, [
           "#include <color_fragment>",
@@ -353,13 +367,24 @@ export async function world(
     mat.customProgramCacheKey = () => snippet;
     return mat;
   }
+  const rough = `
+    vec3 dirt=texture2D(detail,coord*.27).rgb;
+    diffuseColor.rgb*=clamp(.33+dirt*1.7,.22,1.13);
+    diffuseColor.rgb*=.62+.38*smoothstep(0.,.53,metric.y);`;
   const masonry = project(
     new T.MeshStandardMaterial({ roughness: 0.93 }),
     concrete,
-    `
-    vec3 dirt=texture2D(detail,coord*.27).rgb;
-    diffuseColor.rgb*=clamp(.33+dirt*1.7,.22,1.13);
-    diffuseColor.rgb*=.62+.38*smoothstep(0.,.53,metric.y);`,
+    rough,
+  );
+  // The same for parts baked with colours of their own.
+  const joinery = project(
+    new T.MeshStandardMaterial({
+      color: 0xdedad2,
+      roughness: 0.88,
+      vertexColors: true,
+    }),
+    concrete,
+    rough,
   );
   const marking = project(
     new T.MeshStandardMaterial({ roughness: 0.93 }),
@@ -442,7 +467,11 @@ export async function world(
                  (1.-smoothstep(.037,.194,runoff));
       float lime=smoothstep(.165,.37,plaster)*.24;
       vec3 paint=diffuseColor.rgb;
-      paint=faded(paint,.3+lime);
+      // Take one strong paint back to bare plaster, for the lot's own tint.
+      vec3 bare=paint/max(diffuse*vColor.rgb,vec3(.001));
+      paint*=mix(vec3(1.),strip.w/max(strip.rgb,vec3(.01)),step(.001,strip.w)*
+        smoothstep(.94,.975,dot(normalize(bare+1e-4),normalize(strip.rgb+1e-4))));
+      paint=faded(paint,bleach+lime);
       // Soot settles in broad patches and washes down in long thin streaks.
       float soot=texture2D(detail,wallUV*.037+.31).g;
       float streak=texture2D(detail,wallUV*vec2(.83,.021)+.57).g;
@@ -469,6 +498,179 @@ export async function world(
     material.userData.facadeBays = bays;
     return material;
   });
+  // Plastered fronts, whose windows, hoods and condensers are cut in relief.
+  const whole = new Map<T.Material, T.BufferGeometry>(),
+    topFloor = new Map<T.Material, T.BufferGeometry>();
+  const plaster = (
+    name: FrontName,
+    sheet: T.Texture<HTMLImageElement>,
+    x: number,
+    y: number,
+    w: number,
+    strip?: T.Vector4,
+  ) => {
+    const material = atlas(sheet, x, y, w, w, 3);
+    material.vertexColors = true;
+    material.userData.relief = true;
+    material.color.setRGB(1.18, 1.13, 1.03);
+    // At dusk some rooms put their lights on, each front its own.
+    const weather = material.onBeforeCompile;
+    material.onBeforeCompile = (shader) => {
+      (weather as (s: typeof shader) => void)(shader);
+      shader.uniforms.evening = evening;
+      shader.vertexShader =
+        "attribute float pane;varying float lamp;\n" +
+        patchShader(shader.vertexShader, [
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          lamp=pane<.5?0.:fract(sin(dot(vec4(instanceMatrix[3].xyz,pane),vec4(12.99,78.23,37.72,9.17)))*437.58);`,
+        ]);
+      shader.fragmentShader =
+        "uniform float evening;varying float lamp;\n" +
+        patchShader(shader.fragmentShader, [
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance+=(.03+texture2D(map,vMapUv).rgb)*evening*step(.6,lamp)*
+            mix(vec3(1.,.55,.22),vec3(.8,.92,.85),step(.9,lamp))*(1.+4.*fract(lamp*31.7));`,
+        ]);
+    };
+    const key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => key + "lamps";
+    material.userData.strip = strip;
+    whole.set(material, frontRelief(name));
+    topFloor.set(material, frontRelief(name, 1));
+    return material;
+  };
+  const plastered = [
+    // Pink, taken back to grey.
+    plaster(
+      "hooded",
+      wall,
+      0.5,
+      0.5,
+      0.5,
+      new T.Vector4(0.638, 0.283, 0.223, 0.45),
+    ),
+    plaster("ochre", neighbourhoods[0], 0.252, 0.502, 0.246),
+    plaster("grilled", neighbourhoods[0], 0.752, 0.502, 0.246),
+    plaster("banded", wall, 0.5, 0, 0.5),
+  ];
+  plastered[3].color.setRGB(1.42, 1.12, 1);
+  // Party walls carry the same photo flat, and need the colours it expects.
+  plane.setAttribute(
+    "color",
+    new T.Float32BufferAttribute(new Float32Array(12).fill(1), 3),
+  );
+  const columns = [balconies(5), balconies(18), closedBays(7)],
+    terraces = [3, 26].map(roofTerrace),
+    tiles = tiledRoof();
+  const LIMEWASH = [0xd2bf9c, 0xc4bba8, 0xcfc8b8, 0xbdae92, 0xbfc2ba, 0xcdb298];
+  /** Which plaster a lot has, how high above whole panels it goes, and its roof. */
+  function plasterLot(n: number, levels: number): PlasterLot {
+    const odd = Math.imul(n + 11, 2654435761) >>> 8;
+    const extra = [0, 1, 0, 2, 1][odd % 5],
+      pitched = levels === 1 && odd % 3 === 0;
+    return {
+      material: plastered[odd % 4],
+      tint: LIMEWASH[(odd >> 3) % LIMEWASH.length],
+      extra: pitched ? 0 : extra,
+      pitched,
+      plan: (odd >> 7) % 5,
+    };
+  }
+  /** The street side of a plastered lot, with any bays to one side of it. */
+  function plasterFront(
+    a: number,
+    b: number,
+    r: number,
+    levels: number,
+    { material, tint, extra, plan }: PlasterLot,
+    bays: number,
+  ) {
+    const s = Math.sin(r),
+      c = Math.cos(r);
+    const panel = (geo: T.BufferGeometry, y: number, h: number) =>
+      put(geo, material, tint, a + s * 6, y, b + c * 6, 11.98, h, 1, r);
+    for (let n = 0; n < levels; n++)
+      panel(whole.get(material)!, 8.15 + n * 9, 9);
+    for (let n = 0; n < extra; n++)
+      panel(topFloor.get(material)!, 5.15 + levels * 9 + n * 3, 3);
+    // Most have a column of balconies, some with a closed one beside it.
+    const stacks: [number, number][] = [
+      [
+        [4.5, 0],
+        [1.5, 2],
+      ],
+      [[4.5, 2]],
+      [[4.5, 1]],
+      [
+        [4.5, 2],
+        [1.5, 1],
+      ],
+      [],
+    ][plan] as [number, number][];
+    for (const [along, kind] of stacks)
+      for (let n = 0; n < levels; n++) {
+        const u = along * bays;
+        put(
+          columns[kind],
+          joinery,
+          tint,
+          a + s * 6 + c * u,
+          3.7 + n * 9,
+          b + c * 6 - s * u,
+          1,
+          1,
+          1,
+          r,
+        );
+      }
+  }
+  /**
+   * The body of a lot. Above the shops it stands back behind plastered fronts,
+   * which face the way of each yaw in `streets`.
+   */
+  function plasterShell(
+    a: number,
+    b: number,
+    top: number,
+    tint: number,
+    streets: number[],
+    wide = 11.97,
+  ) {
+    box(a, 1.825, b, wide, 3.65, wide, tint);
+    let [w, d, x, z] = [wide, wide, a, b];
+    for (const r of streets) {
+      const s = Math.round(Math.sin(r)),
+        c = Math.round(Math.cos(r));
+      w -= Math.abs(s) * REVEAL;
+      d -= Math.abs(c) * REVEAL;
+      x -= (s * REVEAL) / 2;
+      z -= (c * REVEAL) / 2;
+    }
+    box(x, (top + 3.65) / 2, z, w, top - 3.65, d, tint);
+  }
+  function roof(
+    a: number,
+    b: number,
+    top: number,
+    n: number,
+    tint: number,
+    pitched = false,
+  ) {
+    put(
+      pitched ? tiles : terraces[n % 2],
+      joinery,
+      pitched ? 0xffffff : tint,
+      a,
+      top + 0.15,
+      b,
+      1,
+      1,
+      1,
+      pitched ? 0 : ((n % 7) * pi) / 2,
+    );
+  }
   function ground(
     x: number,
     y: number,
@@ -788,7 +990,8 @@ export async function world(
               17.85,
               12,
               k === 0 ? pi / 2 : -pi / 2,
-              0xf5ebd9,
+              // Its paint is yellow; the sun has had most of it.
+              new T.Color(0.68, 0.65, 0.78),
             );
           if (place && tower && k === 2 && l === 0)
             place(
@@ -805,30 +1008,61 @@ export async function world(
           const naturalLevels = 1 + Math.floor(rand() * 2.6);
           const heritage = art && i === 0 && k === 3 && l < 3 && j === 0;
           const levels = imported ? 0 : heritage ? 2 : naturalLevels,
-            height = levels * 9 + 3.65;
-          const style = Math.floor(rand() * 4),
-            color = [0xc9bca5, 0xa9b1ae, 0xbda493, 0xbfb397][style];
-          // Keep the original four-bay fronts behind projecting balconies.
-          // Use the same finish on every storey and return of a corner lot.
-          const panel =
-            style % 2 === 0 && (k + l + i) % 3 !== 0
-              ? period[(i + 2 * j + k + 3 * l + style + 8) % period.length]
-              : surfaces[style];
+            storeys = levels * 9 + 3.65;
+          const style = Math.floor(rand() * 4);
           const cornerCafe =
             art && a === TEA_HOUSE.x + 6 && b === TEA_HOUSE.z + 3;
+          const lotNumber = l + 5 * k + 20 * (j + 2) + 80 * i;
+          const turn = l + k + j;
+          const plastering =
+            !imported &&
+            !heritage &&
+            !cornerCafe &&
+            (style % 2 === 1 || (turn % 3 === 0 && turn % 9 !== 0)) &&
+            plasterLot(lotNumber, levels);
+          const height = storeys + (plastering ? plastering.extra * 3 : 0);
+          const color = plastering
+            ? plastering.tint
+            : [0xc9bca5, 0xa9b1ae, 0xbda493, 0xbfb397][style];
+          const streets = (
+            [
+              [k === 0, -pi / 2],
+              [k === 3, pi / 2],
+              [l === 0, pi],
+              [l === 4, 0],
+            ] as [boolean, number][]
+          ).map(([valid, r]) => ({ valid, r }));
+          // Keep the original four-bay fronts behind projecting balconies.
+          // Use the same finish on every storey and return of a corner lot.
+          const panel = plastering
+            ? plastering.material
+            : style % 2 === 0 && (k + l + i) % 3 !== 0
+              ? period[(i + 2 * j + k + 3 * l + style + 8) % period.length]
+              : surfaces[style];
           if (cornerCafe) {
             teaHouseShell(box, height, color);
             teaCounter(scene, box);
-          } else box(a, height / 2, b, 11.97, height, 11.97, color);
+          } else if (plastering)
+            plasterShell(
+              a,
+              b,
+              height,
+              color,
+              streets.filter((s) => s.valid).map((s) => s.r),
+            );
+          else box(a, height / 2, b, 11.97, height, 11.97, color);
           box(a, height, b, 12.3, 0.31, 12.3, 0xd0c4b0);
           if (!imported)
-            put(pole, base, 0x343334, a + 2, height + 1, b, 2.1, 2.2, 2.1);
-          for (const [valid, r] of [
-            [k === 0, -pi / 2],
-            [k === 3, pi / 2],
-            [l === 0, pi],
-            [l === 4, 0],
-          ] as [boolean, number][]) {
+            roof(
+              a,
+              b,
+              height,
+              lotNumber,
+              color,
+              plastering && plastering.pitched,
+            );
+          for (const { valid, r } of streets) {
+            const bays = plastering ? baySide({ i, j, k, l, yaw: r }) : 0;
             const face = faceAt(a, b, r);
             if (valid && !(i === 0 && r === -pi / 2))
               frontage.push({
@@ -844,13 +1078,30 @@ export async function world(
                 l,
                 imported: imported as boolean,
                 heritage: (heritage && r === pi / 2) as boolean,
+                bays: plastering && plastering.plan < 4 ? bays : 0,
+                relief: plastering ? HOOD : 0,
+                pitched: plastering && plastering.pitched,
               });
             if (!valid) {
               for (let n = 1; n < levels; n++)
-                face(0, 8.15 + n * 9, 6, 11.98, 9, 1, 0xffffff, panel);
+                face(
+                  0,
+                  8.15 + n * 9,
+                  6,
+                  11.98,
+                  9,
+                  1,
+                  plastering ? color : 0xffffff,
+                  panel,
+                );
               continue;
             }
+            if (plastering) plasterFront(a, b, r, levels, plastering, bays);
             for (let n = 0; n < levels; n++) {
+              if (plastering) {
+                face(0, 3.69 + n * 9, 6.14, 12, 0.19, 0.54, color);
+                continue;
+              }
               const gothic = heritage && r === pi / 2;
               face(
                 0,
@@ -860,11 +1111,7 @@ export async function world(
                 9,
                 1,
                 0xffffff,
-                gothic
-                  ? art.fort
-                  : art && (l + k + j) % 3 === 0
-                    ? art.market
-                    : panel,
+                gothic ? art.fort : art && turn % 3 === 0 ? art.market : panel,
               );
               if (gothic) {
                 for (const u of [-5.92, -2, 2, 5.92]) {
@@ -877,39 +1124,6 @@ export async function world(
                 continue;
               }
               face(0, 3.69 + n * 9, 6.14, 12, 0.19, 0.54, color);
-              // Recessed balconies and condenser boxes cast real relief shadows.
-              if (style === 1 || style === 3) {
-                const side = (k + l + n) % 2 ? -1 : 1;
-                for (let floor = 0; floor < 3; floor++) {
-                  const y = 3.91 + n * 9 + floor * 3;
-                  const u = side * 2.63;
-                  face(u, y, 6.45, 5.44, 0.155, 1.04, color);
-                  face(u, y + 0.88, 6.93, 5.32, 0.06, 0.055, 0x353735);
-                  face(u, y + 0.39, 6.93, 5.32, 0.04, 0.055, 0x383b39);
-                  for (let q = -5; q <= 5; q++)
-                    face(
-                      u + q * 0.52,
-                      y + 0.45,
-                      6.93,
-                      0.033,
-                      0.89,
-                      0.035,
-                      0x393836,
-                    );
-                  face(-u, y + 0.74, 6.24, 0.92, 0.59, 0.45, 0xc3bfb2);
-                  face(-u, y + 0.74, 6.47, 0.77, 0.45, 0.024, 0x545454);
-                  for (let q = -2; q <= 2; q++)
-                    face(
-                      -u,
-                      y + 0.74 + q * 0.078,
-                      6.49,
-                      0.78,
-                      0.026,
-                      0.023,
-                      0x9d9c95,
-                    );
-                }
-              }
             }
             for (let u of [-3, 3]) {
               const shop = shopAt(i, j, k, l, r, u);
@@ -970,7 +1184,10 @@ export async function world(
                 }
               }
             }
-            for (let u of [-5.91, 0, 5.91])
+            // The arcade has piers of its own.
+            for (let u of heritage && r === pi / 2 && l < 2
+              ? []
+              : [-5.91, 0, 5.91])
               face(u, 1.4, 6.07, 0.15, 2.8, 0.29, color);
             face(-5.68, height * 0.5, 6.11, 0.095, height, 0.16, 0x63584b);
           }
@@ -1004,6 +1221,12 @@ export async function world(
     art,
     frontage,
     exits,
+    plaster: {
+      lot: plasterLot,
+      front: plasterFront,
+      shell: plasterShell,
+      roof,
+    },
   });
   const highrise = new T.MeshStandardMaterial({ map: tower, color: 0xc3c3bc });
   // Scattered lit rooms appear at dusk. Use the instanced building origin
@@ -1344,7 +1567,8 @@ export async function world(
       );
       if (geo.userData.prop) mesh.userData.prop = geo.userData.prop;
       if (geo.attributes.flex) mesh.customDepthMaterial = windDepth;
-      mesh.castShadow = geo !== plane;
+      // What is on a roof only shades that roof, which the street cannot see.
+      mesh.castShadow = geo !== plane && !terraces.includes(geo);
       mesh.receiveShadow = true;
       scene.add(mesh);
     }

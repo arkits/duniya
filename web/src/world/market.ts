@@ -65,9 +65,12 @@ export async function marketMaterials(
   );
   stone.wrapS = stone.wrapT = T.RepeatWrapping;
   stone.repeat.set(14, 17);
+  const basalt = atlas(fort, 0, 0, 1, 1, 4.5);
+  basalt.color.setRGB(0.84, 0.72, 0.68);
+  basalt.userData.bleach = 0.56;
   return {
     stop: stopBoard(),
-    fort: atlas(fort, 0, 0, 1, 1, 4.5),
+    fort: basalt,
     market: atlas(market, 0, 0, 1, 1, 3),
     pavement: new T.MeshStandardMaterial({
       map: stone,

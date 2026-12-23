@@ -21,7 +21,6 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
   });
   const paint = new T.MeshStandardMaterial({ roughness: 0.81 });
   const V = T.Vector3;
-  const windows = [0x345951, 0x525e65, 0x426875, 0x824d33, 0x5e6357, 0xa57b55];
   const linen = [
     0x8f5a4c, 0x3b4c61, 0xd8ccb2, 0x9a7650, 0x5b7270, 0x85596a, 0xc0b9a7,
     0xd9d6cc,
@@ -34,6 +33,8 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
     const path = sources
       ? sources.get(image)
       : image?.src && new URL(image.src, document.baseURI).pathname;
+    // Plastered fronts are built with their own hoods and bays.
+    if (o.material.userData?.relief) return;
     const facadeBays = o.material.userData?.facadeBays;
     if (
       !facadeBays &&
@@ -112,7 +113,6 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
       const wallColor = choose([
         0xaa9a81, 0xb6a489, 0x99927e, 0xbfaa86, 0x9e917e,
       ]);
-      const frame = choose(windows);
       count++;
       const edgeX = rnd() > 0.5 ? 5.69 : -5.69;
       rod(place(edgeX, -4.5, 0.19), place(edgeX, 4.5, 0.19), 0.062, 0x605e53);
@@ -127,17 +127,11 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
         for (let col = 0; col < bays; col++) {
           const u = (col + 0.5) * step - 6;
           const width = market ? 2.97 : 1.85;
-          box(u, sill, 0.1, width + 0.28, 0.122, 0.34, wallColor);
+          // The other photos have ledges or railings of their own there.
+          if (market) box(u, sill, 0.1, width + 0.28, 0.122, 0.34, wallColor);
           if (!near) continue;
           const shade = rnd();
-          if (shade < 0.31) {
-            const side = rnd() < 0.5 ? -1 : 1;
-            const angle = yaw - side * (0.27 + rnd() * 0.81);
-            const a = u + side * (width * 0.5 - 0.22);
-            box(a, sill + 1.07, 0.34, 0.66, 1.94, 0.06, frame, angle);
-            for (const b of [0.17, 0.93, 1.94])
-              box(a, sill + b, 0.38, 0.675, 0.066, 0.053, 0x514634, angle);
-          } else if (shade < 0.4) {
+          if (shade < 0.09) {
             const n = 1 + Math.floor(3 * rnd());
             for (let j = 0; j < n; j++) {
               const a = u + (j - n * 0.5) * 0.35;
@@ -161,7 +155,7 @@ export function dressFort(scene: T.Scene, sources?: Map<unknown, string>) {
                   [0.88, 0.8 + rnd(), 1],
                 );
             }
-          } else if (shade < 0.66) {
+          } else if (shade < 0.35) {
             box(
               u,
               sill + 2.13,

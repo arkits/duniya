@@ -1,6 +1,8 @@
 import type * as T from "three";
 import type { shops } from "./architecture.ts";
 import type { createFronts } from "./storefronts.ts";
+import { HOOD } from "./fort-fronts.ts";
+import { baySide } from "./street-layout.ts";
 import type { Lot } from "./street-layout.ts";
 import type { BoxPut, Face } from "../types/dressing.ts";
 import { FORT, FRONT, HALF, KERB, WALK } from "./fort-plan.ts";
@@ -172,6 +174,46 @@ export function outerLots(exits: Exits = []) {
   return list;
 }
 
+/** How a plastered lot is finished. */
+export interface PlasterLot {
+  material: T.Material;
+  tint: number;
+  /** Storeys above the last whole panel of three. */
+  extra: number;
+  /** Under a tiled roof instead of a flat one. */
+  pitched: boolean;
+  /** Which bays project from its fronts; none for 4. */
+  plan: number;
+}
+/** Puts up plastered buildings: see world.ts. */
+interface Plasterer {
+  lot(n: number, levels: number): PlasterLot;
+  front(
+    a: number,
+    b: number,
+    yaw: number,
+    levels: number,
+    lot: PlasterLot,
+    bays: number,
+  ): void;
+  shell(
+    a: number,
+    b: number,
+    top: number,
+    tint: number,
+    streets: number[],
+    wide?: number,
+  ): void;
+  roof(
+    a: number,
+    b: number,
+    top: number,
+    n: number,
+    tint: number,
+    pitched?: boolean,
+  ): void;
+}
+
 interface Tree {
   x: number;
   z: number;
@@ -190,6 +232,7 @@ export function perimeter({
   art,
   frontage,
   exits = [],
+  plaster,
 }: {
   box: BoxPut;
   /** A wall of the building at (a, b), facing yaw r. */
@@ -200,6 +243,7 @@ export function perimeter({
   art?: any;
   frontage: Lot[];
   exits?: Exits;
+  plaster: Plasterer;
 }) {
   const trees: Tree[] = [];
   for (const { x, z, yaw, index, garden, a, b } of outerLots(exits)) {
@@ -207,20 +251,51 @@ export function perimeter({
       nz = Math.round(Math.cos(yaw));
     const style = (index * 3 + Math.floor(index / 5)) % 4;
     const heritage = style === 2;
-    const finish = [0xbcb09a, 0xa9b1ae, 0xa9967b, 0xc0a68f][style];
-    const wall = heritage && art ? art.fort : surfaces[style];
     const levels = 1 + ((index + style) % 3);
-    const height = 3.65 + levels * 9;
+    const plastered =
+      (style % 2 === 1 || index % 3 === 0) &&
+      !heritage &&
+      plaster.lot(index + 400, levels);
+    const finish = plastered
+      ? plastered.tint
+      : [0xbcb09a, 0xa9b1ae, 0xa9967b, 0xc0a68f][style];
+    const wall = plastered
+      ? plastered.material
+      : heritage && art
+        ? art.fort
+        : surfaces[style];
+    const height = 3.65 + levels * 9 + (plastered ? plastered.extra * 3 : 0);
+    const place = {
+      yaw,
+      i: Math.floor(x / 72),
+      j: Math.floor(z / 84),
+      k: nx ? 0 : Math.floor((x % 72) / 12) - 1,
+      l: nx ? Math.floor(((z + 840) % 84) / 12) - 1 : z < 0 ? 4 : 0,
+    };
+    const bays = plastered ? baySide(place) : 0;
     // Close the full street width of the lot, recessing the front by 1 cm
     // behind its window panels.
-    box(a, height / 2, b, nx ? 11.98 : 12, height, nx ? 12 : 11.98, finish);
+    if (plastered) plaster.shell(a, b, height, finish, [yaw], 12);
+    else
+      box(a, height / 2, b, nx ? 11.98 : 12, height, nx ? 12 : 11.98, finish);
     box(a, height, b, 12.16, 0.32, 12.16, 0xd0c4b0);
-    box(a, height + 0.8, b, 4.5, 1.6, 5, 0x928779);
+    plaster.roof(a, b, height, index, finish, plastered && plastered.pitched);
+    if (plastered) plaster.front(a, b, yaw, levels, plastered, bays);
     // The returns are visible above lower neighbours and across courtyards.
     for (const angle of [yaw, yaw - Math.PI / 2, yaw + Math.PI / 2]) {
       const face = faceAt(a, b, angle);
       for (let level = 0; level < levels; level++) {
-        face(0, 8.15 + 9 * level, 6.01, 11.98, 9, 1, 0xffffff, wall);
+        if (!plastered || angle !== yaw)
+          face(
+            0,
+            8.15 + 9 * level,
+            6.01,
+            11.98,
+            9,
+            1,
+            plastered ? finish : 0xffffff,
+            wall,
+          );
         // A hair higher on every other lot, as the neighbours' overlap.
         const ledge = 3.68 + 9 * level + 0.004 * (index % 2);
         face(0, ledge, 6.08, 11.99, 0.22, 0.37, finish);
@@ -246,16 +321,15 @@ export function perimeter({
       (nx ? Math.abs(z) < FRONT.z - 24 : x > 12 && x < FRONT.x - 24)
     ) {
       frontage.push({
+        ...place,
         a,
         b,
-        yaw,
         height,
         levels,
         style,
-        i: Math.floor(x / 72),
-        j: Math.floor(z / 84),
-        k: nx ? 0 : Math.floor((x % 72) / 12) - 1,
-        l: nx ? Math.floor(((z + 840) % 84) / 12) - 1 : z < 0 ? 4 : 0,
+        bays: plastered && plastered.plan < 4 ? bays : 0,
+        relief: plastered ? HOOD : 0,
+        pitched: plastered && plastered.pitched,
       });
     }
     if (!garden) continue;

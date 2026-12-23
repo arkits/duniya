@@ -1,13 +1,13 @@
 import * as T from "three";
 import { finished } from "../render/texture-budget.ts";
-import { canvasMaterial, hangingCloth } from "./shop-fabric.ts";
 import { patchShader } from "../render/patch-shader.ts";
 
 // Bake the mouldings of a single bay, in local metres. Shared geometry keeps the
 // whole arcade down to a few instanced draws, including the mirrored corner.
 const V = T.Vector3,
   halfPi = Math.PI / 2;
-function workshop() {
+/** @param wall whether z = 0 is a wall, which darkens what is close to it */
+export function workshop(wall = true) {
   const p: number[] = [],
     c: number[] = [],
     n: number[] = [],
@@ -43,7 +43,7 @@ function workshop() {
       n.push(no.x, no.y, no.z);
       const light =
         (no.y < -0.2 ? 0.65 : 1) *
-        (0.79 + 0.21 * T.MathUtils.smoothstep(co.z, 0, 0.55));
+        (wall ? 0.79 + 0.21 * T.MathUtils.smoothstep(co.z, 0, 0.55) : 1);
       c.push(rgb.r * light, rgb.g * light, rgb.b * light);
       uv.push((co.x + co.z * 0.62) * 0.34, (co.y + co.z * 0.47) * 0.34);
     }
@@ -103,10 +103,10 @@ function workshop() {
   }
   return { box, lathe, beam, add, bake };
 }
-const pale = 0xb9a583,
-  buff = 0x9f8963,
-  dark = 0x725335,
-  stone = 0x877353;
+const pale = 0xb6a48e,
+  buff = 0x978471,
+  dark = 0x6b5140,
+  stone = 0x82705d;
 // Cut a six-petal flower against a recessed, shaded field. The projecting
 // rim, petal ridges and boss catch sunlight even at grazing angles.
 function rosette(
@@ -242,112 +242,6 @@ function arcade() {
     box(pale, -1.875 + i * 0.25, 4.272, 0.367, 0.11, 0.145, 0.279);
   return bake();
 }
-function gallery(seed: number) {
-  const { box, beam, add, bake } = workshop();
-  const iron = 0x474340,
-    wood = 0x655446;
-  let state = seed;
-  const rand = () =>
-    (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
-  for (let i = 0; i < 3; i++) {
-    const y = i * 3;
-    const wall = [0xd1c1a9, 0xc1aa9b, 0xdec9a7][seed % 3];
-    const start = rand() < 0.5 ? -3 : 3;
-    box(wall, start, y + 0.1, 0.38, 5.8, 0.148, 0.82);
-    box(wood, start, y + 0.015, 0.73, 5.82, 0.04, 0.143);
-    for (const h of [0.25, 0.86, 1])
-      box(iron, start, y + h, 0.776, 5.8, 0.035, 0.034);
-    for (let j = 0; j <= 36; j++)
-      box(iron, start + (j - 18) * 0.16, y + 0.57, 0.778, 0.021, 0.876, 0.021);
-    for (const s of [-1, 1]) {
-      box(iron, start + s * 2.88, y + 0.58, 0.39, 0.034, 0.85, 0.034);
-      box(iron, start + s * 2.88, y + 1, 0.4, 0.033, 0.041, 0.79);
-      beam(
-        iron,
-        new V(start + s * 2.46, y - 0.46, 0.04),
-        new V(start + s * 2.46, y, 0.72),
-        0.066,
-      );
-    }
-    // Side-mounted flower boxes with rolled rims and overlapping leaves.
-    // Keep them in the gallery batch so distant balconies cost no extra draws.
-    const pot = start + (i % 2 ? 1.78 : -1.78);
-    const clay = [0x904c37, 0x734233, 0x9c6346][(seed + i) % 3];
-    box(clay, pot, y + 0.93, 0.85, 0.76, 0.22, 0.26);
-    box(0x472f20, pot, y + 1.046, 0.85, 0.74, 0.018, 0.246);
-    for (const h of [0.86, 1.023])
-      box(clay, pot, y + h, 0.852, 0.79, 0.047, 0.29);
-    for (const side of [-1, 1])
-      box(iron, pot + side * 0.29, y + 0.927, 0.995, 0.025, 0.246, 0.018);
-    for (let j = 0; j < 20; j++) {
-      const angle = j * 2.4 + seed;
-      const q = new T.Quaternion().setFromEuler(
-        new T.Euler(0.45 + 0.34 * Math.cos(j), angle, 0.73),
-      );
-      const leaf = new T.OctahedronGeometry(1);
-      add(
-        leaf,
-        [0x486136, 0x53682d, 0x71843e, 0x385038][j % 4],
-        pot + 0.33 * Math.sin(angle * 3),
-        y + 1.125 + 0.063 * Math.cos(angle),
-        0.86 + 0.102 * Math.cos(angle * 2),
-        0.045,
-        0.164,
-        0.041,
-        q,
-      );
-    }
-    // Weathered corrugated sunshades and iron outriggers.
-    const metal = [0xa39884, 0x82695d, 0x626969][Math.floor(rand() * 3)];
-    const roll = new T.Quaternion().setFromAxisAngle(new V(1, 0, 0), 0.21);
-    const x = rand() < 0.5 ? -start : start;
-    box(metal, x, y + 2.52, 0.44, 5.92, 0.052, 1.05, roll);
-    box(dark, x, y + 2.38, 0.94, 5.93, 0.067, 0.045);
-    for (let j = -18; j <= 18; j++)
-      box(metal, x + j * 0.16, y + 2.55, 0.44, 0.029, 0.023, 1.05, roll);
-    for (const side of [-1, 1])
-      beam(
-        iron,
-        new V(x + side * 2.72, y + 1.93, 0.04),
-        new V(x + side * 2.72, y + 2.38, 0.87),
-        0.036,
-      );
-    // Collect runoff under each shade in a horizontal gutter with offsets
-    // that meet the downpipes on either side of the building.
-    add(
-      new T.CylinderGeometry(0.057, 0.057, 5.84, 10).rotateZ(halfPi),
-      0x6e6250,
-      x,
-      y + 2.35,
-      0.955,
-    );
-    beam(
-      0x6e6250,
-      new V(x + Math.sign(x) * 2.79, y + 2.35, 0.95),
-      new V(x + Math.sign(x) * 2.79, y + 2.06, 0.15),
-      0.086,
-    );
-    // Iron condenser cages, axial fan, grille, and cable to the sill.
-    const u = -start + (rand() < 0.5 ? 1.19 : -1.29),
-      v = y + 0.74;
-    box(wall, u, v, 0.258, 0.836, 0.586, 0.43);
-    const fan = new T.CylinderGeometry(0.218, 0.218, 0.032, 14).rotateX(halfPi);
-    add(fan, iron, u - 0.08, v, 0.485);
-    for (let k = -4; k <= 4; k++)
-      box(wall, u - 0.08, v + k * 0.044, 0.507, 0.45, 0.014, 0.018);
-    for (let k = -2; k <= 2; k++)
-      box(0x8c8275, u + 0.27, v + k * 0.048, 0.487, 0.13, 0.023, 0.02);
-    for (const s of [-1, 1])
-      box(iron, u + s * 0.345, v - 0.305, 0.254, 0.03, 0.038, 0.56);
-    box(0x605c51, u - 0.429, v + 0.45, 0.139, 0.023, 1.06, 0.028);
-  }
-  for (const u of [-5.79, 5.84]) {
-    box(0x685749, u, 4.5, 0.144, 0.091, 9, 0.091);
-    for (let j = 0; j < 5; j++)
-      box(0xa89d8c, u, 0.37 + 2 * j, 0.143, 0.138, 0.047, 0.158);
-  }
-  return bake();
-}
 // Set narrow lights back behind the parapet. The glass sits just in front of
 // the dark wall inside each opening. Only a few bays have closed shutters.
 function windows(shutter: boolean) {
@@ -380,36 +274,6 @@ function windows(shutter: boolean) {
   }
   return bake();
 }
-const wash = [
-  [-0.97, 0.94, 1.42, 0xb95642],
-  [-0.09, 0.65, 0.88, 0xe1cba5],
-  [0.92, 0.91, 1.22, 0x467273],
-];
-function clothesline() {
-  const { box, beam, bake } = workshop();
-  // A triangular clothesline bracket, hung outside the balcony rail.
-  for (const side of [-1, 1])
-    beam(
-      0x49332c,
-      new V(1.52 * side, 1.62, 0.057),
-      new V(1.57 * side, 1.88, 1.03),
-      0.022,
-    );
-  beam(0x392920, new V(-1.59, 1.88, 1.03), new V(1.59, 1.88, 1.03), 0.012);
-  for (const [x, w] of wash)
-    for (const side of [-1, 1])
-      box(
-        0xcdad7b,
-        x + side * (w * 0.5 - 0.016),
-        1.88,
-        1.048,
-        0.024,
-        0.09,
-        0.035,
-      );
-  return bake();
-}
-
 function entrance() {
   const { box, beam, lathe, add, bake } = workshop();
   const iron = 0x292927;
@@ -446,7 +310,13 @@ function entrance() {
       ]);
     }
     box(pale, side * 1.72, 1.745, 0.144, 0.546, 0.097, 0.227);
-    box(stone, side * 1.954, 1.742, 0.126, 0.118, 3.379, 0.202);
+    box(buff, side * 1.954, 1.742, 0.126, 0.118, 3.379, 0.202);
+    for (const [y, h] of [
+      [0.2, 0.4],
+      [1.72, 0.12],
+      [3.3, 0.16],
+    ])
+      box(pale, side * 1.93, y, 0.15, 0.17, h, 0.25);
     rosette(add, side * 1.55, 3.066, 0.079, 0.168);
     // Faceted stones between the two raised archivolts.
     for (let i = 0; i < 12; i++) {
@@ -454,7 +324,7 @@ function entrance() {
       const u = Math.cos(t),
         v = Math.sin(t);
       box(
-        i % 3 === 1 ? buff : 0xc9aa7e,
+        i % 3 === 1 ? buff : 0xb39c80,
         side * (2.032 * u - 0.32),
         1.72 + 1.727 * v,
         0.181,
@@ -605,12 +475,8 @@ export async function createFortDetails() {
  diffuseColor.rgb*=clamp(.39+1.51*mottling,.20,1.15);`,
     ]);
   };
-  const timber = [windows(false), windows(true)],
-    line = clothesline(),
-    laundry = hangingCloth(),
-    fabric = canvasMaterial();
-  const bay = arcade(),
-    galleries = [5, 7, 12].map(gallery);
+  const timber = [windows(false), windows(true)];
+  const bay = arcade();
   return (
     put: (
       geo: T.BufferGeometry,
@@ -640,7 +506,7 @@ export async function createFortDetails() {
         put(
           bay,
           mat,
-          [0xffffff, 0xeee4d0, 0xf7f1e8][(i * 7 + j) % 3],
+          [0xf2e6de, 0xe4d8cf, 0xeee2da][(i * 7 + j) % 3],
           60,
           3.65 + j * 4.5,
           14 + i * 4,
@@ -667,7 +533,7 @@ export async function createFortDetails() {
         put(
           bay,
           mat,
-          0xf2e7cc,
+          0xe9ddd4,
           50 + i * 4,
           3.65 + j * 4.5,
           12,
@@ -676,56 +542,5 @@ export async function createFortDetails() {
           1,
           Math.PI,
         );
-    for (const [x, y, z, r, tint] of [
-      [60, 6.74, -14.9, halfPi, 0xffffff],
-      [60, 12.75, -21.13, halfPi, 0xe8c191],
-      [60, 15.74, -14.93, halfPi, 0xfbe9cd],
-      [84, 9.79, -15.03, -halfPi, 0xffffc2],
-      [84, 3.78, 39.12, -halfPi, 0xe1e2ce],
-      [60, 6.78, -38.91, halfPi, 0xffffff],
-      [60, 15.78, -56.87, halfPi, 0xeeeec8],
-    ]) {
-      put(line, mat, 0xffffff, x, y, z, 1, 1, 1, r);
-      for (const [u, w, h, dye] of wash)
-        put(
-          laundry,
-          fabric,
-          new T.Color(dye).multiply(new T.Color(tint)),
-          x + Math.sin(r) * 1.03,
-          y + 1.88,
-          z - Math.sin(r) * u,
-          w,
-          h,
-          1,
-          r,
-        );
-    }
-    // Market façades continuing across the junction from the arcade.
-    for (const [x, z, yaw, levels] of [
-      [60, -18, halfPi, 3],
-      [60, -42, halfPi, 1],
-      [60, -54, halfPi, 3],
-      [84, 42, -halfPi, 2],
-      [84, -18, -halfPi, 2],
-      [84, -42, -halfPi, 3],
-      [54, -12, 0, 3],
-      [42, -12, 0, 2],
-      [30, -12, 0, 1],
-      [90, -12, 0, 2],
-    ]) {
-      for (let i = 0; i < levels; i++)
-        put(
-          galleries[(Math.abs(z + x) / 6 + i) % 3],
-          mat,
-          0xffffff,
-          x,
-          3.68 + i * 9,
-          z,
-          1,
-          1,
-          1,
-          yaw,
-        );
-    }
   };
 }
