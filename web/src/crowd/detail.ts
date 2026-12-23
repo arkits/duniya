@@ -37,9 +37,6 @@ export function levelFor(squared: number, was = 0) {
   return +distant(squared, was > 0, reachOf(FULL));
 }
 
-// Curls are 22,000 triangles a head, more than everything else they wear.
-const HAIR = 8; // m
-
 // A single collapse order for every pose. Feed a seated pose as a second
 // metric to retain bends at the knees and elbows of the standing scan.
 // Compact the *same* subset in every frame, including the normal morphs.
@@ -113,15 +110,15 @@ function commuterDetail(commuters: Commuter[]) {
         parts.push({ mesh });
         return;
       }
-      if (full.index.count < 3000) return;
+      // Strips of hair can't be joined up.
+      if (full.index.count < 3000 || mesh.name === "Curls") return;
       if (!reduced.has(full)) {
-        const hair = mesh.name === "Curls";
         const [indices] = MeshoptSimplifier.simplify(
           full.index.array,
           full.attributes.position.array,
           3,
-          Math.ceil((full.index.count * (hair ? 0.09 : 0.26)) / 3) * 3,
-          hair ? 0.065 : 0.007,
+          Math.ceil((full.index.count * 0.26) / 3) * 3,
+          0.007,
         );
         if (indices.length < full.index.count * 0.8) {
           const g = new T.BufferGeometry();
@@ -134,12 +131,7 @@ function commuterDetail(commuters: Commuter[]) {
       if (!low) return;
       parts.push({ mesh, full, low });
       // Up close the shadow map and the puddles still take the short list.
-      const hair = mesh.name === "Curls";
-      reduceDetail(mesh, {
-        distance: hair ? HAIR : Infinity,
-        ratio: hair ? 0.09 : 0.26,
-        error: hair ? 0.02 : 0.007,
-      });
+      reduceDetail(mesh, { distance: Infinity, ratio: 0.26, error: 0.007 });
     });
     return { root, parts, far: false };
   });

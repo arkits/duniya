@@ -88,6 +88,6 @@ test("the pieces leave the sun's maps to it, and nothing else", () => {
 test("people in the same pieces share a shadow's geometry", () => {
   // Same headwear (none), hair and bag, but other colours and builds.
   const geometry = (id) => casterOf(commuter(id)).geometry;
-  assert.equal(geometry(3), geometry(18));
+  assert.equal(geometry(3), geometry(11));
   assert.notEqual(geometry(3), geometry(7));
 });

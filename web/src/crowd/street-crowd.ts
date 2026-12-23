@@ -106,6 +106,7 @@ export function createStreetCrowd({
     party.out = true;
     for (const a of party.members) {
       a.street = true;
+      a.company = party.members.length > 1;
       a.guide = party.walk
         ? () =>
             a.route.walk

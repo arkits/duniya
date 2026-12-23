@@ -4,6 +4,8 @@ import { BODY_FIT, bodyBuild, bodyRadius, pickBodyType } from "./body-types.ts";
 import { commuterFace, hairGrey, FACE_VERTEX, FACE_FRAGMENT } from "./faces.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { castFigureAsOne } from "./figure-shadow.ts";
+import { commuterHair, CUTS, strandShader } from "./commuter-hair.ts";
+import { PIECES } from "./crowd-outfits.ts";
 import { shadeFabric } from "../player/fabric.ts";
 import { patchShader } from "../render/patch-shader.ts";
 
@@ -139,9 +141,7 @@ const fabrics = [
 ];
 const EYES = "0.,1.726,.107"; // between the pupils, at rest
 const skin = [0xc69271, 0x925f47, 0xd29c78, 0xae7457, 0x885643, 0xc08661];
-const hair = [
-  0x201610, 0x30231c, 0x1e1b1b, 0x62544b, 0x171214, 0x35231a, 0x827970,
-];
+const capped = (id: number) => id % 5 === 2;
 
 // What a jacket is sewn from: `section` is the panel and `cut` where on it.
 // Lines finer than the pixels become the shade they average to, so that they
@@ -204,7 +204,7 @@ function headwear(head: T.Object3D, id: number, colour: T.ColorRepresentation) {
   const piece = new T.Mesh(
     geometry,
     new T.MeshStandardMaterial({
-      color: id % 5 === 2 ? colour : 0x221815,
+      color: capped(id) ? colour : 0x221815,
       roughness: 0.74,
     }),
   );
@@ -215,39 +215,40 @@ function headwear(head: T.Object3D, id: number, colour: T.ColorRepresentation) {
 }
 // Glasses, a cap or both, shared by everyone who wears the same.
 function headwearShape(id: number) {
-  const kind = (id % 3 === 1 ? 1 : 0) + (id % 5 === 2 ? 2 : 0);
+  const kind = (id % 3 === 1 ? 1 : 0) + (capped(id) ? 2 : 0);
   if (!kind) return null;
   if (headwearShapes.has(kind)) return headwearShapes.get(kind)!;
   const parts = [];
   if (id % 3 === 1) {
     for (const side of [-1, 1]) {
       parts.push(
-        new T.TorusGeometry(0.029, 0.0032, 5, 18)
+        new T.TorusGeometry(0.0255, 0.0016, 5, 22)
           .scale(1.11, 0.79, 1)
-          .translate(side * 0.037, 0.088, 0.118),
+          .translate(side * 0.033, 0.086, 0.118),
       );
       parts.push(
-        new T.BoxGeometry(0.005, 0.006, 0.112).translate(
-          side * 0.072,
-          0.093,
+        new T.BoxGeometry(0.0024, 0.004, 0.112).translate(
+          side * 0.066,
+          0.091,
           0.062,
         ),
       );
     }
     parts.push(
-      new T.BoxGeometry(0.016, 0.005, 0.005).translate(0, 0.092, 0.119),
+      new T.BoxGeometry(0.013, 0.0024, 0.003).translate(0, 0.091, 0.12),
     );
   }
-  if (id % 5 === 2) {
+  if (capped(id)) {
     parts.push(
       new T.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)
-        .scale(0.118, 0.154, 0.134)
-        .translate(0, 0.121, -0.022),
+        .scale(0.089, 0.075, 0.109)
+        .translate(0, 0.137, 0.014),
     );
     parts.push(
-      new T.CylinderGeometry(0.12, 0.117, 0.041, 20, 1, true)
-        .scale(1, 1, 1.15)
-        .translate(0, 0.139, -0.022),
+      new T.CylinderGeometry(0.0915, 0.091, 0.036, 20, 1, true)
+        .scale(1, 1, 1.22)
+        .rotateX(-0.12)
+        .translate(0, 0.131, 0.012),
     );
   }
   const geometry = mergeGeometries(parts);
@@ -459,22 +460,32 @@ export function dressCommuter(
           ]);
       };
     } else if (o.name === "Curls") {
-      mat.color
-        .set(hair[id % (face >= 9 ? 3 : hair.length)])
-        .lerp(new T.Color(0xb6afa7), hairGrey(face, 0));
-      const style = id % 5;
-      if (style === 0) o.visible = false;
+      // Under a cap it is cut short, or it would come through.
+      const cut = (kit ? kit.headwear : capped(id))
+          ? 0
+          : Math.floor(id * 2.472136) % CUTS.length,
+        { full, simple } = commuterHair(
+          (root.getObjectByName("Wolf3D_Head") as T.SkinnedMesh).geometry,
+          o.geometry,
+          cut,
+        );
+      o.geometry = full;
+      o.userData.simple = simple;
+      mat.side = T.DoubleSide;
+      mat.map = mat.normalMap = null;
+      mat.metalness = 0;
+      mat.roughness = 0.78;
+      const grey = hairGrey(face, id % 7 === 3 ? 0.55 : 0);
+      // What it comes to from afar, where strands don't show.
+      mat.color.setRGB(0.012, 0.009, 0.0075);
+      mat.color.lerp(new T.Color(0.3, 0.285, 0.265), grey);
       mat.onBeforeCompile = (s: T.WebGLProgramParametersWithUniforms) => {
         fade(s);
-        s.uniforms.crop = { value: [1, 1.13, 0.78, 0.94, 1.08][style] };
-        s.vertexShader =
-          "uniform float crop;\n" +
-          patchShader(s.vertexShader, [
-            "#include <begin_vertex>",
-            `#include <begin_vertex>
-        transformed.y+=(crop-1.)*max(0.,position.y-1.761);
-        transformed.x+=(crop-1.)*.033*smoothstep(1.78,1.87,position.y);`,
-          ]);
+        strandShader(s, {
+          grey,
+          seed: (id * 0.618034) % 1,
+          wavy: CUTS[cut] === PIECES.curls,
+        });
       };
     } else if (pack && o.name === "Cube_1") mat.color.set(shirt);
     if (

@@ -106,7 +106,7 @@ test("the shipped poses drive visible vendors, mat groups, photos and walking gr
       const { oPose } = mesh.geometry.attributes;
       for (let i = 0; i < mesh.count; i++) {
         const w = oPose.getW(i);
-        if (w >= -2.5) continue;
+        if (w >= -2.5 || w < -3.5) continue; // no bag, or arms carried
         const swing = w + 3;
         motion.push(swing);
         mesh.getMatrixAt(i, matrix);

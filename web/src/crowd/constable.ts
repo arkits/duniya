@@ -98,7 +98,7 @@ function weigh(body: T.BufferGeometry, bones: T.Bone[]) {
     // Below the armpit the sleeves and hands are known; above it they run
     // into the shoulder.
     const bare =
-      1 - zone.getX(i) - zone.getY(i) - zone.getZ(i) - zone.getW(i) > 0.5;
+      1 - (zone.getX(i) % 2) - zone.getY(i) - zone.getZ(i) - zone.getW(i) > 0.5;
     const sleeve =
       rest.y < 1.39 &&
       (zone.getY(i) > 0.5 || (bare && rest.y < 1.02 && out > 0.17));

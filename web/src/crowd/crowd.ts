@@ -100,6 +100,15 @@ import {
 } from "./crowd-ai.ts";
 import { runningKeys } from "./running.ts";
 import { swingArms } from "./arm-swing.ts";
+import {
+  armWeights,
+  CARRY,
+  carriedPosture,
+  GAIT,
+  gaitOf,
+  packArms,
+  packGait,
+} from "./gait.ts";
 import { streetBrooms, sweepingFrames } from "./sweeping.ts";
 import { alley } from "../world/litter.ts";
 import { fightFrames } from "./fist-fight.ts";
@@ -542,6 +551,8 @@ const GARMENT_HIDE = `
   if(piece==4.&&drinking())on=0.;
   bool device=piece==4.||piece==8.||piece==9.;
   if(device && oPose.w>=2.)on=(piece==8.)==hasCamera()?1.:0.;
+  atRest=capRest;
+  if(piece==4. && carried()){transformed=capRest;armPart=1.;}
   if(on<.5)transformed=vec3(0.,-50.,0.);
   else {
    if(piece==3. && oStyle.y>=7.){
@@ -787,7 +798,8 @@ export async function loadCrowd(
     }
   }
   swingArms(bodyPos, zone, female);
-  const standing = new T.BufferAttribute(bodyPos[0], 3);
+  const standing = new T.BufferAttribute(bodyPos[0], 3),
+    arms = packArms(zone, armWeights(bodyPos[0], index.array, female));
   let height = 0;
   for (let i = 1; i < bodyPos[0].length; i += 3)
     height = Math.max(height, bodyPos[0][i]);
@@ -821,7 +833,7 @@ export async function loadCrowd(
     const g = new T.BufferGeometry();
     g.setIndex(index);
     g.setAttribute("uv", uv);
-    g.setAttribute("zone", zone);
+    g.setAttribute("zone", arms);
     g.setAttribute("patternPoint", standing);
     g.setAttribute("position", new T.BufferAttribute(p, 3));
     return g;
@@ -857,10 +869,11 @@ export async function loadCrowd(
   const bodyTransform = `
     #include <morphtarget_vertex>
     transformed=seatedArm(transformed,1.)+faceOffset;
+    atRest=patternPoint;armPart=armOf(zone);
     if(oBottom.w>=2.)transformed.y-=jawDrop(vPortrait,mouth());
     // Tuck the scanned jacket hem and waist tie under the wrap.
     float tuck=step(1.,mod(oStyle.x,4.))*smoothstep(.78,.95,patternPoint.y)*
-      (1.-smoothstep(1.054,1.137,patternPoint.y))*max(zone.x,zone.z);
+      (1.-smoothstep(1.054,1.137,patternPoint.y))*max(mod(zone.x,2.),zone.z);
     transformed.xz*=1.-.15*tuck;
     transformed=shape(transformed,patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y),1.-zone.z-zone.w);`;
   mat.onBeforeCompile = (s) => {
@@ -875,11 +888,11 @@ export async function loadCrowd(
           "#include <morphnormal_vertex>",
           "#include <morphnormal_vertex>\n" +
             faceTransform +
-            "objectNormal=turnedNormal(seatedArm(objectNormal,0.),patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y));",
+            "armPart=armOf(zone);if(carried())objectNormal=carriedNormal(objectNormal,patternPoint);objectNormal=turnedNormal(seatedArm(objectNormal,0.),patternPoint,smoothstep(stand-.31,stand-.21,patternPoint.y));",
         ],
         [
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n vZone=zone;garment=patternPoint;vMouth=mouth();vBottom=vec4(oBottom.rgb,mod(oBottom.w,2.));vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;",
+          "#include <begin_vertex>\n vZone=unpackZone(zone);garment=patternPoint;vMouth=mouth();vBottom=vec4(oBottom.rgb,mod(oBottom.w,2.));vDrape=oDrape;vStyle=vec4(oStyle.xyz,fract(oStyle.w));vExtra=oExtra;",
         ],
         ["#include <morphtarget_vertex>", bodyTransform],
       );
@@ -936,7 +949,7 @@ export async function loadCrowd(
         ],
         [
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5.)vG.w=servingPav()?-2.+normal.x+.25*normal.z:sellingFruit()?1.:0.;vDrape=oDrape;vStyle=oStyle;vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
+          "#include <begin_vertex>\n vG=gAttr;if(gAttr.x==5.)vG.w=servingPav()?-2.+normal.x+.25*normal.z:sellingFruit()?1.:0.;vDrape=oDrape;vStyle=vec4(oStyle.xyz,fract(oStyle.w));vExtra=oExtra;\n#ifdef USE_INSTANCING_COLOR\n vTop=instanceColor;\n#else\n vTop=vec3(1.);\n#endif",
         ],
         [
           "#include <morphtarget_vertex>",
@@ -1000,7 +1013,7 @@ export function policeModel(scan: CrowdModel) {
 
 // The same deformation runs for the body, garments and their shadows.
 // oPose packs face, pitch, twist and posture into the last attribute.
-// Posture is near -3 for bags, -2 for rigid poses, -1.5 serving pav,
+// Posture is below -4 with the arms carried (gait.ts), near -3 for bags, -2 for rigid poses, -1.5 serving pav,
 // -1 seated, 0 upright, .1 to .9 sipping, 1 reading, 1 to 2 reaching
 // for fruit and 2 to 3 reviewing a photo.
 const SHAPE = `
@@ -1008,6 +1021,7 @@ ${WIND}
 ${BODY_FIT}
 attribute vec4 oBuild;
 attribute vec4 oPose;
+${GAIT}
 // 2 = composing, 3 = checking the result. The rear screen turns up as
 // the arms lower. Both hands and their prop rotate through the same arc.
 bool hasCamera(){return fract(oExtra.z*17.)<.55;}
@@ -1021,8 +1035,8 @@ bool sellingFruit(){return oPose.w>1. && oPose.w<2.;}
 // The interval below the reading pose is a one-handed cup lift.
 bool drinking(){return oPose.w>0. && oPose.w<1.;}
 // A carrier packs the wrist displacement around -3, below the rigid poses.
-bool carrying(){return oPose.w< -2.5;}
-bool upright(){return oPose.w>=0. || carrying() || servingPav();}
+bool carrying(){return oPose.w< -2.5 && !carried();}
+bool upright(){return oPose.w>=0. || carrying() || servingPav() || carried();}
 float sip(){return (oPose.w-.1)*1.25;}
 float rightGrip(vec3 rest){
   float wrist=stand>1.8?.98:.91;
@@ -1060,16 +1074,31 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
  float reading=oPose.w==1.?step(rest.x,0.):0.;
  if(oPose.w==1.)held*=reading;
  if(drinking())held=cupGrip(rest)*arm;
+ if(carried())held=0.;
  if(sellingFruit())held=arm*smoothstep(.14,.2,abs(rest.x))*smoothstep(.16,.36,p.z);
  float walking=mod(floor(oStyle.x/${PIECES.walking}.),2.);
- float sari=mod(oStyle.x,2.);
- // Shorten the stride under ankle-length cloth. Keep the foot and the
- // hem on the same curve as their morph keys move past each other.
- p.z*=1.-walking*sari*.26*(1.-smoothstep(.26,.8,rest.y));
+ // Everyone has a stride of their own, a short one under ankle-length cloth.
+ // Keep the foot and the hem on the same curve as their morph keys move past
+ // each other. Who takes short steps hardly lifts the feet.
+ if(walking>.5){
+   float reach=stepLength(),low=1.-smoothstep(.26,.8,rest.y);
+   p.z*=1.-(1.-reach)*low;
+   if(oStyle.w>=1.){
+     p.y-=max(0.,p.y-rest.y)*low*clamp(1.5*(.9-reach),0.,.3);
+     p.x+=sign(rest.x)*low*mix(-.01,.02,fract(oExtra.z*23.1));
+   }
+ }
  // Leave the grip rigid regardless of the owner's build.
  // Deform in rest space so a raised arm doesn't get confused with a head,
  // and stride length and ground contacts stay independent of body weight.
  p.xz+=bodyDelta(rest,stand,oBuild)*(1.-head)*(1.-held);
+ // Some swing their arms further than others. oPose.z has the beat.
+ if(walking>.5 && oStyle.w>=1. && armPart>0. && !carrying()){
+   vec2 shoulder=vec2(stand>1.8?1.49:1.39,0.);
+   float far=mix(-2.6,3.,fract(oExtra.z*5.3))-2.*oExtra.y;
+   p.yz=shoulder+tiltYZ(p.yz-shoulder,sign(rest.x)*armPart*far*oPose.z);
+ }
+ if(carried())p=carriedArm(p,rest,oBuild,walking);
  // Keep the case and the reading hand in front of the fitted cloth.
  p.z+=reading*arm*smoothstep(.15,.186,abs(rest.x))*(1.-smoothstep(.565,.77,rest.y/stand))*
     (.036*max(0.,mass)+.055*max(0.,oBuild.w));
@@ -1155,7 +1184,7 @@ vec3 shape(vec3 p,vec3 rest,float head,float arm){
    float up=rest.y/stand;
    float upper=max(held,smoothstep(.5,.8,up));
    float lean=mix(.012,.05,fract(seed*13.7))*(1.-kid);
-   float stoop=.03*smoothstep(.45,1.,fract(seed*41.3))*(1.-kid);
+   float stoop=(.03*smoothstep(.45,1.,fract(seed*41.3))+.05*oExtra.y*fract(seed*3.7))*(1.-kid);
    p.z+=lean*upper+stoop*smoothstep(.72,.94,up)*(1.-held);
    p.y-=(.35*lean+.3*stoop)*smoothstep(.74,.95,up)*(1.-held);
  }
@@ -1342,7 +1371,7 @@ export async function populate(
       lift,
       scale: who.scale,
       girth: who.girth,
-      strideScale: who.o.mask & PIECES.long ? 0.74 : 1,
+      strideScale: 1,
       height: who.height,
       speed: (1.05 + rnd() * 0.3) * who.scale * (who.child ? 0.85 : 1),
       // A walker with a phone stops to read it.
@@ -1366,6 +1395,20 @@ export async function populate(
     a.kind = who.o.kind;
     a.clothColour = a.kind === "sari" ? who.o.drape : who.o.top;
     a.look3 = outfit(who.o);
+    // Constables keep to the walk their gear was fitted to.
+    if (a.kind !== "police") {
+      a.gait = gaitOf(seed, {
+        mask: who.o.mask,
+        grey: a.extra[1],
+        mass: a.build[0],
+        child: who.child,
+        female: who.model === 1,
+        walking,
+      });
+      a.strideScale = a.gait.reach;
+      a.speed = a.gait.speed * who.scale;
+      a.look3.c[3] += packGait(a.gait);
+    }
     return a;
   }
   const rot = (yaw: number, lx: number, lz: number) => [
@@ -3629,8 +3672,35 @@ export async function populate(
         const swing = bags!.carry(a, dummy.matrix, isStriding(a.pose), dt);
         b.attrs.oPose.setW(i, -3 + swing);
       }
+      // Arms that have nothing else to do. They come down for whoever speaks.
+      const carries =
+        a.gait?.carry &&
+        !fall &&
+        !rider &&
+        b === level?.[a.detail] &&
+        (a.pose === POSE.walk || a.pose < 3);
+      let onPhone = false;
+      if (carries) {
+        const alone = !a.group && !a.company,
+          call = a.gait.carry === CARRY.call;
+        const want =
+          b.attrs.oPose.getW(i) === 0 &&
+          a.mood.state === "calm" &&
+          a.server == null &&
+          a.guest == null &&
+          (call ? alone : a.speak < 0.3);
+        a.poise = T.MathUtils.damp(a.poise ?? +want, +want, 4.5, dt);
+        if (a.poise > 0.01) {
+          onPhone = call;
+          b.attrs.oPose.setW(
+            i,
+            carriedPosture(a.poise, isStriding(a.pose) ? a.phase : 0),
+          );
+        }
+      } else a.poise = 0;
       let worn = b.attrs.oStyle.getX(i);
-      if (a.pose !== POSE.phone && a.pose !== POSE.photo) worn &= ~PIECES.phone;
+      if (a.pose !== POSE.phone && a.pose !== POSE.photo && !onPhone)
+        worn &= ~PIECES.phone;
       else worn |= PIECES.phone;
       if (isStriding(a.pose)) worn |= PIECES.walking;
       b.attrs.oStyle.setX(i, worn);

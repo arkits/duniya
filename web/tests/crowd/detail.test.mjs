@@ -70,13 +70,15 @@ test("commuters switch independently, keeping the same rig and full detail on re
   });
   const update = await createCrowdDetail(walkers);
   const camera = new T.Vector3();
-  const [a, b] = walkers.map(({ root }) => root.getObjectByName("Curls"));
+  const [a, b] = walkers.map(({ root }) =>
+    root.getObjectByName("Wolf3D_Outfit_Top"),
+  );
   const full = a.geometry;
   const buckles = walkers[0].root.getObjectByName("Cube_3");
   walkers[0].root.position.z = 25;
   update(camera);
   assert.ok(b.geometry === full);
-  assert.ok(a.geometry.index.count < full.index.count * 0.2);
+  assert.ok(a.geometry.index.count < full.index.count * 0.8);
   assert.equal(a.geometry.attributes.skinWeight, full.attributes.skinWeight);
   assert.equal(buckles.visible, false);
   walkers[1].root.position.z = 25;

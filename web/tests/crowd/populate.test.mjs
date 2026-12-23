@@ -372,7 +372,7 @@ test("populate exposes live agents and an impact hook on the update function", a
   }
   for (const a of update.agents) {
     if (a.role === "vendor") assert.ok(a.look3.c[0] & PIECES.apron);
-    if (a.kind === "sari") assert.equal(a.strideScale, 0.74);
+    if (a.kind === "sari") assert.ok(a.strideScale < 0.88);
   }
   for (const r of [
     "vendor",

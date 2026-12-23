@@ -97,6 +97,14 @@ export function fitPhone(
       .toArray(p, 3 * i);
   }
   placePhone(gear[POSE.phone], attr, centre, up, V(1, 0, 0));
+  // In the hanging hand too, from where a caller lifts it to the ear.
+  placePhone(
+    gear[0],
+    attr,
+    female ? V(-0.2, 0.84, 0.19) : V(-0.222, 0.885, 0.19),
+    V(0, -0.87, 0.49),
+    V(0, 0.49, 0.87),
+  );
   fitCamera(poses, gear, attr, zone, female);
 }
 

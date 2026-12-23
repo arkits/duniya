@@ -21,6 +21,10 @@ export function plain(a: Attribute, size: number) {
   return out;
 }
 
+/** Some pieces have a plainer shape for shadows and for far away. */
+export const shapeOf = (mesh: T.Object3D): T.BufferGeometry =>
+  mesh.userData.simple ?? mesh.geometry;
+
 export const boneOver = (o: T.Object3D | null, root: T.Object3D) => {
   while (o && o !== root && !o.isBone) o = o.parent;
   return o?.isBone ? o : null;
@@ -64,7 +68,7 @@ export function castFigureAsOne(
     parts = [...skins, ...hats.map((h) => h.mesh)];
   if (parts.length < 2) return null;
 
-  const key = parts.map((o) => o.geometry.uuid).join();
+  const key = parts.map((o) => shapeOf(o).uuid).join();
   let geometry = shared.get(key);
   if (!geometry) {
     root.updateWorldMatrix(true, true);
@@ -122,7 +126,8 @@ function assemble(
   return g;
 }
 
-function piece({ geometry }: T.SkinnedMesh, fitted: number) {
+function piece(mesh: T.SkinnedMesh, fitted: number) {
+  const geometry = shapeOf(mesh);
   const { position, skinIndex, skinWeight } = geometry.attributes;
   return assemble(
     geometry,

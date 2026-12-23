@@ -487,15 +487,21 @@ vec3 hairStrands(float u,float w,float grey,float wavy,float seed){
 }
 `;
 
-/** Adds hairStrands(), and a highlight across the strands, not round the head. */
-export function lightHair(shader: T.WebGLProgramParametersWithUniforms) {
+/**
+ * Adds hairStrands(), and a highlight across the strands, not round the head.
+ * @param hair tells in the vertex shader what is hair
+ */
+export function lightHair(
+  shader: T.WebGLProgramParametersWithUniforms,
+  hair = "gAttr.x==7.&&gAttr.z>9.5",
+) {
   // Strips lie closer together than the shadow map can tell apart, and would
   // shade each other in patches. Look the sun up from just above the head.
   shader.vertexShader = patchShader(shader.vertexShader, [
     "#include <shadowmap_vertex>",
     `#include <shadowmap_vertex>
     #if defined(USE_SHADOWMAP)&&NUM_SUN_LIGHT_SHADOWS>0
-      if(gAttr.x==7.&&gAttr.z>9.5)vSunShadowWorldPosition.xyz+=shadowWorldNormal*.035;
+      if(${hair})vSunShadowWorldPosition.xyz+=shadowWorldNormal*.035;
     #endif`,
   ]);
   shader.fragmentShader = patchShader(

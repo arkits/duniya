@@ -1,10 +1,15 @@
 // Crowd test bench: a lineup of pedestrians in warm daylight.
 // URL params: ?view=line|near|far|back &rows=<n>
 // ?talk=<0 to 1> opens their mouths.
+// ?carry=<0 to 5> has everyone hold their arms that way (see CARRY in
+// gait.ts), &walk=<key> puts them at that key of the walk, &walk=on sets them
+// walking on the spot.
+// ?from=<degrees>&at=<m> looks at a few of them from that side.
 // ?heads=<n> frames eight heads from the n-th on, &turn=<degrees> from in front.
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { populate } from "../src/crowd/crowd.ts";
+import { packGait } from "../src/crowd/gait.ts";
 
 const P = new URLSearchParams(location.search);
 const renderer = new T.WebGLRenderer({
@@ -75,6 +80,25 @@ const shadow = () =>
   );
 const update = await populate(scene, { gateway: site }, shadow, []);
 
+const carry = P.get("carry");
+if (carry != null)
+  for (const { gait, look3 } of update.agents) {
+    if (!gait) continue;
+    gait.carry = +carry;
+    look3.c[3] = (look3.c[3] % 1) + packGait(gait);
+  }
+// The simulation would have them stand.
+if (P.has("walk"))
+  for (const a of update.agents)
+    Object.defineProperty(a, "pose", { get: () => 4, set() {} });
+/** Walking, without getting anywhere. */
+function march(dt) {
+  const key = P.get("walk");
+  for (const a of update.agents) {
+    a.phase = key === "on" ? (a.phase + dt * 6.9) % 8 : +key;
+  }
+}
+
 const camera = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 200);
 const controls = new OrbitControls(camera, renderer.domElement);
 const VIEWS = {
@@ -106,6 +130,17 @@ const VIEWS = {
 const [cp, ct] = VIEWS[P.get("view") ?? "line"];
 camera.position.set(...cp);
 controls.target.set(...ct);
+const from = P.has("from") ? T.MathUtils.degToRad(+P.get("from")) : null;
+if (from != null) {
+  const x = +(P.get("at") ?? 4);
+  camera.position.set(x, 1.3, 9);
+  controls.target.set(x, 0.95, 0);
+  camera.fov = 16;
+  camera.updateProjectionMatrix();
+  sun.position.set(x - 5, 9, 9);
+  sun.target.position.set(x, 0, 0);
+  for (const a of update.agents) a.front = a.yaw;
+}
 const turn = T.MathUtils.degToRad(+(P.get("turn") ?? 0)),
   portrait = new T.PerspectiveCamera(5, innerWidth / innerHeight, 0.05, 200);
 /** Eight people in two rows, each through a long lens of their own. */
@@ -149,6 +184,9 @@ renderer.setAnimationLoop((now) => {
   last = now;
   // The crowd culls around the player; keep the lineup centred.
   pos.set(10, 0, 30);
+  if (P.has("walk")) march(dt);
+  if (from != null)
+    for (const a of update.agents) a.yaw = a.face = a.front - from;
   update(dt, pos, camera.position);
   if (P.has("talk"))
     scene.traverse((o) => {

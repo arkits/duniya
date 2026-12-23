@@ -9,7 +9,7 @@ import {
   fitMaterial,
   shownOn,
 } from "./commuter-wardrobe.ts";
-import { boneOver, plain } from "./figure-shadow.ts";
+import { boneOver, plain, shapeOf } from "./figure-shadow.ts";
 
 const SHAPE = { triangles: 1800, size: 0.015 };
 
@@ -30,7 +30,10 @@ export async function farFigure(root: T.Object3D): Promise<StandIn | null> {
     }
   });
   const key = parts
-    .map(({ mesh }) => mesh.geometry.uuid + (mesh.material.map?.uuid ?? ""))
+    .map(
+      ({ mesh, geometry = mesh.geometry }) =>
+        geometry.uuid + (mesh.material.map?.uuid ?? ""),
+    )
     .join();
   return bakeStandIn(key, parts, SHAPE, (geometry, material) => {
     const figure = new T.SkinnedMesh(geometry, material),
@@ -72,10 +75,12 @@ const shown = (count: number, on: (vertex: number) => number) =>
   );
 
 function skin(mesh: T.SkinnedMesh): Part {
-  const { position, skinIndex, skinWeight } = mesh.geometry.attributes,
+  const geometry = shapeOf(mesh),
+    { position, skinIndex, skinWeight } = geometry.attributes,
     piece = shownOn(mesh);
   return {
     mesh,
+    geometry,
     extra: {
       skinIndex: joints(Uint16Array.from(plain(skinIndex, 4))),
       skinWeight: weights(plain(skinWeight, 4)),

@@ -19,6 +19,8 @@ import { compactIndex, simplifyLater } from "./reduced.ts";
 /** A mesh to bake, and where its vertices go. */
 export interface Part {
   mesh: T.Object3D;
+  /** In place of that of the mesh. */
+  geometry?: T.BufferGeometry;
   matrix?: T.Matrix4;
   /** Vertex attributes besides position, normal and colour. */
   extra?: Record<string, T.BufferAttribute>;
@@ -307,8 +309,8 @@ function merged(
 ) {
   let count = 0,
     corners = 0;
-  for (const { mesh } of parts) {
-    const { index, attributes } = mesh.geometry;
+  for (const { mesh, geometry = mesh.geometry } of parts) {
+    const { index, attributes } = geometry;
     count += attributes.position.count;
     corners += (index ?? attributes.position).count;
   }
@@ -331,7 +333,8 @@ function merged(
     at = 0,
     pieces = 0;
   parts.forEach((piece, k) => {
-    const { geometry, material } = piece.mesh,
+    const { material } = piece.mesh,
+      { geometry = piece.mesh.geometry } = piece,
       { attributes } = geometry,
       n = attributes.position.count,
       map = (material as T.MeshStandardMaterial).map,
