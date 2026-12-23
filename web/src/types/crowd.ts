@@ -1,6 +1,7 @@
 // What the crowd's activities (football, feeding pigeons, sitting on the kerb)
 // know about the people doing them. The people themselves come from createSim()
 // in crowd/crowd-ai.ts and carry much more than this.
+import type { RelaxedHands } from "../crowd/hands.ts";
 import type {
   BufferGeometry,
   InterleavedBufferAttribute,
@@ -295,6 +296,7 @@ export interface CrowdModel {
   gMat: MeshStandardMaterial;
   gDepth: MeshDepthMaterial;
   height: number; // m
+  hands: RelaxedHands;
 }
 /** Bodies in one pose, drawn together. */
 export interface PoseBatch {

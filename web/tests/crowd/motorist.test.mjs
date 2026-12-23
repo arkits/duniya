@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
 import { loadCrowd, populate } from "../../src/crowd/crowd.ts";
+import { openRest } from "../../src/crowd/hands.ts";
 import { rollGroup } from "../../src/physics/rollover.ts";
 import { BIKE_STEERING } from "../../src/vehicles/vehicle-visuals.ts";
 import { cabinFor, steeringWheel } from "../../src/vehicles/cabin-layout.ts";
@@ -70,7 +71,7 @@ function body(meshes, root) {
     }
   return null;
 }
-const rest = frames[0].attributes.position;
+const rest = openRest(frames[0]);
 const { zone } = frames[0].attributes;
 /** The part of a body that has this share of the height when standing. */
 const part = (points, low, high, side = 0) =>

@@ -6,6 +6,8 @@
 // walking on the spot.
 // ?from=<degrees>&at=<m> looks at a few of them from that side.
 // ?heads=<n> frames eight heads from the n-th on, &turn=<degrees> from in front.
+// ?hands=<n> frames their hands instead.
+// ?hands=<n> frames their hands instead.
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { populate } from "../src/crowd/crowd.ts";
@@ -51,7 +53,8 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 const heads = P.get("heads"),
-  rows = heads ? 1 : +(P.get("rows") ?? 3);
+  hands = P.get("hands"),
+  rows = heads || hands ? 1 : +(P.get("rows") ?? 3);
 const people = [];
 const roles = [null, null, null, "police", "photo", null, null];
 for (let r = 0; r < rows; r++)
@@ -149,10 +152,12 @@ function headshots() {
     h = innerHeight / 2,
     m = new T.Matrix4();
   portrait.aspect = w / h;
+  // Nobody else in the way.
+  if (hands) [portrait.near, portrait.far] = [5.95, 7.1];
   portrait.updateProjectionMatrix();
   renderer.setScissorTest(true);
   for (let i = 0; i < 8; i++) {
-    const x = (+heads + i) * 1.3;
+    const x = (+(heads ?? hands) + i) * 1.3;
     // Whoever stands there says how tall they are.
     let top = 1.7,
       yaw = 0;
@@ -164,7 +169,7 @@ function headshots() {
           top = 1.8 * m.elements[5];
           yaw = Math.atan2(m.elements[8], m.elements[10]);
         }
-    controls.target.set(x, top - 0.1, 0);
+    controls.target.set(x, heads ? top - 0.1 : top * +(P.get("up") ?? 0.53), 0);
     portrait.position
       .set(Math.sin(yaw + turn), 0.03, Math.cos(yaw + turn))
       .multiplyScalar(6.5)
@@ -195,7 +200,7 @@ renderer.setAnimationLoop((now) => {
       for (let i = 0; i < o.count; i++)
         look.setW(i, (look.getW(i) % 2) + 2 * Math.round(15 * P.get("talk")));
     });
-  if (heads) headshots();
+  if (heads || hands) headshots();
   else renderer.render(scene, camera);
   window.__frames++;
 });

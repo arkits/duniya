@@ -100,6 +100,7 @@ import {
 } from "./crowd-ai.ts";
 import { runningKeys } from "./running.ts";
 import { swingArms } from "./arm-swing.ts";
+import { relaxHands } from "./hands.ts";
 import {
   armWeights,
   CARRY,
@@ -798,7 +799,8 @@ export async function loadCrowd(
     }
   }
   swingArms(bodyPos, zone, female);
-  const standing = new T.BufferAttribute(bodyPos[0], 3),
+  const hands = relaxHands(bodyPos, index.array, zone, female),
+    { standing } = hands,
     arms = packArms(zone, armWeights(bodyPos[0], index.array, female));
   let height = 0;
   for (let i = 1; i < bodyPos[0].length; i += 3)
@@ -819,7 +821,7 @@ export async function loadCrowd(
     }
   // The run, for the scan and for what hangs on it.
   const still = new T.BufferGeometry().setIndex(index);
-  still.setAttribute("position", standing);
+  still.setAttribute("position", hands.running);
   still.setAttribute("zone", zone);
   bodyPos.push(...runningKeys(still, height));
   const worn = new T.BufferGeometry().setIndex(gIndex);
@@ -985,19 +987,33 @@ export async function loadCrowd(
     ]);
   };
   gDepth.customProgramCacheKey = () => "crowd-garment-depth";
-  return { frames, garments, mat, depth, gMat, gDepth, height };
+  return { frames, garments, mat, depth, gMat, gDepth, height, hands };
 }
 
 // Share textures with the scan, fitting the uniform and the carry pose
 // before deriving normals and morph targets.
 export function policeModel(scan: CrowdModel) {
-  const { frames, arms } = fitArms(scan.frames);
+  // The lathi takes an open hand to close on it.
+  const open = scan.frames.map((frame, k) => {
+    const g = sharedPanels(frame),
+      p = frame.attributes.position.clone() as T.BufferAttribute;
+    scan.hands.undo(k, p.array as Float32Array);
+    return g.setAttribute("position", p);
+  });
+  const { frames, arms } = fitArms(open);
   const garments = patrolGear(frames, arms, scan.garments);
+  const runner = sharedPanels(frames[0]).setAttribute(
+    "position",
+    frames[0].attributes.position.clone(),
+  );
+  scan.hands.left(POSE.run, runner.attributes.position.array as Float32Array);
+  for (const [k, { attributes }] of frames.entries())
+    scan.hands.left(k, attributes.position.array as Float32Array);
   // Their run starts from this stance, with the lathi in the bent arm.
   const keys = (of: T.BufferGeometry, held?: number) =>
     runningKeys(of, scan.height, { loaded: true, held });
   const { start } = garments[0].userData.handProp;
-  for (const [k, p] of keys(frames[0]).entries())
+  for (const [k, p] of keys(runner).entries())
     frames[POSE.run + k].setAttribute("position", new T.BufferAttribute(p, 3));
   for (const [k, p] of keys(garments[0], start).entries()) {
     const g = sharedPanels(garments[0]);

@@ -1,6 +1,7 @@
 import * as T from "three";
 import { reach } from "./feeding.ts";
 import { sharedPanels } from "./detail.ts";
+import { openRest } from "./hands.ts";
 
 const V = T.Vector3,
   smooth = T.MathUtils.smoothstep;
@@ -25,7 +26,8 @@ export function gripFrames(
   female: boolean,
   targets: T.Vector3[][],
 ) {
-  const { position, zone, patternPoint } = rest.attributes;
+  const { position, zone } = rest.attributes,
+    open = openRest(rest);
   // reach() is measured on the taller scan.
   const ratio = female ? 1.73 / 1.8595 : 1;
   const v = new V(),
@@ -37,7 +39,7 @@ export function gripFrames(
       p = position.clone();
     for (let i = 0; i < p.count; i++) {
       // Officers carry theirs bent: start from the arm hanging down.
-      moved.fromBufferAttribute(patternPoint, i).divideScalar(ratio);
+      moved.fromBufferAttribute(open, i).divideScalar(ratio);
       const { x, y } = moved;
       const weight =
         (1 - zone.getZ(i) - zone.getW(i)) *

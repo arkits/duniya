@@ -116,9 +116,11 @@ test("the police carry pose preserves the chest, trousers, free hand and civilia
     let changed = 0;
     for (let i = 0; i < position.count; i++) {
       if (
-        source.getX(i) === position.getX(i) &&
-        source.getY(i) === position.getY(i) &&
-        source.getZ(i) === position.getZ(i)
+        Math.hypot(
+          source.getX(i) - position.getX(i),
+          source.getY(i) - position.getY(i),
+          source.getZ(i) - position.getZ(i),
+        ) < 5e-5
       )
         continue;
       // Only the right fingers close. Check the scan's limb weights too:

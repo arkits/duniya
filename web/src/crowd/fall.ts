@@ -1,6 +1,7 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import { getUp } from "../physics/get-up.ts";
 import { pieces, ragdoll, standingJoints, sweep } from "../physics/ragdoll.ts";
+import { restFor } from "./hands.ts";
 import { bend, bind } from "./skin.ts";
 import type { BufferGeometry } from "three";
 import type {
@@ -16,7 +17,7 @@ export function bakedJoints(
   { frames, height }: { frames: BufferGeometry[]; height: number },
   pose: number,
 ) {
-  const from = frames[0].attributes.position,
+  const from = restFor(frames, pose),
     to = frames[pose].attributes.position;
   const joints = standingJoints(height),
     reach = 2 * (0.03 * height) ** 2;

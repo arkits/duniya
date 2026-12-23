@@ -15,6 +15,7 @@ import * as T from "three";
 import { sharedPanels } from "./detail.ts";
 import { bakedJoints } from "./fall.ts";
 import { POSE } from "./crowd-ai.ts";
+import { openRest } from "./hands.ts";
 import { segment } from "../physics/ragdoll.ts";
 import { steeringWheel } from "../vehicles/cabin-layout.ts";
 import { AUTO_BARS, BIKE_STEERING } from "../vehicles/vehicle-visuals.ts";
@@ -134,7 +135,7 @@ interface Hold {
 // The flat hands of the riding scan: where the fingers start, the way they
 // point and the line of the knuckles, which has to lie along the grip.
 function flatHands({ frames, height }: Pick<CrowdModel, "frames" | "height">) {
-  const standing = frames[0].attributes.position,
+  const standing = openRest(frames[0]),
     ride = frames[POSE.ride].attributes.position;
   const p = new V();
   return [-1, 1].map((side) => {
@@ -249,7 +250,7 @@ export function drivingFrames(
   model: Pick<CrowdModel, "frames" | "height">,
 ): T.BufferGeometry[] {
   const { frames, height } = model;
-  const standing = frames[0].attributes.position,
+  const standing = openRest(frames[0]),
     { zone } = frames[0].attributes,
     ride = frames[POSE.ride].attributes.position;
   const rest = bakedJoints(model, POSE.ride);
@@ -371,7 +372,7 @@ export function ridingFrames(
   model: Pick<CrowdModel, "frames" | "height">,
 ): T.BufferGeometry[] {
   const { frames, height } = model;
-  const standing = frames[0].attributes.position,
+  const standing = openRest(frames[0]),
     { zone } = frames[0].attributes,
     ride = frames[POSE.ride].attributes.position;
   const rest = bakedJoints(model, POSE.ride);
