@@ -28,6 +28,7 @@ function advance(f, seconds, buttons, world = flat) {
 }
 test("each plane taxis, takes off at speed, banks, levels, lands and brakes", () => {
   for (const id of Object.keys(performanceByType)) {
+    if (id === "helicopter") continue;
     const f = flightState({ ...trainers[0], id });
     advance(f, 1, "KeyW Space");
     assert.ok(!f.airborne);
@@ -123,4 +124,69 @@ test("a jet can reverse from Terminal 2, turn onto 27 and depart over the city",
   assert.ok(f.altitude > 100 && f.gear === 0 && f.x < 1100);
   plane.pose(1 / 60);
   assert.equal(plane.root.getObjectByName("Gear").visible, false);
+});
+
+test("helicopter spools up, climbs vertically, hovers, banks and settles onto its skids", () => {
+  const f = flightState({ ...trainers[0], id: "helicopter" });
+  advance(f, 2, "Space");
+  assert.ok(!f.airborne && f.power > 0);
+  advance(f, 4, "ArrowDown");
+  assert.ok(f.airborne && f.altitude > 30);
+  assert.equal(f.x, f.origin.x);
+  assert.equal(f.z, f.origin.z);
+  advance(f, 3, "");
+  const height = f.y;
+  advance(f, 2, "");
+  assert.ok(Math.abs(height - f.y) < 0.001);
+  advance(f, 3, "KeyW");
+  assert.ok(
+    f.speed > 20 &&
+      f.pitch < 0 &&
+      Math.hypot(f.x - f.origin.x, f.z - f.origin.z) > 30,
+  );
+  advance(f, 0.5, "KeyW KeyA");
+  assert.ok(f.bank > 0 && f.yaw > f.origin.yaw);
+  advance(f, 5, "");
+  assert.equal(f.speed, 0);
+  assert.ok(Math.abs(f.bank) + Math.abs(f.pitch) < 0.001);
+  assert.equal(advance(f, 15, "KeyX"), "landed");
+  assert.ok(stopped(f));
+});
+test("a rotor tip strike or hard touchdown crashes the helicopter", () => {
+  const f = flightState({ ...trainers[0], id: "helicopter", yaw: 0 });
+  advance(f, 5, "Space");
+  assert.equal(
+    advance(f, 1, "", {
+      ...flat,
+      ray: (o, d) => (d.x > 0.9 && o.x < f.x - 5 ? 0 : Infinity),
+    }),
+    "crash",
+  );
+  f.y = airportLevel + 0.12;
+  f.climb = -10;
+  assert.equal(advance(f, 1, "ArrowUp"), "crash");
+});
+test("both helicopter stands allow boarding, vertical departure, landing and parking", async (t) => {
+  const open = await loadMap(t);
+  const helicopters = open.airplanes.filter((a) => a.f.id === "helicopter");
+  assert.equal(helicopters.length, 2);
+  for (const plane of helicopters) {
+    const { f } = plane;
+    await open.prime(f.x, f.z);
+    open.update(f.x, f.z);
+    assert.ok(!open.clear(f, 0.3));
+    assert.ok(open.clear({ ...f, x: f.x + 3 }, 0.3));
+    plane.board();
+    assert.ok(open.clear(f, 0.3));
+    assert.equal(advance(f, 6, "Space", open), null, JSON.stringify(f));
+    assert.ok(f.altitude > 30);
+    plane.pose(0.1);
+    assert.ok(plane.root.getObjectByName("Rotor").children[1].visible);
+    assert.equal(advance(f, 15, "KeyX", open), "landed");
+    assert.ok(stopped(f));
+    plane.park();
+    assert.ok(!open.clear(f, 0.3));
+    plane.park(true);
+    assert.equal(f.power, 0);
+  }
 });

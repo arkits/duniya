@@ -146,6 +146,7 @@ import {
 import {
   aircraft,
   trainers,
+  helipad,
   airportBays,
 } from "./world/open/airport-layout.ts";
 import { taxiRank } from "./world/open/csmt-layout.ts";
@@ -1921,7 +1922,10 @@ function stepFlight(plane: Airplane, dt: number) {
   } else if (result === "turn")
     alertBanner("Map edge · turned back", "escaped");
   else if (result === "landed") {
-    alertBanner("Touchdown · brake to stop", "escaped");
+    alertBanner(
+      f.id === "helicopter" ? "Touchdown" : "Touchdown · brake to stop",
+      "escaped",
+    );
     alertTimer = 1.2;
   }
   plane.pose(dt);
@@ -2863,6 +2867,10 @@ const places: Record<string, Place> = {
   Digit2: { name: "Chowpatty", key: "chowpatty" },
   Digit3: { name: "Sea Link", key: "sealink", drive: true },
   Digit4: { name: "Gateway", key: "gateway" },
+  Digit0: {
+    name: "Mumbai Airport · Sagar Air helicopter",
+    sight: { x: helipad.x - 4, z: helipad.z + 4, yaw: -pi / 4, pitch: 0.06 },
+  },
   Digit9: {
     name: "Mumbai Airport · Fly a Cessna",
     sight: {
@@ -3144,6 +3152,8 @@ function teleport(code: string) {
     s = arrival(place);
   if (!s) return;
   setOut();
+  if (code === "Digit0")
+    open.airplanes.find((a) => a.f.origin === helipad)!.park(true);
   if (code === "Digit9") open.airplanes[0].park(true);
   // Already there: the fight starts over. Otherwise followPlayer() enters.
   if (place.arena && place.arena === currentArena) {
@@ -3481,6 +3491,7 @@ const touchState = () => ({
   wheel: wheel.open,
   driving: !!active || !!pilot,
   flying: !!pilot,
+  helicopter: pilot?.f.id === "helicopter",
   arena: !!currentArena,
   armed: sidearms.equipped,
   knife: !!sidearms.blade,
@@ -3531,7 +3542,7 @@ function hud(pos: XZ) {
   drawHealth();
   const nextView = firstPerson.nextView(active);
   const hint =
-    (pilot ? "plane" : "") +
+    (pilot?.f.id ?? "") +
     (active ? "Exit" : nearest ? "Drive" : "") +
     (active?.userData.livery ? "siren" : "") +
     nextView +
@@ -3543,8 +3554,8 @@ function hud(pos: XZ) {
     $("keys").innerHTML = (
       pilot
         ? [
-            ["W", "Throttle"],
-            ["S", "Brake / reverse"],
+            ["W", pilot.f.id === "helicopter" ? "Forward" : "Throttle"],
+            ["S", pilot.f.id === "helicopter" ? "Back" : "Brake / reverse"],
             ["A D", "Turn"],
             ["Space", "Climb"],
             ["X", "Descend"],
