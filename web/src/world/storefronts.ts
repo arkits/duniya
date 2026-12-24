@@ -107,6 +107,10 @@ const paintOf = (tint: number) =>
         0.55,
   );
 
+/** What the paint does to a photographed wall, as red, green and blue shares. */
+export const wallWash = (tint: number) =>
+  paintOf(tint).map((c) => 0.32 + 0.68 * 1.18 * c);
+
 /** oShop(), for a wall whose normal has this z in the building's frame. */
 function shopAt(style: number, tint: number, bay: number, nz: number) {
   const seed = tint / 255,

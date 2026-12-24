@@ -416,17 +416,25 @@ test("fine blocks build once on approach, hide at distance and retire with the t
   assert.ok(first.length > some);
   const shapes = new Set();
   for (const m of first) {
-    assert.ok(m.isInstancedMesh && m.visible);
+    assert.ok(m.isInstancedMesh && (m.visible || !m.castShadow));
     assert.ok(m.instanceMatrix.array.every(Number.isFinite));
     assert.equal(m.count, m.instanceColor.count);
     shapes.add(m.geometry.type);
   }
   for (const shape of ["BoxGeometry", "CylinderGeometry", "ConeGeometry"])
     assert.ok(shapes.has(shape), shape);
+  // Railings and aerials, which cast no shadow, show on the closest blocks only.
+  const thin = first.filter((m) => !m.castShadow),
+    shown = first.map((m) => m.visible);
+  assert.ok(thin.some((m) => m.visible) && thin.some((m) => !m.visible));
   kit.focus(x + 1000, z + 1000);
   assert.ok(first.every((m) => !m.visible));
   kit.focus(x, z);
-  assert.ok(first.every((m, i) => m.visible && details(group)[i] === m));
+  assert.deepEqual(
+    first.map((m) => m.visible),
+    shown,
+  );
+  assert.ok(first.every((m, i) => details(group)[i] === m));
   let disposed = 0;
   for (const m of first) m.addEventListener("dispose", () => disposed++);
   kit.retire(group);

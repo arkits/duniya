@@ -100,6 +100,8 @@ export function skyline(tile: Tile, streets: Streets) {
   }
   const solids: Box[] = towers.map((p) => ({ ...p, w: 5.8, d: 5.8, h: 42 }));
   const sites = new Set<Box>();
+  /** Buildings with a hoarding on the roof. */
+  const crowned = new Set<Box>();
   const boards: (ReturnType<typeof frame> & {
     width: number;
     lift: number;
@@ -245,6 +247,7 @@ export function skyline(tile: Tile, streets: Streets) {
     const yaw =
       b.yaw + (b.tint % 2 ? 1 : -1) * Math.min(0.66, (b.d * 0.54) / width);
     board(frame(p.x, b.y + b.h, p.z, yaw), width, 3.3, true);
+    crowned.add(b);
   }
-  return { boards, sites, towers, solids };
+  return { boards, sites, crowned, towers, solids };
 }

@@ -7,7 +7,9 @@ import { stocktake } from "../../physics/shelves.ts";
 import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
+import { layOut, RELIEF } from "./facade-relief.ts";
 import { FACADE, type createFacades } from "./facades.ts";
+import { wallWash } from "../storefronts.ts";
 import { marketStall } from "./market.ts";
 import { hash } from "./scatter.ts";
 import { settler, type Solid } from "../settle.ts";
@@ -62,7 +64,8 @@ const STRIPES = 1,
   SPINE = TERRACOTTA + 1;
 const STEEL = 0x464849,
   STONE = 0xb7aa94,
-  CREAM = 0xe1d8bd;
+  CREAM = 0xe1d8bd,
+  RUSTY = 0x8a7164;
 const CANVAS = [0x135876, 0x287061, 0xa03929, 0xd69734, 0x384e7c, 0x863855];
 const FABRIC = [...CANVAS, 0xf0d08f, 0xdda7b2, 0xeee6cf];
 const pick = (colours: number[], t: number) =>
@@ -620,7 +623,333 @@ const trim: Record<number, number> = {
   [FACADE.brick]: 0x24766e,
   [FACADE.tin]: 0x963741,
 };
-function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
+// How far off, in metres, a railing or an aerial can still be made out.
+const THIN_RANGE = 60;
+
+/** Whether a building has a tiled roof in place of a terrace. */
+export function hipped(b: Box, tile: Tile) {
+  if (b.style! > STYLE.flats || b.h > 20 || tile.skyline?.crowned.has(b))
+    return false;
+  const t = hash(Math.round(b.x * 10), Math.round(b.z * 10), 77);
+  return t < (b.style === STYLE.heritage ? 0.42 : b.h < 14 ? 0.24 : 0);
+}
+
+const FINISH = { iron: IRON, tiles: TILES, canvas: 0 };
+/** A colour as the paint of the building leaves it, some of it shaded. */
+function washed(colour: number, tint: number, shade = 1) {
+  // The shader multiplies light, and these are the bytes of a colour.
+  const [r, g, b] = wallWash(tint).map((k, i) =>
+    Math.min(
+      255,
+      Math.round(((colour >> (16 - 8 * i)) & 255) * (k * shade) ** 0.4545),
+    ),
+  );
+  return (r << 16) | (g << 8) | b;
+}
+
+// What stands out from the wall in the photograph, in the same places.
+function fittings(b: Box, box: Piece, wall: number) {
+  const relief = RELIEF[wall];
+  if (!relief) return;
+  const front = b.d / 2,
+    tint = b.tint!,
+    plan = layOut({ ...b, style: b.style!, tint }, wall);
+  const { hoods = [], condensers = [] } = relief;
+  // Clear of the awnings and signs of a shop, or of a house's own door.
+  const low = b.style === STYLE.bungalow ? 3.1 : 4;
+  for (const { rect, colour, reach, slope, finish } of hoods)
+    for (const { u, y, w, h } of plan.spots(rect)) {
+      if (y < low && (low > 3.5 || Math.abs(u) < b.w * 0.21 + w / 2)) continue;
+      if (slope)
+        box(
+          u,
+          y,
+          front + reach / 2 - 0.03,
+          w,
+          0.06,
+          Math.hypot(reach, h),
+          finish === "canvas" ? colour : washed(colour, tint),
+          finish ? FINISH[finish] : 0,
+          Math.atan2(h, reach),
+        );
+      else
+        box(
+          u,
+          y,
+          front + reach / 2 - 0.04,
+          w,
+          Math.max(0.09, h),
+          reach + 0.08,
+          washed(colour, tint),
+        );
+    }
+  for (const rect of condensers)
+    for (const { u, y, w, h } of plan.spots(rect))
+      if (y > low) box(u, y, front + 0.21, w, h, 0.44, 0xbdbab0, VENTS);
+}
+
+/** A column of balconies one above the other: railed, walled or glazed in. */
+function balconies(
+  b: Box,
+  box: Piece,
+  thin: Piece,
+  wall: number,
+  roll: (k: number) => number,
+) {
+  const { w, d, tint } = b,
+    front = d / 2;
+  // Only where the photograph has windows to come out of.
+  const columns = RELIEF[wall]?.balconies;
+  if (!columns) return;
+  const plan = layOut({ ...b, style: b.style!, tint: tint! }, wall),
+    [x0, x1] = columns[Math.floor(roll(20) * columns.length)],
+    u = plan.across((x0 + x1) / 2, Math.floor(roll(21) * plan.panels));
+  let span = ((x1 - x0) / 1000) * plan.panel + 0.75;
+  span = Math.min(span, 2 * (w / 2 - Math.abs(u)) - 0.2);
+  if (span < 1.4) return;
+  const plaster = washed(0xb0a594, tint!),
+    kind = roll(22),
+    reach = 0.95,
+    iron = pick([STEEL, 0x3c4a45, 0x5b4636], roll(23));
+  const { start, floors, storey } = plan;
+  for (let f = start ? 0 : 1; f < Math.min(floors, 9); f++) {
+    if (roll(30 + f) < 0.1) continue;
+    const y = start + f * storey + 0.16;
+    box(u, y, front + reach / 2 - 0.05, span, 0.16, reach + 0.1, plaster);
+    // Tenants glaze in their own.
+    const own = kind < 0.72 ? kind : roll(40 + f) < 0.7 ? 1 : 0.5;
+    if (own === 1) {
+      const top = storey - 0.42;
+      box(
+        u,
+        y + 0.46,
+        front + reach / 2,
+        span - 0.08,
+        0.84,
+        reach - 0.06,
+        plaster,
+      );
+      box(
+        u,
+        y + 0.86 + (top - 0.9) / 2,
+        front + reach / 2 - 0.05,
+        span - 0.2,
+        top - 0.86,
+        reach - 0.16,
+        0x222a2e,
+      );
+      const panes = Math.max(2, Math.round(span / 0.8));
+      for (let i = 0; i <= panes; i++)
+        thin(
+          u + (i / panes - 0.5) * (span - 0.16),
+          y + 0.86 + (top - 0.86) / 2,
+          front + reach - 0.11,
+          0.055,
+          top - 0.86,
+          0.07,
+          iron,
+        );
+      thin(
+        u,
+        y + 0.86 + (top - 0.86) * 0.68,
+        front + reach - 0.11,
+        span - 0.16,
+        0.05,
+        0.06,
+        iron,
+      );
+      box(
+        u,
+        y + top + 0.03,
+        front + reach / 2 + 0.04,
+        span + 0.16,
+        0.07,
+        reach + 0.2,
+        washed(RUSTY, tint!),
+        IRON,
+        0.1,
+      );
+      continue;
+    }
+    if (own < 0.36) {
+      const posts = Math.max(3, Math.round(span / 0.27));
+      for (let i = 0; i <= posts; i++)
+        thin(
+          u + (i / posts - 0.5) * (span - 0.08),
+          y + 0.52,
+          front + reach - 0.07,
+          0.03,
+          0.9,
+          0.03,
+          iron,
+        );
+      for (const high of [0.2, 1])
+        box(u, y + high, front + reach - 0.07, span, 0.05, 0.055, iron);
+      for (const s of [-1, 1])
+        thin(
+          u + s * (span / 2 - 0.03),
+          y + 1,
+          front + reach / 2 - 0.05,
+          0.045,
+          0.05,
+          reach - 0.1,
+          iron,
+        );
+    } else {
+      box(u, y + 0.5, front + reach - 0.08, span, 0.88, 0.12, plaster);
+      box(
+        u,
+        y + 0.97,
+        front + reach - 0.08,
+        span + 0.05,
+        0.07,
+        0.18,
+        washed(STONE, tint!, 0.9),
+      );
+      for (const s of [-1, 1])
+        box(
+          u + s * (span / 2 - 0.05),
+          y + 0.5,
+          front + reach / 2 - 0.05,
+          0.1,
+          0.86,
+          reach - 0.14,
+          plaster,
+        );
+    }
+    if (roll(50 + f) < 0.45)
+      for (let j = 0; j < 3; j++) {
+        const t = roll(60 + f * 3 + j);
+        if (t < 0.25) continue;
+        thin(
+          u + (j - 1) * span * 0.28,
+          y + 0.7,
+          front + reach + 0.02,
+          0.42 + t * 0.2,
+          0.58 + t * 0.22,
+          0.03,
+          pick(FABRIC, t),
+          CLOTH,
+        );
+      }
+  }
+}
+
+/** The parapet and what people keep up there. */
+function terrace(
+  b: Box,
+  box: Piece,
+  thin: Piece,
+  drum: Piece,
+  roll: (k: number) => number,
+  crowned: boolean,
+) {
+  const { w, d, h, tint } = b,
+    side = tint! % 2 ? 1 : -1,
+    plaster = washed(0xb3a997, tint!),
+    high = 0.7 + 0.45 * roll(60);
+  for (const s of [-1, 1]) {
+    box(0, h + high / 2, s * (d / 2 + 0.02), w + 0.2, high, 0.17, plaster);
+    box(s * (w / 2 + 0.02), h + high / 2, 0, 0.17, high, d - 0.1, plaster);
+  }
+  // Tar, cement or chipped tiles, long due for another coat.
+  box(
+    0,
+    h + 0.08,
+    0,
+    w - 0.1,
+    0.14,
+    d - 0.1,
+    pick([0x6f6c66, 0x7d766b, 0x5f6464, 0x86796b, 0x6d7468], roll(59)),
+  );
+  if (crowned) return;
+  // An aerial on the head of the stairs, and a dish beside it.
+  const x = side * w * 0.24,
+    z = -d * 0.2;
+  if (roll(61) < 0.6) {
+    const tall = 1.7 + roll(62);
+    drum(x, h + 2.7 + tall / 2, z, 0.05, tall, 0.05, STEEL);
+    for (let k = 0; k < 4; k++)
+      thin(
+        x,
+        h + 2.5 + tall - k * 0.17,
+        z,
+        0.95 - k * 0.12,
+        0.025,
+        0.025,
+        STEEL,
+        0,
+        0,
+        0,
+        0.6,
+      );
+  }
+  if (roll(63) < 0.55)
+    drum(
+      side * w * 0.36,
+      h + high + 0.42,
+      d * 0.4,
+      0.84,
+      0.07,
+      0.84,
+      0xb9b8b2,
+      0,
+      1.05,
+      0,
+      side * 0.7,
+    );
+  if (roll(64) < 0.42) {
+    // A sheet on posts keeps the rain off.
+    const long = Math.min(5.4, w * 0.36),
+      deep = Math.min(4, d * 0.3),
+      at = d * 0.24;
+    for (const s of [-1, 1])
+      for (const t of [-1, 1])
+        thin(
+          side * w * 0.22 + s * (long / 2 - 0.15),
+          h + 1.12,
+          at + t * (deep / 2 - 0.15),
+          0.07,
+          2.3 - t * 0.16,
+          0.07,
+          STEEL,
+        );
+    box(
+      side * w * 0.22,
+      h + 2.3,
+      at,
+      long + 0.3,
+      0.06,
+      deep + 0.4,
+      pick([0x2b66a5, 0x7e8a8f, 0x8a6a58, 0x4f7a6c], roll(65)),
+      IRON,
+      0.09,
+    );
+  } else if (roll(66) < 0.5)
+    for (let j = 0; j < 4; j++) {
+      const t = roll(67 + j);
+      thin(
+        side * w * 0.22 + (j - 1.5) * 0.86,
+        h + 1.35,
+        d * 0.3,
+        0.5 + t * 0.25,
+        0.8 + t * 0.35,
+        0.03,
+        pick(FABRIC, t),
+        CLOTH,
+      );
+    }
+}
+
+function building(
+  b: Box,
+  box: Piece,
+  thin: Piece,
+  drum: Piece,
+  roof: Piece,
+  wall: number,
+  tile: Tile,
+) {
   const { w, d, h, style, tint } = b,
     front = d / 2,
     side = tint! % 2 ? 1 : -1;
@@ -628,6 +957,7 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
     hash(Math.round(b.x * 10), Math.round(b.z * 10), k);
   const accent = trim[wall];
   const paint = accent && roll(9) < 0.65 ? accent : pick(CANVAS, roll(1));
+  if (style !== STYLE.tower) fittings(b, box, wall);
   if (style === STYLE.bungalow) {
     roof(
       0,
@@ -737,52 +1067,26 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
         pattern,
       );
     }
-    box(0, h, 0, w + 0.55, 0.32, d + 0.55, CREAM);
+    const plaster = washed(CREAM, tint!, 0.92);
     box(-side * (w / 2 - 0.27), h * 0.5, front + 0.09, 0.13, h, 0.15, STEEL);
-    for (let y = 3.65 + storey, k = 0; y < h - 1.5 && k < 4; y += storey, k++) {
-      const u = side * w * 0.19;
-      if (roll(30 + k) < 0.37) {
-        box(-u, y + 0.53, front + 0.23, 0.96, 0.69, 0.5, CREAM, VENTS);
-        continue;
-      }
-      // A projecting gallery, with a parapet and laundry hung over it.
-      const span = w * 0.38;
-      box(u, y, front + 0.35, span, 0.19, 0.86, STONE);
-      box(
-        u,
-        y + 0.41,
-        front + 0.72,
-        span,
-        0.8,
-        0.13,
-        accent ?? (style === STYLE.heritage ? 0xcba779 : 0x897f73),
+    balconies(b, box, thin, wall, roll);
+    if (hipped(b, tile)) {
+      const rise = 1.4 + 0.09 * Math.min(w, d);
+      box(0, h, 0, w + 0.7, 0.2, d + 0.7, plaster);
+      roof(
+        0,
+        h + 0.1 + rise / 2,
+        0,
+        w + 1.3,
+        rise,
+        d + 1.3,
+        roll(2) < 0.6 ? 0x7f4a39 : 0x8f5f49,
+        TILES,
       );
-      box(u, y + 0.87, front + 0.72, span, 0.08, 0.19, STEEL);
-      for (const s of [-1, 1])
-        box(
-          u + s * (span / 2 - 0.05),
-          y + 0.45,
-          front + 0.36,
-          0.1,
-          0.87,
-          0.74,
-          STONE,
-        );
-      if (roll(40 + k) < 0.53)
-        for (let j = 0; j < 3; j++) {
-          const t = roll(50 + k * 3 + j);
-          box(
-            u + (j - 1) * 0.84,
-            y + 0.57,
-            front + 0.85,
-            0.59 + t * 0.2,
-            0.68 + t * 0.22,
-            0.045,
-            pick(FABRIC, t),
-            CLOTH,
-          );
-        }
+      return;
     }
+    box(0, h - 0.04, 0, w + 0.55, 0.26, d + 0.55, plaster);
+    terrace(b, box, thin, drum, roll, !!tile.skyline?.crowned.has(b));
   }
   // Ribbed rooftop water tanks, clear of the stair headroom.
   const x = style === STYLE.shanty ? 0 : -side * w * 0.22,
@@ -792,6 +1096,11 @@ function building(b: Box, box: Piece, drum: Piece, roof: Piece, wall: number) {
   const colour = roll(5) < 0.8 ? 0x262d32 : 0x285987;
   drum(x, base + 1.01, z, 1.67, 1.53, 1.67, colour, TANK);
   drum(x, base + 1.82, z, 0.85, 0.13, 0.85, colour);
+  // Larger houses need another.
+  if (style! <= STYLE.flats && w > 17) {
+    drum(x - side * 2.1, h + 0.75, z, 1.3, 1.2, 1.3, colour, TANK);
+    drum(x - side * 2.1, h + 1.4, z, 0.66, 0.12, 0.66, colour);
+  }
 }
 
 export function createDetails(
@@ -828,17 +1137,26 @@ export function createDetails(
       colours: number[];
       owners: any[];
       surface: T.Material;
+      casts: boolean;
     }[] = [];
     function batch(
       geometry: T.BufferGeometry,
       surface: T.Material = material,
       flat = "", // the axes across its flat sides
+      casts = true,
     ): Piece {
       const transforms: number[] = [],
         colours: number[] = [],
         owners: any[] = [];
       const at =
-        batches.push({ geometry, transforms, colours, owners, surface }) - 1;
+        batches.push({
+          geometry,
+          transforms,
+          colours,
+          owners,
+          surface,
+          casts,
+        }) - 1;
       return (
         u,
         y,
@@ -884,6 +1202,8 @@ export function createDetails(
       };
     }
     const box = batch(block, material, "xyz"),
+      // Too thin for its shadow to be missed.
+      thin = batch(block, material, "xyz", false),
       drum = batch(tank, material, "y"),
       roof = batch(hip),
       fruit = batch(orange),
@@ -898,13 +1218,21 @@ export function createDetails(
       else {
         // The walls, which mesh.ts draws.
         placed.add([0, host.h / 2, 0, host.w, host.h, host.d]);
-        building(host, box, drum, roof, facadeFor(host));
+        building(
+          host as any,
+          box,
+          thin,
+          drum,
+          roof,
+          facadeFor(host as any),
+          tile,
+        );
       }
       const all = stock.take();
       if (all.wares.length) stalls.push({ host, ...all });
     }
     const meshes = batches.map(
-      ({ geometry, transforms, colours, owners, surface }) => {
+      ({ geometry, transforms, colours, owners, surface, casts }) => {
         if (!owners.length) return null;
         const mesh = new T.InstancedMesh(geometry, surface, colours.length / 3);
         mesh.instanceMatrix.array.set(transforms);
@@ -912,7 +1240,8 @@ export function createDetails(
           new Float32Array(colours),
           3,
         );
-        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.castShadow = casts;
+        mesh.receiveShadow = true;
         // Marks it as not yet placed, for whoever asks before the next frame.
         mesh.updateMatrix();
         mesh.matrixAutoUpdate = false;
@@ -1025,6 +1354,9 @@ export function createDetails(
               },
             });
           show(cell.meshes, near);
+          if (d2 > THIN_RANGE * THIN_RANGE)
+            for (const mesh of cell.meshes ?? [])
+              if (!mesh.castShadow) mesh.visible = false;
         }
       }
       // A few ms each. Only those around the player can't wait their turn.

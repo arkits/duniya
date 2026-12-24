@@ -25,9 +25,10 @@ import { windDepth, windMaterial, windTime } from "../../render/breeze.ts";
 import { createGroundCover } from "./groundcover.ts";
 import { reduceScenery } from "../../render/culling.ts";
 import { hideBehind } from "../../render/occlusion.ts";
-import { createFacades, shopLook } from "./facades.ts";
+import { createFacades, FACADE, shopLook } from "./facades.ts";
+import { DEEPEST, PANEL, ROOM } from "./facade-relief.ts";
 import { createSkyline, skylineShader } from "./skyline-mesh.ts";
-import { createDetails, detailShader } from "./details.ts";
+import { createDetails, detailShader, hipped } from "./details.ts";
 import { createMonuments, monumentShader, workshop } from "./monuments.ts";
 import { VEHICLES, grime, railwayOf, vehicleOf } from "./rail-net-mesh.ts";
 import { netIn } from "./rail-net.ts";
@@ -62,7 +63,7 @@ import {
   cableMesh,
 } from "../../districts/sealink-cables.ts";
 import { whiten } from "../../render/shared-shaders.ts";
-import { patchShader } from "../../render/patch-shader.ts";
+import { patchShader, type Edit } from "../../render/patch-shader.ts";
 import { ownInstances } from "../../physics/props.ts";
 import { hideBroken } from "../../render/owned.ts";
 import type { Streets, Tile, Tree } from "../../types/open-world.ts";
@@ -70,6 +71,7 @@ import type { Prop } from "../../physics/props.ts";
 import type { Shelf } from "../../physics/shelves.ts";
 
 type TextureName =
+  | "relief"
   | "asphalt"
   | "facade"
   | "neighbourhoods"
@@ -234,6 +236,7 @@ function shade(
     normal?: string;
   },
   uniforms: Record<string, T.IUniform>,
+  edits: () => Edit[] = () => [],
 ) {
   material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -255,6 +258,7 @@ function shade(
           "#include <roughnessmap_fragment>\n" + rough,
         ],
       );
+    s.fragmentShader = patchShader(s.fragmentShader, ...edits());
     if (normal)
       s.fragmentShader = patchShader(s.fragmentShader, [
         "#include <normal_fragment_maps>",
@@ -279,12 +283,75 @@ vec3 oFront(float id,vec2 uv,vec2 dx,vec2 dy){
   return textureGrad(fronts,(cell+.012+.976*uv)*.25,dx*.244,dy*.244).rgb;
 }`;
 
+// The openings in the facade photographs have depth. facade-relief.png holds
+// how far back each point stands and how far the edge of its opening is, so
+// the sight line can take steps that never pass through a wall. Positions are in
+// photographs, across and up; what lies between them is in metres.
+/** The photographs with three windows to a storey. The others have four. */
+const THREES = [
+  FACADE.deco,
+  FACADE.shutters,
+  FACADE.peach,
+  FACADE.mill,
+  FACADE.bands,
+  FACADE.bronze,
+];
+const RELIEF_GLSL = `
+uniform sampler2D reliefMap;
+float oIn=0.,oSky=1.,oPane=1.,oDepthOf=0.,oLod=0.;vec3 oCell;vec2 oPerMetre,oSeen;
+vec3 oStanding(vec2 q){
+  const float pad=4./256.;
+  vec2 panel=pad+(1.-2.*pad)*fract(q+vec2(0.,oCell.z));
+  return textureLod(reliefMap,vec2(oCell.x+panel.x,8.-oCell.y+panel.y)*vec2(.25,1./9.),oLod).rgb
+    *vec3(${DEEPEST.toFixed(3)}*oDepthOf,${ROOM.toFixed(1)},1.);
+}
+vec2 oLook(vec2 q,vec2 slant){
+  // Along a wall seen edge on there is nothing to make out.
+  slant*=min(1.,7./length(slant));
+  vec2 go=slant*oPerMetre;
+  float lean=length(go*vec2(${PANEL.wide.toFixed(1)},${PANEL.high.toFixed(1)}));
+  vec3 here=oStanding(q);
+  for(int i=0;i<7&&here.x>oIn+.004;i++){
+    oIn=min(here.x,oIn+(here.y+.006)/max(lean,.001));
+    here=oStanding(q+go*oIn);
+  }
+  oSky=here.z;
+  oPane=mix(1.,step(.05*oDepthOf,here.x),oDepthOf);
+  return oSeen=q+go*oIn;
+}
+// Whether the sun gets in past the edges of the opening. It has no sharper
+// an edge than the depth map.
+float oSun(vec3 out_,vec3 sun){
+  vec3 up=(viewMatrix*vec4(0.,1.,0.,0.)).xyz;
+  float rise=dot(sun,out_);
+  if(rise<.02)return 1.;
+  vec2 go=vec2(dot(sun,normalize(cross(up,out_))),dot(sun,up))/rise;
+  go*=oPerMetre*oIn*min(1.,6./length(go));
+  float lit=1.;
+  for(int i=1;i<4;i++){
+    float t=float(i)*.3-.2;
+    lit=min(lit,1.-smoothstep(.0,.05,oIn*(1.-t)-oStanding(oSeen+go*t).x-.02));
+  }
+  return lit;
+}`;
+
+/** GLSL that moves `q`, a place in a photograph, to what is seen there. */
+const lookIn = (when: string, cell: string, perMetre: string) => `
+          if(!roof&&fp<.13&&${when}){
+            oDepthOf=1.-smoothstep(.06,.13,fp);
+            oCell=${cell};
+            oPerMetre=${perMetre};
+            oLod=clamp(log2(fp*12.),0.,2.);
+            q=oLook(q,vec2(dot(vRay.xz,vec2(vSide.z,-vSide.x)),vRay.y)/max(-dot(vRay,vSide),.001));
+          }`;
+
 function materials(
   {
     asphalt,
     facade,
     neighbourhoods,
     neighbourhoods2,
+    relief,
     tower,
     sprays,
     frond,
@@ -300,6 +367,7 @@ function materials(
   }: KitOptions["textures"],
   evening: T.IUniform<number>,
   wetness: T.IUniform<number>,
+  low: boolean,
 ) {
   const maps = {
     wearMap: { value: wear ?? null },
@@ -310,6 +378,7 @@ function materials(
     facadeMap: { value: facade },
     neighbourhoodMap: { value: neighbourhoods },
     neighbourhoodMap2: { value: neighbourhoods2 },
+    reliefMap: { value: relief },
     towerMap: { value: tower },
     fronts: { value: frontages },
     displays: { value: displays },
@@ -675,12 +744,16 @@ function materials(
     {
       // Low three bits are the building style, the rest select a wall
       // (zero keeps the old material). Seed and tint still drive the shops.
-      pars: "varying vec3 vIn,vSize,vSide,vLook;",
+      pars: "varying vec3 vIn,vSize,vSide,vLook,vRay;",
       vertex: `
         vSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-        vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;`,
+        vIn=position*vSize;vIn.y-=${SUNK.toFixed(1)};vSide=normal;vLook=instanceColor;
+        // From the eye to here, in the building's own frame.
+        vRay=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz-cameraPosition;
+        vRay=vec3(dot(vRay,instanceMatrix[0].xyz),dot(vRay,instanceMatrix[1].xyz),dot(vRay,instanceMatrix[2].xyz))/vSize;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
-        uniform float evening;varying vec3 vIn,vSize,vSide,vLook;float oGlass=0.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
+        ${low ? "" : RELIEF_GLSL}
+        uniform float evening;varying vec3 vIn,vSize,vSide,vLook,vRay;float oGlass=0.,oSunlit=1.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
         uniform sampler2D asphaltMap;${WEATHER_GLSL}${FADE_GLSL}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
@@ -720,27 +793,32 @@ function materials(
           // Ribbon windows and architectural bands must run uninterrupted.
           bool stagger=(tile>=3.&&tile<8.)||tile>=14.||wall==2.;
           float shift=floor(fract(seed*11.)*3.)+(stagger?floor(q.x):0.);
+          oNear=roof?0.:1.-smoothstep(.1,.24,fp);
+          vec2 dx=dFdx(q),dy=dFdy(q);
+          ${low ? "" : "// Look into the windows and balconies, further off less and less."}
+          ${low ? "" : lookIn("v>start", "vec3(mod(tile,4.),floor(tile*.25)+4.*step(16.,wall),shift/3.)", "vec2((x==across/wide+.5?panels:-panels)/wide,floors/(3.*(height-start)))")}
+          // One lamp to a window, for the evening.
+          room=vec2(q.x*(${THREES.map((id) => `wall==${id}.`).join("||")}?3.:4.),q.y*3.);
           vec2 panel=fract(q+vec2(0.,shift/3.));
           vec2 cell=vec2(mod(tile,4.),3.-floor(tile*.25));
           const float pad=8./512.,scale=(1.-2.*pad)*.25;
           vec2 uv=(cell+pad)*.25+scale*panel;
-          vec2 dx=dFdx(q)*scale,dy=dFdy(q)*scale;
+          dx*=scale;dy*=scale;
           base=wall<16.?textureGrad(neighbourhoodMap,uv,dx,dy).rgb
                         :textureGrad(neighbourhoodMap2,uv,dx,dy).rgb;
-          oNear=roof?0.:1.-smoothstep(.1,.24,fp);
           if(oNear>0.)oRelief=sqrt(dot(base,vec3(.3,.59,.11)));
           base*=mix(vec3(1.),paint*1.18,.68)*(.9+.2*fract(seed*17.));
         }else if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.
           vec2 q=vec2(u/12.,(v-3.65)/9.);
           vec2 pick=vec2(style<.5?0.:step(.3,seed),step(.5,fract(seed*7.3)));
-          vec2 uv=(pick+.004+.992*fract(q))*.5;
           vec2 gx=dFdx(q)*.496,gy=dFdy(q)*.496;
+          ${low ? "" : lookIn("true", "vec3(pick.x+2.*(1.-pick.y),8.,0.)", `vec2(1./12.,1./9.)`)}
+          room=q*vec2(4.,3.);
+          vec2 uv=(pick+.004+.992*fract(q))*.5;
           base=textureGrad(facadeMap,uv,gx,gy).rgb;
           float grey=dot(base,vec3(.3,.59,.11));
           base=mix(base,grey*paint*1.55,.46)*.98;
-          if(style>.5&&style<1.5&&seed>.65)
-            base=oFront(12.+floor(fract(seed*31.)*3.),fract(vec2(u/6.6,(v-3.65)/6.)),dFdx(q)*vec2(1.82,1.5),dFdy(q)*vec2(1.82,1.5))*paint*1.25;
         }else if(style<2.5){
           vec2 q=vec2(u,v)/34.;
           base=textureGrad(towerMap,fract(q),dFdx(q),dFdy(q)).rgb;
@@ -771,6 +849,7 @@ function materials(
             vec3 retail=id==11.?oFront(id,uv,sx,sy):shopDisplay(id,local,seed,bay,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
             oRelief=oNear=0.;
+            ${low ? "" : "oIn=0.;"}
             bare=step(.47,abs(uv.x-.5));
             base=mix(retail,paint*vec3(.4,.375,.33),bare);
             if(v<0.||v>storey){
@@ -785,11 +864,17 @@ function materials(
           vec2 cell=floor(room);
           float who=oHash(cell+seed*191.+vSide.xz*7.);
           float on=step(who,.34+.2*fract(seed*23.));
-          float glass=1.-smoothstep(.03,.13,dot(base,vec3(.3,.59,.11)));
+          float shade=dot(base,vec3(.3,.59,.11));
+          float glass=(1.-smoothstep(.0,.12,shade))*(.12+9.*shade);
+          ${
+            low
+              ? ""
+              : "// Curtains and blinds glow too, and grime on the wall does not.\n          glass=oPane*mix(glass,.07+2.7*min(shade,.33),oDepthOf);"
+          }
           vec3 bulb=mix(vec3(1.,.55,.2),vec3(.78,.86,1.),step(.82,fract(who*57.)));
           // Too far off to make out a window, the wall glows as a whole.
           float near=1.-smoothstep(.5,1.6,fp);
-          oLit=v>storey+.13?bulb*mix(.06,on*(.1+1.15*glass)*(.55+.9*fract(who*31.)),near):base*vec3(1.35,1.05,.7);
+          oLit=v>storey+.13?bulb*mix(.06,on*(.1*smoothstep(.04,.24,fp)+1.15*glass)*(.55+.9*fract(who*31.)),near):base*vec3(1.35,1.05,.7);
           oLit*=evening*evening;
         }
         if(!roof){
@@ -811,12 +896,21 @@ function materials(
           if(style<2.5)base=mix(base,vec3(.46,.42,.36),step(e,.3));
         }
         oGlass=style>1.5&&style<2.5&&!roof&&v>3.6?1.:0.;
+        ${low ? "" : "if(oIn>.05)base*=mix(1.,oSky,.6);"}
         diffuseColor.rgb=base;`,
       rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);
         totalEmissiveRadiance+=oLit;`,
       // Ledges and sills stand out as far as they are bright. The dark of a
       // window is a room, and stays flat.
       normal: `
+        ${
+          low
+            ? ""
+            : `
+        #if NUM_DIR_LIGHTS > 0
+          if(oIn>.05)oSunlit=oSun(normal,directionalLights[0].direction);
+        #endif`
+        }
         if(oNear>0.){
           vec3 X=dFdx(-vViewPosition),Y=dFdy(-vViewPosition);
           vec3 tx=cross(Y,normal),ty=cross(normal,X);
@@ -826,6 +920,20 @@ function materials(
         }`,
     },
     { ...maps, evening },
+    () =>
+      low
+        ? []
+        : [
+            [
+              "#include <lights_fragment_begin>",
+              // As it is when the shader is compiled: other modules have edited
+              // the chunk by then.
+              patchShader(T.ShaderChunk.lights_fragment_begin, [
+                "getDirectionalLightInfo( directionalLight, directLight );",
+                "getDirectionalLightInfo( directionalLight, directLight );directLight.color*=oSunlit;",
+              ]),
+            ],
+          ],
   );
   const LEAF = `
         float n=oNoise(vAt.xz*3.1+vAt.y*2.3)*.6+oNoise(vAt.zy*7.3+vAt.x*3.)*.4;`;
@@ -1386,6 +1494,7 @@ export function createKit({
     textures,
     evening,
     seaMaterial?.uniforms?.wet ?? { value: 0 },
+    low,
   );
   const flock = createFlock();
   const moorings = createWaterLife(streets, low);
@@ -1946,7 +2055,7 @@ export function createKit({
           PLAIN,
           seed,
         ]);
-      else if (fine && b.style < STYLE.tower) {
+      else if (fine && b.style < STYLE.tower && !hipped(b, tile)) {
         const s = b.tint % 2 ? 1 : -1;
         list.push([
           b,
