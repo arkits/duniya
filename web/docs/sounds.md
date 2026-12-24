@@ -80,6 +80,10 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 | `map-close`       | Large paper map folded shut in one quick motion, short whoosh ending in a soft paper slap, close-mic, dry, no music                                                                 |
 | `bullet-body`     | Single bullet hitting a clothed body, deep heavy meaty thud with a short wet smack, one single hit, no gunshot, no voice, dry, close-mic                                            |
 | `bullet-car`      | Single bullet punching through a car door panel, heavy dull low thunk of thick sheet metal, one single hit, no ringing, no ricochet, no gunshot, dry, close-mic                     |
+| `bite`            | One big crunchy bite of fried food in a soft bun, then two quick chews, dry, close-mic, no voice, no music                                                                          |
+| `slurp`           | One short loud slurp of hot tea from a small glass, dry, close-mic, no voice, no music                                                                                              |
+| `gurgle`          | Loud comic stomach gurgle, long bubbling upset tummy rumble, dry, close-mic, no voice, no music                                                                                     |
+| `retch`           | Man vomiting, comic exaggerated retch then a big wet splatter hitting pavement, one single heave, no words, dry, close-mic, no music, no background                                 |
 
 ## Street animals
 

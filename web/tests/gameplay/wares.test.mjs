@@ -203,6 +203,7 @@ test("everything on the streamed street stalls can be shot off", async (t) => {
     "cart2",
     "kiosk0",
     "kiosk1",
+    "vadapav",
     "papers",
     "juice",
     "books",

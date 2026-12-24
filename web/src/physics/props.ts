@@ -94,6 +94,7 @@ const SPECS: Record<string, Spec | ((prop: Prop) => Spec)> = {
   pottery: { mass: 190, hold: 420, pieces: 10, stuff: "wood" },
   books: { mass: 190, hold: 420, pieces: 10, stuff: "wood" },
   fish: { mass: 190, hold: 420, pieces: 10, stuff: "wood" },
+  vadapav: { mass: 210, hold: 640, pieces: 9, stuff: "metal" },
   juice: { mass: 230, hold: 700, pieces: 7, stuff: "metal" },
   papers: { mass: 110, hold: 330, pieces: 7, stuff: "metal" },
   postbox: { mass: 170, hold: 2300, pieces: 1, stuff: "metal" },

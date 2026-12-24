@@ -24,6 +24,7 @@ interface TouchState {
   knife: boolean;
   aiming: boolean;
   near: boolean; // a vehicle to get into
+  food?: boolean; // a stall to eat at, nearer than any vehicle
   fare: boolean; // one that can take passengers
   siren?: boolean; // one that has a siren
   swimming?: boolean;
@@ -184,7 +185,14 @@ export const BUTTONS: TouchButton[] = [
     code: "Space",
     show: (s) => !!s.swimming,
   },
-  { id: "enter", label: "Enter", at: "use", code: "KeyE", show: (s) => s.near },
+  {
+    id: "enter",
+    label: "Enter",
+    at: "use",
+    code: "KeyE",
+    show: (s) => s.near && !s.food,
+  },
+  { id: "eat", label: "Eat", at: "use", code: "KeyE", show: (s) => !!s.food },
   {
     id: "horn",
     label: "Horn",

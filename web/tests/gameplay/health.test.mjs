@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DREGS,
   FULL,
   HEAL,
   PUNCH,
@@ -74,4 +75,24 @@ test("an explosion hurts most up close and not at all out of reach", () => {
   assert.ok(blastHarm(2, 9, 0.6) < blastHarm(2, 9, 1));
   assert.equal(blastHarm(9, 9, 1), 0);
   assert.equal(blastHarm(20, 9, 1), 0);
+});
+
+test("food heals at once, and a bad stomach never kills", () => {
+  const health = createHealth();
+  health.hurt(80);
+  health.feed(30);
+  assert.equal(health.left, 0.5);
+  health.feed(500);
+  assert.equal(health.left, 1);
+  for (let i = 0; i < 20; i++) health.sap(15);
+  assert.equal(health.left, DREGS / FULL);
+  health.step(REST - 0.1);
+  assert.equal(health.left, DREGS / FULL, "it takes a while to get over");
+  // Somebody already worse off is left as they were.
+  health.hurt(DREGS - 4);
+  health.sap(15);
+  assert.equal(health.left, 4 / FULL);
+  health.hurt(FULL);
+  health.feed(50);
+  assert.ok(health.dead, "no vada pav brings back the dead");
 });

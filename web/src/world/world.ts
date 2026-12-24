@@ -51,6 +51,7 @@ import {
 import { shops } from "./architecture.ts";
 import { ironCover, roadWear } from "./road-wear.ts";
 import { streetDress } from "./street-dress.ts";
+import { fortStands } from "./fort-stands.ts";
 import { setupAtmosphere } from "../render/atmosphere.ts";
 import { createCableMesh } from "../districts/sealink-cables.ts";
 import * as T from "three";
@@ -1569,6 +1570,17 @@ export async function world(
     });
   }
   moreLamps(posts).forEach(streetLamp);
+  if (art)
+    fortStands({
+      put,
+      base,
+      plane,
+      shade,
+      print: art.print,
+      posts,
+      props: yard.props,
+      declare: yard.declare,
+    });
   const glow = new T.InstancedMesh(
     glowGeometry(0, 7.62, 2),
     glowMaterial,

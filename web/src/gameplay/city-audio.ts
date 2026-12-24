@@ -812,6 +812,12 @@ export function cityAudio<S extends Synth>(synth: S) {
       )
         synth.boom(place);
     },
+    /** At a food stall, and what may come of it. */
+    meal(sound: "bite" | "slurp" | "gurgle" | "retch") {
+      play(sound, {
+        gain: { bite: 0.42, slurp: 0.4, gurgle: 0.6, retch: 0.75 }[sound],
+      });
+    },
     whoosh() {
       play("whoosh", { gain: 0.7 });
     },

@@ -1,6 +1,7 @@
 // Vegetation and street furniture derived from the land cover and the
 // streets so they cost nothing in the download. Plain data, no three.js; the
 // same tile always gives the same trees.
+import { STAND } from "../vada-pav.ts";
 import { inDistrict } from "./district-layout.ts";
 import { CELL, CELLS, COVER, FOOTPATH, isOpen } from "./geo.ts";
 import { coverAt, groundAt } from "./tile.ts";
@@ -48,6 +49,7 @@ const FURNITURE = {
   kiosk: [2.15, 1.04, 2.42],
   cart: [2.04, 1, 2.65],
   juice: [2.2, 1, 2.44],
+  vadapav: [STAND.w, STAND.d, STAND.h],
   papers: [1.99, 0.84, 2.47],
   postbox: [0.62, 0.62, 1.55],
   bench: [1.95, 0.62, 0.88],
@@ -123,6 +125,15 @@ function furnitureAt(
     kind = "juice";
   else if (street.class !== 2 && urban && roll < 0.63) kind = "postbox";
   else kind = roll < 0.767 ? "bench" : roll < 0.89 ? "bins" : "cabinet";
+  // A vada pav is never far off: among the market stalls, and in place of some
+  // benches and bins along the big roads, where nobody else sells food.
+  const plain = kind === "bench" || kind === "bins" || kind === "cabinet";
+  if (
+    (market || (plain && urban)) &&
+    hash(street.id, pitch, 22) <
+      (market ? 0.16 : street.class === 2 ? 0.4 : 0.1)
+  )
+    kind = "vadapav";
   const [w, d, h] = FURNITURE[kind],
     off = verge - 0.18 - d / 2;
   const x = p.x - sin * off,

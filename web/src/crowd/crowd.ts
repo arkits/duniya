@@ -1888,6 +1888,21 @@ export async function populate(
       }
       if (group.length > 1) sim.talkGroup(group);
     }
+    // Whoever fries the vadas stands at the end of the counter.
+    for (const { x, z, yaw } of sites.fort.stands ?? [])
+      for (const side of [-1, 1]) {
+        const u = side * 1.6;
+        const cook = spawn(
+          sites.fort,
+          x + u * Math.cos(yaw) + 0.13 * Math.sin(yaw),
+          z - u * Math.sin(yaw) + 0.13 * Math.cos(yaw),
+          yaw - side * 0.9,
+          POSE.vend,
+          null,
+          { role: "vendor", gap: 0.6 },
+        );
+        if (cook) break;
+      }
     if (sites.fort.coach) {
       for (const { x, z, yaw, pose } of busQueue(sites.fort.coach))
         spawn(sites.fort, x, z, yaw, pose, null, {

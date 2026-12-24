@@ -55,8 +55,14 @@ export async function marketMaterials(
     storey?: number,
   ) => T.MeshStandardMaterial,
 ) {
-  const [fort, market, stone, poster] = await Promise.all(
-    ["fort.jpg", "market.jpg", "stone.jpg", "poster.jpg"].map(async (f) => {
+  const [fort, market, stone, poster, print] = await Promise.all(
+    [
+      "fort.jpg",
+      "market.jpg",
+      "stone.jpg",
+      "poster.jpg",
+      "street-print.webp",
+    ].map(async (f) => {
       const t = await loader.loadAsync("/" + f);
       t.colorSpace = T.SRGBColorSpace;
       t.anisotropy = 8;
@@ -69,6 +75,7 @@ export async function marketMaterials(
   basalt.color.setRGB(0.84, 0.72, 0.68);
   basalt.userData.bleach = 0.56;
   return {
+    print,
     stop: stopBoard(),
     fort: basalt,
     market: atlas(market, 0, 0, 1, 1, 3),

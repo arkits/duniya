@@ -11,6 +11,7 @@ import { HOME, layOut, RELIEF } from "./facade-relief.ts";
 import { FACADE, type createFacades } from "./facades.ts";
 import { wallWash } from "../storefronts.ts";
 import { marketStall } from "./market.ts";
+import { vadaPavStand } from "../vada-pav.ts";
 import { hash } from "./scatter.ts";
 import { settler, type Solid } from "../settle.ts";
 import type { Box, Furniture, Tile } from "../../types/open-world.ts";
@@ -58,7 +59,7 @@ const STRIPES = 1,
   CLOTH = 6,
   SIGN = 7,
   PRINT = SIGN + 16,
-  DISTRICT = PRINT + 4,
+  DISTRICT = PRINT + 5,
   POSTER = DISTRICT + 512,
   TERRACOTTA = POSTER + 4,
   SPINE = TERRACOTTA + 1;
@@ -130,8 +131,11 @@ export const detailShader = {
       paint=mix(paint,vec3(.95,.96,.88),max(frame,sqrt(letters)));
     }else if(finish>=${PRINT}.&&vFace.z>.5){
       float id=finish-${PRINT}.;
-      vec2 cell=vec2(mod(id,2.),1.-floor(id*.5));
-      paint=textureGrad(streetPrint,(cell+.008+.984*vPanel)*.5,dx*.492,dy*.492).rgb;
+      // Two rows of two, over one sign as wide as both (street-print.mjs).
+      bool wide=id>3.5;
+      vec2 span=wide?vec2(1.,.2):vec2(.5,.4);
+      vec2 from=wide?vec2(0.):vec2(mod(id,2.)*.5,.6-.4*floor(id*.5));
+      paint=textureGrad(streetPrint,from+span*(.008+.984*vPanel),dx*span*.984,dy*span*.984).rgb;
     }else if(finish>=${SIGN}.&&vFace.z>.5){
       float panel=finish-${SIGN}.;
       paint=panel<8.?shopDisplay(mod(panel,2.),floor(panel*.5),vPaint.r,0.,vPanel,dx,dy)
@@ -366,6 +370,14 @@ function streetProp(
   const colour = pick(CANVAS, t);
   if (kind === "pottery" || kind === "fish" || kind === "books")
     return marketStall(p, box, drum, fruit, STRIPES, TERRACOTTA, SPINE, ware);
+  if (kind === "vadapav")
+    return vadaPavStand(t, {
+      box,
+      drum,
+      oval: fruit,
+      sign: (x, y, z, w, h) => box(x, y, z, w, h, 0.03, 0xb3211c, PRINT + 4),
+      ware,
+    });
   if (kind === "shelter" || kind === "bench") {
     const shelter = kind === "shelter";
     for (const side of [-1, 1]) {

@@ -238,7 +238,9 @@ export function createStreetCrowd({
       if (
         party.stall ||
         stall.broken ||
-        !["cart", "juice", "fish", "pottery", "books"].includes(stall.kind) ||
+        !["cart", "juice", "vadapav", "fish", "pottery", "books"].includes(
+          stall.kind,
+        ) ||
         Math.hypot(stall.x - q.x, stall.z - q.z) > 9 ||
         parties.some((p) => p.stall === stall)
       )

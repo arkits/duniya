@@ -273,6 +273,36 @@ export function createSidearms({
     fx.clear();
     matter.clear();
   }
+  /** One frame of somebody being sick (street-food.ts). */
+  function spew(
+    from: T.Vector3,
+    dir: T.Vector3,
+    colour: T.ColorRepresentation,
+    count: number,
+  ) {
+    matter.spray(from, dir, "juice", {
+      count,
+      speed: 3.1,
+      cone: 0.24,
+      color: colour,
+      size: 1.7,
+    });
+    // There is always carrot.
+    if (Math.random() < 0.3)
+      matter.spray(from, dir, "chips", {
+        count: 1,
+        speed: 2.8,
+        cone: 0.3,
+        color: Math.random() < 0.6 ? 0xd9701c : 0x5d7d2a,
+        size: 0.8,
+      });
+  }
+  /** What is left on the pavement in front of them. */
+  function puddle(at: T.Vector3, size: number, colour: T.ColorRepresentation) {
+    const point = at.clone();
+    point.y = surface(at.x, at.z, at.y);
+    matter.mark(point, new T.Vector3(0, 1, 0), "blood", size, colour);
+  }
   // A wound: blood thrown on with the bullet, a fine mist back towards the
   // shooter, and spatter on whatever stands just behind the victim.
   const behind = new T.Vector3();
@@ -645,6 +675,8 @@ export function createSidearms({
     incoming,
     /** Get ready to be heard: from a click or a key press, or after one. */
     unlock: () => audio.unlock(),
+    spew,
+    puddle,
     /** A stall is about to come apart under what is on it. */
     spill(prop: Prop, push: XZ) {
       props.spill(prop, push);

@@ -1,0 +1,48 @@
+/* Eating at a stall (street-food.ts): what is said about it, along the bottom
+   like a subtitle, and the green edges of the picture when it was a mistake. */
+#meal {
+  position: absolute;
+  bottom: 15%;
+  left: 50%;
+  max-width: min(86vw, 34em);
+  transform: translate(-50%, 8px);
+  padding: 0.35em 0.9em;
+  border-radius: 4px;
+  background: #0e0e0dad;
+  font: 600 clamp(15px, 1.35vw, 24px) / 1.25 var(--ui-font);
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+#meal.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+#meal.good {
+  color: #bfe8ae;
+}
+#meal.bad {
+  color: #d5dd6a;
+}
+#queasy {
+  position: absolute;
+  inset: 0;
+  opacity: var(--queasy, 0);
+  background: radial-gradient(
+    ellipse at center,
+    transparent 38%,
+    #6f8a1a70 80%,
+    #38500ba8
+  );
+}
+body.touch #meal {
+  bottom: 30%;
+}
+@media (prefers-reduced-motion: reduce) {
+  #meal {
+    transition: none;
+  }
+}

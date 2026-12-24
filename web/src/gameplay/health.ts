@@ -4,6 +4,8 @@
 //   const health = createHealth()
 //   health.hurt(amount)      -> true for the blow that finishes them
 //   health.step(dt)          heals once nothing has hurt for a while
+//   health.feed(amount)      a bite of something: heals at once
+//   health.sap(amount)       takes it back, though never the last of it
 //   health.left, .sting      0..1: what remains, how fresh the last blow is
 //   health.reset()
 
@@ -11,6 +13,7 @@ export const FULL = 100;
 export const REST = 6; // s without a scratch before it heals
 export const HEAL = 7; // a second
 export const LOW = 0.3; // of full: the HUD warns
+export const DREGS = 10; // what a bad stomach always leaves
 export const BILL = 300; // ₹ the hospital asks
 export const PUNCH = 7;
 export const GUARD_BREAK = 10; // the punch that gets through a broken guard
@@ -45,6 +48,13 @@ export function createHealth() {
       if (!left) return;
       rest = Math.max(0, rest - dt);
       if (!rest) left = Math.min(FULL, left + HEAL * dt);
+    },
+    feed(amount: number) {
+      if (left) left = Math.min(FULL, left + Math.max(0, amount));
+    },
+    sap(amount: number) {
+      left = Math.max(Math.min(left, DREGS), left - amount);
+      rest = REST;
     },
     reset() {
       left = FULL;

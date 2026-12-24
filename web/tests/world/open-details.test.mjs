@@ -106,6 +106,7 @@ test("street furniture faces traffic and leaves a continuous walking lane", () =
   assert.deepEqual(
     kinds,
     new Set([
+      "vadapav",
       "books",
       "fish",
       "pottery",

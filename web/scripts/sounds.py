@@ -87,6 +87,10 @@ SINGLE = {
     "map-close": ([2, 3], 0.6),
     "bullet-body": ([1, 2, 3, 4], 0.45),
     "bullet-car": ([1, 2, 3, 4], 0.4),
+    "bite": ([1, 2, 3, 4], 1.3),
+    "slurp": ([1, 2, 3, 4], 1.1),
+    "gurgle": ([1, 2, 3], 3.2),
+    "retch": ([1, 2, 3, 4], 1.5),
 }
 # What the police shout, as the takes that go through the loudspeaker.
 SHOUTS = {

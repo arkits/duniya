@@ -45,6 +45,10 @@ export const TAKES = {
   "menu-close": 1,
   "map-open": 2,
   "map-close": 2,
+  bite: 4,
+  slurp: 4,
+  gurgle: 3,
+  retch: 4,
   "police-driver": 5,
   "police-anyone": 5,
 };

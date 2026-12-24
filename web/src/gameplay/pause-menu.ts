@@ -61,7 +61,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
       ["WASD", "Move"],
       ["Shift", "Sprint"],
       ["Space", "Jump / vault"],
-      ["E", "Enter vehicle"],
+      ["E", "Enter vehicle / eat at a stall"],
       ["C", "Change character"],
       ["V", "First / third person"],
       ["Wheel", "Zoom"],

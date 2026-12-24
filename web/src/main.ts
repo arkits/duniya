@@ -202,6 +202,9 @@ import {
   fallHarm,
   knockHarm,
 } from "./gameplay/health.ts";
+import { createFoodStalls, distanceTo } from "./gameplay/food-stalls.ts";
+import { createStreetFood } from "./gameplay/street-food.ts";
+import type { FoodStall } from "./gameplay/food-stalls.ts";
 import { createWater } from "./gameplay/water.ts";
 import { createFlotation, stalled } from "./physics/flotation.ts";
 import { wade } from "./vehicles/wading.ts";
@@ -1580,12 +1583,25 @@ function struck(
 }
 // What the player can take before they wake up with a hospital bill.
 const health = createHealth();
+// Everybody who sells food, and what eating it does (gameplay/street-food.ts).
+const foodStalls = createFoodStalls([yard, open.yard]);
+let nearStall: FoodStall | null = null;
+const meal = createStreetFood({
+  scene,
+  health,
+  audio,
+  spew: (from, dir, colour, count) => sidearms.spew(from, dir, colour, count),
+  puddle: (at, size, colour) => sidearms.puddle(at, size, colour),
+  gawp: (x, z) => updateCrowd.horrify(x, z),
+  calm: () => stillness.matches,
+});
 let dying = 0, // s until the screen says so
   crashRest = 0; // s in which the same crash does no more harm
 function hurt(amount: number) {
   // The arenas count their own blows.
   if (currentArena || arrest || bust || dying || !health.hurt(amount)) return;
   dying = active ? 0.8 : 1.5;
+  meal.reset();
   wheel.hide(false);
   sidearms.cancel();
   combo.cancel();
@@ -1912,8 +1928,23 @@ function stepFlight(plane: Airplane, dt: number) {
     );
   }
 }
+// The nearest stall to eat at, unless a vehicle is nearer.
+function findFood() {
+  nearStall = null;
+  if (active || pilot || currentArena || swimmer().on || meal.busy) return;
+  const stall = foodStalls.near(p);
+  const door = nearest
+    ? Math.hypot(nearest.position.x - p.x, nearest.position.z - p.z) - 1.1
+    : Infinity;
+  if (stall && distanceTo(stall, p) <= door) nearStall = stall;
+}
+function eatAt(stall: FoodStall) {
+  if (!meal.order(stall)) return;
+  sidearms.holster();
+  combo.cancel();
+}
 function interact() {
-  if (arrest) return;
+  if (arrest || meal.sick) return;
   if (pilot) return leavePlane(pilot);
   if (active) {
     const door = active.userData.doorZ ?? 0;
@@ -1970,6 +2001,8 @@ function interact() {
   } else if (!jump.airborne && !jump.vaulting) {
     // Since the last frame a patrol car may have joined the chase.
     findVehicle();
+    findFood();
+    if (nearStall) return eatAt(nearStall);
     if (nearPlane) return boardPlane(nearPlane);
     if (!nearest) return;
     if (jack?.root === nearest) {
@@ -2467,6 +2500,7 @@ const announceRide = createVehicleName($("ride"));
 stage("Waking the commuters");
 const fort = {
   coach,
+  stands: yard.props.filter((prop) => prop.kind === "vadapav"),
   height: groundHeight,
   clear: clearFootpath,
   spawn: { x: 76.74, z: 31 },
@@ -2971,6 +3005,7 @@ function setOut() {
   arrest = null;
   dying = 0;
   health.reset();
+  meal.reset();
   settleTempers();
   dismount();
   fares.reset();
@@ -3079,7 +3114,7 @@ onkeydown = (e) => {
     return;
   }
   if (
-    physics.busy(player.root) &&
+    (physics.busy(player.root) || meal.sick) &&
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
   )
     return;
@@ -3164,6 +3199,7 @@ function restart() {
   arrest = null;
   dying = 0;
   health.reset();
+  meal.reset();
   settleTempers();
   combo.cancel();
   shield.reset();
@@ -3240,7 +3276,8 @@ canvas.addEventListener("mousedown", (e) => {
   if (e.button === 0) attack();
 });
 function attack() {
-  if (wheel.open || dying) return;
+  if (wheel.open || dying || meal.sick) return;
+  meal.drop();
   if (canMelee()) combo.press(sidearms.knife ? "kukri" : "punch");
   else sidearms.press();
 }
@@ -3254,6 +3291,7 @@ const canMelee = () =>
   !sidearms.firearm &&
   !jump.airborne &&
   !jump.vaulting &&
+  !meal.sick &&
   !physics.busy(player.root);
 addEventListener("mouseup", (e) => {
   if (e.button === 2) {
@@ -3323,6 +3361,7 @@ const touchState = () => ({
   armed: sidearms.equipped,
   knife: sidearms.knife,
   aiming: sidearms.focusing,
+  food: !!nearStall && !jump.airborne && !sidearms.focusing,
   near:
     !active &&
     (!!nearest || !!nearPlane) &&
@@ -3351,6 +3390,7 @@ function drawHealth() {
   ring.ariaValueNow = String(Math.ceil(health.left * 100));
   ring.classList.toggle("low", health.left < LOW);
 }
+const stallAt = new V();
 const POLICE_RIDES: Record<string, string> = {
   PatrolSUV: "police jeep",
   CIDSUV: "CID car",
@@ -3498,7 +3538,11 @@ function hud(pos: XZ) {
     (active
       ? (active.userData.bike ? "Ride through " : "Drive through ") +
         streetLabel
-      : (nearest ? "Enter the vehicle" : "Find a vehicle") +
+      : (health.left < LOW
+          ? "Eat something at a food stall"
+          : nearest
+            ? "Enter the vehicle"
+            : "Find a vehicle") +
         " · " +
         streetLabel);
   if ($("objective").textContent !== objective)
@@ -3509,41 +3553,50 @@ function hud(pos: XZ) {
   if ($("wanted").textContent !== stars) $("wanted").textContent = stars;
   $("wanted").classList.toggle("seen", force.spotted);
   const policeRide = POLICE_RIDES[nearest?.userData.model ?? ""];
-  const prompt =
-    nearPlane && !jump.airborne && !sidearms.equipped
-      ? "<kbd>E</kbd> Fly " + performanceByType[nearPlane.f.id].name
-      : !active && nearest && !jump.airborne && !sidearms.equipped
-        ? "<kbd>E</kbd> " +
-          (jack?.root === nearest
-            ? nearest.userData.bike
-              ? "Pull off the rider"
-              : "Steal " + (policeRide ?? "vehicle")
-            : nearest.userData.bike
-              ? nearest.userData.bicycle
-                ? "Ride bicycle"
-                : nearest.userData.scooter
-                  ? "Ride scooter"
-                  : nearest.userData.riderPose === "cruiser"
-                    ? "Ride cruiser"
-                    : "Ride motorcycle"
-              : nearest.userData.auto
-                ? "Drive auto-rickshaw"
-                : nearest.userData.riderPose === "tractor"
-                  ? "Drive tractor"
-                  : nearest.userData.riderPose === "cart"
-                    ? "Drive bullock cart"
-                    : nearest.userData.model === "MarutiOmni"
-                      ? "Drive Maruti Omni"
-                      : nearest.userData.model === "Padmini"
-                        ? "Drive Premier Padmini"
-                        : nearest.userData.model === "Ambulance"
-                          ? "Drive ambulance"
-                          : policeRide
-                            ? "Drive " + policeRide
-                            : "Enter vehicle")
-        : "";
+  const hungry = !!nearStall && !jump.airborne && !sidearms.focusing;
+  // Hands full, or bent over the kerb.
+  const occupied = meal.phase === "eating" || meal.sick;
+  const prompt = occupied
+    ? ""
+    : hungry
+      ? `<kbd>E</kbd> ${nearStall!.dish.drink ? "Drink" : "Eat"} ${nearStall!.dish.name}`
+      : nearPlane && !jump.airborne && !sidearms.equipped
+        ? "<kbd>E</kbd> Fly " + performanceByType[nearPlane.f.id].name
+        : !active && nearest && !jump.airborne && !sidearms.equipped
+          ? "<kbd>E</kbd> " +
+            (jack?.root === nearest
+              ? nearest.userData.bike
+                ? "Pull off the rider"
+                : "Steal " + (policeRide ?? "vehicle")
+              : nearest.userData.bike
+                ? nearest.userData.bicycle
+                  ? "Ride bicycle"
+                  : nearest.userData.scooter
+                    ? "Ride scooter"
+                    : nearest.userData.riderPose === "cruiser"
+                      ? "Ride cruiser"
+                      : "Ride motorcycle"
+                : nearest.userData.auto
+                  ? "Drive auto-rickshaw"
+                  : nearest.userData.riderPose === "tractor"
+                    ? "Drive tractor"
+                    : nearest.userData.riderPose === "cart"
+                      ? "Drive bullock cart"
+                      : nearest.userData.model === "MarutiOmni"
+                        ? "Drive Maruti Omni"
+                        : nearest.userData.model === "Padmini"
+                          ? "Drive Premier Padmini"
+                          : nearest.userData.model === "Ambulance"
+                            ? "Drive ambulance"
+                            : policeRide
+                              ? "Drive " + policeRide
+                              : "Enter vehicle")
+          : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
-  if (prompt && nearPlane) {
+  if (hungry) {
+    const { x, z, h, prop } = nearStall!;
+    pinAt($("enter"), stallAt.set(x, prop?.y ?? p.y, z), h, camera);
+  } else if (prompt && nearPlane) {
     const f = nearPlane.f;
     pinAt(
       $("enter"),
@@ -3855,11 +3908,15 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
   const punching = combo.busy,
     blocking = shield.up;
   const run =
-    !punching && !blocking && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+    !punching &&
+    !blocking &&
+    !meal.busy &&
+    (keys.has("ShiftLeft") || keys.has("ShiftRight"));
   const v = new V(-input.x, 0, -input.y)
     .normalize()
     .applyAxisAngle(new V(0, 1, 0), yaw)
     .multiplyScalar(punching ? 0.35 : blocking ? 0.5 : 1);
+  meal.steer(v);
   // Water to the knees is hard going, to the waist harder.
   const tide = currentArena ? null : water.height(p.x, p.z),
     deep = tide === null ? 0 : tide - p.y;
@@ -3945,7 +4002,15 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
     firstPerson.on || sidearms.equipped || !!currentArena,
   );
   if (arrest) busted = arrestStep(dt) === "busted";
-  else melee(dt);
+  else {
+    melee(dt);
+    if (
+      (guard < 0.01 || meal.sick) &&
+      !sidearms.equipped &&
+      !physics.busy(player.root)
+    )
+      meal.pose(rigFor(player.root), player.root, dt);
+  }
   // Someone knocked flat is drawn lifted off the ground, which is not a drop
   // to fall from, and their boots are not standing on anything.
   physics.knocks.ground(player.root);
@@ -4130,6 +4195,17 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
   mounting.restore();
   for (const rig of rigs.values()) rig.restore();
   health.step(dt);
+  const unsteady =
+    !!active ||
+    !!pilot ||
+    !!currentArena ||
+    !!arrest ||
+    swimmer().on ||
+    jump.vaulting ||
+    physics.busy(player.root);
+  if (unsteady) meal.drop();
+  if (meal.sick && sidearms.equipped) sidearms.holster();
+  meal.step(dt, unsteady || jump.airborne);
   if (dying) {
     keys.clear();
     dying = Math.max(0, dying - dt);
@@ -4385,6 +4461,7 @@ function lightCity(pos: T.Vector3) {
 function present(dt: number, now: number, input: { x: number; y: number }) {
   const pos = active?.position ?? p;
   findVehicle();
+  findFood();
   water.update(dt, now / 1000, pos, !!currentArena);
   const swim = swimmer();
   water.body(swim.on ? swim.head! : null, swim.foot);
@@ -4537,9 +4614,11 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
       !!active ||
       !!currentArena ||
       jump.vaulting ||
+      meal.sick ||
       physics.busy(player.root),
     eyeBlend,
   );
+  meal.present(dt, player.root, player.root.visible);
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active || !!pilot);
   if (currentArena || pilot) strays.reset();
@@ -4566,6 +4645,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   breakables.update(dt, pos);
   patrolLights.update(pos, camera.position);
   crashFx.shakeCamera(camera);
+  meal.sway(camera, firstPerson.on);
   const pace = active && !active.userData.afloat ? rushOf(active, speed) : 0;
   rush = T.MathUtils.damp(rush, pace, 4, dt);
   // Streaks would smear the dashboard.

@@ -45,6 +45,7 @@ interface SprayOptions {
   cone?: number; // 0 straight on, 1 every way
   speed?: number;
   color?: T.ColorRepresentation;
+  size?: number; // times the usual
 }
 
 const GRAVITY = 9.81;
@@ -326,7 +327,8 @@ export function createShotMatter(
           .normalize()
           .multiplyScalar(speed * rand(0.35, 1.15));
         const size =
-          kind === "mist"
+          (opts.size ?? 1) *
+          (kind === "mist"
             ? rand(0.004, 0.009)
             : kind === "blood"
               ? rand(0.006, 0.016)
@@ -334,7 +336,7 @@ export function createShotMatter(
                 ? rand(0.006, 0.014)
                 : kind === "glass"
                   ? rand(0.008, 0.026)
-                  : rand(0.006, 0.02);
+                  : rand(0.006, 0.02));
         list.push({
           kind,
           x: point.x,

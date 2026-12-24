@@ -1,8 +1,9 @@
-// Fictional local papers and painted stall signs in four atlas quadrants.
+// Fictional local papers and painted stall signs: four square ones in an atlas,
+// and a wide one for the vada pav stands along the bottom.
 import { createCanvas } from "@napi-rs/canvas";
 import { writeFileSync } from "node:fs";
 
-const canvas = createCanvas(768, 768),
+const canvas = createCanvas(768, 960),
   c = canvas.getContext("2d");
 const cream = "#fff0c9",
   ink = "#20232b",
@@ -11,11 +12,11 @@ function rect(x, y, w, h, color) {
   c.fillStyle = color;
   c.fillRect(x, y, w, h);
 }
-function text(str, y, size, color, face = "DejaVu Sans") {
+function text(str, y, size, color, face = "DejaVu Sans", width = 346) {
   c.font = "bold " + size + 'px "' + face + '"';
   c.textAlign = "center";
   c.fillStyle = color;
-  c.fillText(str, 192, y, 346);
+  c.fillText(str, 192, y, width);
 }
 const dev = "Noto Sans Devanagari";
 for (let j = 0; j < 2; j++) {
@@ -66,12 +67,23 @@ rect(14, 19, 356, 346, "#245238");
 text("ताजा उसाचा रस", 186, 110, cream, dev);
 text("SUGARCANE JUICE", 308, 90, "#ffcb4f");
 c.restore();
+c.save();
 c.translate(384, 384);
 rect(0, 0, 384, 384, red);
 rect(8, 8, 368, 368, cream);
 rect(13, 13, 358, 358, red);
 text("पत्र पेटी", 155, 104, cream, dev);
 text("POST", 310, 147, cream);
+c.restore();
+c.translate(0, 768);
+rect(0, 0, 768, 192, "#ffc72e");
+rect(8, 8, 752, 176, "#b3161b");
+rect(14, 14, 740, 164, "#ffc72e");
+rect(18, 18, 732, 156, "#b3161b");
+text("वडा पाव", 124, 108, "#ffd94a", dev, 306);
+c.translate(384, 0);
+text("VADA PAV", 104, 72, cream, undefined, 316);
+text("GARAM · TEEKHA · SAFE*", 146, 25, "#ffc72e", undefined, 306);
 writeFileSync(
   new URL("../../public/street-print.webp", import.meta.url),
   canvas.toBuffer("image/webp", 93),

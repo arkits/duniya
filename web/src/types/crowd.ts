@@ -45,6 +45,8 @@ export interface MorphWeights {
 export interface CrowdSite extends Partial<Site> {
   /** The bus parked there, if any. */
   coach?: Object3D;
+  /** Vada pav stands that need somebody behind the counter. */
+  stands?: readonly { x: number; z: number; yaw: number }[];
   /** The streamed map: too wide and changeable for the memo of clear(). */
   live?: boolean;
   /** A footbridge, over whatever is below: is it there to stand on yet? */
