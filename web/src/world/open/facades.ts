@@ -74,6 +74,14 @@ const {
 } = FACADE;
 const ORIGINAL = -1;
 
+/** Paint on the sheeting of sheds, and of their roofs, picked by the tint. */
+export const SHED_WALLS = [
+  0x9da3a2, 0x7d97a8, 0xa3a89f, 0x86a08d, 0xb3a88c, 0x8c9194, 0x9a6a55,
+];
+export const SHED_ROOFS = [0x8d9494, 0x7c6a5f, 0x9b9f9a, 0x5d7f95, 0x8a8178];
+export const shedWall = (tint: number) => SHED_WALLS[tint % SHED_WALLS.length];
+export const shedRoof = (tint: number) => SHED_ROOFS[tint % SHED_ROOFS.length];
+
 // Most of the city is flats. Give even neighbouring residential districts
 // different dominant and secondary façades, then specialise by building use.
 interface Palette {

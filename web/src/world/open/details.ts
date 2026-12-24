@@ -8,8 +8,8 @@ import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
 import { HOME, layOut, RELIEF } from "./facade-relief.ts";
-import { FACADE, type createFacades } from "./facades.ts";
-import { wallWash } from "../storefronts.ts";
+import { FACADE, shedRoof, shedWall, type createFacades } from "./facades.ts";
+import { bays, shedDoor, wallWash } from "../storefronts.ts";
 import { marketStall } from "./market.ts";
 import { vadaPavStand } from "../vada-pav.ts";
 import { hash } from "./scatter.ts";
@@ -62,11 +62,13 @@ const STRIPES = 1,
   DISTRICT = PRINT + 5,
   POSTER = DISTRICT + 512,
   TERRACOTTA = POSTER + 4,
-  SPINE = TERRACOTTA + 1;
+  SPINE = TERRACOTTA + 1,
+  SHEETING = SPINE + 1;
 const STEEL = 0x464849,
   STONE = 0xb7aa94,
   CREAM = 0xe1d8bd,
   RUSTY = 0x8a7164;
+const HALF = Math.PI / 2;
 const CANVAS = [0x135876, 0x287061, 0xa03929, 0xd69734, 0x384e7c, 0x863855];
 const FABRIC = [...CANVAS, 0xf0d08f, 0xdda7b2, 0xeee6cf];
 const pick = (colours: number[], t: number) =>
@@ -80,6 +82,11 @@ export const detailShader = {
     vFinish=floor(instanceColor.r*.5);
     vPaint=instanceColor-vec3(2.*vFinish,0.,0.);
     vPanel=uv; vFace=normal;
+    // Sheeting is measured in metres, along the wall or the ridge and up.
+    if(floor(vFinish+.5)==${SHEETING}.){
+      vPanel=vec2(abs(normal.x)>.01?position.z*length(instanceMatrix[2].xyz):position.x*length(instanceMatrix[0].xyz),
+        position.y*length(instanceMatrix[1].xyz));
+    }
     vAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;`,
   color: `
     float finish=floor(vFinish+.5);
@@ -94,6 +101,21 @@ export const detailShader = {
       paint*=.75+.25*sin(3.14159*vPanel.y);
     }else if(finish==${IRON}.){
       paint*=.82+.16*cos(201.*vPanel.x)*(1.-smoothstep(.006,.035,a));
+    }else if(finish==${SHEETING}.){
+      // Corrugated, with rust running down from the laps. On a roof some
+      // sheets are of fibreglass and let the light in.
+      vec2 seed=floor(vec2(vPaint.g*97.,vPaint.b*89.));
+      vec2 sheet=vec2(floor(vPanel.x/.92),floor(vPanel.y/.9));
+      float own=oHash(sheet+seed),fine=1.-smoothstep(.04,.16,a);
+      float run=oNoise(vec2(vPanel.x*2.7,vPanel.y*.7)+seed)*.6+oNoise(vec2(vPanel.x*9.,vPanel.y*2.3))*.4;
+      bool slope=abs(vFace.x)>.01&&vFace.y>.01;
+      if(slope&&mod(sheet.x,6.)<1.&&oHash(sheet.xx+seed)>.25)paint=vec3(.5,.54,.46);
+      else{
+        paint*=.88+.2*own;
+        paint=mix(paint,vec3(.17,.075,.035),.7*smoothstep(.6,.86,run+.3*step(own,.04)));
+      }
+      paint*=1.+.2*cos(41.888*vPanel.x)*fine;
+      paint*=1.-.35*fine*step(fract(vPanel.x/.92),.03);
     }else if(finish==${TILES}.){
       vec2 q=vAt.xz*3.;
       float rib=cos(dot(q,vec2(6.28,6.28)));
@@ -953,12 +975,129 @@ function terrace(
     }
 }
 
+/** A godown or workshop: gabled roofs of sheet, and canopies over the doors. */
+function shed(
+  b: Box,
+  box: Piece,
+  thin: Piece,
+  drum: Piece,
+  gable: Piece,
+  wall: number,
+  paint: number,
+  roll: (k: number) => number,
+  tile: Tile,
+) {
+  const { w, d, h } = b,
+    tint = b.tint!,
+    front = d / 2,
+    top = shedRoof(tint);
+  // The sheet of the ends goes with the wall below.
+  const end =
+    wall === FACADE.mill
+      ? 0x8b8f8c
+      : wall === FACADE.dock
+        ? washed(0x4a6d9c, tint)
+        : shedWall(tint);
+  // The gutter runs round the eaves.
+  box(0, h, 0, w + 0.8, 0.28, d + 0.85, 0x5f6769);
+  const ridge = (
+    x: number,
+    z: number,
+    y: number,
+    long: number,
+    turn: number,
+  ) => {
+    const across = (s: number, up: number, size: number, tall: number) =>
+      turn
+        ? box(x + s, y + up, z, size, tall, 0.85, 0x6d7473)
+        : box(x, y + up, z + s, 0.85, tall, size, 0x6d7473);
+    if (roll(12) < 0.5) across(0, 0.1, long * 0.84, 0.42);
+    else
+      for (let i = 0; i < Math.min(5, Math.floor(long / 5)); i++) {
+        const s = ((i + 0.5) / Math.min(5, Math.floor(long / 5)) - 0.5) * long,
+          u = x + (turn ? s : 0),
+          v = z + (turn ? 0 : s);
+        drum(u, y + 0.12, v, 0.42, 0.5, 0.42, 0x6d7473);
+        drum(u, y + 0.56, v, 0.74, 0.46, 0.74, 0xb4b8b6, TANK);
+      }
+  };
+  if (tile.skyline?.crowned.has(b)) {
+    // The hoarding stands where the gables would.
+    for (const s of [-1, 1])
+      box(s * w * 0.25, h + 0.42, 0, w * 0.12, 0.62, d * 0.86, top, SHEETING);
+  } else if (roll(6) < 0.6 || w < d * 1.15) {
+    // Side by side, their ends to the street.
+    const count = Math.max(1, Math.round(w / 13)),
+      wide = w / count,
+      rise = 0.17 * wide;
+    for (let i = 0; i < count; i++) {
+      const u = (i + 0.5) * wide - w / 2;
+      gable(u, h + 0.14, 0, wide, rise, d + 0.6, top, SHEETING);
+      gable(u, h + 0.13, 0, wide * 0.93, rise * 0.93, d + 0.68, end, SHEETING);
+      box(
+        u,
+        h + 0.14 + rise * 0.36,
+        front + 0.33,
+        1.5,
+        rise * 0.34,
+        0.09,
+        0x7b8280,
+        VENTS,
+      );
+      ridge(u, 0, h + 0.14 + rise, d, 0);
+      // Rain from the valley between two roofs.
+      if (i) thin(u - wide / 2, h / 2, front + 0.08, 0.16, h, 0.16, 0x747b7c);
+    }
+  } else {
+    const rise = 0.14 * d;
+    gable(0, h + 0.14, 0, d + 0.7, rise, w + 0.55, top, SHEETING, 0, 0, HALF);
+    gable(
+      0,
+      h + 0.13,
+      0,
+      d * 0.94,
+      rise * 0.93,
+      w + 0.63,
+      end,
+      SHEETING,
+      0,
+      0,
+      HALF,
+    );
+    ridge(0, 0, h + 0.14 + rise, w, 1);
+  }
+  for (const s of [-1, 1])
+    box(s * (w / 2 - 0.2), h / 2, front, 0.34, h, 0.3, STEEL);
+  const count = bays(w),
+    bay = w / count;
+  for (let i = 0; i < count; i++) {
+    if (!shedDoor(tint, i)) continue;
+    const u = (i + 0.5) * bay - w / 2;
+    box(u, 3.98, front + 0.56, bay * 0.92, 0.07, 1.24, paint, SHEETING, 0.16);
+    for (const s of [-1, 1])
+      thin(
+        u + s * bay * 0.4,
+        3.75,
+        front + 0.45,
+        0.05,
+        0.05,
+        0.95,
+        STEEL,
+        0,
+        -0.5,
+      );
+    // The lamp that lights the door in mesh.ts.
+    thin(u, 3.66, front + 0.2, 0.42, 0.1, 0.24, 0xe6e2d2);
+  }
+}
+
 function building(
   b: Box,
   box: Piece,
   thin: Piece,
   drum: Piece,
   roof: Piece,
+  gable: Piece,
   wall: number,
   tile: Tile,
 ) {
@@ -988,12 +1127,7 @@ function building(
     return;
   }
   if (style === STYLE.shed) {
-    box(0, h, 0, w + 0.8, 0.28, d + 0.85, 0x5a717b);
-    for (const s of [-1, 1])
-      box(s * w * 0.25, h + 0.42, 0, w * 0.12, 0.62, d * 0.86, 0x829398, IRON);
-    box(0, 4.1, front + 0.49, w + 0.2, 0.17, 1.14, paint, IRON, 0.1);
-    for (const s of [-1, 1])
-      box(s * (w / 2 - 0.33), h / 2, front, 0.34, h, 0.38, STEEL);
+    shed(b, box, thin, drum, gable, wall, paint, roll, tile);
     return;
   }
   if (style === STYLE.shanty) {
@@ -1152,6 +1286,15 @@ export function createDetails(
   const tyre = new T.TorusGeometry(0.316, 0.027, 5, 20);
   const orange = new T.SphereGeometry(0.5, 7, 5);
   const hip = new T.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4);
+  // A roof with its ridge along z.
+  const prism = new T.ExtrudeGeometry(
+    new T.Shape([
+      new T.Vector2(-0.5, 0),
+      new T.Vector2(0.5, 0),
+      new T.Vector2(0, 1),
+    ]),
+    { depth: 1, bevelEnabled: false },
+  ).translate(0, 0, -0.5);
   const matrix = new T.Matrix4(),
     turn = new T.Quaternion(),
     angle = new T.Euler(),
@@ -1240,6 +1383,7 @@ export function createDetails(
       thin = batch(block, material, "xyz", false),
       drum = batch(tank, material, "y"),
       roof = batch(hip),
+      gable = batch(prism),
       fruit = batch(orange),
       wheel = batch(tyre),
       cloth = batch(panel, fabric);
@@ -1258,6 +1402,7 @@ export function createDetails(
           thin,
           drum,
           roof,
+          gable,
           facadeFor(host as any),
           tile,
         );

@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { Color } from "three";
 import {
   SHOP_BAYS,
+  bays,
   cityFront,
   createFronts,
+  shedDoor,
   washOf,
 } from "../../src/world/storefronts.ts";
 import { STYLE } from "../../src/world/open/geo.ts";
@@ -65,6 +67,21 @@ test("towers stand in glass, bungalows and landmarks have no shops", () => {
   const home = house({ style: STYLE.bungalow });
   assert.equal(cityFront(home, on(home, 0, 5)), null);
   assert.equal(cityFront({ ...home, style: undefined }, on(home, 0, 5)), null);
+});
+
+test("a shed has its canopies where its doors are", () => {
+  let doors = 0;
+  for (let tint = 0; tint < 256; tint += 5)
+    for (const w of [9.5, 23, 46.5]) {
+      const b = house({ style: STYLE.shed, w, tint }),
+        count = bays(w);
+      for (let i = 0; i < count; i++) {
+        const door = cityFront(b, on(b, ((i + 0.5) / count - 0.5) * w, 5));
+        assert.equal(shedDoor(tint, i), door !== null);
+        if (door) doors++;
+      }
+    }
+  assert.ok(doors > 50);
 });
 
 test("the Fort's shops are found by where they stand", () => {

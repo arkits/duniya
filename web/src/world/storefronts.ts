@@ -111,6 +111,11 @@ const paintOf = (tint: number) =>
 export const wallWash = (tint: number) =>
   paintOf(tint).map((c) => 0.32 + 0.68 * 1.18 * c);
 
+/** Whether a bay along the front of a shed has a door to drive in at. */
+export const shedDoor = (tint: number, bay: number) =>
+  shopAt(STYLE.shed, tint, bay, 1) >= 0;
+export const bays = (wide: number) => Math.max(1, Math.floor(wide / BAY + 0.5));
+
 /** oShop(), for a wall whose normal has this z in the building's frame. */
 function shopAt(style: number, tint: number, bay: number, nz: number) {
   const seed = tint / 255,
