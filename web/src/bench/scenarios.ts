@@ -247,6 +247,19 @@ export const scenarios: Record<string, Scenario> = {
       if (t > -1) g.driveTo(bridgeEnd, 19, dt, false);
     },
   },
+  helicopter: {
+    about: "Vertical departure from the west hangar",
+    seconds: 25,
+    async setup(g) {
+      g.clock(AFTERNOON);
+      await g.travel("Digit0");
+      g.press("KeyE");
+    },
+    step(g, t) {
+      g.hold("Space", t < 12);
+      g.hold("KeyW", t > 6);
+    },
+  },
   flight: {
     about: "Off the runway in a Cessna and over the suburbs",
     seconds: 35,

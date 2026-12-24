@@ -600,7 +600,13 @@ export function cityAudio<S extends Synth>(synth: S) {
   // Piston firing pulses or the fan and turbine notes, mixed below the
   // slipstream. Use the same pause envelope as the other vehicle loops.
   let aircraftTone:
-    | { bass: OscillatorNode; high: OscillatorNode; gain: GainNode }
+    | {
+        pulse: OscillatorNode;
+        depth: GainNode;
+        bass: OscillatorNode;
+        high: OscillatorNode;
+        gain: GainNode;
+      }
     | undefined;
   function ambience({
     around,
@@ -634,17 +640,39 @@ export function cityAudio<S extends Synth>(synth: S) {
           note.connect(gain);
           note.start();
         }
-        aircraftTone = { bass, high, gain };
+        const pulse = ctx!.createOscillator(),
+          depth = ctx!.createGain();
+        depth.gain.value = 0;
+        pulse.connect(depth).connect(gain.gain);
+        pulse.start();
+        aircraftTone = { bass, high, gain, pulse, depth };
       }
-      const { bass, high, gain } = aircraftTone;
+      const { bass, high, gain, pulse, depth } = aircraftTone;
+      const heli = flight.id === "helicopter";
+      pulse.frequency.setTargetAtTime(26 * flight.power, now, 0.1);
+      depth.gain.setTargetAtTime(heli ? 0.046 * flight.power : 0, now, 0.1);
       const prop = flight.id === "cessna" || flight.id === "turboprop";
-      bass.type = prop ? "triangle" : "sine";
-      const rpm = 0.38 + flight.power * 0.62;
-      bass.frequency.setTargetAtTime((prop ? 95 : 154) * rpm, now, 0.18);
-      high.frequency.setTargetAtTime((prop ? 188 : 689) * rpm, now, 0.21);
-      gain.gain.setTargetAtTime((prop ? 0.049 : 0.026) * rpm, now, 0.14);
+      bass.type = heli || prop ? "triangle" : "sine";
+      const rpm = heli ? flight.power : 0.38 + flight.power * 0.62;
+      bass.frequency.setTargetAtTime(
+        (heli ? 78 : prop ? 95 : 154) * rpm,
+        now,
+        0.18,
+      );
+      high.frequency.setTargetAtTime(
+        (heli ? 390 : prop ? 188 : 689) * rpm,
+        now,
+        0.21,
+      );
+      gain.gain.setTargetAtTime(
+        (heli ? 0.055 : prop ? 0.049 : 0.026) * rpm,
+        now,
+        0.14,
+      );
     } else if (aircraftTone) {
       const { bass, high, gain } = aircraftTone;
+      aircraftTone.depth.gain.setTargetAtTime(0, now, 0.05);
+      aircraftTone.pulse.stop(now + 0.4);
       gain.gain.setTargetAtTime(0, now, 0.05);
       bass.stop(now + 0.4);
       high.stop(now + 0.4);

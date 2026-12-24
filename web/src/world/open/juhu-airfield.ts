@@ -129,9 +129,16 @@ const at = (
   yaw: Math.atan2(-s.dz, s.dx) + turn,
   paint,
 });
+const chopper = at(juhuCross, "helicopter", 22, 0, 0.6);
+export const juhuHelicopter = {
+  id: "helicopter",
+  x: chopper.x,
+  y: chopper.y,
+  z: chopper.z,
+  yaw: chopper.yaw + Math.PI / 2,
+} as const;
 /** The longer runway stays clear. */
 export const PARKED: Parked[] = [
-  at(juhuCross, "helicopter", 22, 0, 0.6, 0),
   at(juhuCross, "helicopter", 146, -8, 1.2, 1),
   at(juhuCross, "helicopter", 166, 8, 0.9, 2),
   at(juhuCross, "propeller", 184, -9, 1.3, 0),

@@ -19,6 +19,7 @@ interface TouchState {
   wheel: boolean;
   driving: boolean;
   flying?: boolean;
+  helicopter?: boolean;
   arena: boolean;
   armed: boolean;
   knife: boolean;
@@ -90,13 +91,33 @@ const fists = (s: TouchState) => onFoot(s) && !s.armed && !s.swimming;
 const armed = (s: TouchState) => onFoot(s) && s.armed && !s.knife;
 const melee = (s: TouchState) => fists(s) || (onFoot(s) && s.knife);
 export const BUTTONS: TouchButton[] = [
-  { id: "gas", label: "Gas", at: "main", code: "KeyW", show: (s) => s.driving },
+  {
+    id: "gas",
+    label: "Gas",
+    at: "main",
+    code: "KeyW",
+    show: (s) => s.driving && !s.helicopter,
+  },
+  {
+    id: "forward",
+    label: "Forward",
+    at: "main",
+    code: "KeyW",
+    show: (s) => !!s.helicopter,
+  },
+  {
+    id: "backward",
+    label: "Back",
+    at: "left",
+    code: "KeyS",
+    show: (s) => !!s.helicopter,
+  },
   {
     id: "reverse",
     label: "Brake",
     at: "left",
     code: "KeyS",
-    show: (s) => s.driving,
+    show: (s) => s.driving && !s.helicopter,
   },
   {
     id: "handbrake",

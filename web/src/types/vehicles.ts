@@ -16,6 +16,7 @@ export interface Point extends XZ {
 export type PlaneKind = keyof typeof aircraft;
 export interface Stand extends XZ {
   id: PlaneKind;
+  y?: number;
   yaw: number;
 }
 /** Wheel height in world space, speed in m/s, angles in radians. */
@@ -23,6 +24,7 @@ export interface Flight extends Stand {
   origin: Stand;
   y: number;
   speed: number;
+  climb: number;
   braking: boolean;
   bank: number;
   pitch: number;

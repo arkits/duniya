@@ -5,6 +5,7 @@ import {
   airportLevel,
   apron,
   gates,
+  helipad,
   runways,
   taxiways,
 } from "./airport-layout.ts";
@@ -50,6 +51,21 @@ export function paintStands(
     const { span, length, radius } = aircraft[id];
     c.save();
     c.translate(x, z);
+    if (id === "helicopter") {
+      c.strokeStyle = "#ffce70";
+      c.lineWidth = 2.2;
+      c.beginPath();
+      c.arc(0, 0, 10, 0, Math.PI * 2);
+      for (const s of [-3, 3]) {
+        c.moveTo(s, -5);
+        c.lineTo(s, 5);
+      }
+      c.moveTo(-3, 0);
+      c.lineTo(3, 0);
+      c.stroke();
+      c.restore();
+      continue;
+    }
     c.rotate(-yaw);
     c.lineJoin = c.lineCap = "round";
     c.strokeStyle = "#aebbbb";
@@ -127,6 +143,17 @@ export function airfield(w: Workshop, tile: Tile) {
           h = Math.min(64, d - j);
         slab(x + i + a / 2, z + j + h / 2, a, h, 0.045, 0xaca799, 0, 60);
       }
+  const { x: hx, z: hz } = helipad;
+  for (const side of [-1, 1]) slab(hx + side * 1.6, hz, 0.85, 6, 0.071, white);
+  slab(hx, hz, 2.4, 0.85, 0.071, white);
+  for (let i = 0; i < 64; i++) {
+    const a = (i * Math.PI) / 32,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    slab(hx + 8 * s, hz + 8 * c, 0.82, 0.46, 0.069, yellow, a);
+    if (i % 4 === 0)
+      slab(hx + 9 * s, hz + 9 * c, 0.32, 0.25, 0.115, 0x53ffbb, a, LAMP);
+  }
   for (const { x, z } of airportBays) {
     for (const side of [-1, 1]) {
       slab(x + side * 1.52, z, 0.12, 6.6, 0.063, white);

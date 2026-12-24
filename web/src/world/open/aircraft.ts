@@ -58,7 +58,7 @@ function wing(
   w.put(g, 0, y, z, colour);
 }
 
-type Airliner = Exclude<keyof typeof aircraft, "cessna">;
+type Airliner = Exclude<keyof typeof aircraft, "cessna" | "helicopter">;
 // The fan rotates in a separate mesh about the axis of the cowling.
 export function engine(kind: Airliner) {
   const { span, length, axis, radius } = aircraft[kind],

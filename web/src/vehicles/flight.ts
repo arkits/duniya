@@ -1,5 +1,5 @@
 // The model faces local +Z. World yaw zero in the game looks north (-Z).
-import { MathUtils, Vector3, type PerspectiveCamera } from "three";
+import { Euler, MathUtils, Vector3, type PerspectiveCamera } from "three";
 import {
   aircraft,
   airportDistance,
@@ -9,6 +9,7 @@ import { BOUNDS } from "../world/open/geo.ts";
 import type { Flight, Stand, Point } from "../types/vehicles.ts";
 
 export const performanceByType = {
+  helicopter: { name: "Sagar Air helicopter", max: 65 },
   cessna: { name: "Cessna 172", rotate: 21, max: 65, acceleration: 5.6 },
   turboprop: { name: "Twin turboprop", rotate: 32, max: 88, acceleration: 6.4 },
   jet: { name: "Passenger jet", rotate: 41, max: 118, acceleration: 7.2 },
@@ -17,7 +18,8 @@ export const performanceByType = {
 export function flightState(origin: Stand): Flight {
   return {
     ...origin,
-    y: airportLevel + 0.085,
+    y: (origin.y ?? airportLevel) + 0.085,
+    climb: 0,
     origin,
     speed: 0,
     braking: false,
@@ -48,6 +50,7 @@ export function fly(
   keys: ReadonlySet<string>,
   world: Airspace,
 ) {
+  if (f.id === "helicopter") return hover(f, dt, keys, world);
   const { rotate, max, acceleration } = performanceByType[f.id];
   const { length, span, axis, radius } = aircraft[f.id];
   const thrust = keys.has("KeyW"),
@@ -156,6 +159,15 @@ export function fly(
 }
 
 export function flightReadout(f: Flight) {
+  if (f.id === "helicopter") {
+    const status =
+      f.power < 1
+        ? "Starting · " + Math.floor(100 * f.power) + "%"
+        : !f.airborne
+          ? "Ready to climb"
+          : Math.round(f.altitude) + " m · " + f.climb.toFixed(1) + " m/s";
+    return "Sagar Air · " + status;
+  }
   const { name, rotate } = performanceByType[f.id];
   let status;
   if (f.airborne) {
@@ -184,7 +196,7 @@ export function flightCamera(
 ) {
   const { axis, span, length } = aircraft[f.id];
   const distance = Math.max(
-    length * 1.19,
+    length * (f.id === "helicopter" ? 1.55 : 1.19),
     span * 0.96,
     span / (camera.aspect * 0.78),
   );
@@ -200,4 +212,104 @@ export function flightCamera(
     .add(focus);
   camera.lookAt(focus);
   camera.rotateZ(0.14 * f.bank);
+}
+
+const attitude = new Euler(),
+  hub = new Vector3();
+// Collective holds vertical speed. Below ten metres ease into a flare so
+// holding descend all the way to a flat pad is a safe landing.
+function hover(
+  f: Flight,
+  dt: number,
+  keys: ReadonlySet<string>,
+  world: Airspace,
+) {
+  f.power = approach(f.power, 1, dt / 2.4);
+  const up = keys.has("Space") || keys.has("ArrowDown"),
+    down = keys.has("KeyX") || keys.has("ArrowUp");
+  if (!f.airborne && (!up || f.power < 1)) return null;
+  const steer =
+    Number(keys.has("KeyA") || keys.has("ArrowLeft")) -
+    Number(keys.has("KeyD") || keys.has("ArrowRight"));
+  const target = keys.has("KeyW")
+    ? performanceByType.helicopter.max
+    : keys.has("KeyS")
+      ? -17
+      : 0;
+  f.speed = approach(f.speed, target, dt * (target ? 9 : 15));
+  const forward = f.speed / performanceByType.helicopter.max;
+  const authority = smoothstep(f.altitude, 0, 4);
+  f.yaw += dt * steer * (1.32 - 0.94 * Math.abs(forward));
+  f.bank = damp(f.bank, steer * forward * 0.58 * authority, 4, dt);
+  f.pitch = damp(
+    f.pitch,
+    authority *
+      (-0.16 * forward + clamp((f.speed - target) * 0.006, -0.12, 0.13)),
+    4,
+    dt,
+  );
+  f.climb = damp(
+    f.climb,
+    up
+      ? clamp((480 - f.y) * 1.2, 0, 14)
+      : down
+        ? -clamp(f.altitude, 1.6, 11)
+        : 0,
+    4,
+    dt,
+  );
+  const s = Math.sin(f.yaw),
+    c = Math.cos(f.yaw),
+    x = f.x + s * f.speed * dt,
+    z = f.z + c * f.speed * dt;
+  if (
+    x < BOUNDS.x0 + 55 ||
+    x > BOUNDS.x1 - 55 ||
+    z < BOUNDS.z0 + 55 ||
+    z > BOUNDS.z1 - 55
+  ) {
+    f.yaw += Math.PI;
+    f.bank = 0;
+    return "turn";
+  }
+  const ground =
+    (airportDistance(x, z) > 0 ? airportLevel : world.height(x, z)) + 0.085;
+  const y = f.y + dt * f.climb;
+  attitude.set(-f.pitch, f.yaw, -f.bank, "YXZ");
+  direction.set(0, 0, 1).applyEuler(attitude);
+  hub.set(x, y, z);
+  center.set(0, 1.4, -1.8).applyEuler(attitude).add(hub);
+  if (Number.isFinite(world.ray(center, direction, 4, 0.88))) return "crash";
+  center.set(0, 2.12, -7.65).applyEuler(attitude).add(hub);
+  if (Number.isFinite(world.ray(center, direction, 6, 0.47))) return "crash";
+  // Overlapping chords cover the swept disc, including its low edge in a bank.
+  const r = aircraft.helicopter.span / 2;
+  cross.set(1, 0, 0).applyEuler(attitude);
+  hub.add(center.set(0, 3.18, 0).applyEuler(attitude));
+  for (let i = -5; i <= 5; i++) {
+    const half = Math.sqrt(r * r - i * i);
+    center
+      .copy(hub)
+      .addScaledVector(direction, i)
+      .addScaledVector(cross, -half);
+    if (Number.isFinite(world.ray(center, cross, 2 * half, 0.54)))
+      return "crash";
+  }
+  const landed = y <= ground;
+  if (landed) {
+    if (
+      f.climb < -5 ||
+      Math.abs(f.speed) > 8 ||
+      ground - y > 0.6 ||
+      !world.clear({ x, y: ground, z }, 1, true)
+    )
+      return "crash";
+    f.speed = f.climb = f.pitch = f.bank = 0;
+  }
+  f.x = x;
+  f.z = z;
+  f.y = Math.max(ground, y);
+  f.altitude = f.y - ground;
+  f.airborne = !landed;
+  return landed ? "landed" : null;
 }

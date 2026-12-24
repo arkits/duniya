@@ -93,6 +93,7 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
     "Flying",
     [
       ["9", "Airport runway"],
+      ["0", "Helipad · W/S forward/back, release to hover"],
       ["E", "Board / exit at rest"],
       ["W", "Throttle"],
       ["S", "Brake / reverse"],

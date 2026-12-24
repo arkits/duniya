@@ -155,7 +155,16 @@ export const taxiways = [
   ],
 ];
 
+export const helipad = { id: "helicopter", x: 996, z: -5737, yaw: 0 } as const;
 export const aircraft = {
+  helicopter: {
+    length: 10.8,
+    span: 10.8,
+    radius: 1,
+    axis: 1.5,
+    paint: 0x026779,
+    trim: 0xff872b,
+  },
   cessna: {
     length: 8.3,
     span: 11,
@@ -338,6 +347,11 @@ export function airportWalls(s: Site, box: Wall) {
       break;
     case "parking":
       box(0, 0, 128, 48, 15);
+      break;
+    case "helicopter":
+      box(0, 0.48, 2, 4.9, 2.7);
+      box(0, -4.7, 0.62, 6.1, 2.35, s.yaw, 1.48);
+      box(0, -7.1, 0.8, 1.2, 3.4, s.yaw, 0.98);
       break;
     case "cessna":
       box(0, 0, 1.25, 7.9, 2.21);
