@@ -9,6 +9,8 @@ import { cabinFor } from "./vehicles/cabin-layout.ts";
 import { createSoleProbe, dressPlayer } from "./player/wardrobe.ts";
 import { frameRate } from "./render/frame-rate.ts";
 import { createWeaponWheel } from "./gameplay/weapon-wheel.ts";
+import { createGunShop } from "./gameplay/gun-shop.ts";
+import { arsenalModels } from "./player/arsenal-models.ts";
 import { nearestSpot, roomyHeading } from "./gameplay/arrival.ts";
 import { createCityMap } from "./gameplay/city-map.ts";
 import { cityPainter } from "./gameplay/city-ground.ts";
@@ -121,6 +123,7 @@ import {
 } from "./world/sites.ts";
 import { createSeawall } from "./districts/seawall.ts";
 import { createOpenWorld } from "./world/open/index.ts";
+import { STORE_NAME, fromStore, gunStores } from "./world/open/gun-stores.ts";
 import { BOUNDS, EXITS, FORT, SIGHTS, distanceOut } from "./world/open/geo.ts";
 import { moodAt } from "./world/open/moods.ts";
 import {
@@ -191,6 +194,8 @@ import {
 } from "./gameplay/melee.ts";
 import { hipsOf } from "./physics/knockdown.ts";
 import type { Move } from "./gameplay/melee.ts";
+import type { BladeModel } from "./gameplay/sidearms.ts";
+import type { Blade } from "./types/shooting.ts";
 import {
   BILL,
   GUARD_BREAK,
@@ -331,6 +336,7 @@ type StreetAssets = [
   grip: GLTF,
   cat: GLTF,
   dog: GLTF,
+  arsenal: GLTF,
   sun: Awaited<ReturnType<typeof world>>,
   faceAtlas: T.Texture,
   finishAtlas: T.Texture,
@@ -415,6 +421,7 @@ const [
   grip,
   cat,
   dog,
+  arsenalModel,
   sun,
   faceAtlas,
   finishAtlas,
@@ -435,6 +442,7 @@ const [
     "models/taxi-grip",
     "models/cat",
     "models/dog",
+    "models/arsenal",
   ]
     .map((n): Promise<unknown> => track(loader.loadAsync(`/${n}.glb`)))
     .concat(
@@ -1392,7 +1400,7 @@ function fightTargets(): Target[] {
   return out;
 }
 // Whoever `move` would land on: somebody on their feet before anyone on the
-// ground, whom only kicks and the kukri reach.
+// ground, whom only kicks and blades reach.
 function aimBlow(move: Move, from: Stance, reach: number, cone: number) {
   const all = fightTargets(),
     pick = (down: boolean) =>
@@ -1480,7 +1488,8 @@ function melee(dt: number) {
         CONE,
       ),
     );
-    if (sidearms.knife && !hit.foot) audio.slash();
+    const blade = hit.foot ? null : sidearms.blade;
+    if (blade) audio.swing(blade);
     else if (!target) audio.whiff();
     if (target) {
       const dx = target.x - p.x,
@@ -1508,7 +1517,7 @@ function melee(dt: number) {
         }
         alarmWalkers(target.x, target.z, commuter);
       }
-      if (sidearms.knife && !hit.foot)
+      if (blade)
         sidearms.cut(
           at,
           dir,
@@ -1520,7 +1529,9 @@ function melee(dt: number) {
                   : hipsOf(root!)
             : null,
         );
-      audio.punch(Math.min(1, hit.force / 5.6));
+      const heavy = Math.min(1, hit.force / 5.6);
+      if (blade) audio.cut(blade, heavy);
+      else audio.punch(heavy);
       if (target.constable) {
         target.constable.brawl.cancel();
         force.foot.provoke(p);
@@ -1538,8 +1549,8 @@ function melee(dt: number) {
     combo.busy || shield.up ? 22 : 7,
     dt,
   );
-  // The kukri pose needs the finished eye camera, like the other props.
-  if (sidearms.knife || guard < 0.01) return;
+  // A blade's pose needs the finished eye camera, like the other props.
+  if (sidearms.blade || guard < 0.01) return;
   const rig = rigFor(player.root);
   rig.begin();
   fightPose(rig, combo.current, combo.progress, cover, jolt, combo.variation);
@@ -1932,6 +1943,8 @@ function stepFlight(plane: Airplane, dt: number) {
 function findFood() {
   nearStall = null;
   if (active || pilot || currentArena || swimmer().on || meal.busy) return;
+  // Not through the wall of a shop.
+  if (gunShop.offer) return;
   const stall = foodStalls.near(p);
   const door = nearest
     ? Math.hypot(nearest.position.x - p.x, nearest.position.z - p.z) - 1.1
@@ -1945,6 +1958,7 @@ function eatAt(stall: FoodStall) {
 }
 function interact() {
   if (arrest || meal.sick) return;
+  if (!active && !pilot && gunShop.interact()) return meal.drop();
   if (pilot) return leavePlane(pilot);
   if (active) {
     const door = active.userData.doorZ ?? 0;
@@ -2463,7 +2477,8 @@ interface Charge {
   power: number; // N·s on a square metre close by
 }
 const BLAST: Charge = { reach: 9, power: 9000 },
-  GAS: Charge = { reach: 6.5, power: 4200 };
+  GAS: Charge = { reach: 6.5, power: 4200 },
+  ROCKET: Charge = { reach: 8, power: 7600 };
 function explode(
   at: { x: number; y: number; z: number },
   charge: Charge,
@@ -2680,32 +2695,104 @@ for (const m of [0, 1, 2, 3].map(() => force.foot.enlist("police")))
   if (m) force.foot.stow(m);
 // The stalls that are always there. The streamed map has its own.
 const standing = shelvesIn(scene);
+/** The whip follows the hand, and goes for whoever the blow is meant for. */
+function lashOut({ root, tip, lash }: BladeModel, dt: number) {
+  root.updateMatrixWorld(true);
+  const blow = combo.current as Move | null,
+    way = new V(0, 1, 0).applyQuaternion(root.quaternion),
+    facing = player.root.rotation.y;
+  const target = punchAim
+    ? new V(punchAim.x, p.y + (punchAim.down ? 0.2 : 1.3), punchAim.z)
+    : new V(
+        p.x + 2.9 * Math.sin(facing),
+        p.y + 1.1,
+        p.z + 2.9 * Math.cos(facing),
+      );
+  lash!.update(
+    dt,
+    tip!.getWorldPosition(new V()),
+    way,
+    blow && !blow.foot ? { blow, t: combo.progress, target } : null,
+  );
+}
+// Nobody beside a rocket lives. Further off they are only thrown about.
+const LETHAL = 3.6; // m
+function rocketed(at: T.Vector3) {
+  const caught: Target[] = [];
+  for (const { root } of people)
+    if (
+      root.visible &&
+      root.position.distanceTo(at) < LETHAL &&
+      !physics.knocks.dead(root)
+    )
+      caught.push({ x: root.position.x, z: root.position.z, root });
+  for (const agent of updateCrowd.agents ?? [])
+    if (
+      !agent.dead &&
+      !agent.mood.young &&
+      Math.hypot(agent.x - at.x, (agent.y ?? 0) - at.y, agent.z - at.z) < LETHAL
+    )
+      caught.push({ x: agent.x, z: agent.z, agent });
+  for (const target of caught) {
+    const y = target.agent?.y ?? target.root!.position.y,
+      chest = new V(target.x, y + 1.2, target.z),
+      dir = chest.clone().sub(at).setY(0);
+    kill(
+      target,
+      chest,
+      dir.lengthSq() < 1e-4 ? new V(0, 0, 1) : dir.normalize(),
+      5,
+    );
+  }
+  // A vehicle it lands on goes up with it.
+  for (const root of cars.concat(movers.map((m) => m.root)))
+    if (root.position.distanceTo(at) < 0.9 + (root.userData.half ?? 1.2)) {
+      ignite(root);
+      const { fire } = root.userData;
+      if (fire && !fire.blown) {
+        fire.t = Math.max(fire.t, 6);
+        fire.fuse = Math.min(fire.fuse, fire.t + 0.15 + 0.3 * Math.random());
+      }
+    }
+  explode(at, ROCKET, 0.8);
+}
+const arms = arsenalModels(arsenalModel.scene);
 const sidearms = createSidearms({
   scene,
   camera,
   atlas: finishAtlas,
+  arms,
   onChange() {
     combo.cancel();
     lastPunch = punchAim = null;
     guard = 0;
     sinceFight = Infinity;
+    if (sidearms.blade) audio.draw(sidearms.blade);
   },
-  poseKukri(model, eyeBlend: number) {
+  onBlast: rocketed,
+  smoke: crashFx.puff,
+  poseBlade(kind, model, eyeBlend, dt) {
     const rig = rigFor(player.root);
     const blow = combo.current;
     rig.begin();
-    kukriPose(
-      rig,
-      model,
-      blow,
-      combo.progress,
-      cover,
-      jolt,
-      camera,
-      eyeBlend,
-      combo.variation,
-    );
+    if (kind === "claws") {
+      fightPose(rig, blow, combo.progress, cover, jolt, combo.variation, 1);
+      rig.knuckles("Right", model.root, 0.012);
+      rig.knuckles("Left", model.left!, 0.012);
+    } else
+      kukriPose(
+        rig,
+        model.root,
+        blow,
+        combo.progress,
+        cover,
+        jolt,
+        camera,
+        eyeBlend,
+        combo.variation,
+      );
     rig.end();
+    if (model.lash) lashOut(model, dt);
   },
   objects: cityScenery,
   ground: coast.footing,
@@ -2729,6 +2816,34 @@ const sidearms = createSidearms({
   pop: (b) => chowpatty.pop(b),
 });
 const wheel = createWeaponWheel({ hud: $("hud"), sidearms });
+const gunShop = createGunShop({
+  scene,
+  arms,
+  atlas: finishAtlas,
+  fan: open.shopFan,
+  hud: $("hud"),
+  purse: {
+    get earned() {
+      return fares.state.earned;
+    },
+    charge: (amount) => fares.charge(amount),
+  },
+  gear: sidearms,
+  sound(what) {
+    const { store } = gunShop;
+    audio.shop(
+      what,
+      store
+        ? earshot(
+            what === "bell"
+              ? fromStore(store, 0, 2.6, 4)
+              : fromStore(store, -3, 1.2, -2),
+            6,
+          )
+        : undefined,
+    );
+  },
+});
 // The wheel is for picking a weapon on foot, out in the city.
 const wheelReady = () =>
   !pilot &&
@@ -2762,6 +2877,15 @@ for (const arena of arenas)
   places["Digit" + arena.digit] = { name: arena.name, key: arena.key, arena };
 for (const [i, site] of SIGHTS.entries())
   places["Sight" + i] = { name: site.name, sight: open.arrival(site) };
+{
+  // The gun store nearest the Fort; the map shows the others.
+  const [store] = gunStores.values(),
+    { x, z } = fromStore(store, 0, 0, 6.2);
+  places.gunStore = {
+    name: "Gun Store · " + STORE_NAME,
+    sight: { x, z, yaw: store.yaw, pitch: 0.02 },
+  };
+}
 for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
 const paintCity = cityPainter({ open });
 let mapHadMouse = false,
@@ -3278,10 +3402,10 @@ canvas.addEventListener("mousedown", (e) => {
 function attack() {
   if (wheel.open || dying || meal.sick) return;
   meal.drop();
-  if (canMelee()) combo.press(sidearms.knife ? "kukri" : "punch");
+  if (canMelee()) combo.press(sidearms.blade ?? "punch");
   else sidearms.press();
 }
-// Fists or kukri on foot in the city.
+// Fists or a blade on foot in the city.
 const canMelee = () =>
   !pilot &&
   !active &&
@@ -3359,14 +3483,15 @@ const touchState = () => ({
   flying: !!pilot,
   arena: !!currentArena,
   armed: sidearms.equipped,
-  knife: sidearms.knife,
+  knife: !!sidearms.blade,
   aiming: sidearms.focusing,
   food: !!nearStall && !jump.airborne && !sidearms.focusing,
   near:
-    !active &&
-    (!!nearest || !!nearPlane) &&
-    !jump.airborne &&
-    !sidearms.equipped,
+    !!gunShop.offer ||
+    (!active &&
+      (!!nearest || !!nearPlane) &&
+      !jump.airborne &&
+      !sidearms.equipped),
   fare: !!forHire(),
   siren: !!active?.userData.livery,
   swimming: swimmer().on,
@@ -3391,6 +3516,12 @@ function drawHealth() {
   ring.classList.toggle("low", health.left < LOW);
 }
 const stallAt = new V();
+const SWIPES: Record<Blade, string> = {
+  kukri: "Slash",
+  talwar: "Slash",
+  whip: "Crack",
+  claws: "Claw",
+};
 const POLICE_RIDES: Record<string, string> = {
   PatrolSUV: "police jeep",
   CIDSUV: "CID car",
@@ -3433,9 +3564,9 @@ function hud(pos: XZ) {
           : sidearms.equipped
             ? [
                 ["Tab", "Weapons"],
-                ...(sidearms.knife
+                ...(sidearms.blade
                   ? [
-                      ["LMB", "Slash"],
+                      ["LMB", SWIPES[sidearms.blade]],
                       ["RMB", "Block"],
                       ["F", "Kick"],
                     ]
@@ -3966,7 +4097,7 @@ function walkPlayer(dt: number, input: { x: number; y: number }) {
       punchAim = aimBlow(
         combo.current!,
         { x: p.x, z: p.z, yaw: yaw + pi },
-        LOCK,
+        Math.max(LOCK, combo.current!.reach + 0.2),
         pi * 0.6,
       );
     }
@@ -4396,6 +4527,10 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
           rain: currentArena.key === "tempest" ? 1 : 0,
         }
       : { ...surroundings.around(dt, pos), rain: weather.rain },
+    shop: gunShop.store && {
+      radio: earshot(fromStore(gunShop.store, 2.6, 1.2, -2.4), 3.5),
+      inside: gunShop.inside,
+    },
     rail: currentArena ? null : surroundings.rail(dt, pos),
     hailer: hailer(),
     earned: fares.state.earned,
@@ -4454,7 +4589,7 @@ function lightCity(pos: T.Vector3) {
     pos,
     sites.chowpatty,
     T.MathUtils.smoothstep(distanceOut(pos.x, pos.z), 0, 280),
-    moodAt(pos.x, pos.y, pos.z),
+    { ...moodAt(pos.x, pos.y, pos.z), indoors: gunShop.inside },
     weather,
   );
 }
@@ -4619,6 +4754,12 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     eyeBlend,
   );
   meal.present(dt, player.root, player.root.visible);
+  gunShop.update(dt, {
+    at:
+      active || pilot || currentArena || swim.on || arrest || dying ? null : p,
+    yaw,
+    camera,
+  });
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
   updateCrowd(dt, pos, camera.position, camera, !!active || !!pilot);
   if (currentArena || pilot) strays.reset();
@@ -4682,6 +4823,7 @@ function drawWorld(pos: T.Vector3, dt: number, now: number) {
   water.look(camera, evening);
   rain.visible = !currentArena && !underwater.on && weather.rain > 0;
   if (rain.visible) {
+    rain.shelter(gunShop.store);
     rain.material.uniforms.time.value += dt;
     rain.material.uniforms.rainAmount.value = weather.rain;
   }

@@ -10,6 +10,7 @@
 //   fx.crack(crack)                            its pieces breaking up, or a
 //                                              felled lamp or tree landing
 //   fx.crumble(point, normal, force, stuff)    dust and bits out of a wall
+//   fx.puff(at, drift, size)                   smoke behind a rocket
 //   fx.explode(x, y, z, size?)                 a fuel tank going up
 //   fx.shake                                   0..1 camera shake for the
 //                                              player's vehicle
@@ -56,6 +57,8 @@ interface ImpactFx {
     stuff?: Spec["stuff"],
   ): void;
   explode(x: number, y: number, z: number, size?: number): void;
+  /** Pale smoke off a rocket, drifting at `drift` m/s. */
+  puff(at: T.Vector3, drift: T.Vector3, size: number): void;
   shakeCamera(camera: T.Camera): void;
   /** Nothing in the air or on the road any more. */
   clear(): void;
@@ -923,6 +926,13 @@ export function createImpactFx(
       );
     }
   };
+
+  fx.puff = (at, drift, size) =>
+    smoke.spawn(at.x, at.y, at.z, drift.x, drift.z, -1.1, {
+      vy: 0.25 + 0.4 * drift.y,
+      size: size * rand(0.8, 1.2),
+      life: rand(0.7, 1.5),
+    });
 
   // `size` 1 is a car's tank.
   fx.explode = (x: number, y: number, z: number, size = 1) => {

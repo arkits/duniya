@@ -144,6 +144,7 @@ export function createCityMap({
       <div><i class="gps"></i>GPS route</div>
       <div><i class="fare"></i>Fare route</div>
       <div><i class="rail"></i>Railway</div>
+      <div><i class="store"></i>Gun store</div>
       <div><i class="pin"></i>Travel point</div>
     </aside>
     <section class="trip" aria-live="polite">

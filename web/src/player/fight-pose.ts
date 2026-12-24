@@ -82,6 +82,10 @@ const punches: Record<string, number[][][]> = {
   jab: [straight, low, wide],
   cross: [high, straight, rising],
   hook: [wide, rising, high],
+  // With claws on: swipes, no straight punches.
+  rake: [high, wide, low],
+  tear: [wide, rising, high],
+  maul: [rising, high, wide],
 };
 const zero = [0, 0, 0, 0, 0, 0];
 
@@ -93,6 +97,7 @@ export function fightPose(
   block = 0,
   recoil = 0,
   variation = 0,
+  clawed = 0, // hands lower and further out, with steel on them
 ) {
   const kick = blow?.foot ? kickPose(rig, blow, t, variation) : null;
   const take = blow?.hand && punches[blow.name]?.[variation];
@@ -129,9 +134,9 @@ export function fightPose(
       .clone()
       .add(
         rig.local(
-          s * lerp(0.15, 0.125, block),
-          lerp(0.05, 0.17, block),
-          lerp(0.235, 0.29, block) - 0.1 * recoil,
+          s * lerp(0.15 + 0.05 * clawed, 0.125, block),
+          lerp(0.05 - 0.19 * clawed, 0.17, block),
+          lerp(0.235 + 0.15 * clawed, 0.29, block) - 0.1 * recoil,
         ),
       );
     const bend = rig.local(

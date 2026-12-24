@@ -1,4 +1,5 @@
-// Melee combat on foot. LMB cycles through punches or kukri swings. F
+// Melee combat on foot. LMB cycles through punches, or the moves of
+// the blade in hand. F
 // throws a front kick, or a roundhouse straight after another blow. Late
 // presses queue the next move. A pause resets the chain.
 // Holding RMB raises a guard that soaks up blows from the front until it
@@ -7,7 +8,7 @@
 // No three.js import. People are { x, z } on the ground; yaw 0 faces +z.
 //
 //   const combo = createCombo()
-//   combo.press("punch" | "kick" | "kukri")
+//   combo.press("punch" | "kick" | "kukri" | another Blade)
 //   combo.step(dt) -> blow spec at the moment of contact, else null
 //   combo.current, combo.progress (0..1), combo.busy
 //   pickTarget({ x, z, yaw }, people, reach, cone) -> nearest in front or null
@@ -95,6 +96,111 @@ export const KUKRI: Move[] = [
     low: true,
   },
 ];
+// Longer and heavier than the kukri: slower to start, and it reaches further.
+export const TALWAR: Move[] = [
+  {
+    name: "slash",
+    time: 0.56,
+    strike: 0.23,
+    force: 4.6,
+    reach: 1.85,
+    harm: 0.55,
+    height: 1.3,
+    low: true,
+  },
+  {
+    name: "backhand",
+    time: 0.58,
+    strike: 0.24,
+    force: 4.8,
+    reach: 1.85,
+    harm: 0.55,
+    height: 1.3,
+    low: true,
+  },
+  {
+    name: "cleave",
+    time: 0.84,
+    strike: 0.4,
+    force: 7.2,
+    reach: 1.95,
+    harm: 0.9,
+    height: 1.5,
+    low: true,
+  },
+];
+// It stings rather than wounds, from across the footpath.
+export const WHIP: Move[] = [
+  {
+    name: "crack",
+    time: 0.8,
+    strike: 0.36,
+    force: 3.4,
+    reach: 3.3,
+    harm: 0.2,
+    height: 1.35,
+    low: true,
+  },
+  {
+    name: "lash",
+    time: 0.72,
+    strike: 0.32,
+    force: 3.8,
+    reach: 3.2,
+    harm: 0.22,
+    height: 1.2,
+    low: true,
+  },
+  {
+    name: "sting",
+    time: 0.92,
+    strike: 0.43,
+    force: 5.8,
+    reach: 3.5,
+    harm: 0.32,
+    height: 1.4,
+    low: true,
+  },
+];
+// Punches that rake: quicker than fists, and they draw blood.
+export const CLAWS: Move[] = [
+  {
+    name: "rake",
+    hand: "Right",
+    time: 0.32,
+    strike: 0.12,
+    force: 2.4,
+    reach: 1.25,
+    harm: 0.26,
+    height: 1.45,
+  },
+  {
+    name: "tear",
+    hand: "Left",
+    time: 0.34,
+    strike: 0.13,
+    force: 2.8,
+    reach: 1.25,
+    harm: 0.28,
+    height: 1.35,
+  },
+  {
+    name: "maul",
+    hand: "Right",
+    time: 0.54,
+    strike: 0.23,
+    force: 5.8,
+    reach: 1.3,
+    harm: 0.5,
+    height: 1.4,
+  },
+];
+const MOVES: Record<string, Move[]> = {
+  kukri: KUKRI,
+  talwar: TALWAR,
+  whip: WHIP,
+  claws: CLAWS,
+};
 export const KICKS: Move[] = [
   {
     name: "front",
@@ -140,7 +246,7 @@ export function createCombo() {
     if (kind === "kick")
       blow = KICKS[chain && chain.name !== "roundhouse" ? 1 : 0];
     else {
-      const moves = kind === "kukri" ? KUKRI : PUNCHES;
+      const moves = MOVES[kind] ?? PUNCHES;
       // A kick or a pause puts the next attack back at the start.
       blow = moves[(moves.indexOf(chain!) + 1) % moves.length];
     }

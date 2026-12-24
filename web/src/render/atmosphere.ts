@@ -511,6 +511,7 @@ export function setupAtmosphere(
     moonLight = new T.Color(0x99beff),
     dayFillColor = fill.color.clone(),
     wallLight = new T.Color(0xf6e6d0),
+    tubeLight = new T.Color(0xfff0d2),
     stormLight = new T.Color(0xd0e1f4),
     lowSun = new T.Color(0xffbb80),
     afterSun = new T.Color(0xffc9ad);
@@ -541,7 +542,8 @@ export function setupAtmosphere(
       golden: coast = 0,
       dusk: hills = 0,
       lookout = 0,
-    }: Partial<Mood> = {},
+      indoors = 0,
+    }: Partial<Mood> & { indoors?: number } = {},
     weather = skyAt(START_TIME),
   ) {
     windTime.value = performance.now() * 0.001;
@@ -621,6 +623,9 @@ export function setupAtmosphere(
       0.12 * cloud * (1 - lamps) -
       0.44 * lamps -
       0.09 * gold * (1 - lamps);
+    // Tube lights on a shop floor, whatever the hour.
+    fill.color.lerp(tubeLight, indoors);
+    fill.intensity += (2.1 - fill.intensity) * indoors;
     bounce.color
       .copy(dayBounce)
       .lerp(stormLight, cloud)

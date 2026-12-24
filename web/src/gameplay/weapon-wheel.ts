@@ -1,3 +1,4 @@
+import { arsenal } from "./arsenal.ts";
 import { loadout } from "./shooting.ts";
 import type { Weapon } from "../types/shooting.ts";
 import type { createSidearms } from "./sidearms.ts";
@@ -14,37 +15,40 @@ interface WheelSlot {
   accent: string;
 }
 
-export const wheelSlots: WheelSlot[] = [
-  { kind: null, name: "Unarmed", type: "Holstered", accent: "#efe9dc" },
-  {
-    kind: "pistol",
-    name: loadout.pistol.name,
-    type: "Sidearm",
-    accent: "var(--pistol-accent)",
-  },
-  {
-    kind: "kukri",
-    name: "Kukri",
-    type: "Melee",
-    accent: "var(--kukri-accent)",
-  },
-  {
-    kind: "smg",
-    name: loadout.smg.name,
-    type: "Machine pistol",
-    accent: "var(--smg-accent)",
-  },
+// Clockwise from the top: small arms on the right, blades below, and the
+// long guns on the left. Only what the player owns gets a wedge.
+const ROUND: Weapon[] = [
+  "pistol",
+  "katta",
+  "revolver",
+  "kukri",
+  "talwar",
+  "claws",
+  "whip",
+  "smg",
+  "m4",
+  "ak",
+  "rocket",
+];
+const unarmed: WheelSlot = {
+  kind: null,
+  name: "Unarmed",
+  type: "Holstered",
+  accent: "#efe9dc",
+};
+export const slotsFor = (owns: (kind: Weapon) => boolean): WheelSlot[] => [
+  unarmed,
+  ...ROUND.filter(owns).map((kind) => ({ kind, ...arsenal[kind] })),
 ];
 
-const STEP = 360 / wheelSlots.length;
 const START = -90; // first slot straight up, then clockwise
 const DEAD_ZONE = 26; // px of pointer travel before a slot is picked
 const REACH = 90; // pointer travel is clamped to this radius
 
-export const slotAngle = (i: number) => START + i * STEP;
+const slotAngle = (i: number, count: number) => START + (i * 360) / count;
 
 /** Slot index the pointer offset (screen px, y down) points at, or -1. */
-export function slotAt(dx: number, dy: number, count = wheelSlots.length) {
+export function slotAt(dx: number, dy: number, count: number) {
   if (Math.hypot(dx, dy) < DEAD_ZONE) return -1;
   const deg = (Math.atan2(dy, dx) * 180) / Math.PI - START;
   return Math.round((((deg % 360) + 360) % 360) / (360 / count)) % count;
@@ -79,33 +83,10 @@ export function createWeaponWheel({
   const root = document.createElement("div");
   root.id = "wheel";
   root.setAttribute("aria-hidden", "true");
-  const slices = wheelSlots
-    .map((slot, i) => {
-      const a = slotAngle(i),
-        a0 = a - STEP / 2,
-        a1 = a + STEP / 2,
-        pad = (GAP / (R_OUT + 12)) * (180 / Math.PI);
-      return `<g class="slice" data-i="${i}" style="--i:${i};--accent:${slot.accent};--dx:${(Math.cos(rad(a)) * 14).toFixed(1)}px;--dy:${(Math.sin(rad(a)) * 14).toFixed(1)}px">
-        <path class="plate" d="${sector(R_IN, R_OUT, a0, a1)}"/>
-        <path class="edge" pathLength="1" d="${arc(R_OUT + 12, a0 + pad, a1 - pad)}"/>
-      </g>`;
-    })
-    .join("");
   const ticks = Array.from({ length: 72 }, (_, i) => {
     const long = i % 6 === 0;
     return `<path d="M${pt(284, i * 5)}L${pt(long ? 296 : 290, i * 5)}"${long ? ' class="long"' : ""}/>`;
   }).join("");
-  const items = wheelSlots
-    .map((slot, i) => {
-      const a = slotAngle(i),
-        r = (R_IN + R_OUT) / 2 / 600;
-      return `<div class="item" data-i="${i}" style="--i:${i};--accent:${slot.accent};left:${(50 + 100 * r * Math.cos(rad(a))).toFixed(2)}%;top:${(50 + 100 * r * Math.sin(rad(a))).toFixed(2)}%">
-        ${slot.kind ? `<div class="silhouette ${slot.kind}"></div>` : '<div class="fist"></div>'}
-        <strong>${slot.name}</strong>
-        <small></small>
-      </div>`;
-    })
-    .join("");
   root.innerHTML = `<div class="veil"></div>
     <div class="dial">
       <svg viewBox="-300 -300 600 600">
@@ -117,10 +98,10 @@ export function createWeaponWheel({
         </defs>
         <circle class="disc" r="${R_OUT + 24}"/>
         <g class="ticks">${ticks}</g>
-        ${slices}
+        <g class="slices"></g>
         <g class="pointer"><path d="M${R_IN - 16} -9 L${R_IN - 4} 0 L${R_IN - 16} 9Z"/></g>
       </svg>
-      ${items}
+      <div class="items"></div>
       <div class="core">
         <div class="core-text">
           <small></small>
@@ -138,38 +119,75 @@ export function createWeaponWheel({
     coreType = core.querySelector("small")!,
     coreName = core.querySelector("strong")!,
     coreAmmo = core.querySelector("span")!,
-    sliceEls = [...root.querySelectorAll(".slice")],
-    itemEls = [...root.querySelectorAll(".item")];
+    slices = root.querySelector(".slices")!,
+    items = root.querySelector(".items")!;
+  let slots: WheelSlot[] = [],
+    sliceEls: Element[] = [],
+    itemEls: Element[] = [];
+  /** Lay the wedges out afresh once there is something new to hold. */
+  function deal() {
+    const next = slotsFor(sidearms.owns),
+      count = next.length,
+      step = 360 / count;
+    if (count === slots.length) return;
+    slots = next;
+    // Past six the labels need room.
+    root.style.setProperty("--fit", String(Math.min(1, 6.4 / count)));
+    slices.innerHTML = slots
+      .map((slot, i) => {
+        const a = slotAngle(i, count),
+          a0 = a - step / 2,
+          a1 = a + step / 2,
+          pad = (GAP / (R_OUT + 12)) * (180 / Math.PI);
+        return `<g class="slice" data-i="${i}" style="--i:${i};--accent:${slot.accent};--dx:${(Math.cos(rad(a)) * 14).toFixed(1)}px;--dy:${(Math.sin(rad(a)) * 14).toFixed(1)}px">
+        <path class="plate" d="${sector(R_IN, R_OUT, a0, a1)}"/>
+        <path class="edge" pathLength="1" d="${arc(R_OUT + 12, a0 + pad, a1 - pad)}"/>
+      </g>`;
+      })
+      .join("");
+    items.innerHTML = slots
+      .map((slot, i) => {
+        const a = slotAngle(i, count),
+          r = (R_IN + R_OUT) / 2 / 600;
+        return `<div class="item" data-i="${i}" style="--i:${i};--accent:${slot.accent};left:${(50 + 100 * r * Math.cos(rad(a))).toFixed(2)}%;top:${(50 + 100 * r * Math.sin(rad(a))).toFixed(2)}%">
+        ${slot.kind ? `<div class="silhouette ${slot.kind}"></div>` : '<div class="fist"></div>'}
+        <strong>${slot.name}</strong>
+        <small></small>
+      </div>`;
+      })
+      .join("");
+    sliceEls = [...slices.children];
+    itemEls = [...items.children];
+  }
+  deal();
 
   let open = false,
     hovered = 0,
-    angle = slotAngle(0), // unwrapped, so the pointer always turns the short way
+    angle = START, // unwrapped, so the pointer always turns the short way
     scale = 1;
   const v = { x: 0, y: 0 };
 
   const equippedIndex = () =>
     Math.max(
       0,
-      wheelSlots.findIndex((s) => s.kind === sidearms.slot),
+      slots.findIndex((s) => s.kind === sidearms.slot),
     );
 
   function ammoText(slot: WheelSlot) {
     if (!slot.kind) return "Fists";
-    if (slot.kind === "kukri") return "Knife";
-    const left = sidearms.ammo(slot.kind),
-      max = loadout[slot.kind].capacity;
-    return left + " / " + max;
+    const gun = loadout[slot.kind];
+    return gun ? sidearms.ammo(slot.kind) + " / " + gun.capacity : slot.type;
   }
 
   function hover(i: number) {
     if (i < 0 || (i === hovered && root.dataset.hover)) return;
     hovered = i;
-    const slot = wheelSlots[i];
+    const slot = slots[i];
     root.dataset.hover = String(i);
     root.style.setProperty("--accent", slot.accent);
     sliceEls.forEach((el, j) => el.classList.toggle("on", j === i));
     itemEls.forEach((el, j) => el.classList.toggle("on", j === i));
-    let delta = slotAngle(i) - angle;
+    let delta = slotAngle(i, slots.length) - angle;
     delta = ((((delta + 180) % 360) + 360) % 360) - 180;
     angle += delta;
     pointer.style.transform = `rotate(${angle}deg)`;
@@ -177,7 +195,7 @@ export function createWeaponWheel({
     coreName.textContent = slot.name;
     const gun = loadout[slot.kind!];
     coreAmmo.textContent = gun
-      ? ammoText(slot) + " rounds"
+      ? ammoText(slot) + (gun.rocket ? " rocket" : " rounds")
       : slot.kind
         ? "3-hit combo"
         : "Hands free";
@@ -194,14 +212,15 @@ export function createWeaponWheel({
   function show() {
     if (open) return;
     open = true;
+    deal();
     sidearms.release();
     sidearms.focus(false);
     const current = equippedIndex();
     itemEls.forEach((el, j) => {
-      el.querySelector("small")!.textContent = ammoText(wheelSlots[j]);
+      el.querySelector("small")!.textContent = ammoText(slots[j]);
       el.classList.toggle("equipped", j === current);
     });
-    const a = rad(slotAngle(current));
+    const a = rad(slotAngle(current, slots.length));
     v.x = Math.cos(a) * REACH * 0.6;
     v.y = Math.sin(a) * REACH * 0.6;
     delete root.dataset.hover;
@@ -215,8 +234,8 @@ export function createWeaponWheel({
     open = false;
     root.classList.remove("open");
     root.setAttribute("aria-hidden", "true");
-    if (commit && wheelSlots[hovered].kind !== sidearms.slot)
-      sidearms.equip(wheelSlots[hovered].kind);
+    if (commit && slots[hovered].kind !== sidearms.slot)
+      sidearms.equip(slots[hovered].kind);
   }
 
   return {
@@ -241,7 +260,7 @@ export function createWeaponWheel({
         v.x = e.clientX - (box.left + box.width / 2);
         v.y = e.clientY - (box.top + box.height / 2);
       }
-      hover(slotAt(v.x, v.y));
+      hover(slotAt(v.x, v.y, slots.length));
     },
     /** World time multiplier: the street slows while the wheel is up. */
     timeScale(dt: number) {

@@ -60,6 +60,14 @@ const arcs: Record<string, number[][][]> = {
   sweep: [diagonal, level, lift],
   return: [reverse, falling, outward],
   overhead: [overhead, highLeft, highRight],
+  // The talwar
+  slash: [level, diagonal, highRight],
+  backhand: [outward, reverse, falling],
+  cleave: [overhead, highRight, highLeft],
+  // The whip: the arm throws, and the lash follows (whip.ts).
+  crack: [highRight, overhead, diagonal],
+  lash: [level, outward, reverse],
+  sting: [overhead, highRight, highLeft],
 };
 // Called between rig.begin and rig.end, including kicks.
 export function kukriPose(

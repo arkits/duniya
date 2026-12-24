@@ -7,6 +7,8 @@
 //   audio.fell(who, down, at, ear)           every frame, for each person
 //   audio.horn(vehicle, inside)              when the player presses it
 //   audio.smash(stuff, strength, place)      also "tree", "pole" and their falls
+//   audio.swing("whip"), audio.cut("whip")   a blade through the air, and home
+//   audio.shop("bell")                       the door of a gun store, its till
 //   audio.whoosh()                           as the busted screen clears
 //   audio.swish("menu-open")                 the pause menu or map comes or goes
 //   audio.mute(on)                           silence all of it, synth included
@@ -27,6 +29,7 @@ import type {
   Vehicle,
   XZ,
 } from "../types/vehicles.ts";
+import type { Blade } from "../types/shooting.ts";
 import type { Object3D } from "three";
 
 /** Where a sound is: [pan -1..1, gain 0..1]. */
@@ -41,6 +44,7 @@ interface Synth {
   smash(stuff: string, strength: number, place?: Place): void;
   boom(place?: Place): void;
   splash?(strength: number, place?: Place): void;
+  slash?(): void;
 }
 
 type Ambience = Record<"street" | "beach" | "rain", number>;
@@ -64,6 +68,8 @@ export interface Moment {
   walker: Object3D | null;
   sand: boolean; // under the walker's feet
   around: Surroundings;
+  /** The gun store close by: its radio, and how far inside it one is, 0..1. */
+  shop?: { radio: Place; inside: number } | null;
   rail: XZ | null; // the nearest railway
   /** The police vehicle calling the player out, while one is after them. */
   hailer: Point | null;
@@ -88,6 +94,12 @@ const LOUDNESS: Record<Engine, number> = {
   auto: 0.85,
   bike: 0.85,
   truck: 1,
+};
+// How loud each blade is through the air. The whip is all crack.
+const SWINGS: Record<Exclude<Blade, "kukri">, number> = {
+  talwar: 0.5,
+  whip: 0.85,
+  claws: 0.4,
 };
 // A place with several recordings drifts from one to another. All are noise
 // (breathe() in scripts/sounds.py): a voice in a loop is all anyone hears.
@@ -552,6 +564,37 @@ export function cityAudio<S extends Synth>(synth: S) {
     // Ease to silence at the mainland end of the causeway.
     call.set(0.85 * volume * near * ease((near - 0.13) / 0.13), 1, 0.2);
   }
+  // The shop floor's own hum and the radio on its counter.
+  let room: Strand | null = null,
+    radio: Strand | null = null,
+    counter: StereoPannerNode | undefined,
+    tinny: BiquadFilterNode | undefined;
+  function shopFloor({ shop }: Moment) {
+    if (!shop) {
+      room?.stop();
+      radio?.stop();
+      room = radio = null;
+      return;
+    }
+    if (!counter || !tinny) {
+      counter = ctx!.createStereoPanner();
+      tinny = ctx!.createBiquadFilter();
+      tinny.type = "lowpass";
+      tinny.connect(counter).connect(running);
+    }
+    room ??= strand("shop-room", running);
+    radio ??= strand("shop-radio", tinny);
+    room?.set(0.4 * shop.inside, 1, 0.2);
+    const [side, near] = shop.radio;
+    radio?.set(near * (0.14 + 0.3 * shop.inside), 1, 0.2);
+    counter.pan.setTargetAtTime(0.7 * side, ctx!.currentTime, 0.1);
+    // From the street it comes through the door.
+    tinny.frequency.setTargetAtTime(
+      1100 + 9000 * shop.inside,
+      ctx!.currentTime,
+      0.15,
+    );
+  }
   let wind: ReturnType<typeof strand> = null,
     road: ReturnType<typeof strand> = null;
   // Piston firing pulses or the fan and turbine notes, mixed below the
@@ -567,6 +610,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     speed,
     dt,
     flight,
+    shop,
   }: Moment) {
     const v = flight ? Math.abs(flight.speed) : active ? Math.abs(speed) : 0,
       mix = rideMix(
@@ -574,6 +618,11 @@ export function cityAudio<S extends Synth>(synth: S) {
         active && !closed(active) ? "open" : inside ? "shut" : "car",
       ),
       now = ctx!.currentTime;
+    // Behind the shop's walls and glass.
+    if (shop?.inside) {
+      mix.places *= 1 - 0.6 * shop.inside;
+      mix.placesTop += (1300 - mix.placesTop) * shop.inside;
+    }
     if (flight) {
       if (!aircraftTone) {
         const bass = ctx!.createOscillator(),
@@ -769,6 +818,26 @@ export function cityAudio<S extends Synth>(synth: S) {
       )
         synth.punch(strength);
     },
+    /** A blade goes through the air. */
+    swing(blade: Blade) {
+      if (blade === "kukri" || !play(blade, { gain: SWINGS[blade] }))
+        synth.slash?.();
+    },
+    /** And into somebody. */
+    cut(blade: Blade, strength = 0.5) {
+      const s = 0.5 + 0.4 * strength;
+      // The whip and the kukri land like a blow.
+      if (blade === "whip" || blade === "kukri") return this.punch(strength);
+      if (!play(blade === "claws" ? "claws-hit" : "blade-hit", { gain: s }))
+        synth.punch(strength);
+    },
+    draw(blade: Blade) {
+      if (blade === "talwar") play("draw", { gain: 0.4 });
+    },
+    /** In a gun store: the door's bell, and the till. */
+    shop(what: "bell" | "buy", place: Place = [0, 1]) {
+      play(`shop-${what}`, { gain: what === "bell" ? 0.45 : 0.6, place });
+    },
     smash(stuff: string, strength: number, place: Place = [0, 1]) {
       const s = Math.min(1, strength),
         blow = BLOWS[stuff],
@@ -863,6 +932,7 @@ export function cityAudio<S extends Synth>(synth: S) {
       scrape(m);
       footsteps(m);
       ambience(m);
+      shopFloor(m);
       distance(m);
       if (paid !== null && m.earned > paid) play("fare-paid", { gain: 0.5 });
       paid = m.earned;

@@ -29,6 +29,8 @@ import {
   marketStalls,
   STALL,
 } from "../world/open/station-layout.ts";
+import { shopkeeper } from "../world/open/gun-store-layout.ts";
+import { fromStore, gunStores } from "../world/open/gun-stores.ts";
 
 export type Folk = {
   x: number;
@@ -46,6 +48,8 @@ export type Folk = {
     | "shopper";
   /** Who they are serving or being served by, as an index into the list. */
   server?: number;
+  /** Behind the counter of a gun store. */
+  keeper?: boolean;
   /** Friends who share a label stand and talk. */
   circle?: string;
 };
@@ -269,6 +273,16 @@ export function districtFolk(): Folk[] {
     [40, 2],
   ])
     circle("bandraStation", u, -10.3, n, "waiting for the train");
+  for (const s of gunStores.values()) {
+    const { x, z } = fromStore(s, shopkeeper.x, 0, shopkeeper.z);
+    folk.push({
+      x,
+      z,
+      yaw: s.yaw + shopkeeper.yaw,
+      role: "vendor",
+      keeper: true,
+    });
+  }
   return folk;
 }
 

@@ -2245,8 +2245,14 @@ export async function populate(
       const who = person({
         role: f.role,
         female:
-          f.role === "watchman" || f.role === "driver" ? false : undefined,
+          f.keeper || f.role === "watchman" || f.role === "driver"
+            ? false
+            : undefined,
       });
+      if (f.keeper) {
+        who.o.mask &= ~PIECES.apron;
+        who.o.mask |= PIECES.vest;
+      }
       if (f.role === "watchman")
         // Khaki shirt, navy trousers, belt and a peaked cap.
         Object.assign(who.o, {

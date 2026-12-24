@@ -1,19 +1,5 @@
-/* Per-weapon accents, shared with the weapon wheel. */
-:root {
-  --pistol-accent: #ffbb55;
-  --kukri-accent: #79dac4;
-  --smg-accent: #d4c4a2;
-}
-#sidearms {
-  --accent: var(--pistol-accent);
-}
-#sidearms[data-slot="smg"] {
-  --accent: var(--smg-accent);
-}
-#sidearms[data-slot="kukri"] {
-  --accent: var(--kukri-accent);
-}
-#sidearms[data-slot="kukri"] :is(#reticle, #ammo b, .charge) {
+/* --accent is the weapon's own colour, from gameplay/arsenal.ts. */
+#sidearms.melee :is(#reticle, #ammo b, .charge) {
   display: none;
 }
 #ammo {
@@ -80,8 +66,7 @@
     2% 41%
   );
 }
-.silhouette.kukri,
-#sidearms[data-slot="kukri"] .silhouette {
+.silhouette.kukri {
   width: 72px;
   height: 34px;
   clip-path: polygon(
@@ -117,8 +102,7 @@
     0% 42%
   );
 }
-.silhouette.smg,
-#sidearms[data-slot="smg"] .silhouette {
+.silhouette.smg {
   width: 67px;
   height: 35px;
   clip-path: polygon(
@@ -146,6 +130,39 @@
     11% 57%,
     0% 53%
   );
+}
+/* The rest are drawn from the models (scripts/silhouettes.py). */
+.silhouette:is(.katta, .revolver, .ak, .m4, .rocket, .talwar, .whip, .claws) {
+  width: 76px;
+  height: 36px;
+  clip-path: none;
+  mask: var(--shape) center / contain no-repeat;
+}
+.silhouette.katta {
+  --shape: url(/weapons/katta.webp);
+  width: 62px;
+}
+.silhouette.revolver {
+  --shape: url(/weapons/revolver.webp);
+  width: 62px;
+}
+.silhouette.ak {
+  --shape: url(/weapons/ak.webp);
+}
+.silhouette.m4 {
+  --shape: url(/weapons/m4.webp);
+}
+.silhouette.rocket {
+  --shape: url(/weapons/rocket.webp);
+}
+.silhouette.talwar {
+  --shape: url(/weapons/talwar.webp);
+}
+.silhouette.whip {
+  --shape: url(/weapons/whip.webp);
+}
+.silhouette.claws {
+  --shape: url(/weapons/claws.webp);
 }
 #reticle {
   position: absolute;

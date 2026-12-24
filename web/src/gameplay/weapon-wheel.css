@@ -172,8 +172,8 @@
 }
 #wheel .item .silhouette {
   background: currentColor;
-  transform: scale(1.35);
-  margin: 10px 0 12px;
+  transform: scale(calc(1.35 * var(--fit)));
+  margin: calc(10px * var(--fit)) 0 calc(12px * var(--fit));
   transition: background 0.2s;
 }
 #wheel .item.on .silhouette {
@@ -181,12 +181,13 @@
   filter: drop-shadow(0 0 10px var(--accent));
 }
 #wheel .item strong {
-  font: 700 17px/1 var(--ui-font);
-  letter-spacing: 0.16em;
+  font: 700 calc(4px + 13px * var(--fit)) / 1 var(--ui-font);
+  letter-spacing: calc(0.16em * var(--fit));
+  text-align: center;
 }
 #wheel .item small {
-  font: 600 12px/1 var(--ui-font);
-  letter-spacing: 0.1em;
+  font: 600 calc(6px + 6px * var(--fit)) / 1 var(--ui-font);
+  letter-spacing: calc(0.1em * var(--fit));
   color: color-mix(in srgb, var(--accent) 80%, transparent);
   font-variant-numeric: tabular-nums;
 }

@@ -297,6 +297,14 @@
   background: linear-gradient(90deg, #c4cacf 33%, #2f373c 33% 67%, #c4cacf 67%);
   box-shadow: 0 0 0 1px #2f373c;
 }
+#citymap .legend .store {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #7d1d1d;
+  border: 1.5px solid #ffd98a;
+  box-sizing: border-box;
+}
 #citymap .legend .pin {
   background: #ffd23f;
   border-radius: 50% 50% 50% 0;

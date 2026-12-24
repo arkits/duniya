@@ -7,7 +7,16 @@ import type { Prop } from "../physics/props.ts";
 import type { Agent } from "./crowd.ts";
 import type { Point, TrafficEntry, Vehicle } from "./vehicles.ts";
 
-export type Firearm = "pistol" | "smg";
+export type Firearm =
+  | "pistol"
+  | "katta"
+  | "revolver"
+  | "smg"
+  | "ak"
+  | "m4"
+  | "rocket";
+/** Weapons for close quarters (gameplay/melee.ts). */
+export type Blade = "kukri" | "talwar" | "whip" | "claws";
 /** How a firearm handles (gameplay/shooting.ts). */
 export interface Gun {
   name: string;
@@ -17,9 +26,16 @@ export interface Gun {
   speed: number; // m/s
   spread: number;
   kick: number;
+  /** What a body takes where the round lands, m/s at the joint. */
+  power: number;
   color: number;
+  /** Goes on firing while the trigger is held. */
+  auto?: boolean;
+  /** Its round flies on a motor and blows up: how hard it falls, m/s², and for
+   * how long it burns, s. */
+  rocket?: { drop: number; life: number };
 }
-export type Weapon = Firearm | "kukri";
+export type Weapon = Firearm | Blade;
 
 /** A small breakable such as a balloon. */
 export interface Balloon {

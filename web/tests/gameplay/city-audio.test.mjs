@@ -501,3 +501,21 @@ test("a fare is heard once and a body once per fall", () =>
       audio.fell(who, down, at, ear);
     assert.deepEqual(heard(), ["body-fall", "body-fall"]);
   }));
+
+test("the radio plays in a gun store and stops down the road", () =>
+  withAudio(async ({ audio, synth, frame }) => {
+    const live = () =>
+      FakeAudio.last.started
+        .filter((s) => !s.stopped)
+        .map((s) => s.buffer.file)
+        .filter((f) => f.includes("shop-"));
+    await frame({ shop: { radio: [0, 0.4], inside: 0 } });
+    assert.ok(live().includes("/audio/shop-radio.mp3"));
+    await frame({ shop: { radio: [0, 0.9], inside: 1 } });
+    assert.ok(live().includes("/audio/shop-room.mp3"));
+    await frame({ shop: null });
+    assert.deepEqual(live(), []);
+    audio.shop("bell", [0, 1]);
+    audio.shop("buy", [0, 1]);
+    assert.deepEqual(synth, []);
+  }));

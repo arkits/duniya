@@ -54,6 +54,58 @@ test("automatic bursts preserve cadence across frame rates and stop on blur", ()
     assert.equal(kit.rounds, 30);
   }
 });
+test("weapons are only taken in hand once owned, and stay owned on a restart", () => {
+  const kit = createLoadout();
+  kit.equip("ak");
+  assert.equal(kit.slot, null);
+  kit.grant("ak");
+  kit.equip("ak");
+  assert.equal(kit.slot, "ak");
+  kit.reset();
+  assert.ok(kit.owns("ak"));
+  const seen = [];
+  for (let i = 0; i < 4; i++) {
+    kit.switch();
+    seen.push(kit.slot);
+  }
+  assert.deepEqual(seen, ["pistol", "smg", "ak", "kukri"]);
+});
+test("every gun empties at its own pace and can be filled again", () => {
+  for (const [kind, gun] of Object.entries(loadout)) {
+    const kit = createLoadout();
+    kit.grant(kind);
+    kit.equip(kind);
+    for (let n = 1; n <= gun.capacity; n++) {
+      kit.press();
+      assert.ok(kit.step(gun.interval + 0.001), kind);
+      kit.release();
+      assert.equal(kit.rounds, gun.capacity - n);
+    }
+    kit.reload();
+    assert.equal(kit.step(gun.reload - 0.01), false);
+    assert.equal(kit.rounds, 0);
+    kit.step(0.02);
+    assert.equal(kit.rounds, gun.capacity, kind);
+  }
+});
+test("a rocket flies flat and far, and glass sets it off", () => {
+  const V = T.Vector3,
+    from = new V(0, 1.4, 0),
+    aim = new V(0, 1.4, -100),
+    fly = (kind, cast = () => null) => {
+      const shot = launch(kind, from, aim, 0);
+      while (shot.life > 0) advance(shot, 1 / 60, cast);
+      return shot.position;
+    };
+  const rocket = fly("rocket");
+  assert.ok(rocket.z < -140);
+  assert.ok(rocket.y > -5);
+  assert.ok(fly("pistol").y < -8);
+  const pane = (a, b) =>
+    a.z > -20 && b.z <= -20 && { point: new V(0, a.y, -20), pass: true };
+  assert.equal(fly("rocket", pane).z, -20);
+  assert.ok(fly("ak", pane).z < -100);
+});
 const V = T.Vector3;
 function city(options = {}) {
   return createCityCast({
@@ -106,7 +158,7 @@ test("moving actors, rotated vehicles, and ground use nearest contact", () => {
   assert.ok(Math.abs(hit.point.y) < 0.001);
 });
 test("both props are batched and sample all four atlas swatches without bleeding", () => {
-  for (const slot of Object.keys(loadout)) {
+  for (const slot of ["pistol", "smg"]) {
     const atlas = new T.Texture();
     const { root, tip } = sidearmModel(slot, atlas);
     const swatches = new Set();

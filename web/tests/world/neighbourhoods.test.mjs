@@ -69,6 +69,7 @@ import {
 import { depotWalk, walks, walkPoint } from "../../src/world/open/walks.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
 import { decodeTile, groundAt } from "../../src/world/open/tile.ts";
+import { gunStores } from "../../src/world/open/gun-stores.ts";
 import { loadMap } from "./load-map.mjs";
 
 const dir = new URL("../../public/mumbai/", import.meta.url);
@@ -180,7 +181,8 @@ test("stallholders, friends and the watchman stand on clear ground", async (t) =
   }
   assert.equal(
     folk.filter((f) => f.role === "vendor").length,
-    marketStalls.length + stalls.length + 2, // and two at the Carter Road juice counter
+    // and two at the Carter Road juice counter
+    marketStalls.length + stalls.length + 2 + gunStores.size,
   );
 });
 

@@ -2,17 +2,28 @@ import * as T from "three";
 import { kukriModel } from "../player/kukri.ts";
 import { aimPose } from "../player/aim-pose.ts";
 import { sidearmModel } from "../player/sidearms.ts";
+import { createLash } from "../player/whip.ts";
 import { shotAudio, shotEffects } from "../render/shot-effects.ts";
 import { createShotMatter } from "../render/shot-matter.ts";
 import { damageVehicle } from "../vehicles/damage.ts";
 import { shatter } from "../vehicles/glass.ts";
 import { createProps } from "./props.ts";
 import { createWares } from "./wares.ts";
+import { arsenal } from "./arsenal.ts";
 import { advance, createLoadout, launch, loadout } from "./shooting.ts";
 import { createCityCast } from "./shot-world.ts";
 import type { Object3D } from "three";
 import type { Agent, CrowdApi } from "../types/crowd.ts";
-import type { Balloon, Firearm, Hit, Weapon } from "../types/shooting.ts";
+import type { ArsenalModels, HeldModel } from "../player/arsenal-models.ts";
+import type { Lash } from "../player/whip.ts";
+import type {
+  Balloon,
+  Blade,
+  Firearm,
+  Gun,
+  Hit,
+  Weapon,
+} from "../types/shooting.ts";
 import type { Human } from "../types/people.ts";
 import type { TrafficEntry, Vehicle, XZ } from "../types/vehicles.ts";
 import type { Prop } from "../physics/props.ts";
@@ -23,10 +34,20 @@ import type { Shelf } from "../physics/shelves.ts";
 import type { createBreakables, Lump } from "../physics/breakables.ts";
 import { hipsOf } from "../physics/knockdown.ts";
 
+/** A blade as it is held: the claws are a pair, and the whip has its lash. */
+export interface BladeModel {
+  root: Object3D;
+  left?: Object3D;
+  tip?: Object3D;
+  lash?: Lash;
+}
+
 interface SidearmOptions {
   scene: T.Scene;
   camera: T.PerspectiveCamera;
   atlas: T.Texture;
+  /** The weapons modelled in Blender (player/arsenal-models.ts). */
+  arms: ArsenalModels;
   /** Solid scenery. */
   objects: Object3D[];
   ground(x: number, z: number, r?: number, feet?: number): number;
@@ -49,8 +70,17 @@ interface SidearmOptions {
   hud: HTMLElement;
   targets?: () => Iterable<Balloon>;
   onChange(): void;
-  /** Puts the kukri in the player's hand. */
-  poseKukri(model: Object3D, firstPerson: number): void;
+  /** Puts a blade in the player's hand. */
+  poseBlade(
+    kind: Blade,
+    model: BladeModel,
+    firstPerson: number,
+    dt: number,
+  ): void;
+  /** A rocket goes off. */
+  onBlast?(point: T.Vector3): void;
+  /** A puff of smoke, drifting off at `drift` m/s. */
+  smoke?(point: T.Vector3, drift: T.Vector3, size: number): void;
   pop?: (balloon: Balloon["ref"]) => boolean;
 }
 
@@ -97,6 +127,7 @@ export function createSidearms({
   scene,
   camera,
   atlas,
+  arms,
   objects,
   ground,
   walls,
@@ -114,7 +145,9 @@ export function createSidearms({
   hud,
   targets,
   onChange,
-  poseKukri,
+  poseBlade,
+  onBlast,
+  smoke,
   pop = (_balloon) => false,
 }: SidearmOptions) {
   const surface = (x: number, z: number, feet?: number) =>
@@ -211,19 +244,55 @@ export function createSidearms({
     audio.impact("casing", pan, gain * Math.min(1, speed / 3) * 0.6);
   };
   const poses: WeakMap<Object3D, ReturnType<typeof aimPose>> = new WeakMap(),
-    models: Record<string, ReturnType<typeof sidearmModel>> = {},
+    models = {} as Record<Firearm, HeldModel>,
     shots: ReturnType<typeof launch>[] = [];
   atlas.colorSpace = T.SRGBColorSpace;
   atlas.anisotropy = 8;
-  for (const slot of Object.keys(loadout)) {
-    const model = sidearmModel(slot, atlas);
+  for (const slot of Object.keys(loadout) as Firearm[]) {
+    const model = arms.copy(slot) ?? sidearmModel(slot, atlas);
     models[slot] = model;
     model.root.visible = false;
     scene.add(model.root);
   }
-  const kukri = kukriModel(atlas);
-  kukri.visible = false;
-  scene.add(kukri);
+  const claws = [arms.copy("claws")!.root, arms.copy("claws")!.root];
+  claws[1].scale.x = -1;
+  const blades: Record<Blade, BladeModel> = {
+    kukri: { root: kukriModel(atlas) },
+    talwar: arms.copy("talwar")!,
+    whip: {
+      ...arms.copy("whip")!,
+      lash: createLash((x, z, feet) => ground(x, z, 0, feet)),
+    },
+    claws: { root: claws[0], left: claws[1] },
+  };
+  function drawBlade(kind: Weapon | null) {
+    for (const [key, { root, left, lash }] of Object.entries(blades)) {
+      const on = key === kind;
+      if (lash && !on) lash.drop();
+      root.visible = on;
+      if (left) left.visible = on;
+      if (lash) lash.mesh.visible = on;
+    }
+  }
+  for (const { root, left, lash } of Object.values(blades))
+    for (const part of [root, left, lash?.mesh]) if (part) scene.add(part);
+  drawBlade(null);
+  // The round in the launcher's mouth, and those on their way.
+  const loaded = arms.copy("rocket_round")!.root,
+    rounds = new Map<ReturnType<typeof launch>, Object3D>();
+  loaded.position.copy(arms.at("rocket_seat"));
+  models.rocket.root.add(loaded);
+  function fly(shot: ReturnType<typeof launch>) {
+    const round = arms.copy("rocket_round")!.root;
+    round.position.copy(shot.position);
+    rounds.set(shot, round);
+    scene.add(round);
+  }
+  function land(shot: ReturnType<typeof launch>) {
+    const round = rounds.get(shot);
+    if (round) scene.remove(round);
+    rounds.delete(shot);
+  }
   const panel = document.createElement("div");
   panel.id = "sidearms";
   panel.hidden = true;
@@ -232,7 +301,8 @@ export function createSidearms({
   hud.append(panel);
   const label = panel.querySelector("strong"),
     status = panel.querySelector("small"),
-    count = panel.querySelector("b");
+    count = panel.querySelector("b"),
+    silhouette = panel.querySelector(".silhouette")!;
   let pose: ReturnType<typeof aimPose> | null,
     focus = 0,
     kick = 0,
@@ -263,11 +333,12 @@ export function createSidearms({
     gear.holster();
     focus = kick = heat = marker = 0;
     panel.hidden = true;
-    kukri.visible = false;
+    drawBlade(null);
     for (const model of Object.values(models)) model.root.visible = false;
   }
   function clear() {
     holster();
+    for (const shot of shots) land(shot);
     shots.length = foes.length = later.length = 0;
     alarm = 0;
     fx.clear();
@@ -340,9 +411,22 @@ export function createSidearms({
       run: () => matter.pool(body(), 0.42 + Math.random() * 0.25, 0),
     });
   }
+  function outrage() {
+    if (alarm > 0) return;
+    wanted.raise();
+    alarm = 2;
+  }
+  function blast(point: T.Vector3) {
+    onBlast?.(point);
+    outrage();
+  }
   function impact(hit: Hit, shot: ReturnType<typeof launch>, mine = true) {
     const spec = loadout[shot.slot];
     const { kind, ref, point } = hit;
+    if (spec.rocket) {
+      if (kind === "balloon") pop(ref);
+      return blast(point);
+    }
     const [pan, gain] = heard(point);
     if (kind === "balloon") {
       if (pop(ref)) {
@@ -357,9 +441,9 @@ export function createSidearms({
     const normal = hit.normal ?? travel.clone().negate();
     const dir = shot.velocity.clone().setY(0).normalize();
     // Momentum the ragdoll takes where the bullet lands (m/s at the joint).
-    const power = shot.slot === "pistol" ? 4.4 : 3.4;
+    const { power } = spec;
     if (kind === "water") {
-      water!.strike(point, travel, shot.slot === "pistol" ? 1 : 0.82);
+      water!.strike(point, travel, power > 4 ? 1 : 0.82);
       return;
     }
     if (kind === "wall" || kind === "ground") {
@@ -484,16 +568,44 @@ export function createSidearms({
     } else fx.burst(point, spec.color);
     if (!ref || !mine) return;
     marker = 0.16;
-    if (alarm <= 0) {
-      wanted.raise();
-      alarm = 2;
-    }
+    outrage();
   }
-  function fire(
-    model: { root: T.Group; tip: T.Object3D },
-    shoulder: T.Vector3,
-    spec: (typeof loadout)[Firearm],
-  ) {
+  /** Spent cases out of the gun's right-hand side, and up. */
+  function eject(model: HeldModel, cases = 1) {
+    const grip = model.root.getWorldQuaternion(new T.Quaternion());
+    const right = new T.Vector3(1, 0, 0).applyQuaternion(grip),
+      upward = new T.Vector3(0, 1, 0).applyQuaternion(grip);
+    for (let i = 0; i < cases; i++)
+      matter.casing(
+        model.root
+          .getWorldPosition(new T.Vector3())
+          .addScaledVector(right, 0.03)
+          .addScaledVector(upward, 0.06),
+        right,
+        upward,
+      );
+  }
+  /** The launch charge goes out of the back of the tube. */
+  function backblast(origin: T.Vector3, travel: T.Vector3) {
+    const rear = origin.clone().addScaledVector(travel, -0.98);
+    // Down and to the sides, clear of a camera behind the shoulder.
+    const side = new T.Vector3(-travel.z, 0, travel.x).normalize();
+    for (let i = 0; i < 6; i++)
+      smoke?.(
+        rear
+          .clone()
+          .addScaledVector(side, 0.1 * (i - 2.5))
+          .setY(rear.y - 0.3),
+        side
+          .clone()
+          .multiplyScalar(1.1 * (i - 2.5))
+          .addScaledVector(travel, -0.6)
+          .setY(-0.6),
+        0.13,
+      );
+    fx.burst(rear, loadout.rocket.color, true);
+  }
+  function fire(model: HeldModel, shoulder: T.Vector3, spec: Gun) {
     // Aim through the displayed pixel (the chase view is off-axis). Test
     // shoulder to emitter separately so a close wall cannot be bypassed.
     const origin = model.tip.getWorldPosition(new T.Vector3());
@@ -510,22 +622,40 @@ export function createSidearms({
     if (block) impact(block, shot);
     else {
       shots.push(shot);
+      if (spec.rocket) fly(shot);
       fx.burst(origin, spec.color, true);
     }
     kick = spec.kick;
     heat = Math.min(1, heat + 0.27);
     audio.play(gear.slot);
-    // Spent case out of the ejection port, to the right and up.
-    const grip = model.root.getWorldQuaternion(new T.Quaternion());
-    const right = new T.Vector3(1, 0, 0).applyQuaternion(grip),
-      upward = new T.Vector3(0, 1, 0).applyQuaternion(grip);
-    matter.casing(
-      model.root
-        .getWorldPosition(new T.Vector3())
-        .addScaledVector(right, 0.03)
-        .addScaledVector(upward, 0.06),
-      right,
-      upward,
+    if (spec.rocket) backblast(origin, shot.velocity.clone().normalize());
+    // The others keep theirs until they are opened.
+    else if (spec.capacity > 6) eject(model);
+  }
+  /** The round along its path, with smoke and flame behind it. */
+  const nose = new T.Vector3(0, 0, -1),
+    drift = new T.Vector3();
+  function trail(
+    shot: ReturnType<typeof launch>,
+    round: Object3D,
+    start: T.Vector3,
+  ) {
+    const travel = shot.velocity.clone().normalize();
+    round.position.copy(shot.position);
+    round.quaternion
+      .setFromUnitVectors(nose, travel)
+      .multiply(new T.Quaternion().setFromAxisAngle(nose, 14 * shot.life));
+    const gone = shot.position.distanceTo(start);
+    for (let d = shot.life > 3.35 ? 1.2 : 0; d < gone; d += 0.45)
+      smoke?.(
+        start.clone().addScaledVector(travel, d - 0.35),
+        drift.randomDirection().multiplyScalar(0.35),
+        0.2,
+      );
+    fx.burst(
+      shot.position.clone().addScaledVector(travel, -0.34),
+      loadout[shot.slot].color,
+      true,
     );
   }
   function update(
@@ -547,26 +677,46 @@ export function createSidearms({
       if ((later[i].t -= dt) <= 0) later.splice(i, 1)[0].run();
     const firing = gear.step(dt);
     const slot = gear.slot;
-    if (gear.reloadLeft && !reloading) audio.reload((reloading = slot));
-    else if (reloading && (!gear.reloadLeft || slot !== reloading)) {
+    if (gear.reloadLeft && !reloading) {
+      audio.reload((reloading = slot));
+      const { capacity, reload, rocket } = loadout[slot!]!,
+        spent = capacity - gear.rounds;
+      if (capacity <= 6 && !rocket)
+        later.push({
+          t: 0.3 * reload,
+          run: () =>
+            gear.slot === slot && eject(models[slot as Firearm], spent),
+        });
+    } else if (reloading && (!gear.reloadLeft || slot !== reloading)) {
       // Putting the gun away cuts it short. A finished reload rings out.
       if (slot !== reloading) audio.reload(null);
       reloading = null;
     }
     if (!slot && !shots.length && !foes.length && !fx.active) return;
     if (panel.hidden !== (!slot || blocked)) panel.hidden = !slot || blocked;
-    if (slot && panel.dataset.slot !== slot) panel.dataset.slot = slot;
+    if (slot && panel.dataset.slot !== slot) {
+      panel.dataset.slot = slot;
+      panel.style.setProperty("--accent", arsenal[slot].accent);
+      panel.classList.toggle("melee", !loadout[slot]);
+      silhouette.className = "silhouette " + slot;
+    }
     for (const [key, model] of Object.entries(models))
       model.root.visible = key === slot && !blocked;
-    kukri.visible = slot === "kukri" && !blocked;
-    if (kukri.visible) {
-      poseKukri(kukri, firstPerson);
-      setText(label, "Kukri");
+    const blade = slot && !loadout[slot] && !blocked ? (slot as Blade) : null;
+    drawBlade(blade);
+    if (blade) {
+      poseBlade(blade, blades[blade], firstPerson, dt);
+      setText(label, arsenal[blade].name);
       setText(status, "Melee");
       setText(count, "");
     } else if (slot && !blocked) {
       const spec = loadout[slot]!,
         model = models[slot as Firearm];
+      // The next rocket goes in halfway through the reload.
+      if (spec.rocket)
+        loaded.visible = gear.reloadLeft
+          ? gear.reloadLeft < 0.55 * spec.reload
+          : !!gear.rounds;
       focus = T.MathUtils.damp(focus, aiming ? 1 : 0, 16, dt);
       camera.zoom *= 1 + 0.32 * focus;
       camera.updateProjectionMatrix();
@@ -580,7 +730,7 @@ export function createSidearms({
       const progress = gear.reloadLeft / spec.reload;
       const shoulder = pose!.apply(
         model.root,
-        slot,
+        slot as Firearm,
         view,
         kick,
         Math.sin(Math.PI * progress),
@@ -598,14 +748,14 @@ export function createSidearms({
         "--charge",
         100 * (progress ? 1 - progress : gear.rounds / spec.capacity) + "%",
       );
-      setText(label, spec.name + " · " + slot);
+      setText(label, slot === "katta" ? spec.name : spec.name + " · " + slot);
       setText(
         status,
         progress
           ? "Reloading"
           : !gear.rounds
             ? "R · Reload"
-            : slot === "smg"
+            : spec.auto
               ? "Auto"
               : "Single",
       );
@@ -617,10 +767,16 @@ export function createSidearms({
     for (let i = shots.length - 1; i >= 0; i--) {
       const shot = shots[i],
         start = shot.position.clone();
-      const hit = advance(shot, dt, cast);
-      fx.trace(start, shot.position, loadout[shot.slot].color);
+      const hit = advance(shot, dt, cast),
+        round = rounds.get(shot);
+      if (round) trail(shot, round, start);
+      else fx.trace(start, shot.position, loadout[shot.slot].color);
       if (hit) impact(hit, shot);
-      if (!shot.life) shots.splice(i, 1);
+      if (shot.life) continue;
+      // Its motor burnt out, it goes off where it is.
+      if (round && !hit) blast(shot.position);
+      land(shot);
+      shots.splice(i, 1);
     }
     for (let i = foes.length - 1; i >= 0; i--) {
       const { shot, reach, from, met, shell } = foes[i],
@@ -693,9 +849,11 @@ export function createSidearms({
     get firearm() {
       return !!loadout[gear.slot!];
     },
-    get knife() {
-      return gear.slot === "kukri";
+    get blade() {
+      return gear.slot && !loadout[gear.slot] ? (gear.slot as Blade) : null;
     },
+    owns: gear.owns,
+    grant: gear.grant,
     get slot() {
       return gear.slot;
     },
@@ -721,7 +879,7 @@ export function createSidearms({
     },
     release: gear.release,
     reload: gear.reload,
-    /** The kukri lands at `point`; `body` is where its victim lies, if dead. */
+    /** A blade lands at `point`; `body` is where its victim lies, if dead. */
     cut(point: T.Vector3, dir: T.Vector3, body?: (() => T.Vector3) | null) {
       bleed(point, dir, !!body);
       if (body) pool(body);

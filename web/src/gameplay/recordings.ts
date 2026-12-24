@@ -26,6 +26,14 @@ export const TAKES = {
   "tree-fall": 3,
   punch: 3,
   "punch-heavy": 3,
+  talwar: 2,
+  "blade-hit": 3,
+  whip: 4,
+  claws: 3,
+  "claws-hit": 3,
+  draw: 2,
+  "shop-bell": 2,
+  "shop-buy": 2,
   "body-fall": 2,
   splash: 2,
   explosion: 3,
@@ -71,6 +79,8 @@ export const LOOPS = {
   "amb-beach": 20,
   "amb-rain": 15,
   "haji-ali": 90,
+  "shop-room": 12,
+  "shop-radio": 41.739,
 };
 export type Sound = keyof typeof TAKES;
 export type Loop = keyof typeof LOOPS;

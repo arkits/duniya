@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { slotAt, wheelSlots } from "../../src/gameplay/weapon-wheel.ts";
-import { createLoadout } from "../../src/gameplay/shooting.ts";
+import { slotAt as slotOf, slotsFor } from "../../src/gameplay/weapon-wheel.ts";
+import { ORDER, createLoadout } from "../../src/gameplay/shooting.ts";
+
+const wheelSlots = slotsFor(createLoadout().owns),
+  slotAt = (dx, dy) => slotOf(dx, dy, wheelSlots.length);
 
 test("wheel pointer picks the slot it points at", () => {
   assert.equal(wheelSlots[0].kind, null);
@@ -11,6 +14,18 @@ test("wheel pointer picks the slot it points at", () => {
   assert.equal(wheelSlots[slotAt(0, 60)].kind, "kukri");
   assert.equal(wheelSlots[slotAt(60, -2)].kind, "pistol");
   assert.equal(wheelSlots[slotAt(-60, -2)].kind, "smg");
+});
+
+test("every weapon owned gets a wedge of its own", () => {
+  const gear = createLoadout();
+  assert.equal(slotsFor(gear.owns).length, 4);
+  for (const kind of ORDER) gear.grant(kind);
+  const slots = slotsFor(gear.owns);
+  assert.deepEqual(slots.map((s) => s.kind).sort(), [null, ...ORDER].sort());
+  for (const i of slots.keys()) {
+    const a = ((i * 360) / slots.length - 90) * (Math.PI / 180);
+    assert.equal(slotOf(60 * Math.cos(a), 60 * Math.sin(a), slots.length), i);
+  }
 });
 
 test("small pointer travel stays in the dead zone", () => {

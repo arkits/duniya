@@ -122,16 +122,28 @@ export function shotEffects(scene: T.Scene) {
 }
 
 // Recorded takes of a .45 pistol and a 9 mm submachine gun, with their
-// reloads (scripts/gunfire.py bakes them), and of bullets going into people
-// and cars (scripts/sounds.py).
+// reloads (scripts/gunfire.py bakes them), and of the other guns and bullets
+// going into people and cars (scripts/sounds.py).
 const recordings = {
   pistol: ["pistol-1", "pistol-2", "pistol-3", "pistol-4"],
   smg: ["smg-1", "smg-2", "smg-3", "smg-4", "smg-5"],
+  ak: ["ak-1", "ak-2", "ak-3", "ak-4"],
+  m4: ["m4-1", "m4-2", "m4-3"],
+  katta: ["katta-1", "katta-2", "katta-3"],
+  revolver: ["revolver-1", "revolver-2", "revolver-3"],
+  rocket: ["rocket-1", "rocket-2", "rocket-3"],
+  "ak-reload": ["ak-reload"],
+  "m4-reload": ["m4-reload"],
+  "katta-reload": ["katta-reload"],
+  "revolver-reload": ["revolver-reload"],
+  "rocket-reload": ["rocket-reload"],
   "pistol-reload": ["pistol-reload"],
   "smg-reload": ["smg-reload"],
   flesh: ["bullet-body-1", "bullet-body-2", "bullet-body-3", "bullet-body-4"],
   car: ["bullet-car-1", "bullet-car-2", "bullet-car-3", "bullet-car-4"],
 };
+// Automatic fire, which is quieter and drier. How loud.
+const BURSTS: Record<string, number> = { smg: 0.8, ak: 0.92, m4: 0.85 };
 const HITS: Record<string, number> = { flesh: 0.9, car: 0.75 }; // how loud
 
 // Decode ahead of the first click: an offline context needs no gesture.
@@ -339,11 +351,12 @@ export function shotAudio() {
       const now = ctx.currentTime;
       // Automatic fire: duck the previous round's tail under the new one, so
       // a long burst stays a string of shots and does not smear into a roar.
-      if (slot === "smg") voice?.gain.setTargetAtTime(0.3, now, 0.02);
-      voice = recorded(slot!, (slot === "smg" ? 0.8 : 1) * jitter(0.12), 0.06);
+      const burst = BURSTS[slot!];
+      if (burst) voice?.gain.setTargetAtTime(0.3, now, 0.02);
+      voice = recorded(slot!, (burst ?? 1) * jitter(0.12), 0.06);
       if (!voice) return;
       const wet = ctx.createGain();
-      wet.gain.value = slot === "smg" ? 0.1 : 0.16;
+      wet.gain.value = burst ? 0.1 : 0.16;
       voice.connect(wet).connect(verb);
     },
     /** Somebody else's rifle: the same takes, deeper and more of the street. */

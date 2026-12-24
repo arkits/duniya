@@ -17,6 +17,7 @@
 //   rig.local(x, y, z)                  right, up, forward in world space
 //   rig.shoulder("Left")                world position of the shoulder joint
 //   rig.hand("Right")                   and of the wrist
+//   rig.knuckles("Right", object)       fix an object across that fist
 //   rig.length("Right")                 upper arm plus forearm, metres
 //   rig.hip("Right"), rig.foot("Right"), rig.legLength("Right")
 //
@@ -159,6 +160,19 @@ export function createArmRig(root: Object3D) {
     local,
     shoulder: (side: string) => at(arms[side].arm),
     hand: (side: string) => at(arms[side].hand),
+    /** Set `object` across the knuckles: Y towards the index, -Z out. */
+    knuckles(side: string, object: Object3D, out = 0) {
+      const { hand, fingers } = arms[side];
+      if (fingers.length < 4) return;
+      const [index, middle, ring, pinky] = fingers.map((chain) => at(chain[0]));
+      const along = index.clone().sub(pinky).normalize(),
+        middle4 = index.add(middle).add(ring).add(pinky).multiplyScalar(0.25),
+        back = at(hand).sub(middle4).projectOnPlane(along).normalize();
+      object.quaternion.setFromRotationMatrix(
+        new T.Matrix4().makeBasis(along.clone().cross(back), along, back),
+      );
+      object.position.copy(middle4).addScaledVector(back, -out);
+    },
     length(side: string) {
       measure(arms[side]);
       return arms[side].length;

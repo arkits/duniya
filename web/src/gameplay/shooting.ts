@@ -1,8 +1,14 @@
 import { Vector3 } from "three";
-import type { CityCast, Firearm, Gun, Weapon } from "../types/shooting.ts";
+import type {
+  Blade,
+  CityCast,
+  Firearm,
+  Gun,
+  Weapon,
+} from "../types/shooting.ts";
 
 // Arcade tuning in world units. Each slot keeps its charge across switches.
-export const loadout: Record<Firearm, Gun> & { kukri?: undefined } = {
+export const loadout: Record<Firearm, Gun> & { [K in Blade]?: undefined } = {
   pistol: {
     name: "Tara",
     capacity: 12,
@@ -11,7 +17,31 @@ export const loadout: Record<Firearm, Gun> & { kukri?: undefined } = {
     speed: 118,
     spread: 0.0025,
     kick: 1,
+    power: 4.4,
     color: 0xffc47b,
+  },
+  // One fat shell out of a length of water pipe, then break it open again.
+  katta: {
+    name: "Desi Katta",
+    capacity: 1,
+    interval: 0.3,
+    reload: 1.62,
+    speed: 88,
+    spread: 0.011,
+    kick: 2.1,
+    power: 7,
+    color: 0xffa34d,
+  },
+  revolver: {
+    name: "Nirbhay",
+    capacity: 6,
+    interval: 0.42,
+    reload: 1.5,
+    speed: 128,
+    spread: 0.0018,
+    kick: 1.7,
+    power: 6,
+    color: 0xffd08a,
   },
   smg: {
     name: "Vaayu",
@@ -21,16 +51,70 @@ export const loadout: Record<Firearm, Gun> & { kukri?: undefined } = {
     speed: 97,
     spread: 0.009,
     kick: 0.55,
+    power: 3.4,
     color: 0xffb666,
+    auto: true,
+  },
+  ak: {
+    name: "Toofan",
+    capacity: 30,
+    interval: 0.105,
+    reload: 1.86,
+    speed: 145,
+    spread: 0.0062,
+    kick: 0.95,
+    power: 5.4,
+    color: 0xffb45c,
+    auto: true,
+  },
+  m4: {
+    name: "Garud",
+    capacity: 30,
+    interval: 0.082,
+    reload: 1.6,
+    speed: 160,
+    spread: 0.0038,
+    kick: 0.6,
+    power: 4.6,
+    color: 0xffdf9e,
+    auto: true,
+  },
+  rocket: {
+    name: "Agni",
+    capacity: 1,
+    interval: 0.6,
+    reload: 2.3,
+    speed: 44,
+    spread: 0.002,
+    kick: 2.4,
+    power: 9,
+    color: 0xff8a3c,
+    rocket: { drop: 0.9, life: 3.4 },
   },
 };
 
-const cycle: Weapon[] = ["pistol", "smg", "kukri"];
+/** The order Q goes through them. */
+export const ORDER: readonly Weapon[] = [
+  "pistol",
+  "katta",
+  "revolver",
+  "smg",
+  "ak",
+  "m4",
+  "rocket",
+  "kukri",
+  "talwar",
+  "whip",
+  "claws",
+];
+/** What everyone starts with. The rest is bought (gameplay/gun-shop.ts). */
+export const ISSUED: readonly Weapon[] = ["pistol", "smg", "kukri"];
 
 export function createLoadout(
   onChange: (slot: Weapon | null) => void = (_slot) => {},
 ) {
-  const ammo = {} as Record<Weapon, number>;
+  const ammo = {} as Record<Weapon, number>,
+    owned = new Set(ISSUED);
   let slot: Weapon | null = null,
     cooldown = 0,
     remaining = 0,
@@ -74,6 +158,11 @@ export function createLoadout(
     ammo(kind: Weapon) {
       return ammo[kind];
     },
+    owns: (kind: Weapon) => owned.has(kind),
+    /** Theirs from now on, restarts included. */
+    grant(kind: Weapon) {
+      owned.add(kind);
+    },
     get reloadLeft() {
       return remaining;
     },
@@ -81,13 +170,14 @@ export function createLoadout(
     cancel,
     reload,
     switch() {
+      const cycle = ORDER.filter((kind) => owned.has(kind));
       select(cycle[(cycle.indexOf(slot!) + 1) % cycle.length]);
     },
     holster() {
       select(null);
     },
     equip(next: Weapon) {
-      if (next !== slot) select(next);
+      if (next !== slot && (!next || owned.has(next))) select(next);
     },
     press() {
       if (!loadout[slot!]) return;
@@ -105,7 +195,8 @@ export function createLoadout(
         if (remaining) return false;
         ammo[slot!] = loadout[slot!]!.capacity;
       }
-      const firing = pending || (held && slot === "smg");
+      const { auto } = loadout[slot!]!;
+      const firing = pending || (held && auto);
       if (!firing || cooldown > 1e-8) {
         if (!firing) cooldown = Math.max(0, cooldown);
         return false;
@@ -117,8 +208,7 @@ export function createLoadout(
       pending = false;
       ammo[slot!]--;
       // Carry the fractional frame into a burst, never bank time while idle.
-      cooldown =
-        loadout[slot!]!.interval + (held && slot === "smg" ? cooldown : 0);
+      cooldown = loadout[slot!]!.interval + (held && auto ? cooldown : 0);
       return true;
     },
   };
@@ -144,7 +234,7 @@ export function launch(
     slot,
     position: origin.clone(),
     velocity: velocity.setLength(loadout[slot].speed),
-    life: 1.35,
+    life: loadout[slot].rocket?.life ?? 1.35,
   };
 }
 
@@ -157,10 +247,11 @@ export function advance(
 ) {
   const t = Math.min(dt, shot.life);
   const end = shot.position.clone().addScaledVector(shot.velocity, t);
-  end.y -= (gravity * t * t) / 2;
-  shot.velocity.y -= gravity * t;
+  const drop = loadout[shot.slot].rocket?.drop ?? gravity;
+  end.y -= (drop * t * t) / 2;
+  shot.velocity.y -= drop * t;
   const hit = cast(shot.position, end);
-  if (hit?.pass) {
+  if (hit?.pass && !loadout[shot.slot].rocket) {
     // Through glass: on just past it, a little slower and deflected.
     const dir = shot.velocity.clone().normalize();
     shot.position.copy(hit.point).addScaledVector(dir, 0.012);

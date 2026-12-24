@@ -47,6 +47,15 @@ import {
   paintPumps,
 } from "./petrol.ts";
 import { loadPetrolPumps } from "./petrol-mesh.ts";
+import {
+  STORE_NAME,
+  clearDoorway,
+  inStore,
+  paintStores,
+  prepareStore,
+  storeWalls,
+} from "./gun-stores.ts";
+import { loadGunStores } from "./gun-store-mesh.ts";
 import { createKit } from "./mesh.ts";
 import {
   LANDMARKS,
@@ -151,6 +160,7 @@ export async function createOpenWorld(
     boards,
     chart,
     pumps,
+    armouries,
     bronze,
     { bark },
   ] = await Promise.all([
@@ -174,6 +184,10 @@ export async function createOpenWorld(
     texture("/place-boards.webp"),
     new T.ImageLoader().loadAsync(base + "chart.webp"),
     loadPetrolPumps(resolve("/models/bhar-lo.glb")),
+    loadGunStores(
+      resolve("/models/gun-store.glb"),
+      seaMaterial?.uniforms?.evening,
+    ),
     loadEkta(resolve("/models/ekta.glb")),
     treeMaterials(),
   ]);
@@ -271,6 +285,7 @@ export async function createOpenWorld(
     for (const site of tile.landmarks) foundations(site).forEach(addBox);
     sceneryWalls(tile).forEach(addBox);
     if (tile.petrol) pumpWalls(tile.petrol).forEach(addBox);
+    if (tile.armoury) storeWalls(tile.armoury).forEach(addBox);
     const key = tileKey(tile.tx, tile.tz);
     deckBoxes(streets, key).forEach(addBox);
     tile.deckPosts = deckLamps(streets, key);
@@ -281,6 +296,7 @@ export async function createOpenWorld(
     );
     yield;
     clearDriveways(tile);
+    clearDoorway(tile);
     // Copies, which stay broken for as long as the tile does.
     const lights = signals.inTile(key).map((s) => ({ ...s }));
     tile.signals = lights;
@@ -443,9 +459,11 @@ export async function createOpenWorld(
       const data = await (
         await get("tiles/" + key + ".bin", late.signal)
       ).arrayBuffer();
-      return preparePump(
-        prepareLandmarks(
-          decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+      return prepareStore(
+        preparePump(
+          prepareLandmarks(
+            decodeTile(data, ...(key.split("_").map(Number) as Vec2)) as Tile,
+          ),
         ),
       );
     } finally {
@@ -463,6 +481,7 @@ export async function createOpenWorld(
       if (!tile.ready) yield* register(tile);
       const group = yield* kit.steps(tile, level, tileKey(tile.tx, tile.tz));
       pumps.add(group, tile, level === 2);
+      armouries.add(group, tile, level === 2);
       bronze.add(group, tile);
       return group;
     },
@@ -527,11 +546,15 @@ export async function createOpenWorld(
       }
     }
     if (tile?.petrol && onForecourt(tile.petrol, x, z)) return tile.petrol.y;
+    if (tile?.armoury && onForecourt(tile.armoury, x, z)) return tile.armoury.y;
     if (on)
       return (
         Math.max(on.y, ground(x, z, tile)) +
         (on.kerb || on.street!.deck ? 0 : bumps.at(x, z))
       );
+    // The doorstep, up to where the paving starts.
+    if (tile?.armoury && onForecourt(tile.armoury, x, z, 0.5))
+      return tile.armoury.y;
     if (onPier(x, z)) return pier.y;
     const memorial = memorialFloor(x, z);
     if (memorial !== null) return memorial;
@@ -761,6 +784,7 @@ export async function createOpenWorld(
   function place(x: number, z: number) {
     const pump = streamer.tileAt(x, z)?.petrol;
     if (pump && onForecourt(pump, x, z)) return "Bhar Lo Petroleum";
+    if (inStore(x, z)) return STORE_NAME;
     if (memorialFloor(x, z) !== null) return ekta.name;
     if (onPier(x, z) || Math.hypot(x - pier.x, z - pier.z) < 8)
       return pier.name;
@@ -926,6 +950,7 @@ export async function createOpenWorld(
     c.fillRect(-CAUSEWAY.width / 2, 18, CAUSEWAY.width, CAUSEWAY.end - 18);
     c.restore();
     paintPumps(c, a, b, e, f, unit);
+    paintStores(c, a, b, e, f, unit);
   }
 
   return {
@@ -954,6 +979,8 @@ export async function createOpenWorld(
     ray,
     shot,
     pumpFire: pumps.fire,
+    /** The blades of the ceiling fan in the gun stores. */
+    shopFan: armouries.fan,
     shelves: kit.shelves,
     frontAt,
     place,
@@ -989,7 +1016,12 @@ export async function createOpenWorld(
       admit = ask;
     },
     /** Everything the map is painted with. */
-    textures: [...kit.textures, pumps.atlas, ...bronze.textures],
+    textures: [
+      ...kit.textures,
+      pumps.atlas,
+      ...armouries.textures,
+      ...bronze.textures,
+    ],
     /** One of each rare thing on it, to prepare behind the loading screen. */
     samples: kit.samples,
     prime: (x: number, z: number) => streamer.prime(x, z),

@@ -21,7 +21,14 @@ import { animateVehicle } from "../../src/vehicles/vehicle-visuals.ts";
 import { specFor, SPECS } from "../../src/vehicles/handling.ts";
 import { mountRider } from "../../src/player/rider.ts";
 import { fightPose } from "../../src/player/fight-pose.ts";
-import { KUKRI, PUNCHES, KICKS } from "../../src/gameplay/melee.ts";
+import { loadout } from "../../src/gameplay/shooting.ts";
+import {
+  KUKRI,
+  PUNCHES,
+  KICKS,
+  TALWAR,
+  WHIP,
+} from "../../src/gameplay/melee.ts";
 import { createArmRig } from "../../src/player/arm-rig.ts";
 import { kukriModel } from "../../src/player/kukri.ts";
 import { kukriPose } from "../../src/player/kukri-pose.ts";
@@ -365,6 +372,18 @@ for (const name of ["kabir", "mira"]) {
             assert.ok(ready.distanceTo(pose(1)) < 1e-5);
           }
         }
+        // The sword and the whip are swung from the same grip.
+        for (const move of [...TALWAR, ...WHIP])
+          for (const take of [0, 1, 2]) {
+            const tips = [];
+            for (let i = 0; i <= 20; i++)
+              tips.push(sample(move, i / 20, 0, take));
+            assert.ok(
+              tips.some((tip) => tip.distanceTo(ready) > 0.4),
+              move.name,
+            );
+            assert.ok(ready.distanceTo(tips[20]) < 1e-5);
+          }
       }
       for (const [bone, q] of rest)
         assert.ok(bone.quaternion.equals(q), bone.name);
@@ -428,12 +447,12 @@ for (const name of ["kabir", "mira"]) {
       }
     },
   );
-  test(name + " holds both sidearms and restores the walking pose", () => {
+  test(name + " holds every gun and restores the walking pose", () => {
     const { root, advance, pos } = player(model);
     root.rotation.y = Math.PI;
     const pose = aimPose(root);
     const prop = new T.Group();
-    for (const slot of ["pistol", "smg"]) {
+    for (const slot of Object.keys(loadout)) {
       advance(1.5, 8);
       const rest = new Map();
       root.traverse((o) => {

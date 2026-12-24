@@ -57,14 +57,14 @@ export function onForecourt(p: Box, x: number, z: number, margin = 0) {
 
 // Project the building onto the plot's axes, leaving a little room for
 // balconies and shop awnings beyond the baked footprint.
-function overlapsPump(p: Box, b: Box) {
+export function overlapsPlot(p: Box, b: Box, room = 2) {
   const dx = b.x - p.x,
     dz = b.z - p.z,
     c = Math.abs(p.cos * b.cos + p.sin * b.sin),
     s = Math.abs(p.cos * b.sin - p.sin * b.cos);
   return (
-    Math.abs(dx * p.cos - dz * p.sin) < (p.w + c * b.w + s * b.d) / 2 + 2 &&
-    Math.abs(dx * p.sin + dz * p.cos) < (p.d + c * b.d + s * b.w) / 2 + 2
+    Math.abs(dx * p.cos - dz * p.sin) < (p.w + c * b.w + s * b.d) / 2 + room &&
+    Math.abs(dx * p.sin + dz * p.cos) < (p.d + c * b.d + s * b.w) / 2 + room
   );
 }
 
@@ -94,7 +94,7 @@ export function preparePump(tile: Tile) {
   const p = petrolPumps.get(tileKey(tile.tx, tile.tz));
   if (p) {
     tile.petrol = p;
-    tile.buildings = tile.buildings.filter((b) => !overlapsPump(p, b));
+    tile.buildings = tile.buildings.filter((b) => !overlapsPlot(p, b));
   }
   return tile;
 }

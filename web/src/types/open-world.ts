@@ -91,6 +91,8 @@ export interface Tile extends ReturnType<typeof decodeTile> {
   /** Added by prepareLandmarks(). */
   landmarks: Site[];
   petrol?: Box;
+  /** The gun store (gun-stores.ts). */
+  armoury?: Box;
   skyline?: ReturnType<typeof skyline>;
   // Added by scatter() while the tile is built.
   trees: Tree[];

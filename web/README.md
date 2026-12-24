@@ -22,14 +22,15 @@ From the repository root, run `npm ci` with a recent version of Node.js, then `n
 | Mouse drag                 | Orbit the camera                                                                                                                                              |
 | V                          | Cycle chase, driver’s seat and hood views in cars, vans and trucks. Toggle first and third person elsewhere outside arenas                                    |
 | Tab / Q / H                | Hold Tab to select a weapon, press Q to cycle, or press H to holster                                                                                          |
-| Right mouse                | Block with fists or the kukri, or aim with a firearm                                                                                                          |
-| Left click or J            | Punch, swing the kukri, fire the Tara pistol once, or hold for automatic fire with the Vaayu SMG                                                              |
+| Right mouse                | Block with fists or a blade, or aim with a firearm                                                                                                            |
+| Left click or J            | Punch, swing a blade or the whip, or fire. Hold for automatic fire with the Vaayu, Toofan and Garud                                                           |
 | R with a firearm           | Reload the equipped firearm                                                                                                                                   |
 | Left / right arrows        | Orbit horizontally on foot                                                                                                                                    |
 | Mouse wheel                | Zoom on foot or in first person                                                                                                                               |
 | G                          | Wave while standing still and unarmed outside an arena                                                                                                        |
+| E in a gun store           | Buy the weapon you are looking at, or take it in hand if it is yours                                                                                          |
 | E                          | Enter the closest parked car, truck or auto, ride a bicycle, motorcycle or scooter, steal a slow or stationary vehicle from traffic or the police, or get out |
-| F                          | Kick while unarmed or holding the kukri, or request or cancel a fare in a taxi or auto-rickshaw, or switch the siren of a police vehicle                      |
+| F                          | Kick while unarmed or holding a blade, or request or cancel a fare in a taxi or auto-rickshaw, or switch the siren of a police vehicle                        |
 | H while driving            | Sound the horn, or a bicycle's bell. The bullock cart has none                                                                                                |
 | Space                      | Jump on foot, vault a low wall, bench or crate while running at it, or pull the handbrake while driving                                                       |
 | X and Space in the water   | Dive and come back up. WASD and Shift swim, and under water you go where you look                                                                             |
@@ -52,9 +53,26 @@ iOS closes a page that uses too much memory, so phones and tablets default to lo
 
 The counter beside your earnings displays rendered frames per second. It samples half a second of real time and starts over when you return to the tab.
 
-Select the kukri at the bottom of the weapon wheel. Chain three presses for a sweep, return swing and overhead finish. A pause resets the combo.
+You start with the Tara pistol, the Vaayu SMG and a kukri. The [rest](docs/arsenal.jpg) is sold in gun stores, and stays yours until you close the game:
 
-Each firearm keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. All three models share a [generated texture atlas](docs/arcade-finishes.md).
+| Weapon     | Kind                                               | Price  |
+| ---------- | -------------------------------------------------- | ------ |
+| Desi Katta | One-shot country pistol                            | ₹100   |
+| Nirbhay    | Six-shot service revolver                          | ₹250   |
+| Toofan     | AK in truck art                                    | ₹700   |
+| Garud      | M4 carbine                                         | ₹800   |
+| Agni       | Rocket launcher                                    | ₹1,500 |
+| Talwar     | Curved sword, longer and heavier than the kukri    | ₹300   |
+| Chabuk     | Whip with 3 m of reach. It hurts less than a blade | ₹120   |
+| Bagh Nakh  | Tiger claws, faster than fists and sharper         | ₹180   |
+
+Blades, the whip and the claws each chain three moves. A pause resets the combo. A rocket kills within 3.6 m and blows up any vehicle it hits, so stand back.
+
+Each firearm keeps its own ammo count when you switch. Shots travel in an arc and stop on impact. Hitting a vehicle or pedestrian raises your wanted level. Entering a vehicle or travelling holsters the weapon. The three you start with share a [generated texture atlas](docs/arcade-finishes.md).
+
+### Gun stores
+
+[Shamsher Arms & Ammunition](docs/gun-store.jpg) has ten branches, marked with a red pistol icon on the minimap and the city map when zoomed in. The one on Madame Cama Road, a short run south of the Fort, is also a travel point. Walk in and look at a weapon: it comes off the wall and turns above its price card. Press E to buy it with what your fares have earned.
 
 ### Photos
 
@@ -179,6 +197,7 @@ The [landmark pins](docs/mumbai-landmarks.md) take you to Antilia, Nehru Planeta
 - `streamer.ts` picks the tiles to load. Each one is 512 m square and averages 16 KB. Within 230 m a tile has full detail, out to 1.8 km it has coarser ground and trees, and past that one low-detail mesh covers the whole city. `?quality=low` shortens both distances. A tile is built in steps (`steps.ts`) of about 3 ms a frame, and the old mesh stays until the new one can be drawn. Keep the steps short: a landmark hands its heavy parts to `later()`, and each gets a step of its own.
 - `tile.ts` is the file format, `streets.ts` answers which road is under a point, `scatter.ts` places trees, lamps and street furniture, `wires.ts` puts electricity poles along one kerb of every street and hangs wires between them, across the road and into the buildings, and `mesh.ts` builds the geometry. `road-mesh.ts` lays the streets and cuts each one off where another is nearer, so kerbs, markings and gutters stop at the mouth of a junction. `signals.ts` puts traffic lights at about 200 junctions and times them. `index.ts` joins them and handles collisions.
 - `plans.ts` draws the buildings on the minimap and the city map from the same tiles. The city map fetches the ones you have not been near as you pan over them.
+- `src/world/open/gun-stores.ts` holds the plots of the gun stores and what in them is solid. `gun-store-mesh.ts` draws them, with the lamps inside baked into a light map, and `src/gameplay/gun-shop.ts` does the browsing and buying. Names, prices and patter are in `src/gameplay/arsenal.ts`, and how the weapons handle is in `shooting.ts` and `melee.ts`. `scripts/gun-store.py` and `scripts/arsenal.py` rebuild the models in Blender, and `scripts/silhouettes.py` the icons in `public/weapons`.
 - The 31 [Bhar Lo Petroleum stations](docs/bhar-lo.png) have a yellow pump icon on the minimap and the city map when zoomed in. Try Nanabhai Moos Marg in Colaba or Mount Carmel Road in Bandra West. Shoot a dispenser or crash into a pump island to set off both rows. Restarting restores the burned-out pumps. `src/world/open/petrol.ts` holds their plots and collisions. Run `blender -b --python scripts/petrol.py` from `web/` to regenerate the packed Blender file and both levels of detail in `public/models/bhar-lo.glb`.
 - `details.ts` adds kiosks, bus shelters, benches, bins, utility cabinets, balconies, awnings and rooftop fittings in 128 m blocks near the player. The bilingual shopfronts, shutters, bus stop board and apartment windows share `public/shops/frontages.webp`. To rebuild the atlas, run `node scripts/mumbai/frontages.mjs` from `web/` with Noto Sans Devanagari and DejaVu Sans installed.
 - Coconut, flower and nimbu soda carts share the Fort parasol and its wind animation. `groundcover.ts` places grass and wildflowers in the hills, vines on the upper beach, and reeds along water edges. The nearby plants and stones use the same 128 m blocks as street props. Run `node scripts/mumbai/groundcover.mjs` from `web/` to regenerate the plant atlas and forest floor.

@@ -91,18 +91,46 @@ SINGLE = {
     "slurp": ([1, 2, 3, 4], 1.1),
     "gurgle": ([1, 2, 3], 3.2),
     "retch": ([1, 2, 3, 4], 1.5),
+    "talwar": ([2, 4], 0.5),
+    "blade-hit": ([2, 3, 4], 0.5),
+    "claws": ([1, 2, 4], 0.4),
+    "claws-hit": ([1, 2, 3], 0.4),
+    "whip": ([1, 2, 3, 4], 0.7),
+    "draw": ([1, 2], 1.0),
+    "shop-bell": ([1, 2], 1.4),
+    "shop-buy": ([1, 2], 1.4),
+}
+# Gunshots, as the takes to keep, where the shot is in each, and how soon it is
+# 20 dB down. The takes go on for two seconds, some with a second shot in them:
+# the street answers in the game (render/shot-effects.ts).
+SHOTS = {
+    "ak": ([(1, 0), (2, 0.08), (3, 0.17), (4, 0.26)], 0.2),
+    "m4": ([(2, 0), (3, 0), (4, 0)], 0.16),
+    "katta": ([(1, 0.13), (3, 0), (4, 0)], 0.42),
+    "revolver": ([(2, 0), (3, 0), (4, 0)], 0.34),
+    "rocket": ([(1, 0.14), (2, 0.05), (4, 0.08)], 1.5),
+}
+# Working the action, as the take, where it starts and ends.
+RELOADS = {
+    "ak-reload": (1, 0.08, 1.85),
+    "m4-reload": (1, 0, 1.6),
+    "katta-reload": (1, 0.03, 1.66),
+    "revolver-reload": (2, 0.25, 1.45),
+    "rocket-reload": (1, 0.1, 1.5),
 }
 # What the police shout, as the takes that go through the loudspeaker.
 SHOUTS = {
     "police-driver": ["pull-over-1", "side-1", "hero-2", "stop-1", "pull-over-2"],
     "police-anyone": ["gaya-1", "ruk-1", "poori-2", "haath-1", "gaya-3"],
 }
+# Where the shop's radio cuts into its song, for how long and the join, s.
+RADIO = (2.6, 41.739, 0.12)
 # Starts give way to the engine's own loop, so they fade out slowly.
 STARTS = {"bike-start": [4, 6], "scooter-start": [4, 5]}
 TRAINS = [1, 2, 3]
 # Where the quiet before these is cut, so that they answer at once.
 PROMPT = {"menu-open", "menu-close", "map-open", "map-close"}
-PROMPT |= {"bullet-body", "bullet-car"}
+PROMPT |= {"bullet-body", "bullet-car", "blade-hit", "claws-hit", "whip"}
 STEREO = {"whoosh"}  # single sounds that move across; the rest are mono
 # Seconds before and after the loudest moment of a step.
 STEPS = {"steps-pavement": (0.05, 0.22), "steps-sand": (0.14, 0.24)}
@@ -157,6 +185,34 @@ def carried(x):
     f = np.fft.rfftfreq(len(x), 1 / RATE)[:, None]
     gain = 0.35 + 0.65 * f**4 / (f**4 + 130**4)
     return np.fft.irfft(np.fft.rfft(x, axis=0) * gain, len(x), axis=0)
+
+
+def above(x, hz):
+    """Without the rumble below `hz`."""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)[:, None]
+    return np.fft.irfft(np.fft.rfft(x, axis=0) * f**4 / (f**4 + hz**4), len(x), axis=0)
+
+
+def shot(x, at, down):
+    """One round, dying away."""
+    x = x[int(at * RATE) :]
+    t = np.arange(len(x))[:, None] / RATE
+    x = x * 10 ** (-np.maximum(0, t - 0.02) / down)
+    x = x[: int(3 * down * RATE)]
+    # Driven a little, as a loud noise is on tape.
+    return single(np.tanh(1.8 * x / abs(x).max()), 3 * down, 0.12)
+
+
+def transistor(x):
+    """A song on a small old radio, cut to 16 bars so that it repeats."""
+    start, length, blend = (round(t * RATE) for t in RADIO)
+    y = x[start : start + length].copy()
+    s = np.linspace(0, np.pi / 2, blend)[:, None]
+    y[:blend] = y[:blend] * np.sin(s) + x[start + length :][:blend] * np.cos(s)
+    f = np.fft.rfftfreq(len(y), 1 / RATE)[:, None]
+    band = 1 / np.sqrt((1 + (320 / np.maximum(f, 1)) ** 6) * (1 + (f / 3600) ** 6))
+    y = np.fft.irfft(np.fft.rfft(y, axis=0) * band, len(y), axis=0)
+    return np.tanh(1.5 * y / y.std() / 3)
 
 
 def loudspeaker(x):
@@ -384,8 +440,23 @@ def main(takes, *only):
             x = load(takes / f"{name}-{take}.mp3", 2 if name in STEREO else 1)
             if name == "bullet-body":
                 x = carried(x)
+            if name == "talwar":
+                x = above(x, 350)
             floor = 0.12 if name in PROMPT else 0.04
             save(f"{name}-{i}", single(x, longest, floor), "96k")
+    for name, (kept, down) in asked(SHOTS):
+        for i, (take, at) in enumerate(kept, 1):
+            x = load(takes / f"{name}-{take}.mp3", 1)
+            save(f"{name}-{i}", shot(x, at, down), "128k")
+    for name, (take, start, end) in asked(RELOADS):
+        x = load(takes / f"{name}-{take}.mp3", 1)[int(start * RATE) :]
+        x = fade(x[: int((end - start) * RATE)], 0.004, 0.06)
+        save(name, x * 0.85 / abs(x).max(), "96k")
+    if not only or "shop-room" in only:
+        save("shop-room", loop(load(takes / "shop-room-1.mp3", 1), 0.06), "64k")
+    if not only or "shop-radio" in only:
+        x = transistor(load(takes / "shop-radio-1.mp3", 1))
+        save("shop-radio", loop(x, 0.12), "64k")
     for name, kept in asked(SHOUTS):
         for i, take in enumerate(kept, 1):
             x = loudspeaker(load(takes / f"{take}.mp3", 1))

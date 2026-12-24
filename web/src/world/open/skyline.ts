@@ -2,6 +2,7 @@
 // drawn. Use the baked plots, not the set of neighbours currently loaded.
 import { CELL, COVER, FOOTPATH, STYLE, TILE, isOpen } from "./geo.ts";
 import { onForecourt } from "./petrol.ts";
+import { inStore } from "./gun-stores.ts";
 import { inGrounds } from "./landmarks.ts";
 import { inDistrict } from "./district-layout.ts";
 import { hash } from "./scatter.ts";
@@ -146,6 +147,7 @@ export function skyline(tile: Tile, streets: Streets) {
     if (
       !inside(p, 41) ||
       (tile.petrol && onForecourt(tile.petrol, p.x, p.z, width / 2 + 2)) ||
+      inStore(p.x, p.z, width / 2 + 2) ||
       !spaced(p, 88) ||
       !isOpen(p.x, p.z) ||
       inDistrict(p.x, p.z, 14) ||

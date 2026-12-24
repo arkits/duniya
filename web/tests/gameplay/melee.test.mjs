@@ -7,7 +7,10 @@ import {
   createBrawler,
   PUNCHES,
   KICKS,
+  CLAWS,
   KUKRI,
+  TALWAR,
+  WHIP,
   COMBO_WINDOW,
   GUARD_BLOWS,
   GUARD_BROKEN,
@@ -193,4 +196,31 @@ test("buffered kukri attacks land once each, then reset after a pause or kick", 
   assert.deepEqual(throwOne(combo), ["roundhouse"]);
   combo.press("kukri");
   assert.deepEqual(throwOne(combo), ["sweep"]);
+});
+
+test("each blade goes through its own three moves, then starts over", () => {
+  for (const [kind, moves] of Object.entries({
+    talwar: TALWAR,
+    whip: WHIP,
+    claws: CLAWS,
+  })) {
+    const combo = createCombo(),
+      names = moves.map((m) => m.name);
+    combo.press(kind);
+    for (const [i, move] of moves.entries()) {
+      assert.equal(combo.current, move, kind);
+      assert.equal(combo.step(move.strike - dt), null);
+      assert.equal(combo.step(2 * dt), move);
+      combo.step(move.time * 0.25);
+      if (i < moves.length - 1) combo.press(kind);
+      combo.step(move.time * 0.5);
+    }
+    combo.step(COMBO_WINDOW + dt);
+    combo.press(kind);
+    assert.deepEqual(throwOne(combo), [names[0]]);
+  }
+  const reach = (moves) => Math.min(...moves.map((m) => m.reach));
+  assert.ok(reach(WHIP) > reach(TALWAR));
+  assert.ok(reach(TALWAR) > reach(KUKRI));
+  assert.ok(reach(KUKRI) > reach(CLAWS));
 });
