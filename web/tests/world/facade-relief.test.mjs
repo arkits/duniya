@@ -6,6 +6,7 @@ import {
   RELIEF,
   SHEET,
   layOut,
+  roomWalls,
 } from "../../src/world/open/facade-relief.ts";
 import { FACADE } from "../../src/world/open/facades.ts";
 import { STYLE } from "../../src/world/open/geo.ts";
@@ -32,6 +33,19 @@ test("every facade photograph has its openings measured, all inside the photo", 
         0 <= x0 && x0 < x1 && x1 <= 1000 && 0 <= y0 && y0 < y1 && y1 <= 1000,
         `${name} ${[x0, x1, y0, y1]}`,
       );
+  }
+});
+
+test("no lamp of the evening lights half a window", () => {
+  for (const [name, id] of ALL) {
+    const walls = roomWalls(RELIEF[id]);
+    // The shader has room for four.
+    assert.ok(walls.length >= 1 && walls.length <= 4, name);
+    for (const { rects } of RELIEF[id].openings)
+      for (const [x0, x1] of rects)
+        // Glass across the whole building is shared by several rooms.
+        if (x1 - x0 < 900)
+          assert.ok(!walls.some((x) => x > x0 && x < x1), `${name} ${x0}`);
   }
 });
 

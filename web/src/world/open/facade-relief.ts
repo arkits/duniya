@@ -37,6 +37,8 @@ export interface Relief {
   condensers?: readonly Rect[];
   /** The windows where a balcony can be built on, as columns of the photo. */
   balconies?: readonly Span[];
+  /** Where one room ends and the next begins, if not between the openings. */
+  walls?: readonly number[];
 }
 
 /** The first of the four photographs on /b7d3.jpg. */
@@ -172,18 +174,36 @@ export const RELIEF: Record<number, Relief> = {
       },
     ],
   },
+  // The ceilings start a little below the edge of the slab, so that looking up
+  // at them never finds its white face.
   [FACADE.garden]: {
     openings: [
       {
         depth: 1.05,
-        top: [20, 8, 8, 20, 32, 37, 35, 22, 14, 21, 33],
-        rects: [
-          [16, 984, 62, 244],
-          [16, 984, 392, 580],
-          [16, 984, 732, 906],
+        top: [
+          23, 7, 0, 0, 7, 23, 29, 29, 31, 31, 31, 31, 31, 31, 31, 29, 19, 11, 9,
+          13, 25,
         ],
+        rects: [[16, 984, 67, 244]],
+      },
+      {
+        depth: 1.05,
+        top: [
+          12, 4, 0, 0, 4, 12, 16, 16, 16, 18, 18, 18, 18, 18, 18, 16, 10, 4, 2,
+          6, 14,
+        ],
+        rects: [[16, 984, 408, 580]],
+      },
+      {
+        depth: 1.05,
+        top: [
+          10, 4, 2, 0, 0, 10, 12, 12, 12, 12, 12, 12, 12, 12, 14, 12, 6, 0, 2,
+          4, 8,
+        ],
+        rects: [[16, 984, 749, 906]],
       },
     ],
+    walls: [335, 645],
   },
   [FACADE.ochre]: {
     openings: [
@@ -1070,6 +1090,21 @@ export const RELIEF: Record<number, Relief> = {
     ],
   },
 };
+
+/** Where the rooms of a photograph are divided, left to right in thousandths. */
+export function roomWalls({ openings, walls }: Relief): readonly number[] {
+  if (walls) return walls;
+  const found: number[] = [];
+  let end = Infinity;
+  for (const [x0, x1] of openings
+    .flatMap((o) => o.rects)
+    .sort((a, b) => a[0] - b[0])) {
+    if (x0 >= end) found.push((end + x0) / 2);
+    end = end === Infinity ? x1 : Math.max(end, x1);
+  }
+  // Glass from end to end.
+  return found.length ? found : [250, 500, 750];
+}
 
 const fract = (v: number) => v - Math.floor(v);
 /** A building: its size, its style and the seed of its paint. */

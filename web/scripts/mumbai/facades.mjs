@@ -7,6 +7,23 @@ import { writeFileSync } from "node:fs";
 const size = 512,
   gutter = 8,
   inner = size - 2 * gutter;
+/**
+ * The flats with curved balconies show a strip of the storey above over their
+ * top slab. Cover it with the face of the slab below, or it cuts the slab in two
+ * wherever the photograph repeats.
+ */
+function mendSlab(panel) {
+  const high = 17,
+    from = 176;
+  const face = createCanvas(inner, high);
+  face.getContext("2d").drawImage(panel.canvas, 0, -from);
+  for (let y = 0; y < high; y++) {
+    panel.globalAlpha = Math.min(1, (high - y) / 4);
+    panel.drawImage(face, 0, y, inner, 1, 0, y, inner, 1);
+  }
+  panel.globalAlpha = 1;
+}
+
 async function pack(output, sheets) {
   const atlas = createCanvas(4 * size, 4 * size);
   const ctx = atlas.getContext("2d");
@@ -34,6 +51,7 @@ async function pack(output, sheets) {
         inner,
         inner,
       );
+      if (name === "flats" && col === 0) mendSlab(panel);
       ctx.save();
       ctx.beginPath();
       ctx.rect(x, y, size, size);
