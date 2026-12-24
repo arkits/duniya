@@ -24,6 +24,7 @@ const contacts = new Map<string, T.BufferGeometry>(); // signature -> geometry
 const articulated = (o: Vehicle, bike: boolean) =>
   o.userData.bullock ||
   o.name === "TractorSteering" ||
+  o.name === "LoaderSteering" ||
   o.name === "AutoSteering" ||
   o.name === "Fork" ||
   o.name === "Crank" ||

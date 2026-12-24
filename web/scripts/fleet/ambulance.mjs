@@ -139,12 +139,12 @@ function patientBay({ part, box, rod, line, disc, add }) {
   });
 }
 
-function nose(kit) {
+function nose(kit, plate, rescue) {
   const { box, disc, ring, sign, line, surface } = kit;
   box("paint", 0, 0.539, -2.672, 1.879, 0.384, 0.222, 0.09);
   box(vinyl, 0, 0.684, -2.786, 1.155, 0.081, 0.014, 0.007);
   box(vinyl, 0, 0.474, -2.783, 0.823, 0.109, 0.018, 0.009);
-  sign("plate14", 0, 0.509, -2.801, 0.469, 0.131, pi);
+  sign(plate, 0, 0.509, -2.801, 0.469, 0.131, pi);
   box(chrome, 0, 0.951, -2.678, 1.266, 0.361, 0.091, 0.042);
   box(rubber, 0, 0.95, -2.719, 1.206, 0.301, 0.041, 0.02);
   box("paint", 0, 0.948, -2.746, 1.214, 0.044, 0.028, 0.014);
@@ -189,6 +189,7 @@ function nose(kit) {
       -1.617 + 0.116 * v,
     ];
   });
+  if (!rescue) return;
   box(red, 0, 2.317, -1.581, 1.182, 0.187, 0.073, 0.029, 0.36);
   sign("emergency", 0, 2.317, -1.66, 1.16, 0.173, pi);
 }
@@ -217,20 +218,16 @@ function beacons(kit) {
   }
 }
 
-export function ambulance() {
-  const axles = [-1.849, 1.501],
-    radius = 0.358;
-  const kit = body("Ambulance", 0xf6f6f3, {
-    model: "Ambulance",
-    halfWidth: 0.962,
-    mass: 2820,
-    wheelbase: 3.35,
-    doorZ: -1.259,
-    doorCuts: [-1.927, partition],
-  });
-  const { root, box, rod, line, sign, surface, finish } = kit;
-  const front = -2.063,
-    header = -1.617;
+const axles = [-1.849, 1.501],
+  radius = 0.358,
+  front = -2.063,
+  header = -1.617;
+/** Longitudinal ends of the bodywork behind the cab. */
+export const saloon = { partition, tail };
+
+/** What every body on the high-roof van has in common, up to the cab doors. */
+export function van(kit, { plate, rescue = false }) {
+  const { root, box, rod, line, surface } = kit;
   const { side } = lowerBody(kit, {
     axles,
     radius,
@@ -267,7 +264,7 @@ export function ambulance() {
     bottom: 0.039,
   });
   wipers(kit, screen);
-  nose(kit);
+  nose(kit, plate, rescue);
   for (const s of sides) {
     const cab = (u, v) => [
       s * mix(0.938, 0.907, v),
@@ -281,23 +278,6 @@ export function ambulance() {
       bottom: 0.051,
       bead: 0.018,
     });
-    const rearWindow = (u, v) => [
-      s * mix(0.941, 0.907, v),
-      1.355 + 0.803 * v,
-      mix(1.942, tail, u),
-    ];
-    windowPanel(kit, rearWindow, {
-      left: 0.132,
-      right: 0.17,
-      top: 0.202,
-      bottom: 0.081,
-      bead: 0.022,
-    });
-    surface("paint", 16, 2, (u, v) => [
-      s * mix(0.941, 0.907, v),
-      1.355 + 0.803 * v,
-      mix(partition, 1.942, u),
-    ]);
     surface("paint", 16, 6, (u, v) => [
       s * mix(0.907, 0.803, v),
       2.158 + 0.245 * v,
@@ -308,8 +288,7 @@ export function ambulance() {
       1.355 + 0.803 * v,
       mix(front, header, v) + 0.019 * u,
     ]);
-    // Pressed panel, door gaps, footboard and sliding compartment latch.
-    box("paint", s * 0.939, 1.749, 0.692, 0.041, 0.735, 2.388, 0.022);
+    // Door gaps, latches, footboard, mirrors and indicators.
     for (const cut of [-1.927, partition])
       line(
         vinyl,
@@ -331,27 +310,6 @@ export function ambulance() {
       rod(vinyl, [s * 0.932, y, -1.774], [s * 1.13, y, -1.759], 0.02);
     box(rubber, s * 1.129, 1.492, -1.751, 0.193, 0.291, 0.101, 0.029);
     box(steel, s * 1.129, 1.493, -1.697, 0.157, 0.251, 0.012, 0.005);
-    // Maharashtra 108 livery. Reflective rear corner checkerboard.
-    box(green, s * 0.913, 2.181, 0.517, 0.034, 0.086, 4.247, 0.014);
-    for (const [a, b] of [
-      [-1.391, 1.042],
-      [1.96, 2.59],
-    ])
-      box(green, s * 0.959, 0.424, (a + b) / 2, 0.013, 0.196, b - a);
-    box(steel, s * 0.963, 0.924, 0.299, 0.009, 0.018, 4.502);
-    for (let j = 0; j < 12; j++)
-      box(
-        j % 2 ? green : yellow,
-        s * (0.958 - (0.04 * Math.max(0, j - 6)) / 5),
-        0.568 + j * 0.134,
-        2.597,
-        0.028,
-        0.134,
-        0.123,
-      );
-    sign("service", s * 0.962, 1.883, 0.671, 1.817, 0.476, (s * pi) / 2);
-    sign("108", s * 0.968, 1.181, 0.671, 0.591, 0.295, (s * pi) / 2);
-    sign("star", s * 0.971, 1.153, 1.626, 0.359, 0.359, (s * pi) / 2);
     box(amber, s * 0.968, 1.141, -1.694, 0.016, 0.039, 0.101, 0.007);
     for (const z of [-1.258, 0.516, 2.283])
       box(amber, s * 0.858, 2.337, z, 0.061, 0.055, 0.136, 0.014);
@@ -373,7 +331,6 @@ export function ambulance() {
       box(m, s * 0.832, y, 2.75, 0.112, 0.1, 0.035, 0.014);
     for (const y of [0.774, 1.644])
       box(steel, s * 0.888, y, tail + 0.025, 0.094, 0.07, 0.061, 0.013);
-    sign("star", s * 0.491, 1.193, 2.7, 0.249, 0.249);
   }
   surface(
     "paint",
@@ -399,23 +356,79 @@ export function ambulance() {
   });
   box("paint", 0, 0.515, tail, 1.883, 0.271, 0.177, 0.058);
   box(rubber, 0, 0.379, 2.742, 1.353, 0.082, 0.209, 0.019);
-  box(green, 0, 0.682, 2.699, 1.814, 0.063, 0.016);
-  box(green, 0, 2.149, 2.696, 1.804, 0.073, 0.019);
   box(vinyl, 0, 1.416, 2.698, 0.012, 1.492, 0.013);
   box(vinyl, -0.092, 1.204, 2.71, 0.106, 0.127, 0.029, 0.012);
-  sign("ambulance", 0, 2, 2.704, 1.272, 0.162);
-  sign("rescue", 0, 0.961, 2.709, 0.766, 0.164);
-  sign("plate14", 0, 0.529, 2.787, 0.464, 0.127);
-  box("paint", 0, 2.473, 0.616, 1.121, 0.221, 0.837, 0.083);
-  for (let i = -4; i <= 4; i++)
-    box(vinyl, 0.102 * i, 2.505, 0.196, 0.064, 0.078, 0.013, 0.006);
-  beacons(kit);
-  // Driver compartment and rear treatment area.
+  kit.sign(plate, 0, 0.529, 2.787, 0.464, 0.127);
+  // Driver compartment.
   box(vinyl, 0, 0.768, -1.33, 1.801, 0.088, 1.512);
   kit.cabin(0.431, 1.423, -1.862, -0.812, 2.188, false);
   for (const s of sides)
     box(vinyl, s * 0.432, 1.063, -1.043, 0.579, 0.144, 0.529, 0.066);
-  root.add(patientBay(kit));
   wheels(root, "steel", 0.821, radius, axles);
+}
+
+export function ambulance() {
+  const kit = body("Ambulance", 0xf6f6f3, {
+    model: "Ambulance",
+    halfWidth: 0.962,
+    mass: 2820,
+    wheelbase: 3.35,
+    doorZ: -1.259,
+    doorCuts: [-1.927, partition],
+  });
+  const { root, box, sign, surface, finish } = kit;
+  van(kit, { plate: "plate14", rescue: true });
+  for (const s of sides) {
+    const rearWindow = (u, v) => [
+      s * mix(0.941, 0.907, v),
+      1.355 + 0.803 * v,
+      mix(1.942, tail, u),
+    ];
+    windowPanel(kit, rearWindow, {
+      left: 0.132,
+      right: 0.17,
+      top: 0.202,
+      bottom: 0.081,
+      bead: 0.022,
+    });
+    surface("paint", 16, 2, (u, v) => [
+      s * mix(0.941, 0.907, v),
+      1.355 + 0.803 * v,
+      mix(partition, 1.942, u),
+    ]);
+    // Pressed panel above the treatment bay.
+    box("paint", s * 0.939, 1.749, 0.692, 0.041, 0.735, 2.388, 0.022);
+    // Maharashtra 108 livery. Reflective rear corner checkerboard.
+    box(green, s * 0.913, 2.181, 0.517, 0.034, 0.086, 4.247, 0.014);
+    for (const [a, b] of [
+      [-1.391, 1.042],
+      [1.96, 2.59],
+    ])
+      box(green, s * 0.959, 0.424, (a + b) / 2, 0.013, 0.196, b - a);
+    box(steel, s * 0.963, 0.924, 0.299, 0.009, 0.018, 4.502);
+    for (let j = 0; j < 12; j++)
+      box(
+        j % 2 ? green : yellow,
+        s * (0.958 - (0.04 * Math.max(0, j - 6)) / 5),
+        0.568 + j * 0.134,
+        2.597,
+        0.028,
+        0.134,
+        0.123,
+      );
+    sign("service", s * 0.962, 1.883, 0.671, 1.817, 0.476, (s * pi) / 2);
+    sign("108", s * 0.968, 1.181, 0.671, 0.591, 0.295, (s * pi) / 2);
+    sign("star", s * 0.971, 1.153, 1.626, 0.359, 0.359, (s * pi) / 2);
+    sign("star", s * 0.491, 1.193, 2.7, 0.249, 0.249);
+  }
+  box(green, 0, 0.682, 2.699, 1.814, 0.063, 0.016);
+  box(green, 0, 2.149, 2.696, 1.804, 0.073, 0.019);
+  sign("ambulance", 0, 2, 2.704, 1.272, 0.162);
+  sign("rescue", 0, 0.961, 2.709, 0.766, 0.164);
+  box("paint", 0, 2.473, 0.616, 1.121, 0.221, 0.837, 0.083);
+  for (let i = -4; i <= 4; i++)
+    box(vinyl, 0.102 * i, 2.505, 0.196, 0.064, 0.078, 0.013, 0.006);
+  beacons(kit);
+  root.add(patientBay(kit));
   return finish();
 }

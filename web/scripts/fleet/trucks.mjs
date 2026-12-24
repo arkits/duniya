@@ -232,7 +232,16 @@ function clippedPanel(kit, mat, halfWidth, y, front, back, height, cut, bevel) {
   kit.add(mat, panel.rotateX(-pi / 2).translate(0, y - height / 2 + bevel, 0));
 }
 
-function cab(kit, flat) {
+/** The lorry's cab and chassis. `dress` is what is painted on it. */
+export function cab(kit, flat, dress = {}) {
+  const {
+    trim,
+    plate = flat ? "plate6" : "plate5",
+    banner = "banner" + Number(flat),
+    nameplate = "goods",
+    door = "permit",
+    garland = true,
+  } = dress;
   const { box, sign, rod, ring, disc, surface, cabin } = kit;
   const nose = flat ? -3.224 : -2.311,
     back = flat ? -1.208 : -0.978,
@@ -241,7 +250,8 @@ function cab(kit, flat) {
     base = flat ? 1.638 : 1.621,
     top = flat ? 2.586 : 2.53;
   const tanker = kit.root.name === "WaterTanker";
-  const accent = tanker ? [0x963518, 0.19, 0.45] : flat ? turquoise : vermilion;
+  const accent =
+    trim ?? (tanker ? [0x963518, 0.19, 0.45] : flat ? turquoise : vermilion);
   // Rake the split windscreen back from the scuttle. Everything above it
   // moves with the header, including the roof rack and marker lights.
   const setback = tanker ? 0.335 : 0;
@@ -405,7 +415,9 @@ function cab(kit, flat) {
       0.084,
       back - nose - 0.046 - trimInset,
     );
-    sign("permit", s * (w + 0.012), 1.287, mid, 0.568, 0.281, (s * pi) / 2);
+    if (door === "permit")
+      sign(door, s * (w + 0.012), 1.287, mid, 0.568, 0.281, (s * pi) / 2);
+    else sign(door, s * (w + 0.012), 1.287, mid, 0.406, 0.281, (s * pi) / 2);
     const post = s * (w + 0.224);
     for (const y of [1.699, 2.367])
       rod(
@@ -496,7 +508,7 @@ function cab(kit, flat) {
       [s * 0.827, rack, back - 0.172],
       0.023,
     );
-    if (tanker) continue;
+    if (tanker || !garland) continue;
     for (let j = 0; j < 9; j++) {
       const k = j / 8;
       disc(
@@ -585,19 +597,10 @@ function cab(kit, flat) {
   }
   // The Blender model carries its own painted boards and matching plates.
   if (tanker) return;
-  const plate = flat ? "plate6" : "plate5";
   sign(plate, 0, 0.795, 3.346, 0.528, 0.132);
   sign(plate, 0, 0.567, -3.417, 0.553, 0.138, pi);
-  sign(
-    "banner" + Number(flat),
-    0,
-    top + 0.114,
-    nose - 0.113,
-    2 * w + 0.061,
-    0.282,
-    pi,
-  );
-  sign("goods", 0, flat ? 1.516 : 1.487, z - 0.04, 0.61, 0.121, pi);
+  sign(banner, 0, top + 0.114, nose - 0.113, 2 * w + 0.061, 0.282, pi);
+  sign(nameplate, 0, flat ? 1.516 : 1.487, z - 0.04, 0.61, 0.121, pi);
 }
 
 export function waterTanker(tank) {

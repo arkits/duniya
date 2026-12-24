@@ -20,6 +20,8 @@ export interface CabinLayout {
   /** Centre, radius and tilt of the exterior model's steering wheel. */
   column?: [...centre: Vec3, radius: number, tilt: number];
   badge: string;
+  /** The part of the exterior model that shows behind the driver. */
+  bay?: string;
   [detail: string]: any;
 }
 
@@ -65,6 +67,7 @@ const layouts: Record<
     accent: 0x219695,
     wheel: "utility",
     badge: "FORCE",
+    bay: "PatientBay",
   },
   Ambassador: {
     eye: [0.375, 1.29, -0.063],
@@ -131,6 +134,23 @@ const layouts: Record<
     wheel: "bar",
     badge: "OMNI",
   },
+  Ace: {
+    eye: [0.33, 1.408, -0.8],
+    column: [0.33, 1.11, -1.26, 0.158, -0.53],
+    front: -1.64,
+    header: -1.27,
+    roof: 1.735,
+    width: 0.668,
+    rear: 1.8,
+    wall: -0.42,
+    nose: -1.87,
+    seat: 0x3d4148,
+    dash: 0x33363b,
+    trim: 0x6a6f74,
+    accent: 0x9ba4ab,
+    wheel: "bar",
+    badge: "ACE",
+  },
   Tempo: {
     eye: [0.39, 1.637, -1.022],
     front: -1.951,
@@ -188,6 +208,22 @@ layouts.WaterTanker = {
   trim: 0xb3421c,
   accent: 0x36bcbc,
   badge: "JALDHARA",
+};
+layouts.FireEngine = {
+  ...layouts.Konkan,
+  seat: 0x2f3136,
+  dash: 0x2b2c30,
+  trim: 0x9b1d15,
+  accent: 0xe9dfca,
+  badge: "FIRE",
+};
+layouts.Traveller = {
+  ...layouts.Ambulance,
+  seat: 0x2c5563,
+  dash: 0x3a3b3d,
+  trim: 0x9a958a,
+  accent: 0xe07b22,
+  bay: "PassengerBay",
 };
 layouts.MarutiOmni = {
   ...layouts.Omni,

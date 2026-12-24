@@ -12,6 +12,7 @@ export function engineOf({ userData: u }: Pick<Vehicle, "userData">) {
   return u.riderPose === "tractor" ||
     u.parkedBus ||
     u.cabin === "Tempo" ||
+    u.truck ||
     u.model === "Punjab" ||
     u.model === "Konkan" ||
     u.model === "WaterTanker"

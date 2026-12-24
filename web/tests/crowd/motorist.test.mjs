@@ -20,7 +20,7 @@ globalThis.fetch = async (url) => {
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
 
 const MODELS =
-  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem EvoIX Santro Indica Octavia Corolla Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV".split(
+  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem EvoIX Santro Indica Octavia Corolla Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Innova City Creta Ace Traveller FireEngine Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV".split(
     " ",
   );
 const shadow = (w, d) =>

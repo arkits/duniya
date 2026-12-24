@@ -257,7 +257,9 @@ function consolePanel(
           ? "KONKAN EXPRESS"
           : p.model === "WaterTanker"
             ? "JALDHARA WATER"
-            : "S A H Y A D R I";
+            : p.model === "FireEngine"
+              ? "MUMBAI FIRE BRIGADE"
+              : "S A H Y A D R I";
     text(plate, label, 0, 2, 43);
   }
   if (p.model === "Ambulance") {
@@ -398,9 +400,17 @@ function clusterFace(root: Group, mat: MeshStandardMaterial, p: CabinLayout) {
     sport = p.wheel === "sport",
     twin =
       sport ||
-      ["Thar", "Scorpio", "Esteem", "Octavia", "Corolla", "Indica"].includes(
-        p.model,
-      ),
+      [
+        "Thar",
+        "Scorpio",
+        "Esteem",
+        "Octavia",
+        "Corolla",
+        "Indica",
+        "Innova",
+        "City",
+        "Creta",
+      ].includes(p.model),
     classic = p.wheel === "classic";
   const cluster = group(
     root,

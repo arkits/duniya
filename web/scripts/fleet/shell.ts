@@ -59,6 +59,9 @@ function car(spec: Profile) {
     indica = name === "Indica",
     octavia = name === "Octavia",
     corolla = name === "Corolla",
+    innova = name === "Innova",
+    city = name === "City",
+    creta = name === "Creta",
     suv = thar || scorpio;
   const nose = sections[0][0],
     tail = sections.at(-1)![0],
@@ -79,8 +82,8 @@ function car(spec: Profile) {
   const { box, line, surface, rod } = kit;
   const belt = (z: number) => shape(sections, z, 1);
   const beam = (z: number) => shape(sections, z, 2);
-  const arch = r + (suv ? 0.093 : 0.048);
-  const shoulder = thar ? 0.023 : wagon || scorpio ? 0.042 : 0.069;
+  const arch = r + (suv ? 0.093 : creta ? 0.071 : 0.048);
+  const shoulder = thar ? 0.023 : wagon || scorpio || creta ? 0.042 : 0.069;
   const crown = thar ? 0.016 : nano ? 0.035 : 0.049;
   function flank(s: number, z: number, t: number): Point {
     const dist = Math.min(...axles.map((a) => Math.abs(z - a)));
@@ -135,7 +138,7 @@ function car(spec: Profile) {
       // The outer face, turned edge and dark liner of each wheel arch.
       const arc = (u: number, v: number): Point => {
         const theta = pi * u,
-          size = arch + v * (thar ? 0.108 : scorpio ? 0.071 : 0.032);
+          size = arch + v * (thar ? 0.108 : scorpio || creta ? 0.071 : 0.032);
         const z = a + size * Math.cos(theta);
         const x =
           beam(z) +
@@ -143,15 +146,17 @@ function car(spec: Profile) {
             ? 0.099
             : scorpio
               ? 0.045
-              : evo
-                ? 0.035
-                : swift
-                  ? 0.021
-                  : 0.007) -
+              : creta
+                ? 0.024
+                : evo
+                  ? 0.035
+                  : swift
+                    ? 0.021
+                    : 0.007) -
           v * v * (suv ? 0.023 : 0.008);
         return [s * x, Math.max(sill, r + size * Math.sin(theta)), z];
       };
-      const finish = thar ? vinyl : "paint";
+      const finish = thar || creta ? vinyl : "paint";
       surface(finish, 32, 4, arc);
       for (const edge of [0, 1])
         surface(finish, 32, 1, (u: number, v: number) => {
@@ -182,7 +187,7 @@ function car(spec: Profile) {
       const x = s * (beam(z - 0.144) + 0.004);
       box(rubber, x, y, z - 0.144, 0.026, 0.053, 0.17, 0.012);
       box(
-        thar ? vinyl : scorpio ? chrome : "paint",
+        thar ? vinyl : scorpio || innova || creta ? chrome : "paint",
         x + s * 0.018,
         y + 0.009,
         z - 0.144,
@@ -195,12 +200,12 @@ function car(spec: Profile) {
     const lower = axles[0] + arch,
       upper = axles[1] - arch;
     box(
-      suv ? vinyl : "paint",
-      s * (width - 0.035),
-      sill + 0.022,
+      suv || creta ? vinyl : "paint",
+      s * (width - (creta ? 0.021 : 0.035)),
+      sill + (creta ? 0.042 : 0.022),
       (lower + upper) / 2,
       0.085,
-      0.082,
+      creta ? 0.147 : 0.082,
       upper - lower,
       0.024,
     );
@@ -256,9 +261,17 @@ function car(spec: Profile) {
         0.013,
       );
     }
-    if (santro || indica || octavia || corolla) {
-      const trim = corolla ? "paint" : vinyl;
-      const y = santro ? 0.545 : indica ? 0.508 : octavia ? 0.592 : 0.608;
+    if (santro || indica || octavia || corolla || innova) {
+      const trim = corolla || innova ? "paint" : vinyl;
+      const y = santro
+        ? 0.545
+        : indica
+          ? 0.508
+          : octavia
+            ? 0.592
+            : innova
+              ? 0.571
+              : 0.608;
       // A broad protective moulding, interrupted at the door shuts.
       const joints = [
         lower,
@@ -278,7 +291,7 @@ function car(spec: Profile) {
           ];
         };
         surface(trim, 10, 4, strip);
-        if (octavia)
+        if (octavia || innova)
           line(
             chrome,
             steps(10, (t) => strip(t, 0.84)),
@@ -501,7 +514,7 @@ function car(spec: Profile) {
       const last = i === breaks.length - 1;
       const window: Panel = (u, v) =>
         paneEdge(s, mix(z0, z1, u), mix(h0, h1, u), v);
-      if (last && (corolla || evo || indica || octavia || santro)) {
+      if (last && (corolla || evo || indica || octavia || santro || city)) {
         // A painted sail panel beyond the rear door, following the glass rake.
         surface("paint", 8, 10, window, s > 0);
         line(
@@ -544,14 +557,14 @@ function car(spec: Profile) {
         ),
         0.009,
       );
-    if (wagon || scorpio) {
+    if (wagon || scorpio || creta) {
       const x = s * (rw - 0.082);
       const rail = steps(8, (t) => [
         x,
         roof + 0.04 - 0.028 * (2 * t - 1) ** 2,
         mix(header + 0.1, back - 0.09, t),
       ]);
-      line(vinyl, rail, 0.026);
+      line(creta ? steel : vinyl, rail, 0.026);
       for (const p of [rail[0], rail[8]])
         box(vinyl, x, roof - 0.029, p[2], 0.076, 0.112, 0.159, 0.026);
     }

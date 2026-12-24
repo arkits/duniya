@@ -83,7 +83,7 @@ function hoodEye(car: Vehicle) {
   };
   // Centre-line roof profile from the nose back to mid-car. The bumper and
   // bonnet rise from the nose; the windscreen base is the next place the
-  // profile climbs steeply (over 12 cm across two samples).
+  // profile climbs steeply (over 10.5 cm across two samples).
   const front = box.min.z,
     profile: { z: number; h: number }[] = [];
   for (let z = front + 0.05; z < 0; z += 0.08) {
@@ -92,7 +92,7 @@ function hoodEye(car: Vehicle) {
   }
   const roof = Math.max(...profile.map((s) => s.h), 0.5);
   const screen = profile.find(
-    (s, i) => i >= 2 && s.z > front + 0.3 && s.h - profile[i - 2].h > 0.12,
+    (s, i) => i >= 2 && s.z > front + 0.3 && s.h - profile[i - 2].h > 0.105,
   );
   let eye;
   if (screen) {

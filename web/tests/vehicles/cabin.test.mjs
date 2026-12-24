@@ -160,14 +160,21 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Punjab",
     "Konkan",
     "WaterTanker",
+    "Innova",
+    "City",
+    "Creta",
+    "Ace",
+    "Traveller",
+    "FireEngine",
   ]) {
     const active = vehicle(false);
     if (["Taxi", "Omni", "Tempo"].includes(name)) active.userData.cabin = name;
     else active.userData.model = name;
-    if (name === "Ambulance") {
+    const bays = { Ambulance: "PatientBay", Traveller: "PassengerBay" };
+    if (bays[name]) {
       const bay = new T.Mesh(new T.BoxGeometry(1.7, 0.1, 3.2));
       bay.position.set(0, 0.68, 1.05);
-      bay.name = "PatientBay";
+      bay.name = bays[name];
       active.add(bay);
     }
     const frame = { active, dt: 1 / 60, yaw: active.rotation.y, pitch: 0 };
@@ -208,6 +215,9 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
         "Esteem",
         "Thar",
         "Scorpio",
+        "Innova",
+        "City",
+        "Creta",
       ].includes(name)
     ) {
       const speedX = active.worldToLocal(
@@ -233,13 +243,16 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
         "Thar",
         "Scorpio",
         "Esteem",
+        "Innova",
+        "City",
+        "Creta",
       ].includes(name),
       name,
     );
-    const bay = cabin.root.getObjectByName("PatientBay");
-    assert.equal(!!bay, name === "Ambulance", name);
+    const bay = cabin.root.getObjectByName(bays[name] ?? "PatientBay");
+    assert.equal(!!bay, !!bays[name], name);
     if (bay) {
-      const source = active.getObjectByName("PatientBay");
+      const source = active.getObjectByName(bays[name]);
       assert.notEqual(bay, source);
       assert.equal(bay.geometry, source.geometry);
     }
@@ -258,7 +271,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     fp.toggle(active);
     assert.equal(fp.update({ ...frame, dt: 0.5 }), 0, name);
   }
-  assert.equal(eyes.size, 21);
+  assert.equal(eyes.size, 25);
 });
 
 test("an auto's driver looks out under the hood, not from inside it", () => {

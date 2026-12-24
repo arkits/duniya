@@ -939,6 +939,18 @@ function vehicle(
   });
   return root;
 }
+/** What the prompt says for vehicles that are not simply "a vehicle". */
+const DRIVES: Record<string, string> = {
+  Tractor: "Drive tractor",
+  Loader: "Drive backhoe loader",
+  BullockCart: "Drive bullock cart",
+  MarutiOmni: "Drive Maruti Omni",
+  Padmini: "Drive Premier Padmini",
+  Ambulance: "Drive ambulance",
+  Traveller: "Drive minibus",
+  FireEngine: "Drive fire engine",
+  Ace: "Drive mini-truck",
+};
 const cars = [
   vehicle(78.55, 27.32, 0),
   vehicle(6.5, -9, pi, true),
@@ -983,6 +995,13 @@ const cars = [
   vehicle(137.62, -55, 0, false, regional.parked.Octavia),
   vehicle(137.62, -65, 0, false, regional.parked.Corolla),
   vehicle(150.45, -42, pi, false, regional.parked.EvoIX),
+  vehicle(150.45, -20, pi, false, regional.parked.Innova),
+  vehicle(150.45, -29, pi, false, regional.parked.City),
+  vehicle(150.45, -55, pi, false, regional.parked.Creta),
+  vehicle(150.45, -65, pi, false, regional.parked.Ace),
+  vehicle(137.8, 22, 0, false, regional.parked.Traveller),
+  vehicle(137.9, 33, 0, false, regional.parked.FireEngine),
+  vehicle(137.9, 48, 0, false, regional.parked.Loader),
 ];
 // Replace the decorative kerb bikes with usable ones on the road side
 // of each kerb. Leave pull-out clearance at both ends and around parked cars.
@@ -1700,6 +1719,10 @@ const parkedModels: { model: Model; share?: number; coat?: number }[] = [
   regional.parked.Corolla,
   regional.parked.Padmini,
   regional.parked.Avenger,
+  regional.parked.Innova,
+  regional.parked.City,
+  regional.parked.Creta,
+  regional.parked.Ace,
 ].map((model) => ({ model }));
 // One of these for each coat of paint, which all of a kind have in common.
 for (const [model, { length }] of [
@@ -3709,19 +3732,8 @@ function hud(pos: XZ) {
                       : "Ride motorcycle"
                 : nearest.userData.auto
                   ? "Drive auto-rickshaw"
-                  : nearest.userData.riderPose === "tractor"
-                    ? "Drive tractor"
-                    : nearest.userData.riderPose === "cart"
-                      ? "Drive bullock cart"
-                      : nearest.userData.model === "MarutiOmni"
-                        ? "Drive Maruti Omni"
-                        : nearest.userData.model === "Padmini"
-                          ? "Drive Premier Padmini"
-                          : nearest.userData.model === "Ambulance"
-                            ? "Drive ambulance"
-                            : policeRide
-                              ? "Drive " + policeRide
-                              : "Enter vehicle")
+                  : (DRIVES[nearest.userData.model ?? ""] ??
+                    (policeRide ? "Drive " + policeRide : "Enter vehicle")))
           : "";
   if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
   if (hungry) {

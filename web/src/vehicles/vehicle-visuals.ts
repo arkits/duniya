@@ -226,6 +226,7 @@ const needles: Record<string, [top: number, sweep: number]> = {
   ScooterNeedle: [100, 2.3],
   AutoNeedle: [80, 2.2],
   TractorNeedle: [40, 2.275],
+  LoaderNeedle: [60, 2.275],
 };
 function speedometerOf(root: Vehicle) {
   for (const [name, [top, sweep]] of Object.entries(needles)) {
@@ -255,7 +256,8 @@ export function animateVehicle(root: Vehicle) {
     root.userData.riderPose === "cart" ? animateBullocks(root) : null;
   const steering =
     root.userData.riderPose === "tractor" &&
-    root.getObjectByName("TractorSteering");
+    (root.getObjectByName("TractorSteering") ??
+      root.getObjectByName("LoaderSteering"));
   const fork = root.getObjectByName("Fork");
   const handlebar = root.userData.auto && root.getObjectByName("AutoSteering");
   const cruiser = root.userData.riderPose === "cruiser";

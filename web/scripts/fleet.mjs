@@ -13,6 +13,10 @@ import { bullockCart } from "./fleet/cart.mjs";
 import { passengerOmni } from "./fleet/van.mjs";
 import { padmini } from "./fleet/padmini.mjs";
 import { ambulance } from "./fleet/ambulance.mjs";
+import { minibus } from "./fleet/minibus.mjs";
+import { miniTruck } from "./fleet/mini-truck.mjs";
+import { backhoe } from "./fleet/backhoe.mjs";
+import { fireEngine } from "./fleet/fire-engine.mjs";
 import { cruiser } from "./fleet/cruiser.mjs";
 
 // The Blender body keeps its painted tank, plumbing and signs in one draw.
@@ -41,6 +45,10 @@ for (const root of [
   ambulance(),
   cruiser(),
   waterTanker(tank.scene.getObjectByName("WaterTank")),
+  minibus(),
+  fireEngine(),
+  miniTruck(),
+  backhoe(),
 ]) {
   root.position.x = scene.children.length * 3.4;
   scene.add(root);

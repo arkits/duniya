@@ -35,6 +35,8 @@ const ON_FOOT = { height: 1.16, dist: 4.38 };
 const RIDING = { height: 1.6, dist: 4.6 };
 const DRIVING = { height: 1.24, dist: 7.4 };
 const TRUCK = { height: 2.94, dist: 10.8 };
+/** Not lorries, but too tall or long to see past from a car's distance. */
+const TALL = new Set(["Ambulance", "Traveller", "Loader"]);
 const FOV = 50;
 // At speed the lens widens while the boom shortens: the vehicle keeps its
 // size on screen and the street rushes past it.
@@ -265,7 +267,7 @@ export function createChaseCamera(
   }) {
     dt = Math.min(Math.max(dt, 0), 0.1);
     const mode =
-      active?.userData?.truck || active?.userData?.model === "Ambulance"
+      active?.userData?.truck || TALL.has(active?.userData?.model ?? "")
         ? TRUCK
         : active?.userData?.bike
           ? RIDING

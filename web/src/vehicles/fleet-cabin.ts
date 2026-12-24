@@ -135,8 +135,8 @@ function seating(
       );
     }
   }
-  // The Traveller has an open partition and the actual GLB treatment bay.
-  if (p.model === "Ambulance") return;
+  // Behind the open partition of a van is the bay from its exterior model.
+  if (p.bay) return;
   if (wall) {
     box(0, 0.96, end, 2 * w, p.ceiling - 0.3, 0.092, trim, 0.026);
     for (let i = -6; i <= 6; i++)
@@ -146,7 +146,7 @@ function seating(
   }
   const rearRows = van
     ? [1.047, 1.937]
-    : p.model === "Scorpio"
+    : p.model === "Scorpio" || p.model === "Innova"
       ? [1.075, 1.911]
       : [Math.min(end - 0.305, 1.146)];
   for (const z of rearRows) {
@@ -407,25 +407,27 @@ function glass(b: ReturnType<typeof batch>, p: CabinLayout, paint: number) {
         0.012,
         rubber,
       );
-    // Painted pelmet with stitched scallops and brass drops.
+    // Painted pelmet with stitched scallops and brass drops. The fire brigade
+    // has the board without the finery.
     box(0, top - 0.047, header + 0.018, 2 * rw, 0.103, 0.052, p.trim, 0.011);
     box(0, top - 0.085, header + 0.041, 2 * rw, 0.008, 0.008, p.accent);
-    for (let i = -9; i <= 9; i++) {
-      const x = (i * rw) / 10;
-      b.add(
-        new T.SphereGeometry(1, 12, 8)
-          .scale(rw * 0.051, 0.044, 0.012)
-          .translate(x, top - 0.094, header + 0.025),
-        i % 2 ? p.accent : p.seat,
-      );
-      rod(
-        [x, top - 0.129, header + 0.025],
-        [x, top - 0.153, header + 0.025],
-        0.004,
-        brass,
-        0.01,
-      );
-    }
+    if (p.model !== "FireEngine")
+      for (let i = -9; i <= 9; i++) {
+        const x = (i * rw) / 10;
+        b.add(
+          new T.SphereGeometry(1, 12, 8)
+            .scale(rw * 0.051, 0.044, 0.012)
+            .translate(x, top - 0.094, header + 0.025),
+          i % 2 ? p.accent : p.seat,
+        );
+        rod(
+          [x, top - 0.129, header + 0.025],
+          [x, top - 0.153, header + 0.025],
+          0.004,
+          brass,
+          0.01,
+        );
+      }
   }
   if (p.nose) {
     const length = front - p.nose;

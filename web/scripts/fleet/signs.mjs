@@ -3,7 +3,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import * as T from "three";
 const width = 2048,
-  height = 1664;
+  height = 2048;
 const c = createCanvas(width, height).getContext("2d");
 const rects = new Map();
 const ink = "#121d33",
@@ -372,6 +372,82 @@ for (const [i, [key, badge]] of [
       text(badge, w / 2, h / 2, 31, w - 14, white);
     },
   );
+// Plates, badges and lettering of the newer cars and the working vehicles.
+for (const [i, [plate, bg]] of [
+  ["MH 01 BT 4417", white],
+  ["MH 02 CB 7290", white],
+  ["MH 04 HX 3158", white],
+  ["MH 03 CP 8821", gold],
+  ["MH 01 AP 0101", white],
+  ["MH 04 FK 6606", gold],
+  ["MH 43 L 2209", gold],
+].entries())
+  tile("plate" + (21 + i), i * 290, 1664, 290, 104, bg, (w, h) => {
+    border(w, h, ink, 4, 4);
+    text(plate, 156, 54, 50, 244, ink);
+    c.fillStyle = navy;
+    c.fillRect(8, 9, 18, 86);
+    text("IND", 17, 64, 11, 16, white);
+  });
+for (const [i, [key, badge]] of [
+  ["Innova", "INNOVA"],
+  ["City", "City  VTEC"],
+  ["Creta", "CRETA"],
+  ["Ace", "TATA  ACE"],
+  ["Traveller", "TRAVELLER"],
+].entries())
+  tile(key, i * 174, 1768, 174, 42, "#22262a", (w, h) => {
+    border(w, h, "#b7baba", 2, 2);
+    text(badge, w / 2, h / 2, 31, w - 14, white);
+  });
+tile("fire", 0, 1810, 1024, 119, "#b01c17", (w, h) => {
+  text("MUMBAI  FIRE  BRIGADE", w / 2, h / 2 + 3, 82, 968, ivory);
+});
+tile("fireMarathi", 1024, 1810, 512, 119, "#b01c17", (w, h) => {
+  c.font = "bold 78px Noto Sans Devanagari";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = gold;
+  c.fillText("अग्निशमन दल", w / 2, h / 2 + 5, 480);
+});
+tile("fireFront", 1536, 1810, 340, 119, "#b01c17", (w, h) => {
+  // Reads the right way round in the mirror of the car ahead.
+  c.translate(w, 0);
+  c.scale(-1, 1);
+  text("FIRE", w / 2, h / 2 + 3, 104, 316, ivory);
+});
+tile("101", 1876, 1810, 172, 119, ivory, (w, h) => {
+  text("101", w / 2, h / 2 + 3, 92, 154, "#b01c17");
+});
+tile("tours", 0, 1929, 768, 119, white, (w, h) => {
+  text("SAHYADRI  TOURS", w / 2, 45, 66, 720, "#0b5c78");
+  text("MUMBAI  ·  LONAVALA  ·  MAHABALESHWAR", w / 2, 95, 27, 700, red);
+});
+tile("tourist", 768, 1929, 340, 119, ink, (w, h) => {
+  text("TOURIST", w / 2, h / 2 + 3, 72, 316, gold);
+});
+tile("milk", 1108, 1929, 460, 119, "#0f4f86", (w, h) => {
+  border(w, h, ivory, 6, 4);
+  c.font = "bold 58px Noto Sans Devanagari";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = ivory;
+  c.fillText("जय मल्हार", w / 2, h / 2 + 4, 420);
+});
+tile("loader", 1568, 1929, 300, 119, "#1b1c1e", (w, h) => {
+  text("BL 3DX", w / 2, h / 2 + 3, 74, 276, gold);
+});
+tile("hazard", 1868, 1929, 180, 119, gold, (w, h) => {
+  c.fillStyle = "#17181a";
+  for (let i = -2; i < 6; i++) {
+    c.beginPath();
+    c.moveTo(i * 60, h);
+    c.lineTo(i * 60 + 30, h);
+    c.lineTo(i * 60 + 30 + h, 0);
+    c.lineTo(i * 60 + h, 0);
+    c.fill();
+  }
+});
 export const atlas = new T.DataTexture(
   c.getImageData(0, 0, width, height).data,
   width,

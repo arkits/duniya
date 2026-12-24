@@ -105,12 +105,13 @@ export function lowerBody(
       0.0035,
     );
   }
+  const middle = (start + end) / 2;
   box(
     rubber,
     0,
     sill + 0.086,
-    0,
-    section(0).z * 2 - 0.461,
+    middle,
+    section(middle).z * 2 - 0.461,
     0.159,
     end - start - 0.243,
     0.034,

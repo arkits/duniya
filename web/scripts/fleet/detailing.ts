@@ -115,6 +115,60 @@ const headlamps: Partial<Record<Profile["name"], Lamp>> = {
       [0.767, 0.876, -1.836],
     ],
   ],
+  Innova: [
+    [
+      [0.446, 0.643, -2.204],
+      [0.462, 0.787, -2.197],
+    ],
+    [
+      [0.598, 0.644, -2.196],
+      [0.604, 0.869, -2.121],
+    ],
+    [
+      [0.758, 0.703, -2.124],
+      [0.739, 0.924, -1.975],
+    ],
+    [
+      [0.844, 0.832, -1.921],
+      [0.794, 0.941, -1.853],
+    ],
+  ],
+  City: [
+    [
+      [0.398, 0.603, -2.121],
+      [0.421, 0.711, -2.118],
+    ],
+    [
+      [0.572, 0.624, -2.121],
+      [0.578, 0.797, -2.066],
+    ],
+    [
+      [0.739, 0.704, -2.062],
+      [0.721, 0.859, -1.934],
+    ],
+    [
+      [0.824, 0.811, -1.853],
+      [0.784, 0.886, -1.769],
+    ],
+  ],
+  Creta: [
+    [
+      [0.412, 0.806, -2.034],
+      [0.431, 0.902, -2.031],
+    ],
+    [
+      [0.602, 0.789, -2.036],
+      [0.604, 0.963, -1.996],
+    ],
+    [
+      [0.777, 0.838, -1.978],
+      [0.763, 1.004, -1.894],
+    ],
+    [
+      [0.872, 0.934, -1.814],
+      [0.846, 1.026, -1.747],
+    ],
+  ],
   Nano: [
     [
       [0.369, 0.574, -1.498],
@@ -225,6 +279,60 @@ const tailLamps: Partial<Record<Profile["name"], Lamp>> = {
     [
       [0.821, 0.59, 2.067],
       [0.821, 0.915, 2.067],
+    ],
+  ],
+  Innova: [
+    [
+      [0.601, 0.728, 2.203],
+      [0.604, 1.049, 2.203],
+    ],
+    [
+      [0.708, 0.722, 2.194],
+      [0.704, 1.061, 2.191],
+    ],
+    [
+      [0.813, 0.764, 2.114],
+      [0.806, 1.07, 2.112],
+    ],
+    [
+      [0.866, 0.893, 1.922],
+      [0.853, 1.066, 1.913],
+    ],
+  ],
+  City: [
+    [
+      [0.471, 0.746, 2.114],
+      [0.486, 0.914, 2.111],
+    ],
+    [
+      [0.658, 0.704, 2.107],
+      [0.654, 0.968, 2.101],
+    ],
+    [
+      [0.779, 0.752, 2.026],
+      [0.768, 1.003, 2.006],
+    ],
+    [
+      [0.836, 0.892, 1.843],
+      [0.821, 0.993, 1.819],
+    ],
+  ],
+  Creta: [
+    [
+      [0.498, 0.883, 2.023],
+      [0.507, 1.043, 2.021],
+    ],
+    [
+      [0.668, 0.846, 2.016],
+      [0.666, 1.089, 2.011],
+    ],
+    [
+      [0.826, 0.879, 1.941],
+      [0.819, 1.117, 1.926],
+    ],
+    [
+      [0.901, 1.013, 1.743],
+      [0.889, 1.126, 1.728],
     ],
   ],
   Corolla: [
@@ -404,12 +512,38 @@ function emblem(
     }
     return;
   }
-  if (
-    name === "Santro" ||
-    name === "Corolla" ||
-    name === "Nano" ||
-    name === "Indica"
-  ) {
+  if (name === "City") {
+    // The slanted uprights and crossbar of the H, in its rounded frame.
+    const frame: Point[] = [
+      [0.034, y - 0.036, z],
+      [0.046, y + 0.036, z],
+      [-0.046, y + 0.036, z],
+      [-0.034, y - 0.036, z],
+      [0.034, y - 0.036, z],
+    ];
+    line(chrome, frame, 0.005);
+    for (const s of sides)
+      line(
+        chrome,
+        [
+          [s * 0.014, y - 0.027, z + dir * 0.004],
+          [s * 0.025, y + 0.027, z + dir * 0.004],
+        ],
+        0.007,
+      );
+    line(
+      chrome,
+      [
+        [-0.018, y, z + dir * 0.004],
+        [0.018, y, z + dir * 0.004],
+      ],
+      0.007,
+    );
+    return;
+  }
+  const toyota = name === "Corolla" || name === "Innova",
+    hyundai = name === "Santro" || name === "Creta";
+  if (hyundai || toyota || name === "Nano" || name === "Indica") {
     const oval = (w: number, h: number, dy = 0) =>
       line(
         chrome,
@@ -424,10 +558,10 @@ function emblem(
         0.005,
       );
     oval(0.061, 0.039);
-    if (name === "Corolla") {
+    if (toyota) {
       oval(0.014, 0.036);
       oval(0.05, 0.014, 0.013);
-    } else if (name === "Santro") {
+    } else if (hyundai) {
       for (const s of sides)
         line(
           chrome,
@@ -552,7 +686,7 @@ function interior(kit: Kit, spec: Profile) {
   rod(steel, [0, dy + 0.58, z - 0.314], [0, dy + 0.742, z - 0.266], 0.015);
   box(rubber, 0, dy + 0.744, z - 0.263, 0.059, 0.058, 0.057, 0.026);
   const rows = [z + 0.219, Math.min(z + 1.005, rear - 0.342)];
-  if (spec.name === "Scorpio") rows.push(1.684);
+  if (spec.name === "Scorpio" || spec.name === "Innova") rows.push(1.684);
   for (const s of sides) {
     const cx = s * x;
     box(
@@ -697,7 +831,10 @@ export function detailing(
     indica = name === "Indica",
     octavia = name === "Octavia",
     corolla = name === "Corolla",
-    saloon = esteem || evo || octavia || corolla;
+    innova = name === "Innova",
+    city = name === "City",
+    creta = name === "Creta",
+    saloon = esteem || evo || octavia || corolla || city;
   const { roof, back } = carLayouts[name];
   const nose = sections[0][0],
     tail = sections.at(-1)![0];
@@ -711,7 +848,7 @@ export function detailing(
     fy,
     fz + 0.151,
     fw,
-    thar ? 0.266 : scorpio ? 0.443 : nano ? 0.347 : 0.354,
+    thar ? 0.266 : scorpio || creta ? 0.443 : nano ? 0.347 : 0.354,
     0.302,
     0.102,
   );
@@ -719,7 +856,7 @@ export function detailing(
   box(
     rubber,
     0,
-    fy - (scorpio ? 0.205 : thar ? 0.124 : 0.159),
+    fy - (scorpio || creta ? 0.205 : thar ? 0.124 : 0.159),
     fz + 0.098,
     fw - 0.155,
     0.058,
@@ -837,12 +974,49 @@ export function detailing(
           0.018,
           0.004,
         );
-    emblem(kit, name, gy + (swift ? 0.104 : octavia ? 0.095 : 0), fz - 0.038);
-    if (!swift)
+    if (innova || city)
+      // A deep chrome brow over the opening, which meets both lamps.
+      box(
+        chrome,
+        0,
+        gy + height * 0.43,
+        fz - 0.021,
+        width + 0.012,
+        city ? 0.041 : 0.029,
+        0.034,
+        0.011,
+      );
+    if (creta) {
+      for (let i = -1; i <= 1; i++)
+        box(
+          chrome,
+          0,
+          gy + i * 0.067,
+          fz - 0.019,
+          width * (0.93 + i * 0.049),
+          0.027,
+          0.024,
+          0.009,
+        );
+      disc(vinyl, 0, gy, fz - 0.03, 0.071, 0.014);
+      // Silver skid plates below the black lower bumpers.
+      for (const z of [fz + 0.024, rz - 0.032]) {
+        const dir = Math.sign(z);
+        box(vinyl, 0, 0.351, z + dir * 0.004, 1.544, 0.131, 0.092, 0.033);
+        box(steel, 0, 0.291, z + dir * 0.022, 0.802, 0.069, 0.083, 0.024);
+      }
+    }
+    emblem(
+      kit,
+      name,
+      gy + (swift ? 0.104 : octavia ? 0.095 : city ? 0.011 : 0),
+      fz - 0.038,
+    );
+    if (!swift && !creta)
       grille(
         kit,
         fz - 0.007,
-        scorpio ? 0.475 : 0.303,
+        scorpio ? 0.475 : innova ? 0.341 : 0.303,
         scorpio ? 1.063 : 0.885,
         scorpio ? 0.168 : 0.124,
         -0.064,
@@ -868,7 +1042,7 @@ export function detailing(
         ? 0.66
         : santro
           ? 0.34
-          : indica || corolla
+          : indica || corolla || innova || city || creta
             ? 0.42
             : wagon
               ? 0.24
@@ -1087,26 +1261,42 @@ export function detailing(
     emblem(
       kit,
       name,
-      nano
-        ? 0.91
-        : esteem
-          ? 0.811
-          : saloon
-            ? 0.872
-            : santro || indica
-              ? 0.916
-              : swift
-                ? 0.884
-                : 0.974,
+      spec.garnish
+        ? spec.garnish[0]
+        : nano
+          ? 0.91
+          : esteem
+            ? 0.811
+            : saloon
+              ? 0.872
+              : santro || indica
+                ? 0.916
+                : swift
+                  ? 0.884
+                  : 0.974,
       tail + 0.024,
     );
     if (!nano)
       box(
-        wagon || saloon ? chrome : vinyl,
+        wagon || saloon || spec.garnish ? chrome : vinyl,
         0,
-        saloon ? 0.789 : indica || santro ? 0.826 : swift ? 0.776 : 0.893,
+        spec.garnish
+          ? spec.garnish[1]
+          : saloon
+            ? 0.789
+            : indica || santro
+              ? 0.826
+              : swift
+                ? 0.776
+                : 0.893,
         tail + 0.025,
-        wagon ? 0.948 : octavia || corolla ? 0.817 : 0.351,
+        spec.garnish
+          ? spec.garnish[2]
+          : wagon
+            ? 0.948
+            : octavia || corolla
+              ? 0.817
+              : 0.351,
         0.036,
         0.058,
         0.016,
@@ -1193,7 +1383,7 @@ export function detailing(
         sample((t) => screen(1, 0.497 + 0.319 * t, 0.099 + t * 0.056)),
         0.011,
       );
-    if (swift || wagon || scorpio)
+    if (swift || wagon || scorpio || innova || creta)
       rod(
         rubber,
         [0, roof - 0.061, back - 0.246],

@@ -16,11 +16,21 @@ import {
 const cast = [0x393736, 0.48, 0.66],
   enamel = [0xbe241c, 0.33, 0.29],
   ivory = [0xe4dcc3, 0.36, 0.37];
-function axle(kit, front) {
-  const { part, add, root, rod } = kit;
-  const r = front ? 0.39 : 0.72,
+/** A pair of lugged wheels on their beam. `rim` and `boss` colour the hub. */
+export function axle(
+  kit,
+  front,
+  {
+    r = front ? 0.39 : 0.72,
     track = front ? 0.687 : 0.753,
-    z = front ? -1.08 : 0.97;
+    z = front ? -1.08 : 0.97,
+    w = front ? 0.094 : 0.176,
+    lip = front ? 0.22 : 0.393,
+    rim = ivory,
+    boss = enamel,
+  } = {},
+) {
+  const { part, add, root, rod } = kit;
   const hub = part("wheel", () => {
     function revolve(mat, points) {
       add(
@@ -31,8 +41,6 @@ function axle(kit, front) {
         ).rotateZ(-pi / 2),
       );
     }
-    const w = front ? 0.094 : 0.176,
-      lip = front ? 0.22 : 0.393;
     const tyre = front ? r - 0.011 : r - 0.046;
     revolve(
       [0x222225, 0.015, 0.87],
@@ -61,13 +69,13 @@ function axle(kit, front) {
         for (const s of sides)
           add(
             rubber,
-            new T.BoxGeometry(0.222, 0.059, 0.079)
+            new T.BoxGeometry(w * 1.26, 0.059, 0.079)
               .rotateY(-s * 0.55)
-              .translate(s * 0.085, r - 0.031, 0)
+              .translate(s * w * 0.483, r - 0.031 - (w - 0.176) / 2, 0)
               .rotateX(((j + (s > 0 ? 0.48 : 0)) * pi) / 10),
           );
     }
-    revolve(ivory, [
+    revolve(rim, [
       [lip, w * 0.8],
       [lip, w + 0.014],
       [lip - 0.021, w + 0.014],
@@ -76,7 +84,7 @@ function axle(kit, front) {
       [lip * 0.69, w * 0.7],
       [0, w * 0.71],
     ]);
-    revolve(enamel, [
+    revolve(boss, [
       [lip * 0.47, w * 0.69],
       [lip * 0.45, w * 0.83],
       [lip * 0.28, w * 0.86],
@@ -104,7 +112,8 @@ function axle(kit, front) {
   rod(cast, [-track, r, z], [track, r, z], front ? 0.061 : 0.142, 12);
   for (const s of sides) {
     const m = hub.clone();
-    m.name = "Wheel" + (front ? "F" : "R") + (s < 0 ? "L" : "R") + "_Tractor";
+    m.name =
+      "Wheel" + (front ? "F" : "R") + (s < 0 ? "L" : "R") + "_" + root.name;
     m.position.set(track * s, r, z);
     m.scale.x = s;
     root.add(m);

@@ -21,6 +21,11 @@ const colours: Record<string, number[]> = {
   Padmini: [0x284358, 0xeddcb4],
   MarutiOmni: [0x9ba7ad, 0x567397],
   Bolero: [0x625d46, 0x414449],
+  Innova: [0xe9e7e0, 0x3c4149],
+  City: [0xe6e4de, 0x7a2430],
+  Creta: [0xeceae4, 0x2b3f5c],
+  Ace: [0x2c5f8c, 0xc9a02c],
+  Traveller: [0xb9c0c4, 0x8ba3b4],
 };
 
 /** Half the width and half the length of the road that a vehicle takes up, m. */
@@ -52,14 +57,20 @@ export function regionalFleet(scene: Object3D) {
   // Every other slot draws from the existing mix of Premiers, sedans and Omnis.
   const rotation = [
     "Swift",
+    "Innova",
     "Maruti800",
+    "Ace",
     "WagonR",
-    "Indica",
+    "Creta",
     "Punjab",
+    "Indica",
+    "City",
+    "Traveller",
+    "WaterTanker",
     "Esteem",
     "Bolero",
     "Corolla",
-    "WaterTanker",
+    "FireEngine",
     "Nano",
     "Santro",
     "Ambassador",

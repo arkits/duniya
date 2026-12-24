@@ -67,6 +67,11 @@ for (const name of ["kabir", "mira"]) {
         "WaterTanker",
         "Tempo",
         "Ambulance",
+        "Innova",
+        "City",
+        "Creta",
+        "Ace",
+        "FireEngine",
       ]) {
         const car = new T.Group();
         car.userData = { model: cabin };
