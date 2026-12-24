@@ -1,6 +1,7 @@
 // The recorded sounds in public/audio (scripts/sounds.py bakes them). Loops
 // are fetched when first asked for, single sounds by fetchAll().
 import { DefaultLoadingManager } from "three";
+import { isHandheld } from "../render/device.ts";
 
 /** How many takes there are of each single sound. */
 export const TAKES = {
@@ -75,6 +76,10 @@ export type Loop = keyof typeof LOOPS;
 const MARGIN = 0.1;
 const RETRY = 15e3; // ms before a loop that failed to load is tried again
 
+// Decoded at 48 kHz the recordings take some 95 MB, which counts towards the
+// limit at which iOS kills the page. Phones keep half the samples.
+const HANDHELD_RATE = 24e3; // Hz
+
 // Some browsers keep the silence MP3 encoders add in front. Skip it.
 function onset(buffer: AudioBuffer) {
   const first = buffer.getChannelData(0).findIndex((v) => Math.abs(v) > 0.005);
@@ -84,12 +89,14 @@ function onset(buffer: AudioBuffer) {
 export function createRecordings(ctx: AudioContext) {
   const takes = new Map<Sound, { buffer: AudioBuffer; start: number }[]>(),
     last = new Map<Sound, number>(),
-    loops = new Map<Loop, AudioBuffer | null>(); // null while it loads
+    loops = new Map<Loop, AudioBuffer | null>(), // null while it loads
+    // Sound is resampled to the rate of the context that decodes it.
+    decoder = isHandheld() ? new OfflineAudioContext(1, 1, HANDHELD_RATE) : ctx;
   async function fetched(file: string) {
     const url = DefaultLoadingManager.resolveURL(`/audio/${file}.mp3`);
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    return ctx.decodeAudioData(await response.arrayBuffer());
+    return decoder.decodeAudioData(await response.arrayBuffer());
   }
   const missing = (file: string) => (error: unknown) =>
     console.warn(`No sound for ${file}`, error);

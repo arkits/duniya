@@ -20,6 +20,14 @@ if (handheld && !installed && !canGoFullscreen())
 document.getElementById("play")!.addEventListener(
   "click",
   () => {
+    // The physics engine needs it. iOS Lockdown Mode, among others, has none.
+    if (typeof WebAssembly === "undefined") {
+      load.classList.remove("waiting");
+      load.classList.add("failed");
+      document.getElementById("load-stage")!.textContent =
+        "This browser blocks WebAssembly, which the game needs.";
+      return;
+    }
     performance.mark("play"); // load times count from here
     if (handheld) void goLandscape();
     load.classList.remove("waiting");

@@ -26,7 +26,10 @@ if (dsn) {
     // three.js reports shader compile and link failures with console.error.
     integrations: [
       captureConsoleIntegration({ levels: ["error"] }),
-      browserTracingIntegration(),
+      browserTracingIntegration({
+        // Textures inside models load from blob: URLs, not over the network.
+        shouldCreateSpanForRequest: (url) => !/^(blob|data):/.test(url),
+      }),
     ],
     tracesSampleRate: 1,
     tracePropagationTargets: [], // static files only, nothing to trace into
