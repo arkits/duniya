@@ -10,6 +10,7 @@ import {
   CELL,
   CELLS,
   COVER,
+  FOOTPATH,
   RANGE,
   TILE,
   isOpen,
@@ -48,7 +49,9 @@ import { smooth, thin, tidy, trace } from "./graph.mjs";
 const STEP = 10, // m between the points of a line
   HEAD = 0.46, // m from the ground to the top of the rails
   ROOM = 2.45, // m a track needs on each side
-  SHORTEST = 9; // points of a siding worth laying
+  SHORTEST = 9, // points of a siding worth laying
+  MET = 2.4, // m from a track at which another has run into it
+  STUB = 6; // points past a street that are too few to cross it for
 const root = new URL("../../", import.meta.url);
 const read = (path) => fs.readFileSync(new URL(path, root));
 const map = JSON.parse(read("public/mumbai/map.json"));
@@ -491,6 +494,13 @@ const wired = (line, from, to) => {
     }
   return true;
 };
+const onRoad = (line, u, off, margin = 0) => {
+  const f = frameOf(line, u, off);
+  return streets.paved(f.x, f.z, null, margin);
+};
+/** Would a buffer stop here stand on a street or its footpath? */
+const blocks = (line, u, off) =>
+  [-1.3, 0, 1.3].some((w) => onRoad(line, u, off + w, FOOTPATH));
 for (const line of lines) {
   const index = Array.from({ length: line.n }, (_, i) => i);
   // How far the ground is clear to either side.
@@ -589,11 +599,14 @@ for (const line of lines) {
       if (!ok[i]) continue;
       let j = i;
       while (j + 1 < line.n && ok[j + 1]) j++;
-      if (j - i >= (main ? 4 : SHORTEST)) {
+      const least = main ? 4 : SHORTEST,
+        resume = j;
+      if (j - i >= least) {
         const next = inner.get(k - side);
         const end = (at, way) => {
           const last = at === 0 || at === line.n - 1;
-          if (joins.has(at) || (main && line.bandra[at + way])) return END.open;
+          if (main && line.bandra[at + way]) return END.open;
+          if (joins.has(at) && gap[at] < MET) return END.open;
           if (line.terminus && at === 0) return END.fan;
           const f = frameOf(line, at, off);
           if (
@@ -612,10 +625,28 @@ for (const line of lines) {
             ? END.turnout
             : END.buffer;
         };
-        lay({ line, k, from: i, to: j, ends: [end(i, -1), end(j, 1)] });
-        kept.fill(true, i, j + 1);
+        // A dead end stops short of a street or another track, and does not
+        // cross a street just to stop on the far side.
+        const pull = (at, way) => {
+          for (let n = 0; n <= STUB && j - i >= least;) {
+            if (end(at, way) !== END.buffer) break;
+            const u = at - way * n;
+            if (n ? onRoad(line, u, off) : !clear[at] || blocks(line, u, off)) {
+              at -= way * (Math.floor(n) + 1);
+              if (way < 0) i = at;
+              else j = at;
+              n = 0;
+            } else n += 0.25;
+          }
+        };
+        pull(i, -1);
+        pull(j, 1);
+        if (j - i >= least) {
+          lay({ line, k, from: i, to: j, ends: [end(i, -1), end(j, 1)] });
+          kept.fill(true, i, j + 1);
+        }
       }
-      i = j;
+      i = resume;
     }
     inner.set(k, kept);
   }

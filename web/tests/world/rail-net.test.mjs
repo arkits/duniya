@@ -9,6 +9,7 @@ import {
   inTerminus,
   trackAt,
 } from "../../src/world/open/csmt-layout.ts";
+import { FOOTPATH } from "../../src/world/open/geo.ts";
 import { onForecourt, petrolPumps } from "../../src/world/open/petrol.ts";
 import {
   END,
@@ -78,6 +79,25 @@ test("trains, platforms and masts stand clear of every street", () => {
       const p = frameOf(line, i, off);
       assert.ok(!streets.paved(p.x, p.z, null, 1), where(p));
     }
+});
+
+test("no track comes to an end on a street or its footpath", () => {
+  let stops = 0;
+  for (const t of tracks)
+    for (const [i, u] of [t.from, t.to].entries()) {
+      const off = offsetOf(t, u);
+      if (t.ends[i] === END.open) {
+        const p = frameOf(t.line, u, off);
+        assert.ok(!streets.paved(p.x, p.z), where(p));
+      }
+      if (t.ends[i] !== END.buffer) continue;
+      stops++;
+      for (const w of [-1.25, 0, 1.25]) {
+        const p = frameOf(t.line, u, off + w);
+        assert.ok(!streets.paved(p.x, p.z, null, FOOTPATH), where(p));
+      }
+    }
+  assert.ok(stops > 40, `${stops} buffer stops`);
 });
 
 test("no train stands in another", () => {
