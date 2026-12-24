@@ -31,6 +31,9 @@ import { hajiAli, marbleColour } from "./haji-ali.ts";
 import { TILE } from "./geo.ts";
 import { courts, forecourt, GARLAND } from "./forecourts.ts";
 import { airfield } from "./airfield.ts";
+import { equipmentIn } from "./airside.ts";
+import { airside, netting, nettingMaterial } from "./airside-mesh.ts";
+import { airportLevel } from "./airport-layout.ts";
 import { airportBuilders } from "./airport.ts";
 import { aircraftBuilders } from "./aircraft.ts";
 import { buildCricket, cricketColour } from "./cricket.ts";
@@ -1382,6 +1385,36 @@ export function createMonuments(
     glow.computeBoundingSphere();
     return [glow];
   }
+  const nets = nettingMaterial(),
+    /** From the head of a mast on the apron, and wide. */
+    floodGlow = glowGeometry(0, 17, 0, [38, 38]);
+  /** The see-through part of the airport's fences, and its floodlight. */
+  function airsideExtras(tile: Tile) {
+    const meshes: T.Mesh[] = [],
+      key = "netting " + tile.tx + " " + tile.tz,
+      geometry = geometries.get(key) ?? netting(tile);
+    if (geometry) {
+      geometries.set(key, geometry);
+      const mesh = new T.Mesh(geometry, nets);
+      mesh.name = "Airport netting";
+      mesh.receiveShadow = true;
+      meshes.push(mesh);
+    }
+    const masts = equipmentIn(tile).filter((p) => p.kind === "mast");
+    if (masts.length) {
+      const glow = new T.InstancedMesh(floodGlow, glowMaterial, masts.length);
+      masts.forEach(({ x, z }, i) =>
+        glow.setMatrixAt(
+          i,
+          placeGlow(new T.Matrix4(), x - tile.ox, airportLevel, z - tile.oz, 0),
+        ),
+      );
+      glow.name = "apron light";
+      glow.computeBoundingSphere();
+      meshes.push(glow);
+    }
+    return meshes;
+  }
   const geometries = new Map<string, T.BufferGeometry>(),
     stocked = new Map<string, Stocked[]>();
   function open(key: string, mesh: T.Mesh, tile: Tile) {
@@ -1472,6 +1505,8 @@ export function createMonuments(
       }
     const field = yield* stretch(tile, fine, "Mumbai airfield", airfield);
     if (field) meshes.push(field);
+    const fence = yield* stretch(tile, fine, "Airport fence", airside);
+    if (fence) meshes.push(fence, ...airsideExtras(tile));
     const line = yield* stretch(tile, fine, "Western line", railway);
     if (line) meshes.push(line);
     return meshes;
@@ -1482,6 +1517,8 @@ export function createMonuments(
     const mesh = new T.Mesh(finish(tools.geometry()), material);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.customDepthMaterial = fabricDepth;
-    return [mesh];
+    const net = new T.Mesh(new T.PlaneGeometry(), nets);
+    net.receiveShadow = true;
+    return [mesh, net];
   });
 }

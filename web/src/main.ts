@@ -3637,7 +3637,7 @@ function hud(pos: XZ) {
                 ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
                 ...(!currentArena ? [["V", nextView]] : []),
                 ...(active ? [["E", "Exit"]] : []),
-                ["1–" + Math.max(9, ...arenas.map((a) => a.digit)), "Travel"],
+                ["0–" + Math.max(9, ...arenas.map((a) => a.digit)), "Travel"],
               ]
     )
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")

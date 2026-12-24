@@ -176,7 +176,12 @@ function* rows(s: Strip): Generator<[number[], number[]]> {
     if (stops[i - 1] !== s.gap?.from) yield [stops[i - 1], stops[i]];
 }
 
-function sock({ box, put, fine }: Workshop, x: number, y: number, z: number) {
+export function sock(
+  { box, put, fine }: Workshop,
+  x: number,
+  y: number,
+  z: number,
+) {
   for (let k = 0; k < 5; k++)
     box(x, y + 0.6 + k * 1.2, z, 0.14, 1.2, 0.14, k % 2 ? cream : orange);
   // The sea breeze fills it. Its far end hangs.
