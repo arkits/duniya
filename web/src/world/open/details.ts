@@ -7,7 +7,7 @@ import { stocktake } from "../../physics/shelves.ts";
 import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
-import { layOut, RELIEF } from "./facade-relief.ts";
+import { HOME, layOut, RELIEF } from "./facade-relief.ts";
 import { FACADE, type createFacades } from "./facades.ts";
 import { wallWash } from "../storefronts.ts";
 import { marketStall } from "./market.ts";
@@ -1019,6 +1019,30 @@ function building(
       0.18,
     );
     if (h > 5) box(0, h * 0.59, front + 0.16, w, 0.11, 0.48, STEEL);
+    if (wall < 0) {
+      // Tin or tarpaulin over the windows upstairs, where the photographs of
+      // the `city` material have theirs.
+      const across = Math.max(1, Math.round(w / HOME.wide)),
+        floors = Math.max(1, Math.round(h / HOME.high)),
+        wide = w / across;
+      for (let f = 1; f < floors; f++)
+        for (let i = 0; i < across; i++) {
+          const k = 60 + 7 * f + i,
+            reach = 0.42 + 0.3 * roll(k),
+            tarp = roll(k + 40) < 0.2;
+          box(
+            (i + 0.5) * wide - w / 2,
+            ((f + 0.84) * h) / floors,
+            front + reach / 2 - 0.03,
+            wide * (0.86 + 0.08 * roll(k + 80)),
+            0.05,
+            reach + 0.06,
+            tarp ? 0x1f5cae : roll(k + 40) < 0.6 ? 0x8a7164 : 0x8f9490,
+            tarp ? 0 : IRON,
+            0.3 + 0.2 * roll(k + 120),
+          );
+        }
+    }
     if (roll(4) > 0.48) return;
   } else {
     // Raised cornice and alternating shop awnings. Use the same full bays
@@ -1028,9 +1052,7 @@ function building(
     box(0, 3.64, front + 0.14, w, 0.21, 0.46, STONE);
     // Follow the wall shader's whole floors so ledges meet the sills.
     const storey =
-      wall < 0 || h < 6
-        ? 3
-        : (h - 3.65) / Math.max(1, Math.round((h - 3.65) / 3));
+      h < 6 ? 3 : (h - 3.65) / Math.max(1, Math.round((h - 3.65) / 3));
     if (style === STYLE.tower) {
       box(0, 4.05, front + 0.5, w + 0.42, 0.35, 1.23, accent ?? STEEL);
       for (const s of [-1, 1])

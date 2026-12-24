@@ -161,7 +161,7 @@ export async function createOpenWorld(
     facadeAtlases(),
     // Distances rather than colours.
     new T.TextureLoader().loadAsync("/facade-relief.png").then(inShader),
-    texture("/tower.jpg").then(inShader),
+    texture("/tower.webp").then(inShader),
     texture("/sprays.png"),
     texture("/frond.png"),
     texture("/groundcover.webp"),

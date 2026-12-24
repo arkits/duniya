@@ -15,7 +15,9 @@ const from = new URL("./source/textures/", import.meta.url);
 const to = new URL("../public/", import.meta.url);
 
 const names = process.argv.slice(2);
-if (!names.length) names.push(...globSync("**/*.jpg", { cwd: from }));
+if (!names.length)
+  // mumbai/facades.mjs packs those of the open city.
+  names.push(...globSync("**/*.jpg", { cwd: from, exclude: ["facades/**"] }));
 let before = 0,
   after = 0;
 for (const name of names.sort()) {

@@ -1,4 +1,5 @@
 import { facadeAtlases } from "./facade-atlas.ts";
+import { RELIEF, TOWER } from "./open/facade-relief.ts";
 import {
   balconies,
   closedBays,
@@ -247,7 +248,7 @@ export async function world(
         "patchwork",
       ].map(async (n) => {
         const t = await loader.loadAsync(
-          "/" + n + (n === "frond" ? ".png" : ".jpg"),
+          "/" + n + ({ frond: ".png", tower: ".webp" }[n] ?? ".jpg"),
         );
         t.colorSpace = T.SRGBColorSpace;
         t.anisotropy = 8;
@@ -1228,31 +1229,71 @@ export async function world(
       roof,
     },
   });
+  // Whole thirds of the photograph across each wall, and its eleven storeys as
+  // often as they fit up it.
+  tower.wrapS = tower.wrapT = T.RepeatWrapping;
   const highrise = new T.MeshStandardMaterial({ map: tower, color: 0xc3c3bc });
-  // Scattered lit rooms appear at dusk. Use the instanced building origin
-  // to keep the occupied windows different from tower to tower.
+  const STOREY = 34 / 11;
+  const spans = [0, 1, 2]
+    .flatMap((k) =>
+      RELIEF[TOWER + k]!.openings.flatMap((o) =>
+        o.rects.slice(0, o.rects.length / 3),
+      ).sort((a, b) => a[0] - b[0]),
+    )
+    .map(
+      ([x0, x1, y0, y1]) =>
+        `vec4(${[x0 / 1000, x1 / 1000, 1 - (y1 * 3) / 1000, 1 - (y0 * 3) / 1000].map((v) => v.toFixed(3))})`,
+    );
   highrise.onBeforeCompile = (shader) => {
     shader.uniforms.evening = evening;
     shader.vertexShader =
-      "varying vec3 cityPoint;\n" +
+      "varying vec3 cityPoint;varying vec4 cityWall;\n" +
       patchShader(shader.vertexShader, [
         "#include <project_vertex>",
         `
     cityPoint=(instanceMatrix*vec4(transformed,1.)).xyz;
+    // Across the wall, its width, a seed, and whether it is a roof.
+    float wide=abs(normal.x)>.5?length(instanceMatrix[2].xyz):length(instanceMatrix[0].xyz);
+    cityWall=vec4(dot(position.xz,vec2(normal.z,-normal.x))+.5,wide,
+      dot(instanceMatrix[3].xz,vec2(.71,.37))+dot(normal.xz,vec2(3.,5.)),abs(normal.y));
     #include <project_vertex>`,
       ]);
     shader.fragmentShader =
-      "varying vec3 cityPoint;uniform float evening;\n" +
-      patchShader(shader.fragmentShader, [
-        "#include <emissivemap_fragment>",
-        `
+      `varying vec3 cityPoint;varying vec4 cityWall;uniform float evening;
+      const vec4 SPANS[${spans.length}]=vec4[](${spans});
+      vec3 cityPlace;vec2 cityBlur;\n` +
+      patchShader(
+        shader.fragmentShader,
+        [
+          "#include <map_fragment>",
+          `
+    {
+      float x=cityWall.x*max(1.,floor(cityWall.y/11.3+.5)),y=cityPoint.y/${STOREY.toFixed(4)};
+      cityPlace=vec3(mod(floor(x)+floor(cityWall.z),3.),fract(x),y);cityBlur=vec2(fwidth(x),fwidth(y))+.004;
+      vec2 dx=vec2(dFdx(x)/3.,dFdx(y)/11.),dy=vec2(dFdy(x)/3.,dFdy(y)/11.);
+      vec3 photo=textureGrad(map,vec2((cityPlace.x+cityPlace.y)/3.,y/11.),dx,dy).rgb;
+      diffuseColor.rgb*=cityWall.w>.5?vec3(.3,.285,.26):photo*vec3(1.03,1.02,.93);
+    }`,
+        ],
+        [
+          "#include <emissivemap_fragment>",
+          `
     #include <emissivemap_fragment>
-    vec2 windowUV=vec2((cityPoint.x+cityPoint.z)*.465,cityPoint.y*.292);
-    vec2 r=abs(fract(windowUV)-.5);
-    float rnd=fract(sin(dot(floor(windowUV),vec2(83.51,19.13)))*7894.13);
-    float pane=(1.-smoothstep(.22,.30,r.x))*(1.-smoothstep(.15,.23,r.y));
-    totalEmissiveRadiance+=vec3(1.,.63,.29)*evening*pane*step(.76,rnd)*(.6+2.4*fract(rnd*57.3));`,
-      ]);
+    if(evening>0.&&cityWall.w<.5){
+      float k=floor(cityPlace.y*4.);
+      vec4 span=SPANS[int(cityPlace.x*4.+min(k,3.))];
+      // The columns are not all as wide as each other.
+      if(cityPlace.y>span.y+.03&&k<3.)span=SPANS[int(cityPlace.x*4.+ ++k)];
+      else if(cityPlace.y<span.x-.03&&k>0.)span=SPANS[int(cityPlace.x*4.+ --k)];
+      float rnd=fract(sin(dot(vec2(k+floor(cityWall.z*7.),floor(cityPlace.z)),vec2(83.51,19.13)))*7894.13);
+      vec2 place=vec2(cityPlace.y,fract(cityPlace.z)),w=cityBlur;
+      vec2 r=smoothstep(span.xz-w,span.xz+w,place)*(1.-smoothstep(span.yw-w,span.yw+w,place));
+      float shade=dot(diffuseColor.rgb,vec3(.3,.59,.11));
+      totalEmissiveRadiance+=mix(vec3(1.,.55,.2),vec3(.78,.86,1.),step(.82,fract(rnd*57.)))
+        *evening*evening*r.x*r.y*step(rnd,.4)*(.08+3.*min(shade,.33))*(.6+.9*fract(rnd*31.));
+    }`,
+        ],
+      );
   };
   function towerBlock(x: number, z: number, n: number, w: number) {
     const tier = Math.abs(Math.floor(x * 17 + z)) % 4;
@@ -1261,7 +1302,7 @@ export async function world(
       put(cube, highrise, paint, x, i * 34 + 17, z, w, 34, w);
       if (tier < 2) {
         for (let j = 0; j < 5; j++) {
-          const floor = i * 34 + j * 6.8 + 5;
+          const floor = (i * 11 + 1 + 2 * j) * STOREY;
           box(x, floor, z, w + 0.91, 0.43, w + 0.91, 0xcfc3ae);
           box(x, floor - 0.43, z, w + 0.19, 0.47, w + 0.19, 0x4a4842);
         }

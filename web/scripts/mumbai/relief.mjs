@@ -1,12 +1,13 @@
 // node web/scripts/mumbai/relief.mjs
 // Turns the openings listed in src/world/open/facade-relief.ts into
-// public/facade-relief.png: the first sheet of photographs above the second
-// and the four old ones, in the same cells and gutters. Red is the depth behind the wall, green how
-// far the edge of the opening is, for the shader to step by, and blue how much
-// of the sky's light gets in.
+// public/facade-relief.png: the first sheet of photographs above the second,
+// the four old ones, the tower and the shacks, eight to a row.
+// Red is the depth behind the wall, green how far the edge of the opening is,
+// for the shader to step by, and blue how much of the sky's light gets in.
 import { writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import {
+  ATLAS,
   DEEPEST,
   PANEL,
   RELIEF,
@@ -16,9 +17,7 @@ import {
 const cell = 256,
   gutter = 4,
   inner = cell - 2 * gutter;
-const ROWS = 9;
-const X = PANEL.wide / inner,
-  Y = PANEL.high / inner; // metres to a pixel
+let X, Y; // metres to a pixel
 
 /** Metres behind the wall, for one photograph. */
 function depths({ openings }) {
@@ -90,11 +89,15 @@ function open(d, i, j) {
   return free / all;
 }
 
-const canvas = createCanvas(4 * cell, ROWS * cell);
+const { columns, rows } = ATLAS;
+const canvas = createCanvas(columns * cell, rows * cell);
 const ctx = canvas.getContext("2d");
-const image = ctx.createImageData(4 * cell, ROWS * cell);
+const image = ctx.createImageData(columns * cell, rows * cell);
 image.data.fill(255);
 for (const [id, relief] of Object.entries(RELIEF)) {
+  const { wide, high } = relief.size ?? PANEL;
+  X = wide / inner;
+  Y = high / inner;
   const d = depths(relief),
     edges = d.map((_, k) => room(d, k % inner, Math.floor(k / inner))),
     light = d.map((_, k) => open(d, k % inner, Math.floor(k / inner)));
@@ -104,7 +107,9 @@ for (const [id, relief] of Object.entries(RELIEF)) {
         j = y - gutter,
         o =
           4 *
-          ((Math.floor(id / 4) * cell + y) * 4 * cell + (id % 4) * cell + x);
+          ((Math.floor(id / columns) * cell + y) * columns * cell +
+            (id % columns) * cell +
+            x);
       image.data[o] = Math.round((255 * at(d, i, j)) / DEEPEST);
       image.data[o + 1] = Math.round((255 * at(edges, i, j)) / ROOM);
       image.data[o + 2] = Math.round(255 * at(light, i, j));

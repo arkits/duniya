@@ -1,5 +1,7 @@
 // What stands where in the photographs of /facades.webp, /facades-2.webp and,
-// from SHEET on, /b7d3.jpg, the four that the first buildings had.
+// from SHEET on, /b7d3.jpg, the four that the first buildings had. From TOWER
+// on they are the thirds of /tower.webp, and from SHACK on the three of homes
+// in /shops/frontages.webp.
 // scripts/mumbai/relief.mjs turns the openings into the depth map that the
 // `city` material of mesh.ts looks into, and details.ts hangs hoods and
 // condensers where the photographs have them. Measure these again if a
@@ -39,16 +41,28 @@ export interface Relief {
   balconies?: readonly Span[];
   /** Where one room ends and the next begins, if not between the openings. */
   walls?: readonly number[];
+  /** Metres of wall that it shows, if not those of PANEL. */
+  size?: { wide: number; high: number };
 }
 
 /** The first of the four photographs on /b7d3.jpg. */
 export const SHEET = 32;
+/** The first of the thirds of /tower.webp, any three storeys high. */
+export const TOWER = 36;
+/** The first of the photographs of two homes by two, in rooms of a shack. */
+export const SHACK = 39;
+/** Photographs across the depth map and down it. */
+export const ATLAS = { columns: 8, rows: 6 };
 /** The deepest opening that the map can hold, in metres. */
 export const DEEPEST = 1.2;
 /** Metres to the edge of an opening, at most, in the map. */
 export const ROOM = 1.5;
 /** A photograph shows this much wall: three storeys. */
 export const PANEL = { wide: 12, high: 9 };
+
+/** A room of a shack, in metres. mesh.ts and details.ts fit whole ones in. */
+export const HOME = { wide: 2.9, high: 2.8 };
+const HOMES = { wide: 2 * HOME.wide, high: 2 * HOME.high };
 
 const grid = (columns: readonly Span[], rows: readonly Span[]): Rect[] =>
   rows.flatMap(([y0, y1]) => columns.map(([x0, x1]): Rect => [x0, x1, y0, y1]));
@@ -58,6 +72,25 @@ const hoods = (
   about: Omit<Hood, "rect">,
 ) => grid(columns, rows).map((rect): Hood => ({ rect, ...about }));
 const ledge = (colour: number, reach: number) => ({ colour, reach });
+
+/** A third of the tower: every storey is laid out alike. */
+const tower = (
+  balconies: readonly Span[],
+  windows: readonly Span[],
+): Relief => {
+  const storeys = (y0: number, y1: number) =>
+    [0, 1, 2].map((k): Span => [(k * 1000 + y0) / 3, (k * 1000 + y1) / 3]);
+  return {
+    openings: [
+      { depth: 1, rects: grid(balconies, storeys(68, 538)) },
+      { depth: 0.2, rects: grid(windows, storeys(86, 918)) },
+    ],
+  };
+};
+const homes = (...rects: Rect[]): Relief => ({
+  openings: [{ depth: 0.26, rects }],
+  size: HOMES,
+});
 
 const CREAM = 0xd6ccb4,
   MOSSY = 0x7d776a,
@@ -1089,6 +1122,53 @@ export const RELIEF: Record<number, Relief> = {
       },
     ],
   },
+  // Balconies above their glass railings, and windows down to the floor.
+  [TOWER]: tower(
+    [
+      [48, 254],
+      [768, 969],
+    ],
+    [
+      [318, 481],
+      [526, 714],
+    ],
+  ),
+  [TOWER + 1]: tower(
+    [[507, 721]],
+    [
+      [31, 230],
+      [281, 450],
+      [782, 975],
+    ],
+  ),
+  [TOWER + 2]: tower(
+    [
+      [24, 227],
+      [758, 947],
+    ],
+    [
+      [285, 483],
+      [529, 699],
+    ],
+  ),
+  [SHACK]: homes(
+    [23, 485, 79, 360],
+    [546, 982, 83, 383],
+    [28, 487, 600, 874],
+    [551, 966, 597, 870],
+  ),
+  [SHACK + 1]: homes(
+    [46, 480, 105, 393],
+    [543, 974, 102, 367],
+    [48, 486, 621, 895],
+    [546, 977, 621, 893],
+  ),
+  [SHACK + 2]: homes(
+    [28, 481, 99, 363],
+    [545, 985, 128, 363],
+    [28, 487, 606, 880],
+    [551, 972, 634, 822],
+  ),
 };
 
 /** Where the rooms of a photograph are divided, left to right in thousandths. */

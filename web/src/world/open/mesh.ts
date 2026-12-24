@@ -26,7 +26,18 @@ import { createGroundCover } from "./groundcover.ts";
 import { reduceScenery } from "../../render/culling.ts";
 import { hideBehind } from "../../render/occlusion.ts";
 import { createFacades, shopLook } from "./facades.ts";
-import { DEEPEST, PANEL, RELIEF, ROOM, roomWalls } from "./facade-relief.ts";
+import {
+  ATLAS,
+  DEEPEST,
+  HOME,
+  PANEL,
+  RELIEF,
+  ROOM,
+  SHACK,
+  SHEET,
+  TOWER,
+  roomWalls,
+} from "./facade-relief.ts";
 import { createSkyline, skylineShader } from "./skyline-mesh.ts";
 import { createDetails, detailShader, hipped } from "./details.ts";
 import { createMonuments, monumentShader, workshop } from "./monuments.ts";
@@ -298,15 +309,17 @@ const ROOM_WALLS = Object.entries(RELIEF)
   .join("");
 const OPENINGS_GLSL = `
 uniform sampler2D reliefMap;
-// The photograph: its column, its row and how far it is shifted up.
-vec3 oCell=vec3(-1.);vec2 oSeen;
+// The photograph and how far it is shifted up, the metres and the storeys that
+// it shows, and the place in it that is seen.
+vec2 oPhoto=vec2(-1.,0.);vec3 oShows=vec3(${PANEL.wide.toFixed(1)},${PANEL.high.toFixed(1)},3.);vec2 oSeen;
 vec3 oOpening(vec2 q,float lod){
   const float pad=4./256.;
-  vec2 panel=pad+(1.-2.*pad)*fract(q+vec2(0.,oCell.z));
-  return textureLod(reliefMap,vec2(oCell.x+panel.x,8.-oCell.y+panel.y)*vec2(.25,1./9.),lod).rgb;
+  vec2 panel=pad+(1.-2.*pad)*fract(q+vec2(0.,oPhoto.y));
+  vec2 cell=vec2(mod(oPhoto.x,${ATLAS.columns}.),${ATLAS.rows - 1}.-floor((oPhoto.x+.5)/${ATLAS.columns}.));
+  return textureLod(reliefMap,(cell+panel)/vec2(${ATLAS.columns}.,${ATLAS.rows}.),lod).rgb;
 }`;
 const RELIEF_GLSL = `
-float oIn=0.,oSky=1.,oDepthOf=0.,oLod=0.;vec2 oPerMetre;
+float oIn=0.,oSky=1.,oFloor=0.,oDepthOf=0.,oLod=0.;vec2 oPerMetre;
 vec3 oStanding(vec2 q){
   return oOpening(q,oLod)*vec3(${DEEPEST.toFixed(3)}*oDepthOf,${ROOM.toFixed(1)},1.);
 }
@@ -314,14 +327,23 @@ vec2 oLook(vec2 q,vec2 slant){
   // Along a wall seen edge on there is nothing to make out.
   slant*=min(1.,7./length(slant));
   vec2 go=slant*oPerMetre;
-  float lean=length(go*vec2(${PANEL.wide.toFixed(1)},${PANEL.high.toFixed(1)}));
+  float lean=length(go*oShows.xy);
   vec3 here=oStanding(q);
   for(int i=0;i<7&&here.x>oIn+.004;i++){
     oIn=min(here.x,oIn+(here.y+.006)/max(lean,.001));
     here=oStanding(q+go*oIn);
   }
   oSky=here.z;
-  return q+go*oIn;
+  q+=go*oIn;
+  // The sides of the tower's balconies are of the pier or slab next to them.
+  // The edge itself is ragged in the photograph.
+  if(oPhoto.x>${TOWER - 1}.5&&oIn>.04&&(here.y<.07||here.x>oIn+.05)){
+    // Looking down on one, that is its floor.
+    if(go.y<0.&&oStanding(q+vec2(go.x*.1/max(lean,.001),.07*oPerMetre.y)).x>.6*oIn)oFloor=1.;
+    q+=go*.14/max(lean,.001);
+    oSky=1.-.75*oIn;
+  }
+  return q;
 }
 // Whether the sun gets in past the edges of the opening. It has no sharper
 // an edge than the depth map.
@@ -340,12 +362,17 @@ float oSun(vec3 out_,vec3 sun){
 }`;
 
 /** GLSL that moves `q`, a place in a photograph, to what is seen there. */
-const lookIn = (low: boolean, when: string, cell: string, perMetre: string) => `
-          if(!roof&&${when})oCell=${cell};
+const lookIn = (
+  low: boolean,
+  when: string,
+  photo: string,
+  perMetre: string,
+) => `
+          if(!roof&&${when})oPhoto=${photo};
           ${
             low
               ? ""
-              : `if(oCell.x>=0.&&fp<.13){
+              : `if(oPhoto.x>=0.&&fp<.13){
             oDepthOf=1.-smoothstep(.06,.13,fp);
             oPerMetre=${perMetre};
             oLod=clamp(log2(fp*12.),0.,2.);
@@ -762,7 +789,7 @@ function materials(
         vRay=vec3(dot(vRay,instanceMatrix[0].xyz),dot(vRay,instanceMatrix[1].xyz),dot(vRay,instanceMatrix[2].xyz))/vSize;`,
       head: `uniform sampler2D facadeMap,towerMap,neighbourhoodMap,neighbourhoodMap2;${FRONTAGES}
         ${OPENINGS_GLSL}${low ? "" : RELIEF_GLSL}
-        uniform float evening;varying vec3 vIn,vSize,vSide,vLook,vRay;float oGlass=0.,oSunlit=1.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
+        uniform float evening;varying vec3 vIn,vSize,vSide,vLook,vRay;float oPane=0.,oSunlit=1.,oRelief=0.,oNear=0.;vec3 oLit=vec3(0.);${NOISE}${SHOP_BAYS}${DISPLAY_SHADER}
         uniform sampler2D asphaltMap;${WEATHER_GLSL}${FADE_GLSL}`,
       color: `
         float look=floor(vLook.x+.5),style=mod(look,8.),wall=floor(look/8.)-1.;
@@ -783,9 +810,10 @@ function materials(
         float storey=oStorey(height);
         vec2 shop=vec2(bay,v/storey);
         vec2 sx=dFdx(shop),sy=dFdy(shop);
-        vec2 room=vec2((across/wide+.5)*floor(wide/2.9+.5),v/height*max(1.,floor(height/2.8+.5)));
+        vec2 room=vec2((across/wide+.5)*floor(wide/${HOME.wide}+.5),v/height*max(1.,floor(height/${HOME.high}+.5)));
         vec2 rx=dFdx(room)*.5,ry=dFdy(room)*.5;
-        if(wall>=0.){
+        bool block=wall<0.&&style>1.5&&style<2.5;
+        if(wall>=0.||block){
           // Whole panels across each wall. Each cell has three storeys.
           // Align the first sill above the shop cornice. On short houses
           // and workshops run the windows all the way to the ground.
@@ -802,40 +830,67 @@ function materials(
           // Ribbon windows and architectural bands must run uninterrupted.
           bool stagger=(tile>=3.&&tile<8.)||tile>=14.||wall==2.;
           float shift=floor(fract(seed*11.)*3.)+(stagger?floor(q.x):0.);
+          // The old tower block has thirds of a wide photograph instead.
+          float third=mod(floor(q.x)+floor(seed*7.),3.);
+          if(block)shift=floor(fract(seed*11.)*11.);
           oNear=roof?0.:1.-smoothstep(.1,.24,fp);
           vec2 dx=dFdx(q),dy=dFdy(q);
           ${low ? "" : "// Look into the windows and balconies, further off less and less."}
-          ${lookIn(low, "v>start", "vec3(mod(tile,4.),floor(tile*.25)+4.*step(16.,wall),shift/3.)", "vec2((x==across/wide+.5?panels:-panels)/wide,floors/(3.*(height-start)))")}
+          ${lookIn(low, "v>start", `vec2(block?${TOWER}.+third:wall,shift/3.)`, "vec2((x==across/wide+.5?panels:-panels)/wide,floors/(3.*(height-start)))")}
           vec2 panel=fract(q+vec2(0.,shift/3.));
           vec2 cell=vec2(mod(tile,4.),3.-floor(tile*.25));
           const float pad=8./512.,scale=(1.-2.*pad)*.25;
           vec2 uv=(cell+pad)*.25+scale*panel;
-          dx*=scale;dy*=scale;
-          base=wall<16.?textureGrad(neighbourhoodMap,uv,dx,dy).rgb
-                        :textureGrad(neighbourhoodMap2,uv,dx,dy).rgb;
+          if(block){
+            uv=vec2((third+panel.x)/3.,fract((q.y*3.+shift)/11.));
+            dx*=vec2(1./3.,3./11.);dy*=vec2(1./3.,3./11.);
+            base=textureGrad(towerMap,uv,dx,dy).rgb*vec3(1.03,1.02,.93);
+            ${low ? "" : "base=mix(base,vec3(.2,.18,.16),oFloor);"}
+          }else{
+            dx*=scale;dy*=scale;
+            base=wall<16.?textureGrad(neighbourhoodMap,uv,dx,dy).rgb
+                          :textureGrad(neighbourhoodMap2,uv,dx,dy).rgb;
+          }
           if(oNear>0.)oRelief=sqrt(dot(base,vec3(.3,.59,.11)));
           base*=mix(vec3(1.),paint*1.18,.68)*(.9+.2*fract(seed*17.));
+          ${
+            low
+              ? ""
+              : `// Panes of the modern blocks mirror the sky, above a row of
+          // buildings across the street. No two hang quite alike.
+          if(oPhoto.x>=0.&&(block||tile>=8.&&tile<12.)){
+            float deep=${DEEPEST.toFixed(1)}*oOpening(oSeen,clamp(log2(fp*12.),0.,5.)).r;
+            oPane=smoothstep(.03,.09,deep)*(1.-smoothstep(.45,.6,deep));
+            if(oPane>0.){
+              float hang=oHash(floor(oSeen*vec2(4.,3.))+seed*53.)-.5;
+              float beyond=45./max(-dot(vRay,vSide),.05);
+              float side=across+beyond*dot(vRay.xz,vec2(vSide.z,-vSide.x))+3.*hang;
+              float lot=floor(side/19.+seed*9.);
+              float ridge=v+beyond*vRay.y+5.*hang-10.-48.*oHash(vec2(lot,seed*31.));
+              oPane*=mix(.2+.2*oHash(vec2(lot,7.)),1.+.3*hang,smoothstep(-1.,1.,ridge));
+              base*=1.-.3*oPane;
+            }
+          }`
+          }
         }else if(style<1.5||style>4.5&&style<5.5){
           // Photographed street fronts: four buildings to the sheet.
           vec2 q=vec2(u/12.,(v-3.65)/9.);
           vec2 pick=vec2(style<.5?0.:step(.3,seed),step(.5,fract(seed*7.3)));
           vec2 gx=dFdx(q)*.496,gy=dFdy(q)*.496;
-          ${lookIn(low, "true", "vec3(pick.x+2.*(1.-pick.y),8.,0.)", `vec2(1./12.,1./9.)`)}
+          ${lookIn(low, "true", `vec2(${SHEET}.+pick.x+2.*(1.-pick.y),0.)`, `vec2(1./12.,1./9.)`)}
           vec2 uv=(pick+.004+.992*fract(q))*.5;
           base=textureGrad(facadeMap,uv,gx,gy).rgb;
           float grey=dot(base,vec3(.3,.59,.11));
           base=mix(base,grey*paint*1.55,.46)*.98;
-        }else if(style<2.5){
-          vec2 q=vec2(u,v)/34.;
-          base=textureGrad(towerMap,fract(q),dFdx(q),dFdy(q)).rgb;
-          base*=mix(vec3(1.),paint*1.25,.75);
-          base=mix(base,base*vec3(.75,.95,1.15),step(.7,seed));
         }else if(style<3.5){
           // Patchwork of weathered plaster, railings, sheet metal and laundry.
           vec2 cell=floor(room);
           float pick=oHash(cell+seed*91.);
-          vec2 panel=.5*(fract(room)+mod(cell,2.));
-          vec3 wall=oFront(12.+floor(3.*pick),panel,rx,ry);
+          float photo=floor(3.*pick);
+          vec2 q=room*.5;
+          oShows=vec3(${(2 * HOME.wide).toFixed(1)},${(2 * HOME.high).toFixed(1)},2.);
+          ${lookIn(low, "true", `vec2(${SHACK}.+photo,0.)`, `.5*vec2(floor(wide/${HOME.wide}+.5)/wide,max(1.,floor(height/${HOME.high}+.5))/height)`)}
+          vec3 wall=oFront(12.+photo,fract(q),rx,ry);
           vec3 sheet=mix(vec3(.11,.23,.34),vec3(.41,.19,.09),pick);
           float rib=(1.-smoothstep(.02,.16,fp))*(.5+.5*sin(u*42.));
           float trim=step(fract(room.y),.15)+step(fract(room.x),.06);
@@ -854,7 +909,7 @@ function materials(
             vec2 uv=vec2(fract(bay),clamp(shop.y,0.,1.));
             vec3 retail=id==11.?oFront(id,uv,sx,sy):shopDisplay(id,local,seed,bay,uv,sx,sy);
             if(id>=8.)retail*=paint*1.15;
-            oRelief=oNear=0.;
+            oRelief=oNear=oPane=0.;
             ${low ? "" : "oIn=0.;"}
             bare=step(.47,abs(uv.x-.5));
             base=mix(retail,paint*vec3(.4,.375,.33),bare);
@@ -865,17 +920,17 @@ function materials(
           }
         }
         if(evening>0.&&!roof){
-          // Dusk over Chowpatty: some rooms have their lights on. The glass is
-          // the darkest part of every photograph.
+          // Dusk over Chowpatty: some rooms have their lights on. The glass of
+          // a workshop is the darkest part of its wall.
           float shade=dot(base,vec3(.3,.59,.11));
           float glass=(1.-smoothstep(.0,.12,shade))*(.12+9.*shade)+.087*smoothstep(.04,.24,fp);
-          if(oCell.x>=0.){
+          if(oPhoto.x>=0.){
             // Where the openings are known, their curtains and blinds glow
             // too, the grime on the wall does not, and no lamp is shared.
-            float photo=oCell.x+4.*oCell.y;
+            float photo=oPhoto.x;
             vec4 at=vec4(${EVEN.map((x) => x.toFixed(2))});
             ${ROOM_WALLS}
-            room=vec2(floor(oSeen.x)*5.+dot(step(at,vec4(fract(oSeen.x))),vec4(1.)),oSeen.y*3.);
+            room=vec2(floor(oSeen.x)*5.+dot(step(at,vec4(fract(oSeen.x))),vec4(1.)),oSeen.y*oShows.z);
             float pane=smoothstep(.02,.08,oOpening(oSeen,clamp(log2(fp*12.),0.,5.)).r);
             ${low ? "" : "if(oIn>.02)pane=1.;"}
             glass=pane*(.07+2.7*min(shade,.33));
@@ -887,7 +942,8 @@ function materials(
           // Too far off to make out a window, the wall glows as a whole.
           float near=1.-smoothstep(.5,1.6,fp);
           oLit=v>storey+.13?bulb*mix(.06,on*1.15*glass*(.55+.9*fract(who*31.)),near):base*vec3(1.35,1.05,.7);
-          oLit*=evening*evening;
+          // By its own colours: washing and curtains are not all of one shade.
+          oLit*=evening*evening*mix(vec3(1.),base/max(shade,.02),.32*near);
         }
         if(!roof){
           // Monsoon streaks, and grime where the wall meets the ground.
@@ -907,10 +963,9 @@ function materials(
           base=slab*(.68+.5*n);
           if(style<2.5)base=mix(base,vec3(.46,.42,.36),step(e,.3));
         }
-        oGlass=style>1.5&&style<2.5&&!roof&&v>3.6?1.:0.;
         ${low ? "" : "if(oIn>.05)base*=mix(1.,oSky,.6);"}
         diffuseColor.rgb=base;`,
-      rough: `roughnessFactor=mix(roughnessFactor,.42,oGlass);
+      rough: `roughnessFactor=mix(roughnessFactor,.07,min(1.,4.*oPane));
         totalEmissiveRadiance+=oLit;`,
       // Ledges and sills stand out as far as they are bright. The dark of a
       // window is a room, and stays flat.
@@ -928,7 +983,7 @@ function materials(
           vec3 tx=cross(Y,normal),ty=cross(normal,X);
           vec3 rise=(tx*dFdx(oRelief)+ty*dFdy(oRelief))/(dot(X,tx)+sign(dot(X,tx))*1.e-7);
           rise*=.085;
-          normal=normalize(normal-oNear*smoothstep(.15,.4,oRelief)*rise*min(1.,.7/max(.001,length(rise))));
+          normal=normalize(normal-oNear*(1.-min(1.,4.*oPane))*smoothstep(.15,.4,oRelief)*rise*min(1.,.7/max(.001,length(rise))));
         }`,
     },
     { ...maps, evening },
@@ -936,6 +991,11 @@ function materials(
       low
         ? []
         : [
+            [
+              "#include <lights_physical_fragment>",
+              `#include <lights_physical_fragment>
+              material.specularColor=material.specularColorBlended=mix(material.specularColor,vec3(.24,.28,.3),oPane);`,
+            ],
             [
               "#include <lights_fragment_begin>",
               // As it is when the shader is compiled: other modules have edited

@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import {
+  ATLAS,
   DEEPEST,
   RELIEF,
+  SHACK,
   SHEET,
+  TOWER,
   layOut,
   roomWalls,
 } from "../../src/world/open/facade-relief.ts";
@@ -14,6 +17,8 @@ import { STYLE } from "../../src/world/open/geo.ts";
 const ALL = [
   ...Object.entries(FACADE),
   ...[0, 1, 2, 3].map((k) => [`old ${k}`, SHEET + k]),
+  ...[0, 1, 2].map((k) => [`tower ${k}`, TOWER + k]),
+  ...[0, 1, 2].map((k) => [`shack ${k}`, SHACK + k]),
 ];
 
 test("every facade photograph has its openings measured, all inside the photo", () => {
@@ -56,12 +61,13 @@ test("the depth map was made from those openings", async () => {
   const ctx = createCanvas(image.width, image.height).getContext("2d");
   ctx.drawImage(image, 0, 0);
   const { data } = ctx.getImageData(0, 0, image.width, image.height);
-  const cell = image.width / 4;
-  assert.equal(image.height, 9 * cell);
+  const cell = image.width / ATLAS.columns;
+  assert.equal(image.height, ATLAS.rows * cell);
+  assert.ok(ALL.every(([, id]) => id < ATLAS.columns * ATLAS.rows));
   const at = (id, x, y) => {
     const place = (t) => 4 + (t / 1000) * (cell - 8);
-    const i = (id % 4) * cell + Math.floor(place(x)),
-      j = Math.floor(id / 4) * cell + Math.floor(place(y));
+    const i = (id % ATLAS.columns) * cell + Math.floor(place(x)),
+      j = Math.floor(id / ATLAS.columns) * cell + Math.floor(place(y));
     return data.subarray(4 * (j * image.width + i));
   };
   for (const [name, id] of ALL)
@@ -92,5 +98,23 @@ test("hoods and condensers follow the photograph across a building's front", () 
         above.add(key);
       }
     assert.equal(above.size, plan.panels * plan.floors);
+  }
+});
+
+test("the tower's photograph is eleven whole storeys, for walls of any height", async () => {
+  const { width, height } = await loadImage(
+    new URL("../../public/tower.webp", import.meta.url),
+  );
+  assert.equal(height % 11, 0);
+  // A storey to three metres and a third to four windows, near enough.
+  assert.ok(Math.abs(width / height - 34 / 33) < 0.03);
+  for (const k of [0, 1, 2]) {
+    const { openings } = RELIEF[TOWER + k];
+    const columns = openings.flatMap((o) =>
+      o.rects.slice(0, o.rects.length / 3),
+    );
+    assert.equal(columns.length, 4);
+    // No room runs on past the edge of a third, where another may follow.
+    for (const [x0, x1] of columns) assert.ok(x0 > 15 && x1 < 985);
   }
 });

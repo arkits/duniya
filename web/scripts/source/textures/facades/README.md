@@ -1,6 +1,6 @@
 # Mumbai façade textures
 
-The built-in image generator made eight square sheets. The game packs their quadrants into rows of `/facades.webp` and `/facades-2.webp` with `node web/scripts/mumbai/facades.mjs`. The source copies here are high-quality WebP encodings.
+The built-in image generator made eight square sheets. The game packs their quadrants into rows of `/facades.webp` and `/facades-2.webp` with `node web/scripts/mumbai/facades.mjs`. The source copies here are high-quality WebP encodings. `tower.jpg` is an older photograph of a whole block, which the script straightens into eleven equal storeys as `/tower.webp`.
 
 ## Prompt shared by all eight sheets
 

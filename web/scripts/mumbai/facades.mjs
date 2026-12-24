@@ -69,3 +69,33 @@ async function pack(output, sheets) {
 }
 await pack("facades.webp", ["heritage", "flats", "towers", "workshops"]);
 await pack("facades-2.webp", ["arcades", "societies", "skyline", "lanes"]);
+
+/**
+ * The tower block, for walls of any height: its storeys are not quite the same
+ * in the photograph, which cuts the last one short. Start each at the middle of
+ * a slab and make eleven of them as high as each other.
+ */
+const SLABS = [5, 115, 224, 332, 438, 545, 652, 760, 867, 976, 1081, 1181];
+const block = await loadImage(
+  new URL("../source/textures/facades/tower.jpg", import.meta.url),
+);
+const storey = 108;
+const straight = createCanvas(block.width, (SLABS.length - 1) * storey);
+const lines = straight.getContext("2d");
+lines.imageSmoothingQuality = "high";
+for (let k = 0; k < SLABS.length - 1; k++)
+  lines.drawImage(
+    block,
+    0,
+    SLABS[k],
+    block.width,
+    SLABS[k + 1] - SLABS[k],
+    0,
+    k * storey,
+    block.width,
+    storey,
+  );
+writeFileSync(
+  new URL("../../public/tower.webp", import.meta.url),
+  straight.toBuffer("image/webp", 89),
+);
