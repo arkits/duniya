@@ -35,7 +35,7 @@ import {
   trackAt,
   trains,
 } from "../../src/world/open/csmt-layout.ts";
-import { BRIDGE, STATION, TRAIN } from "../../src/world/open/bandra-bridges.ts";
+import { BRIDGE, STATION } from "../../src/world/open/bandra-bridges.ts";
 import { LAST, lineAt, railAt } from "../../src/world/open/rail-track.ts";
 import { FIRST, crossings } from "../../src/world/open/rail-line.ts";
 import { onPier, pier } from "../../src/world/open/pier-layout.ts";
@@ -1127,11 +1127,6 @@ test("both Bandra footbridges can be walked over the tracks and back, and under"
       assert.ok(!open.clear(p, 0.3));
       assert.ok(!open.clear({ ...p, y: base }, 1, true));
     }
-    // The only way across: the train fills the tracks between the bridges.
-    for (let u = 0; u < 48; u++) {
-      const p = point(side * u, TRAIN.v);
-      assert.ok(!open.clear({ ...p, y: base }, 0.32));
-    }
   }
 });
 
@@ -1139,7 +1134,7 @@ test("the railway runs clear of every building, flush with the roads it crosses"
   const open = await loadMap(t);
   const site = open.landmarks.find((s) => s.id === "bandraStation");
   const point = inStation(site);
-  // Straight past the platform, with the train over the first track.
+  // Straight past the platform.
   for (let u = -50; u <= 50; u += 5) {
     const p = point(u, STATION.line);
     assert.ok(Math.abs(railAt(p.x, p.z).off) < 0.06, `bend at ${u}`);

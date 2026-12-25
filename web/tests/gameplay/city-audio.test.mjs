@@ -5,6 +5,7 @@ import { Object3D } from "three";
 import { engineOf, runs } from "../../src/gameplay/engine-sound.ts";
 import { LOOPS, TAKES } from "../../src/gameplay/recordings.ts";
 import { onApproach } from "../../src/world/open/approaches.ts";
+import { nearestOn, trainMix } from "../../src/gameplay/train-sound.ts";
 import { createSurroundings } from "../../src/world/surroundings.ts";
 import {
   cityAudio,
@@ -70,11 +71,14 @@ class FakeAudio {
       setTargetAtTime(v) {
         this.value = v;
       },
+      setValueAtTime() {},
+      exponentialRampToValueAtTime() {},
       cancelScheduledValues() {},
     });
     const started = this.started;
     const made = {
       gain: param(),
+      Q: param(),
       frequency: param(),
       pan: param(),
       playbackRate: param(),
@@ -101,6 +105,13 @@ class FakeAudio {
   createStereoPanner = this.node;
   createBiquadFilter = this.node;
   createBufferSource = this.node;
+  sampleRate = 100;
+  createOscillator = () =>
+    Object.assign(this.node(), { buffer: { file: "tone" } });
+  createBuffer = (_, length) => ({
+    file: "noise",
+    getChannelData: () => new Float32Array(length),
+  });
   async decodeAudioData(file) {
     return { file, sampleRate: 48000, getChannelData: () => [1] };
   }
@@ -419,18 +430,53 @@ test("a wall grinds along the car only while they touch", () =>
     assert.deepEqual(heard(), ["scrape"]);
   }));
 
-test("trains go by on a railway near, not one underfoot", () =>
+test("a train is heard near it, its horn once, and the bell of a crossing", () =>
   withAudio(async ({ frame, heard }) => {
-    const wait = async (change) => {
-      await frame(change);
-      for (let t = 0; t < 130; t++) await frame({ dt: 0.5 });
-      return heard();
-    };
-    assert.deepEqual(await wait({ rail: null }), []);
-    assert.deepEqual(await wait({ rail: { x: 10, z: 0 } }), []);
-    const heardFar = await wait({ rail: { x: 120, z: 0 } });
-    assert.ok(heardFar.includes("train"));
+    const at = (x) => ({ x, y: 0, z: 30 }),
+      train = {
+        id: 4,
+        v: 14,
+        a: 0,
+        rolled: 0,
+        horn: 0,
+        coaches: [at(0), at(-20), at(-40), at(-60)],
+      },
+      rail = { trains: [train], aboard: null, bell: null };
+    await frame({ rail: null });
+    assert.deepEqual(heard(), []);
+    await frame({ rail });
+    // Its own noise and three notes, and the recording of one that goes past.
+    const first = heard();
+    assert.equal(first.filter((f) => f === "tone").length, 3);
+    assert.ok(first.includes("train"));
+    train.horn = 1;
+    await frame();
+    await frame();
+    assert.equal(heard().filter((f) => f === "train-horn").length, 1);
+    train.rolled = 14;
+    await frame();
+    assert.deepEqual(heard(), ["noise", "noise"]);
+    rail.bell = at(5);
+    await frame({ dt: 0.01 });
+    assert.deepEqual(heard(), ["tone", "tone", "tone"]);
+    rail.trains = [];
+    rail.bell = null;
+    await frame();
+    assert.deepEqual(heard(), []);
   }));
+
+test("motors sing as they pull, brakes squeal at the last", () => {
+  const pull = trainMix(5, 0.8),
+    coast = trainMix(5, 0),
+    stop = trainMix(3, -0.8);
+  assert.ok(pull.motor > 0.5 && !coast.motor && !pull.squeal);
+  assert.ok(stop.squeal > 0.5 && !trainMix(15, -0.8).squeal);
+  assert.ok(trainMix(15, 0).roll > coast.roll);
+  assert.deepEqual([trainMix(0, 0).roll, trainMix(0, 0).hum], [0, 1]);
+  const line = [0, 20, 40].map((x) => ({ x, y: 2, z: 0 }));
+  assert.deepEqual(nearestOn(line, { x: 27, z: 9 }), { x: 27, y: 2, z: 0 });
+  assert.equal(nearestOn(line, { x: 90, z: 0 }).x, 50);
+});
 
 test("crows call and traffic passes over the streets, not in the hills", () =>
   withAudio(async ({ frame, heard }) => {

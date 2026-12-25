@@ -19,6 +19,7 @@ import {
   walkPoint,
   followWalk,
 } from "../world/open/walks.ts";
+import { platformWalks } from "../world/open/station-fittings.ts";
 import {
   beatPoint,
   beatsNear,
@@ -57,6 +58,7 @@ interface StreetCrowdOptions {
   rnd?: () => number;
 }
 
+const everyWalk = walks.concat(platformWalks);
 const GONE = 106; // m, just past the distance at which residents fade out
 const EDGE = [86, 102]; // m, where they are placed while the player can see
 const BEHIND = 34; // m, nearest placement outside the view
@@ -187,7 +189,9 @@ export function createStreetCrowd({
     surveyed = { x: pos.x, z: pos.z };
     pieces = [];
     room = Math.ceil(shareOf(pos) * parties.length);
-    nearby = walks.filter((w) => Math.hypot(w.x - pos.x, w.z - pos.z) < 132);
+    nearby = everyWalk.filter(
+      (w) => Math.hypot(w.x - pos.x, w.z - pos.z) < 132,
+    );
     pavements = open.fort ? beatsNear(pos.x, pos.z, EDGE[1] + SURVEY) : [];
     const reach = EDGE[1] + SURVEY + 15,
       i1 = Math.floor((pos.x + reach) / TILE),
@@ -290,7 +294,9 @@ export function createStreetCrowd({
         ? 0.62
         : nearby[0]?.id === "dharavi"
           ? 0.23
-          : 0.36;
+          : nearby[0]?.id === "platform"
+            ? 0.45
+            : 0.36;
     const walk =
       nearby.length && rnd() < chance
         ? nearby[Math.floor(rnd() * nearby.length)]

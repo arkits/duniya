@@ -158,6 +158,21 @@ Press E at the start, then F. Follow the orange [pickup route](docs/fort-taxi.jp
 
 Passengers wait along the streets near you, in Fort and across the Mumbai map, and the marker names the street and neighbourhood. Trips run from 300 m to about 6 km by road. Autos get the shorter ones. The pickup is usually within 230 m, but can be up to 900 m away where streets are sparse. Nobody waits on the expressways or flyovers.
 
+## Taking the train
+
+Eighteen local trains run on three lines that do not meet: the Western between Borivali and Mumbai Central, the Central between Mulund and Kurla, and the Main between Parel and CSMT. The city map shows the stations as pins, and the trains as they move. The boards over a platform name the next two. The doors are always open: walk in from the platform, walk through the coaches, and press E for a seat. You can step off anywhere. Above about 17 km/h you will not land on your feet.
+
+A ticket is ₹10 at a machine on the platform. Without one, an inspector may fine you ₹250 at a station.
+
+To drive, press E at the front end of the first coach. W pulls and S brakes, Space brakes hard, H sounds the horn and V shows the train from outside. The train keeps to the limits on curves and will not run into the one ahead. A stop pays ₹40 to ₹150, more the closer you are to the mark. At the end of the line you change ends for the way back.
+
+Gates close across the street before a train passes, and traffic queues behind them. A car can break through the boom. Trains sound their horn and brake for what is on the track, but need a long way to stop, and they hit hard.
+
+- `src/world/open/rail-services.ts` lists the lines, their stations and how many trains each has. `train-routes.ts` turns them into two ways over the tracks, with speed limits and stopping places.
+- `train-sim.ts` moves the trains, and `coach.ts` says where in a coach one can stand, walk and sit. `level-crossings.ts` closes the gates, and `station-fittings.ts` places the signs, benches, ticket machines, boards and signals. None of them uses three.js. `train-mesh.ts` draws it all.
+- `src/gameplay/railway.ts` is the player's side of it: boarding, seats, tickets, the cab and being hit. `train-sound.ts` makes the sound of a train and the crossing bell out of noise and tones.
+- `src/crowd/train-passengers.ts` draws who is on board.
+
 ## Code layout
 
 The game code lives in `src/`, grouped by area. The tests in `tests/` follow the same folders.
@@ -253,7 +268,7 @@ Builds with `VITE_SENTRY_DSN` set report errors, lost WebGL contexts, load times
 
 Optimized models, image-generated textures and gun recordings are included in `public`. The [credits](public/credits.txt) identify the original authors, links and modifications. Keep the CC BY 4.0 attribution with the game. Review distribution rights for the Ready Player Me sample and Xbot animation clips before publishing.
 
-From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. `src/vehicles/bus-cabin.ts` adds the inside of the bus for the driver's view.
+From `web/` with Blender 5.2 on the path, run `blender -b -P scripts/models.py` for the sedan and auto, then run the same command with `scripts/motorbike.py`, `scripts/tempo.py` and `scripts/bus.py` for the motorcycle, goods carrier and BEST bus. `scripts/local_train.py` and `scripts/railway.py` make the local train and what stands along the line. `src/vehicles/bus-cabin.ts` adds the inside of the bus for the driver's view.
 
 Run `node scripts/fleet.mjs` from `web/` to rebuild [the regional fleet](public/models/fleet.glb). The scene contains thirty-one separate vehicle roots. To update the [water tanker](scripts/fleet/WaterTanker.blend), edit the water tank and fittings collection in Blender, run `blender -b scripts/fleet/WaterTanker.blend --python scripts/fleet/export-tank.py`, then rebuild the fleet. [The model builders](scripts/fleet/) generate the body panels, cabins, spinning wheels, truck loads, tractor, jointed bullocks and shared sign atlas. [The fleet selector](src/vehicles/fleet.ts) rotates paint colours and mixes these vehicles with the existing traffic.
 

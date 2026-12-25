@@ -392,6 +392,7 @@ export function* railwayOf(
     }
     for (const s of [top, side, lip, warn]) s.done();
 
+    if (p.bare) return;
     // The roof: two wings that shed the rain onto its gutter in the middle.
     const us = roofPosts(p),
       skin = sheet(w, 0x8f9089, tin),

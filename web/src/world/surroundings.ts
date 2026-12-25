@@ -7,9 +7,8 @@ import { moodAt } from "./open/moods.ts";
 import { CHOWPATTY, siteAt, toSiteX, toSiteZ } from "./sites.ts";
 import type { OpenWorld } from "../types/open-world.ts";
 import type { Surroundings } from "../gameplay/city-audio.ts";
-import type { Point, XZ } from "../types/vehicles.ts";
+import type { Point } from "../types/vehicles.ts";
 
-const RAIL = 300; // m within which a railway is looked for
 const minaret = {
   ...onApproach("hajiAli", MINARET.x, MINARET.z),
   y: CAUSEWAY.level + MINARET.speaker,
@@ -25,17 +24,6 @@ export function createSurroundings(
       toSiteX(CHOWPATTY, x, z) < shoreX(toSiteZ(CHOWPATTY, x, z))
     );
   };
-  let wait = 0,
-    track: XZ | null = null;
-  function nearestRail(x: number, z: number) {
-    for (let r = 0; r <= RAIL; r += 12)
-      for (let i = 0; i < 48; i++) {
-        const a = (i * Math.PI) / 24,
-          at = { x: x + r * Math.cos(a), z: z + r * Math.sin(a) };
-        if (open.coverAt(at.x, at.z) === COVER.rail) return at;
-      }
-    return null;
-  }
   let rest = 0,
     shore = 0;
   return {
@@ -48,15 +36,6 @@ export function createSurroundings(
       return (
         open.coverAt(x, z) === COVER.beach && !open.streets.surfaceAt(x, z)
       );
-    },
-    /** Where a railway is closest, if there is one near. Call it every frame. */
-    rail(dt: number, { x, z }: XZ) {
-      wait -= dt;
-      if (wait <= 0) {
-        wait = 3;
-        track = nearestRail(x, z);
-      }
-      return track;
     },
     /** Looks about twice a second; call it every frame. */
     around(dt: number, { x, y, z }: Point): Surroundings {

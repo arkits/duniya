@@ -607,6 +607,10 @@ export function createFares(scene: T.Scene, options: FareOptions) {
       earned -= taken;
       return taken;
     },
+    /** Earned by other work, such as driving a train. */
+    pay(amount: number) {
+      earned += Math.max(0, amount);
+    },
     // Extras for integration and tests.
     request,
     cancel: () => cancel(),

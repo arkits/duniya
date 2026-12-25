@@ -4,7 +4,6 @@ import {
   BRIDGE,
   SHELTER,
   STATION,
-  TRAIN,
   backFoot,
   lines,
   piers,
@@ -298,7 +297,6 @@ export function localTrain(
 export function bandraPlatforms(w: Workshop) {
   for (const side of [-1, 1]) w.later(() => bridge(w, side));
   w.later(() => platform(w));
-  w.later(() => localTrain(w, 0, TRAIN.v, STATION.rail, 0x894c88));
   if (!w.fine) return;
   const { bar, cable } = props(w);
   // The poles stand on the platform edge, their lines framing the roof.

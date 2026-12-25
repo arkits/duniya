@@ -29,6 +29,8 @@ interface TouchState {
   fare: boolean; // one that can take passengers
   siren?: boolean; // one that has a siren
   swimming?: boolean;
+  /** On a seat of a train, or at its handles. */
+  train?: "seat" | "cab" | null;
 }
 interface TouchActions {
   look(dx: number, dy: number): void;
@@ -86,7 +88,7 @@ export function stickKeys(
 
 // Each button sends `code`, or calls `act(actions, down)`. `at` is its place
 // in touch.css and `show` the situation it belongs to.
-const onFoot = (s: TouchState) => !s.driving && !s.arena;
+const onFoot = (s: TouchState) => !s.driving && !s.arena && !s.train;
 const fists = (s: TouchState) => onFoot(s) && !s.armed && !s.swimming;
 const armed = (s: TouchState) => onFoot(s) && s.armed && !s.knife;
 const melee = (s: TouchState) => fists(s) || (onFoot(s) && s.knife);
@@ -97,6 +99,20 @@ export const BUTTONS: TouchButton[] = [
     at: "main",
     code: "KeyW",
     show: (s) => s.driving && !s.helicopter,
+  },
+  {
+    id: "power",
+    label: "Power",
+    at: "main",
+    code: "KeyW",
+    show: (s) => s.train === "cab",
+  },
+  {
+    id: "slow",
+    label: "Brake",
+    at: "left",
+    code: "KeyS",
+    show: (s) => s.train === "cab",
   },
   {
     id: "forward",
@@ -131,7 +147,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Exit",
     at: "mid",
     code: "KeyE",
-    show: (s) => s.driving,
+    show: (s) => s.driving || !!s.train,
   },
   {
     id: "punch",
@@ -190,7 +206,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Jump",
     at: "left",
     code: "Space",
-    show: (s) => !s.driving && !s.swimming,
+    show: (s) => !s.driving && !s.swimming && !s.train,
   },
   {
     id: "dive",
@@ -219,7 +235,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Horn",
     at: "row",
     code: "KeyH",
-    show: (s) => s.driving && !s.flying,
+    show: (s) => (s.driving && !s.flying) || s.train === "cab",
   },
   {
     id: "fare",
@@ -268,7 +284,7 @@ export const BUTTONS: TouchButton[] = [
     label: "Swap",
     at: "row",
     code: "KeyC",
-    show: (s) => !s.driving && !s.armed && !s.swimming,
+    show: (s) => !s.driving && !s.armed && !s.swimming && !s.train,
   },
   { id: "photo", label: "Photo", at: "row", code: "KeyP", show: () => true },
   {

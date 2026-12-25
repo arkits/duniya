@@ -23,9 +23,10 @@ export const taxiRank = [0, 1, 3, 6, 7, 10].map((i) => ({
 }));
 export const lines = [14, 2, -13, -25];
 export const islands = [8, -19];
+/** Those that only stand there. The two tracks between them are for service. */
 export const trains = [
   { u: -85, v: lines[0], stripe: 0x894c88 },
-  { u: -91, v: lines[2], stripe: 0x27518b },
+  { u: -91, v: lines[3], stripe: 0x27518b },
 ];
 export const posts = [-44, -60, -76, -92, -108, -124];
 export const porch = [-116, -100, -84, -68, -52, -36];

@@ -27,14 +27,6 @@ export const BRIDGE = {
   beyond: -1.21, // the ground behind the tracks
   steps: [34, 42],
 };
-/** The local train standing at the platform, which nobody can walk through. */
-export const TRAIN = {
-  v: STATION.line + 2.35,
-  length: 97,
-  width: 3.1,
-  top: 3.45,
-};
-
 /** A shelter on the platform past each end of the hall: posts and benches. */
 export const SHELTER = {
   from: 33,
@@ -165,7 +157,6 @@ type Wall = (
  * floors and roofs go to `above`, as bridgeClear() answers for walking there.
  */
 export function bridgeWalls(solid: Wall, above: Wall) {
-  solid(0, TRAIN.v, TRAIN.length, TRAIN.width, TRAIN.top);
   const { post, from, to, spine, bench } = SHELTER;
   for (const side of [-1, 1]) {
     above(side * ((from + to) / 2), spine, to - from, 3.9, 3.6, 3.3);

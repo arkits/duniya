@@ -38,6 +38,7 @@ import { breakerPace } from "../world/road-bumps.ts";
 import { segmentDistance } from "./collisions.ts";
 import { vehicleSight } from "./far-vehicle.ts";
 import { lowDetail } from "../render/culling.ts";
+import type { Crossings, Gate } from "../world/open/level-crossings.ts";
 import type { Density } from "../render/graphics.ts";
 import type {
   Band,
@@ -269,8 +270,11 @@ export function createStreetTraffic(
     patrols = 0,
     patrol,
     hidden = () => false,
+    gates,
   }: {
     count?: number;
+    /** Of the level crossings. */
+    gates?: Pick<Crossings, "ahead">;
     seed?: number;
     /** How many of them are the police, on their rounds. */
     patrols?: number;
@@ -927,6 +931,16 @@ export function createStreetTraffic(
     return Infinity;
   }
 
+  /** Metres to the closed gate of a level crossing, or Infinity. */
+  function gateAhead(car: StreetCar) {
+    const gate = gates?.ahead(car.street, car.dir, car.s);
+    if (!gate) return Infinity;
+    const room = (gate.stop - car.s) * car.dir - footprint(car.root).long - 0.4;
+    // Too close to stop as it begins to close: on across the rails.
+    return room > car.v ** 2 / (2 * BRAKING) - 1.5
+      ? Math.max(0, room)
+      : Infinity;
+  }
   /** Metres to the line of a light it must stop for, or Infinity. */
   function redAhead(car: StreetCar) {
     const light = signals?.ahead(car.street, car.dir);
@@ -1037,17 +1051,24 @@ export function createStreetTraffic(
     car.charge = Math.max(0, car.charge - dt);
     survey(car);
     let { pace, room, lead, afoot } = follow(car);
-    const red = redAhead(car);
+    const barred = gateAhead(car),
+      red = Math.min(barred, redAhead(car));
     // Nobody eases past a queue at a light while it is red. It passes back
     // which light: two that merge into one row would wait for each other.
-    const waiting = (lead?.body.car?.root.userData.waiting ??
-      null) as Signal | null;
+    const waiting = (lead?.body.car?.root.userData.waiting ?? null) as
+      | Signal
+      | Gate["crossing"]
+      | null;
+    const holds = (w: NonNullable<typeof waiting>) =>
+      "closed" in w ? w.closed : signals!.aspect(w) !== 2;
     const light =
-      red < 9
-        ? signals!.ahead(street, dir)
-        : waiting && room < 8 && signals!.aspect(waiting) !== 2
-          ? waiting
-          : null;
+      barred < 9
+        ? gates!.ahead(street, dir, car.s)!.crossing
+        : red < 9
+          ? signals!.ahead(street, dir)
+          : waiting && room < 8 && holds(waiting)
+            ? waiting
+            : null;
     const queued = !!light;
     root.userData.waiting = car.v < 2 ? light : null;
     car.stuck = queued || Math.abs(car.v) > 0.3 ? 0 : car.stuck + dt;

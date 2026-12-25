@@ -48,7 +48,8 @@ export const FLYOVERS = [
   ],
   ["Sahar Elevated Road", [1170, -6163], [1854, -6118], "Sahar Road"],
   ["Gokhale Flyover", [379, -6673], [1060, -6580], "C D Barfiwala Road"],
-  ["Mrunaltai Gore Flyover", [886, -8040], [1170, -8040], "Ram Mandir Road"],
+  // Not the Mrunaltai Gore Flyover: a ramp takes up more ground here than there
+  // is, and it would come down on the Western line. Ram Mandir Road has gates.
   ["Veer Savarkar Flyover", [656, -8812], [948, -8806], "M G Road"],
   ["C S Link Road Flyover", [1071, -11930], [1416, -11904], "C S Link Road"],
   ["L and T Flyover", [2367, -7038], [2571, -6982], "Adi Sankaracharya Marg"],

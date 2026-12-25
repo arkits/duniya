@@ -2,7 +2,7 @@
 // onto the scene, so changing traffic or time never recompiles the street.
 import * as T from "three";
 import { stalled } from "../physics/flotation.ts";
-import type { TrafficEntry, Vehicle } from "../types/vehicles.ts";
+import type { Point, TrafficEntry, Vehicle } from "../types/vehicles.ts";
 import { glowMesh } from "./patrol-lights.ts";
 
 export function vehicleRunning(root: Vehicle, driver?: TrafficEntry) {
@@ -25,6 +25,8 @@ export function vehicleRunning(root: Vehicle, driver?: TrafficEntry) {
 
 // Lens centres in body space, measured from the GLBs. The nose points down -Z.
 type Lens = [halfSpacing: number, height: number, nose: number];
+const REACH = 38, // m
+  CONE = 0.42; // rad
 const PAIR = [-1, 1],
   SINGLE = [0];
 const lenses: Record<string, Lens> = {
@@ -78,6 +80,19 @@ function lens({ userData: u }: Vehicle) {
   return lenses[u.cabin] ?? lenses.Taxi;
 }
 
+/** A lamp of something else than a car. */
+export interface Lantern {
+  at: Point;
+  /** One unit from there, where it points. */
+  aim: Point;
+  /** 0 when all there is to see is its glare. */
+  power: number;
+  reach: number;
+  angle: number;
+  /** m from there to each of a pair of lenses, or null if they do not show. */
+  spread: number | null;
+}
+
 export function createHeadlights(
   scene: T.Scene,
   capacity: number,
@@ -89,7 +104,7 @@ export function createHeadlights(
   );
   scene.add(mesh);
   const pool = Array.from({ length: lights }, () => {
-    const light = new T.SpotLight(0xffefcf, 0, 38, 0.42, 0.68, 1.25);
+    const light = new T.SpotLight(0xffefcf, 0, REACH, CONE, 0.68, 1.25);
     light.name = "Headlight";
     scene.add(light, light.target);
     return light;
@@ -112,6 +127,8 @@ export function createHeadlights(
       .set(side * 0.05, -0.115, -1)
       .applyQuaternion(root.quaternion)
       .add(light.position);
+    light.distance = REACH;
+    light.angle = CONE;
     light.intensity = power;
   }
 
@@ -137,6 +154,41 @@ export function createHeadlights(
     }
   }
 
+  function light(lantern: Lantern, eye: T.Vector3, level: number) {
+    const { at, aim, power, spread } = lantern;
+    if (power && beams < pool.length) {
+      const lamp = pool[beams++];
+      lamp.position.copy(at);
+      lamp.target.position.copy(at).add(aim);
+      lamp.distance = lantern.reach;
+      lamp.angle = lantern.angle;
+      lamp.intensity = power * level;
+    }
+    if (spread === null || count > 2 * capacity - 2) return;
+    point.subVectors(eye, at);
+    const distance = point.length(),
+      k =
+        level *
+        T.MathUtils.smoothstep(
+          point.dot(aim) / Math.max(distance, 1),
+          0,
+          0.82,
+        ) *
+        (1 - T.MathUtils.smoothstep(distance, 260, 420));
+    if (!k) return;
+    const across = Math.hypot(aim.x, aim.z) || 1;
+    for (const side of PAIR) {
+      centre.setXYZW(
+        count,
+        at.x - (side * spread * aim.z) / across,
+        at.y,
+        at.z + (side * spread * aim.x) / across,
+        1.15,
+      );
+      glow.setXYZ(count++, 3.6 * k, 3.2 * k, 2.5 * k);
+    }
+  }
+
   return {
     update(
       active: Vehicle | null,
@@ -144,9 +196,11 @@ export function createHeadlights(
       pos: T.Vector3,
       eye: T.Vector3,
       level: number,
+      lanterns: Lantern[] = [],
     ) {
       beams = count = nearby.length = 0;
       if (level > 0) {
+        for (const lantern of lanterns) light(lantern, eye, level);
         if (
           active &&
           vehicleRunning(active) &&

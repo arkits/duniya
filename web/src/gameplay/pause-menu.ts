@@ -103,6 +103,16 @@ const CONTROLS: [title: string, rows: [key: string, action: string][]][] = [
     ],
   ],
   [
+    "Trains",
+    [
+      ["E", "Sit · stand up · buy a ticket · drive from the front"],
+      ["W S", "Power / brake"],
+      ["Space", "Brake hard"],
+      ["H", "Horn"],
+      ["V", "Inside / outside view"],
+    ],
+  ],
+  [
     "City",
     [
       ["M", "Map and GPS"],

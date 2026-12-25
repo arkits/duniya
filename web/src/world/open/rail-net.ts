@@ -15,7 +15,7 @@ export interface NetData {
   lines: number[][];
   /** line, slot, from, to, and how it begins and ends. */
   tracks: number[][];
-  /** line, slot, from, to */
+  /** line, slot, from, to, and 1 for one without a roof */
   platforms: number[][];
   /** line, slot, metres along, vehicles, kind */
   trains: number[][];
@@ -23,6 +23,8 @@ export interface NetData {
   gantries: number[][];
   /** line, side, from, to */
   walls: number[][];
+  /** Name, line, from, to. Bandra has its own platforms and -1 for its place. */
+  stations: [name: string, line: number, from: number, to: number][];
 }
 
 export const PITCH = 4.7; // m between tracks
@@ -163,6 +165,7 @@ interface Platform {
   k: number;
   from: number;
   to: number;
+  bare?: boolean;
 }
 /** Where the posts of a mast stand, and the tracks it holds the wires over. */
 export function gantryAt(
@@ -197,12 +200,15 @@ export function createNet(data: NetData) {
     to,
     ends: [a, b],
   }));
-  const platforms: Platform[] = data.platforms.map(([l, k, from, to]) => ({
-    line: lines[l],
-    k,
-    from,
-    to,
-  }));
+  const platforms: Platform[] = data.platforms.map(
+    ([l, k, from, to, bare]) => ({
+      line: lines[l],
+      k,
+      from,
+      to,
+      bare: bare === 1,
+    }),
+  );
   // The ballast: slots side by side, per piece of a line, share one bed.
   const beds: {
     line: Line;
@@ -504,6 +510,7 @@ export function netIn(tile: Pick<Tile, "ox" | "oz">) {
 }
 /** u along a platform, in points, where a post of its roof stands. */
 export function roofPosts(p: Net["platforms"][number]) {
+  if (p.bare) return [];
   const a = p.line.s[p.from] + 16,
     b = p.line.s[p.to] - 16,
     n = Math.max(1, Math.round((b - a) / 9));

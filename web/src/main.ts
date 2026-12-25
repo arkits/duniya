@@ -257,6 +257,9 @@ import { righten } from "./physics/tipping.ts";
 import { drive } from "./vehicles/physics.ts";
 import { rushOf, specFor } from "./vehicles/handling.ts";
 import { createSkidMarks } from "./render/skid-marks.ts";
+import { createRailway } from "./gameplay/railway.ts";
+import { sitPose } from "./player/sit-pose.ts";
+import { createTrainMeshes, loadTrainModels } from "./world/open/train-mesh.ts";
 import { createPhysics } from "./physics/solver.ts";
 import { createBreakables } from "./physics/breakables.ts";
 import { isPole, isTree } from "./physics/props.ts";
@@ -540,14 +543,37 @@ const rain = createRain(resolveQuality() === "low" ? 8500 : 15000, {
 rain.visible = false;
 scene.add(rain);
 stage("Charting greater Mumbai");
-const open = await track(
-  createOpenWorld(scene, {
-    seaMaterial: sun.userData.sea.material,
-    wear: roadWear(),
-    quality: resolveQuality(),
-    resolve: (url) => assets[url] ?? url,
-  }),
-);
+const [open, trainModels] = await Promise.all([
+  track(
+    createOpenWorld(scene, {
+      seaMaterial: sun.userData.sea.material,
+      wear: roadWear(),
+      quality: resolveQuality(),
+      resolve: (url) => assets[url] ?? url,
+    }),
+  ),
+  track(loadTrainModels()),
+]);
+// The trains that run, and what they mean to the player (gameplay/railway.ts).
+const railway = createRailway({
+  streets: open.streets,
+  vehicles: () => cars.concat(movers.map((m) => m.root)),
+  charge: (amount) => fares.charge(amount),
+  pay: (amount) => fares.pay(amount),
+  say: (text, kind) => alertBanner(text, kind),
+});
+const railwayView = createTrainMeshes(open.root, trainModels, {
+  trains: railway.trains,
+  crossings: railway.crossings,
+  fittings: railway.furniture,
+  signals: railway.signals,
+  evening: sun.userData.evening,
+  low(x, z) {
+    // The Veer Savarkar flyover is all that comes down that far.
+    const deck = open.streets.deckAt(x, z);
+    return !!deck;
+  },
+});
 const coast = waterfront(
   sites,
   {
@@ -755,6 +781,7 @@ async function changePlayer() {
   const engaged = () =>
     pilot ||
     active ||
+    settled() ||
     arrest ||
     dying ||
     jump.airborne ||
@@ -816,7 +843,9 @@ const walkers = Array.from({ length: 56 }, (_, i) => {
 // The body uses its collision disc for support. The two boot probes can
 // still read different heights at the edge of a crate or kerb.
 function footSupport(x: number, z: number, r?: number) {
-  const floor = footingAt(x, z, r, p.y);
+  const floor = footingAt(x, z, r, p.y),
+    coach = currentArena ? null : railway.floor(x, z, p.y);
+  if (coach !== null) return Math.max(coach, floor);
   if (p.y <= 0.3 || currentArena || locationAt(x, z)) return floor;
   const radius = r ?? 0.32;
   return Math.max(
@@ -1297,6 +1326,7 @@ const streetTraffic = createStreetTraffic(
     patrols: 3,
     patrol: patrolCar,
     hidden: outOfSight,
+    gates: railway.crossings,
   },
 );
 // Everything that drives itself.
@@ -1314,7 +1344,8 @@ movers.push(...cops);
 const cruiser: Beacon = { root: cops[0].root, live: false };
 const headlights = createHeadlights(
   scene,
-  trafficCount("high") + cops.length + 1,
+  // Those of the trains too.
+  trafficCount("high") + cops.length + 1 + railway.trains.trains.length,
   resolveQuality() === "low" ? 4 : 6,
 );
 const patrolLights = createPatrolLights(scene, [...cops, cruiser], {
@@ -1829,7 +1860,8 @@ const chase = createChaseCamera(camera, {
   cars,
   traffic: movers,
   posts,
-  walls: airspace.ray,
+  walls: (o, d, reach, pad) =>
+    Math.min(airspace.ray(o, d, reach, pad), railway.ray(o, d, reach, pad)),
   walking: { height: 1.445, dist: 3.51 },
 });
 const firstPerson = createFirstPerson(camera);
@@ -1846,11 +1878,14 @@ const clampPitch = (v: number) =>
     : swimmer().under || carUnder()
       ? T.MathUtils.clamp(v, -0.75, 0.95)
       : T.MathUtils.clamp(v, -0.065, 0.85);
+const offTrains = (q: XZ & { y?: number }, r: number) =>
+  railway.clear({ x: q.x, y: q.y ?? coast.height(q.x, q.z), z: q.z }, r) !==
+  false;
 const roadClear = makeRoadClear({
   cars,
   traffic: movers,
-  canMove: (q, r) => coast.clear(q, r, true),
-  canStand: (q, r) => coast.clear(q, r),
+  canMove: (q, r) => coast.clear(q, r, true) && offTrains(q, r),
+  canStand: (q, r) => coast.clear(q, r) && offTrains(q, r),
   // Lamp posts, stalls and bins give way to a hard enough hit.
   smash: (car, next, v) => breakables.strike(car, next, v),
 });
@@ -1862,8 +1897,9 @@ const carClear = makeRoadClear({
   cars,
   traffic: movers,
   canMove: (q, r) =>
-    coast.clear(aloft(q), r, true) ||
-    (active?.userData.riderPose !== "cart" && coast.ford(q, r)),
+    offTrains(q, r) &&
+    (coast.clear(aloft(q), r, true) ||
+      (active?.userData.riderPose !== "cart" && coast.ford(q, r))),
   canStand: (q, r) => coast.clear(q, r) || coast.swim(q, r),
   smash: roadClear.smash,
 });
@@ -1882,6 +1918,9 @@ function clearOnFoot(next: XZ & { y?: number }) {
   return clearInCity(next);
 }
 function clearInCity(next: XZ & { y?: number }) {
+  const { x, y = p.y, z } = next,
+    aboard = railway.clear({ x, y, z }, 0.32);
+  if (aboard !== null) return aboard;
   return (
     coast.clear(next, 0.32) &&
     !cars.some((car) => overlapsVehicle(next, car)) &&
@@ -1893,8 +1932,10 @@ function clearInCity(next: XZ & { y?: number }) {
 // The player alone can also go where it takes swimming.
 function clearForPlayer(next: XZ & { y?: number }) {
   if (clearOnFoot(next)) return true;
+  const { x, y = p.y, z } = next;
   return (
     !currentArena &&
+    railway.clear({ x, y, z }, 0.32) === null &&
     coast.swim(next, 0.32) &&
     !cars.some((car) => overlapsVehicle(next, car))
   );
@@ -1904,6 +1945,142 @@ let pilot: Airplane | null = null,
   nearPlane: Airplane | null = null;
 const course = () =>
   pilot ? flightHeading(pilot.f) : (active?.rotation.y ?? yaw);
+// ---- Trains (gameplay/railway.ts) ----
+/** In the cab, seen from outside rather than through the windscreen. */
+let trainOutside = false;
+const inTrainCab = () => !!railway.ride?.cab;
+/** Sat down or at the handles: the player does not walk about. */
+const settled = () => !!(railway.ride?.seat || railway.ride?.cab);
+function leaveTrain() {
+  railway.leave();
+  trainOutside = false;
+  player.root.visible = true;
+}
+/** E on a train or by a ticket machine. False when it is for something else. */
+function useRailway() {
+  if (currentArena || swimmer().on || jump.airborne || jump.vaulting)
+    return false;
+  const before = inTrainCab(),
+    done = railway.interact(p);
+  if (!done) return false;
+  resetMotion();
+  combo.cancel();
+  if (done === "sit" || done === "drive") {
+    sidearms.holster();
+    yaw = railway.settle(p) ?? yaw;
+    pitch = 0.06;
+    player.root.rotation.y = yaw + pi;
+  }
+  trainOutside = false;
+  player.root.visible = !inTrainCab();
+  if (before !== inTrainCab()) render.resetHistory("view");
+  return true;
+}
+let seatedHip = 0;
+/** In a seat, or in the driver's. */
+function rideTrain(dt: number, input: { x: number; y: number }) {
+  const ride = railway.ride!;
+  yaw +=
+    (Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * 1.9 * dt;
+  const facing = railway.settle(p)!;
+  player.root.rotation.y = facing + pi;
+  locomotion.reset();
+  if (ride.cab) {
+    ride.train.lever = keys.has("Space") ? -1 : input.y;
+    return;
+  }
+  player.update(dt, 0, false);
+  seatedHip ||=
+    player.root.getObjectByName("Hips")!.getWorldPosition(new V()).y - p.y;
+  sitPose(
+    rigFor(player.root),
+    railway.seat,
+    seatedHip,
+    performance.now() / 1e3,
+  );
+}
+/** After a step on foot: aboard, off again, or under it. */
+function meetTrains() {
+  if (currentArena || arrest || swimmer().on) return;
+  const v = { ...locomotion.velocity },
+    event = railway.follow(p, v);
+  if (event) {
+    locomotion.carry(v.x, v.z);
+    const pace = Math.hypot(v.x, v.z);
+    // Too fast to keep one's feet, either way.
+    if (event === "thrown" || (event === "on" && pace > 4.6))
+      physics.knocks.hit(player.root, v.x, v.z, Math.min(12, pace));
+    return;
+  }
+  const hit = railway.strikes(p, 0.3);
+  if (!hit) return;
+  const free = { x: p.x + hit.push.x, y: p.y, z: p.z + hit.push.z };
+  if (clearInCity(free)) p.set(free.x, free.y, free.z);
+  if (physics.knocks.state(player.root)?.down) return;
+  physics.knocks.hit(
+    player.root,
+    hit.x,
+    hit.z,
+    Math.min(14, Math.max(1.6, hit.v)),
+  );
+  audio.smash("metal", Math.min(1, hit.v / 12), earshot(p, 14));
+  if (hit.v > 9) hurt(6 * hit.v);
+}
+const struckAt = new WeakMap<Vehicle, number>();
+/** Cars that did not get off the crossing in time. */
+function meetCars(now: number) {
+  const near = active?.position ?? p;
+  for (const car of cars.concat(movers.map((m) => m.root))) {
+    const at = car.position;
+    if (
+      !car.visible ||
+      Math.abs(at.x - near.x) > 140 ||
+      Math.abs(at.z - near.z) > 140
+    )
+      continue;
+    const hit = railway.strikes(at, (car.userData.halfWidth ?? 0.9) + 0.25);
+    if (!hit || hit.v < 1.2) continue;
+    at.x += Math.max(-0.12, Math.min(0.12, hit.push.x));
+    at.z += Math.max(-0.12, Math.min(0.12, hit.push.z));
+    if (now - (struckAt.get(car) ?? -1e9) < 450) continue;
+    struckAt.set(car, now);
+    // From low down on the side the train is on.
+    physics.blast({
+      x: at.x - hit.x * 1.9,
+      y: at.y + 0.3,
+      z: at.z - hit.z * 1.9,
+      reach: 4.2,
+      power: Math.min(11000, 900 * hit.v),
+      source: null,
+    });
+    audio.smash("metal", Math.min(1, hit.v / 10), earshot(at, 22));
+    if (car === active) hurt(crashHarm(1.4 * hit.v));
+  }
+}
+/** Through a boom with a car: it snaps off. */
+function breakBooms() {
+  if (!active || Math.abs(speed) < 1.5) return;
+  const c = railway.crossings.nearest(active.position.x, active.position.z, 60);
+  if (!c || c.boom < 0.55) return;
+  for (const g of c.gates) {
+    if (g.broken) continue;
+    const dx = active.position.x - g.x,
+      dz = active.position.z - g.z,
+      // Along the road, and across it from the post.
+      along = dx * g.dx + dz * g.dz,
+      over = dx * -g.dz + dz * g.dx;
+    if (
+      Math.abs(along) > (active.userData.half ?? 1.2) + 0.9 ||
+      over < -0.3 ||
+      over > g.reach + 0.7
+    )
+      continue;
+    g.broken = 25;
+    speed *= 0.86;
+    audio.smash("wood", 0.8, earshot(active.position, 14));
+    audio.smash("metal", 0.35, earshot(active.position, 14));
+  }
+}
 function boardPlane(plane: Airplane) {
   resetMotion();
   sidearms.holster();
@@ -1994,6 +2171,7 @@ function stepFlight(plane: Airplane, dt: number) {
 function findFood() {
   nearStall = null;
   if (active || pilot || currentArena || swimmer().on || meal.busy) return;
+  if (railway.ride) return;
   // Not through the wall of a shop.
   if (gunShop.offer) return;
   const stall = foodStalls.near(p);
@@ -2011,6 +2189,8 @@ function interact() {
   if (arrest || meal.sick) return;
   if (!active && !pilot && gunShop.interact()) return meal.drop();
   if (pilot) return leavePlane(pilot);
+  if (!active && useRailway()) return;
+  if (railway.ride) return;
   if (active) {
     const door = active.userData.doorZ ?? 0;
     const end = active.userData.half! + 1.73;
@@ -2233,7 +2413,7 @@ function suspect(): Suspect {
     cuffed: !!arrest,
     down: !!dying,
     hidden: !!swimmer().submerged || !!carUnder(),
-    indoors: !!currentArena || !!pilot,
+    indoors: !!currentArena || !!pilot || !!railway.ride?.train.v,
   };
 }
 // It takes both hands to put the cuffs on.
@@ -2607,7 +2787,11 @@ const street = {
     if (inFort(x, z))
       return groundHeight(x, z) > 0.05 && clearFootpath(x, z, r);
     const on = open.streets.surfaceAt(x, z);
-    return (!on || on.kerb) && open.clear({ x, z }, r);
+    return (
+      (!on || on.kerb) &&
+      open.clear({ x, z }, r) &&
+      railway.free(x, z, r, open.height)
+    );
   },
 };
 const commuterFeet = walkers.map((h) => h.root.position);
@@ -2622,7 +2806,16 @@ const strays = createStrays(
 const updateCrowd = await track(
   populate(
     scene,
-    { ...sites, fort, road, street },
+    {
+      ...sites,
+      fort,
+      road,
+      street,
+      trains: {
+        evening: sun.userData.evening,
+        near: (eye) => (currentArena ? [] : railwayView.riders(eye)),
+      },
+    },
     shadow,
     movers,
     walkers,
@@ -2946,6 +3139,10 @@ for (const [i, site] of SIGHTS.entries())
   };
 }
 for (const { id, name, sight } of open.landmarks) places[id] = { name, sight };
+// The two made by hand are among the landmarks.
+for (const { name, sight } of railway.stations)
+  if (name !== "CSMT" && name !== "Bandra")
+    places["Station " + name] = { name: name + " station", sight };
 const paintCity = cityPainter({ open });
 let mapHadMouse = false,
   mapFromPause = false;
@@ -3181,6 +3378,7 @@ const VISIT_REACH = 2500; // m: from out at sea to its swimmers
 // On foot and done with whatever was going on, ready to be put somewhere else.
 function setOut() {
   strays.reset();
+  leaveTrain();
   pilot?.park(true);
   pilot = nearPlane = null;
   sidearms.clear();
@@ -3298,6 +3496,18 @@ onkeydown = (e) => {
     if (e.code === "KeyR" || e.code === "Digit1") restart();
     return;
   }
+  if (settled()) {
+    if (e.code === "Space") e.preventDefault();
+    if (e.code === "KeyE") interact();
+    if (e.code === "KeyH" && inTrainCab()) railway.ride!.train.horn = 1.4;
+    if (e.code === "KeyV") {
+      if (inTrainCab()) trainOutside = !trainOutside;
+      else firstPerson.toggle(null);
+      render.resetHistory("view");
+    }
+    if (e.code === "KeyR" || e.code === "Digit1") restart();
+    return;
+  }
   if (
     (physics.busy(player.root) || meal.sick) &&
     ["Space", "KeyG", "KeyE", "KeyC"].includes(e.code)
@@ -3377,6 +3587,7 @@ function resetWorld() {
 // Back to the starting taxi in Fort (R, 1, or after being busted or wasted).
 function restart() {
   trips++;
+  leaveTrain();
   pilot = nearPlane = null;
   for (const plane of open.airplanes) plane.park(true);
   render.resetHistory("restart");
@@ -3470,6 +3681,7 @@ function attack() {
 const canMelee = () =>
   !pilot &&
   !active &&
+  !settled() &&
   !currentArena &&
   !swimmer().on &&
   !arrest &&
@@ -3536,6 +3748,8 @@ const touch = isHandheld()
       },
     })
   : null;
+/** E sits down, takes the handles or buys a ticket. */
+let boarding = false;
 const touchState = () => ({
   map: cityMap.open,
   paused: pause.open || gallery.open,
@@ -3548,8 +3762,14 @@ const touchState = () => ({
   knife: !!sidearms.blade,
   aiming: sidearms.focusing,
   food: !!nearStall && !jump.airborne && !sidearms.focusing,
+  train: inTrainCab()
+    ? ("cab" as const)
+    : railway.ride?.seat
+      ? ("seat" as const)
+      : null,
   near:
     !!gunShop.offer ||
+    boarding ||
     (!active &&
       (!!nearest || !!nearPlane) &&
       !jump.airborne &&
@@ -3592,8 +3812,12 @@ const POLICE_RIDES: Record<string, string> = {
 function hud(pos: XZ) {
   drawHealth();
   const nextView = firstPerson.nextView(active);
+  const aboard = railway.ride,
+    trainWork = currentArena || active || pilot ? null : railway.offer(p);
+  boarding = !!trainWork && trainWork !== "stand" && !jump.airborne;
   const hint =
     (pilot?.f.id ?? "") +
+    (aboard ? (aboard.cab ? "cab" : aboard.seat ? "seat" : "train") : "") +
     (active ? "Exit" : nearest ? "Drive" : "") +
     (active?.userData.livery ? "siren" : "") +
     nextView +
@@ -3613,60 +3837,74 @@ function hud(pos: XZ) {
             ["E", "Exit"],
             ["M", "Map"],
           ]
-        : swimmer().on
+        : settled()
           ? [
-              ["WASD", "Swim"],
-              ["Shift", "Faster"],
-              ["X", "Dive"],
-              ["Space", "Surface"],
+              ...(aboard!.cab
+                ? [
+                    ["W", "Power"],
+                    ["S", "Brake"],
+                    ["H", "Horn"],
+                  ]
+                : []),
               [mouseLocked() ? "Mouse" : "Click", "Look"],
-              ["V", nextView],
+              ["V", "View"],
+              ["E", aboard!.cab ? "Leave the cab" : "Stand up"],
               ["M", "Map"],
             ]
-          : sidearms.equipped
+          : swimmer().on
             ? [
-                ["Tab", "Weapons"],
-                ...(sidearms.blade
-                  ? [
-                      ["LMB", SWIPES[sidearms.blade]],
-                      ["RMB", "Block"],
-                      ["F", "Kick"],
-                    ]
-                  : [
-                      ["RMB", "Iron sights"],
-                      ["LMB", "Fire"],
-                      ["R", "Reload"],
-                    ]),
-                ["H", "Holster"],
-                ["V", nextView],
-              ]
-            : [
-                ["WASD", active ? "Drive" : "Move"],
-                active ? ["Space", "Brake"] : ["Shift", "Sprint"],
-                ...(active ? [["H", "Horn"]] : []),
-                ...(active && !currentArena ? [["M", "Map"]] : []),
-                ...(active?.userData.livery ? [["F", "Siren"]] : []),
-                ...(!active
-                  ? [
-                      ["Space", "Jump"],
-                      ["C", "Character"],
-                      ...(!currentArena ? [["M", "Map"]] : []),
-                      ...(!currentArena
-                        ? [
-                            ["LMB", "Punch"],
-                            ["F", "Kick"],
-                            ["RMB", "Block"],
-                            ["Tab", "Weapons"],
-                          ]
-                        : [["J", "Attack"]]),
-                    ]
-                  : []),
+                ["WASD", "Swim"],
+                ["Shift", "Faster"],
+                ["X", "Dive"],
+                ["Space", "Surface"],
                 [mouseLocked() ? "Mouse" : "Click", "Look"],
-                ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
-                ...(!currentArena ? [["V", nextView]] : []),
-                ...(active ? [["E", "Exit"]] : []),
-                ["0–" + Math.max(9, ...arenas.map((a) => a.digit)), "Travel"],
+                ["V", nextView],
+                ["M", "Map"],
               ]
+            : sidearms.equipped
+              ? [
+                  ["Tab", "Weapons"],
+                  ...(sidearms.blade
+                    ? [
+                        ["LMB", SWIPES[sidearms.blade]],
+                        ["RMB", "Block"],
+                        ["F", "Kick"],
+                      ]
+                    : [
+                        ["RMB", "Iron sights"],
+                        ["LMB", "Fire"],
+                        ["R", "Reload"],
+                      ]),
+                  ["H", "Holster"],
+                  ["V", nextView],
+                ]
+              : [
+                  ["WASD", active ? "Drive" : "Move"],
+                  active ? ["Space", "Brake"] : ["Shift", "Sprint"],
+                  ...(active ? [["H", "Horn"]] : []),
+                  ...(active && !currentArena ? [["M", "Map"]] : []),
+                  ...(active?.userData.livery ? [["F", "Siren"]] : []),
+                  ...(!active
+                    ? [
+                        ["Space", "Jump"],
+                        ["C", "Character"],
+                        ...(!currentArena ? [["M", "Map"]] : []),
+                        ...(!currentArena
+                          ? [
+                              ["LMB", "Punch"],
+                              ["F", "Kick"],
+                              ["RMB", "Block"],
+                              ["Tab", "Weapons"],
+                            ]
+                          : [["J", "Attack"]]),
+                      ]
+                    : []),
+                  [mouseLocked() ? "Mouse" : "Click", "Look"],
+                  ...(!active || firstPerson.on ? [["Wheel", "Zoom"]] : []),
+                  ...(!currentArena ? [["V", nextView]] : []),
+                  ...(active ? [["E", "Exit"]] : []),
+                  ["0–" + Math.max(9, ...arenas.map((a) => a.digit)), "Travel"],
+                ]
     )
       .map(([k, v]) => "<div><kbd>" + k + "</kbd>" + v + "</div>")
       .join("");
@@ -3701,6 +3939,7 @@ function hud(pos: XZ) {
   $("breath").classList.toggle("low", air < 0.25);
   const objective =
     (pilot ? flightReadout(pilot.f) : null) ??
+    (currentArena || arrest ? null : railway.status()) ??
     (nearPlane
       ? "Board the " + performanceByType[nearPlane.f.id].name
       : null) ??
@@ -3751,31 +3990,42 @@ function hud(pos: XZ) {
   const occupied = meal.phase === "eating" || meal.sick;
   const prompt = occupied
     ? ""
-    : hungry
-      ? `<kbd>E</kbd> ${nearStall!.dish.drink ? "Drink" : "Eat"} ${nearStall!.dish.name}`
-      : nearPlane && !jump.airborne && !sidearms.equipped
-        ? "<kbd>E</kbd> Fly " + performanceByType[nearPlane.f.id].name
-        : !active && nearest && !jump.airborne && !sidearms.equipped
-          ? "<kbd>E</kbd> " +
-            (jack?.root === nearest
-              ? nearest.userData.bike
-                ? "Pull off the rider"
-                : "Steal " + (policeRide ?? "vehicle")
-              : nearest.userData.bike
-                ? nearest.userData.bicycle
-                  ? "Ride bicycle"
-                  : nearest.userData.scooter
-                    ? "Ride scooter"
-                    : nearest.userData.riderPose === "cruiser"
-                      ? "Ride cruiser"
-                      : "Ride motorcycle"
-                : nearest.userData.auto
-                  ? "Drive auto-rickshaw"
-                  : (DRIVES[nearest.userData.model ?? ""] ??
-                    (policeRide ? "Drive " + policeRide : "Enter vehicle")))
-          : "";
-  if ($("enter").innerHTML !== prompt) $("enter").innerHTML = prompt;
-  if (hungry) {
+    : trainWork && !jump.airborne
+      ? "<kbd>E</kbd> " +
+        {
+          sit: "Take a seat",
+          stand: "",
+          drive: "Drive the train",
+          ticket: "Buy a ticket · ₹10",
+        }[trainWork]
+      : hungry
+        ? `<kbd>E</kbd> ${nearStall!.dish.drink ? "Drink" : "Eat"} ${nearStall!.dish.name}`
+        : nearPlane && !jump.airborne && !sidearms.equipped
+          ? "<kbd>E</kbd> Fly " + performanceByType[nearPlane.f.id].name
+          : !active && nearest && !jump.airborne && !sidearms.equipped
+            ? "<kbd>E</kbd> " +
+              (jack?.root === nearest
+                ? nearest.userData.bike
+                  ? "Pull off the rider"
+                  : "Steal " + (policeRide ?? "vehicle")
+                : nearest.userData.bike
+                  ? nearest.userData.bicycle
+                    ? "Ride bicycle"
+                    : nearest.userData.scooter
+                      ? "Ride scooter"
+                      : nearest.userData.riderPose === "cruiser"
+                        ? "Ride cruiser"
+                        : "Ride motorcycle"
+                  : nearest.userData.auto
+                    ? "Drive auto-rickshaw"
+                    : (DRIVES[nearest.userData.model ?? ""] ??
+                      (policeRide ? "Drive " + policeRide : "Enter vehicle")))
+            : "";
+  const shown = trainWork === "stand" ? "" : prompt;
+  if ($("enter").innerHTML !== shown) $("enter").innerHTML = shown;
+  if (trainWork) {
+    if (shown) pinAt($("enter"), p, 1.75, camera);
+  } else if (hungry) {
     const { x, z, h, prop } = nearStall!;
     pinAt($("enter"), stallAt.set(x, prop?.y ?? p.y, z), h, camera);
   } else if (prompt && nearPlane) {
@@ -3861,6 +4111,7 @@ function paintBlips(c: CanvasRenderingContext2D, unit?: number) {
       );
       c.fill();
     }
+  railway.drawMap(c, unit);
   fares.drawMap(c, unit);
 }
 const render = createFilm(renderer, scene, camera, {
@@ -4290,7 +4541,7 @@ function findVehicle() {
   nearPlane = null;
   if (active || pilot) return;
   nearest = jack = null;
-  if (swimmer().on) return;
+  if (swimmer().on || railway.ride) return;
   let best = 4.7 ** 2;
   for (const car of cars) {
     const d = boardingDistance(car, p) + (car.position.y - p.y) ** 2;
@@ -4397,9 +4648,27 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
     combo.cancel();
   const heading = active?.rotation.y!;
   let busted = false;
+  // Whoever is on a train goes with it, and turns with it.
+  const turn = railway.step(
+    dt,
+    p,
+    !active && !pilot && !currentArena && !dying,
+    active,
+  );
+  if (railway.ride) {
+    yaw += turn;
+    player.root.rotation.y += turn;
+  }
   if (pilot) stepFlight(pilot, dt);
-  else if (active) drivePlayer(dt);
-  else busted = walkPlayer(dt, input);
+  else if (active) {
+    drivePlayer(dt);
+    breakBooms();
+  } else if (settled() && !arrest) rideTrain(dt, input);
+  else {
+    busted = walkPlayer(dt, input);
+    meetTrains();
+  }
+  if (!currentArena) meetCars(now);
   const pos = active?.position ?? p;
   // Gravity along the grade: slower up Malabar Hill, quicker down it.
   if (
@@ -4418,7 +4687,7 @@ function simulate(dt: number, now: number, input: { x: number; y: number }) {
   speed = physics.step(dt, {
     active,
     speed,
-    foot: active || pilot ? null : { root: player.root },
+    foot: active || pilot || railway.ride ? null : { root: player.root },
     focus: pos,
     gas: active ? input.y : 0,
   });
@@ -4539,12 +4808,13 @@ function followPlayer(pos: T.Vector3) {
     for (const l of landmarks) (l.group ?? l.root)!.visible = false;
   } else {
     const pace = pilot?.f.speed ?? (active ? speed : 0),
-      heading = course();
+      heading = course(),
+      train = railway.velocity();
     open.update(
       pos.x,
       pos.z,
-      -Math.sin(heading) * pace,
-      -Math.cos(heading) * pace,
+      train.x - Math.sin(heading) * pace,
+      train.z - Math.cos(heading) * pace,
     );
     updateLitter(pos);
     partFerns(pos);
@@ -4582,7 +4852,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
       radio: earshot(fromStore(gunShop.store, 2.6, 1.2, -2.4), 3.5),
       inside: gunShop.inside,
     },
-    rail: currentArena ? null : surroundings.rail(dt, pos),
+    rail: currentArena ? null : railway.heard(pos),
     hailer: hailer(),
     earned: fares.state.earned,
   });
@@ -4633,6 +4903,32 @@ function floatCamera(focus: XZ & { y: number }) {
   } else if ((!active && swim.under) || position.y >= top + 0.2) return;
   else position.y = top + 0.2;
   camera.lookAt(focus.x, focus.y, focus.z);
+}
+const cabEye = new V();
+/** Through the windscreen, or from above and behind the front coach. */
+function trainCamera() {
+  const { train, coach } = railway.ride!;
+  camera.zoom = 1;
+  camera.updateProjectionMatrix();
+  if (!trainOutside) {
+    railway.eye(cabEye);
+    camera.position.copy(cabEye);
+    camera.rotation.set(-pitch, yaw, 0, "YXZ");
+    camera.zoom = 0.74;
+    camera.updateProjectionMatrix();
+    return;
+  }
+  const c = train.coaches[coach],
+    up = T.MathUtils.clamp(pitch + 0.12, 0.05, 1.2);
+  cabEye.set(c.x, c.y + 3.6, c.z);
+  camera.position.set(
+    Math.sin(yaw) * Math.cos(up),
+    Math.sin(up),
+    Math.cos(yaw) * Math.cos(up),
+  );
+  const free = airspace.ray(cabEye, camera.position, 24, 0.3);
+  camera.position.multiplyScalar(Math.min(24, Math.max(6, free))).add(cabEye);
+  camera.lookAt(cabEye);
 }
 function lightCity(pos: T.Vector3) {
   weather = skyAt(cityMinutes, cityWeather.air);
@@ -4786,6 +5082,10 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     keepInSight(0);
     flightCamera(camera, pilot.f, yaw, pitch, airspace.ray);
   }
+  if (inTrainCab()) {
+    keepInSight(0);
+    trainCamera();
+  }
   if (firstPerson.on && swim.on && !swim.under) {
     // Keep the eyes out of the wave one is riding.
     const top = water.height(camera.position.x, camera.position.z);
@@ -4812,6 +5112,8 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
     camera,
   });
   updateCrowd.sim.player.down = !!arrest || physics.busy(player.root);
+  // Before those who ride in them.
+  if (!currentArena) railwayView.update(dt, camera.position);
   updateCrowd(dt, pos, camera.position, camera, !!active || !!pilot);
   if (currentArena || pilot) strays.reset();
   else strays.update(dt, pos, !!active, updateCrowd.sim.active, commuterFeet);
@@ -4870,6 +5172,7 @@ function drawWorld(pos: T.Vector3, dt: number, now: number) {
     pos,
     camera.position,
     currentArena ? 0 : evening,
+    railwayView.lamps(pos, camera.position, railway.ride),
   );
   water.look(camera, evening);
   rain.visible = !currentArena && !underwater.on && weather.rain > 0;
@@ -5174,6 +5477,7 @@ function benchGame() {
     },
     // Nobody is taken to hospital halfway through.
     heal: () => health.reset(),
+    railway,
     get at() {
       return active?.position ?? p;
     },

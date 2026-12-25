@@ -29,6 +29,7 @@ import {
 import { onForecourt, petrolPumps } from "../../src/world/open/petrol.ts";
 import { corridors } from "../../src/world/open/transmission.ts";
 import { FIRST } from "../../src/world/open/rail-line.ts";
+import { SERVICES } from "../../src/world/open/rail-services.ts";
 import { LAST, lineAt } from "../../src/world/open/rail-track.ts";
 import {
   END,
@@ -253,6 +254,42 @@ strokes = strokes
   .filter((s) => long(s.p) > 90)
   .sort((a, b) => long(b.p) - long(a.p));
 
+// Trains need whole lines. Where three ends of track meet, the straightest pair
+// is not always the one that they run along: let `branch` go on into the half
+// of `main` that passes `onto`, and leave the other half to end there.
+function rejoin(branch, main, onto) {
+  const gap = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]),
+    find = (at) =>
+      strokes.reduce((a, b) => {
+        const d = (s) => Math.min(...s.p.map((q) => gap(q, at)));
+        return d(b) < d(a) ? b : a;
+      }),
+    from = find(branch),
+    to = find(main),
+    off = (q) => Math.min(...to.p.map((r) => gap(q, r)));
+  if (from === to) throw new Error("One line already: " + branch);
+  if (off(from.p[0]) < off(from.p.at(-1))) from.p.reverse();
+  const last = from.p.at(-1),
+    near = to.p.reduce(
+      (a, q, i) => (gap(q, last) < gap(to.p[a], last) ? i : a),
+      0,
+    ),
+    halves = [to.p.slice(0, near + 1).reverse(), to.p.slice(near)];
+  const reach = (p) => Math.min(...p.map((q) => gap(q, onto)));
+  if (reach(halves[0]) > reach(halves[1])) halves.reverse();
+  strokes = strokes.filter((q) => q !== from && q !== to);
+  strokes.push(
+    { a: -1, b: -1, p: [...from.p, ...halves[0]] },
+    { a: -1, b: -1, p: halves[1] },
+  );
+}
+// The Western line on to Dadar and Mumbai Central, and CSMT to Byculla.
+rejoin([900, -8000], [1300, -4000], [-140, -1390]);
+rejoin([327, -1866], [900, -2100], [500, -560]);
+strokes = strokes
+  .filter((s) => long(s.p) > 90)
+  .sort((a, b) => long(b.p) - long(a.p));
+
 const average = (list, width) =>
   list.map((_, i) => {
     let sum = 0,
@@ -302,9 +339,67 @@ function centre(p) {
   return p;
 }
 
+/** The service that runs along a line, or undefined. */
+const serviceOn = (p) =>
+  SERVICES.find(({ via }) =>
+    p.some(([x, z]) => Math.hypot(x - via[0], z - via[1]) < 25),
+  );
+/** A street that runs beside a point of a line, rather than across it. */
+function alongside(x, z, dx, dz, margin) {
+  let hit = false;
+  streets.roads(x, z, (street, d, _, at) => {
+    if (d > street.half + margin) return;
+    const q = streets.along(street, at);
+    hit ||= Math.abs(q.dx * dx + q.dz * dz) > 0.72;
+  });
+  return hit;
+}
+/** Moves a line that needs both its tracks off the streets that run beside it. */
+function dodge(p) {
+  const line = makeLine(
+      p.flatMap(([x, z]) => [x * 10, z * 10, 0, 0]),
+      0,
+    ),
+    shifts = [0];
+  for (let d = 1; d <= 12; d++) shifts.push(d, -d);
+  const by = p.map(([, z], i) => {
+    if (onBandra(z)) return 0;
+    const free = shifts.find((d) =>
+      [-PITCH / 2, PITCH / 2].every((off) => {
+        const f = frameOf(line, i, off + d);
+        return !alongside(f.x, f.z, f.dx, f.dz, 1);
+      }),
+    );
+    return free ?? 0;
+  });
+  // A street that crosses at a slant is no reason to go round it.
+  for (let i = 0, j; i < by.length; i = j + 1) {
+    for (j = i; by[j]; j++);
+    if (j - i < 6) by.fill(0, i, j);
+  }
+  // As far as the worst of what is near, and back again gently.
+  const wide = by.map((_, i) =>
+      by
+        .slice(Math.max(0, i - 4), i + 5)
+        .reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a)),
+    ),
+    steady = average(wide, 4);
+  return smooth(
+    p.map((q, i) => {
+      if (!steady[i]) return q;
+      const f = frameOf(line, i, steady[i]);
+      return [f.x, f.z];
+    }),
+    STEP,
+    2,
+  );
+}
+
 const lines = [];
 for (const s of strokes) {
   let p = centre(smooth(smooth(s.p, STEP, 10), STEP, 6));
+  const service = serviceOn(p);
+  if (service) p = dodge(p);
   // Another leaves CSMT, and begins at the mouth of the station.
   const terminus = p.some(([x, z]) => inTerminus(x, z));
   if (terminus) {
@@ -361,6 +456,7 @@ for (const s of strokes) {
     lines.length,
   );
   line.terminus = terminus;
+  line.service = service;
   line.bandra = p.map((q) => hit.length > 20 && near(q));
   lines.push(line);
 }
@@ -543,6 +639,9 @@ for (const line of lines) {
       off = slotAt(k);
     const fits = index.map((i) => {
       const f = frameOf(line, i, off);
+      // Trains run through here, whatever is in the way.
+      if (line.service && main && !line.bandra[i] && isOpen(f.x, f.z))
+        return true;
       // A tight bend folds the ground on its inside.
       const a = frameOf(line, Math.max(0, i - 1), off),
         b = frameOf(line, Math.min(line.n - 1, i + 1), off),
@@ -591,7 +690,7 @@ for (const line of lines) {
       if (!on(i)) continue;
       let j = i;
       while (j < line.n && on(j)) j++;
-      if (j - i > 7) ok.fill(false, i + 2, j - 2);
+      if (j - i > 7 && !(line.service && main)) ok.fill(false, i + 2, j - 2);
       i = j;
     }
     const kept = index.map(() => false);
@@ -704,6 +803,98 @@ function cut(track, from, to) {
 }
 const LENGTH = 10; // points
 const stops = [];
+const nearestTo = (line, z) =>
+  line.z.reduce(
+    (a, v, i) => (Math.abs(v - z) < Math.abs(line.z[a] - z) ? i : a),
+    0,
+  );
+
+// Where the trains call: a platform on either side of the through tracks, as
+// near as there is room to where the station really is.
+const stations = [];
+for (const line of lines) {
+  if (!line.service) continue;
+  for (const { name, z, built } of line.service.stations) {
+    if (built) {
+      // Bandra has a platform beside one of its tracks. The other gets one here,
+      // out of the way of the footbridges that come down behind it.
+      const near = line.bandra.some(Boolean) ? nearestTo(line, z) : -1;
+      if (near < 0) {
+        stations.push([name, line.id, -1, -1]);
+        continue;
+      }
+      const from = near - LENGTH / 2,
+        to = from + LENGTH;
+      platforms.push({ line, k: -2, from, to, bare: true });
+      stations.push([name, line.id, from, to]);
+      continue;
+    }
+    const room = (i) => {
+      for (let u = i - 1; u <= i + LENGTH + 1; u += 0.5)
+        for (const off of [
+          slotAt(-2) - 3,
+          slotAt(-2),
+          slotAt(-1),
+          slotAt(0),
+          slotAt(1),
+          slotAt(1) + 3,
+        ]) {
+          const f = frameOf(line, u, off);
+          if (!isOpen(f.x, f.z) || taken(f.x, f.z) || paved(line, u, off, 1.5))
+            return false;
+        }
+      return true;
+    };
+    const turn = (i) => {
+      const a = frameOf(line, i, 0),
+        b = frameOf(line, i + LENGTH, 0);
+      return Math.acos(clamp(a.dx * b.dx + a.dz * b.dz, -1, 1));
+    };
+    let best = -1,
+      least = Infinity;
+    for (let i = 2; i < line.n - LENGTH - 2; i++) {
+      const away = Math.abs((line.z[i] + line.z[i + LENGTH]) / 2 - z),
+        cost = away + 600 * turn(i);
+      if (away > 330 || cost >= least || !room(i)) continue;
+      [least, best] = [cost, i];
+    }
+    if (best < 0) throw new Error("No room for a station at " + name);
+    const [from, to] = [best, best + LENGTH];
+    for (const k of [1, -2]) {
+      for (const t of tracks.filter(
+        (t) =>
+          t.line === line && t.k === k && t.from < to + 1 && t.to > from - 1,
+      ))
+        cut(t, from, to);
+      platforms.push({ line, k, from, to });
+    }
+    stations.push([name, line.id, from, to]);
+  }
+  // Trains change over to the other track outside the stations that they turn
+  // round at. This is where the ones on slot 0 get onto slot -1.
+  const ends = stations.filter(([, l]) => l === line.id),
+    along = ends.map(([, , from]) => from);
+  for (const [name, , from, to] of ends) {
+    if (!line.service.turns.includes(name)) continue;
+    const first = from === Math.min(...along),
+      at = first ? to + 3 : from - 6;
+    tracks.push({
+      line,
+      k: -1,
+      from: at,
+      to: at + 3,
+      ends: [END.turnout, END.open],
+    });
+  }
+  if (line.terminus)
+    tracks.push({
+      line,
+      k: -1,
+      from: 9,
+      to: 12,
+      ends: [END.turnout, END.open],
+    });
+}
 for (const line of lines) {
   // The terminus: every third slot, back from the buffers.
   for (const last of [0, line.n - 1]) {
@@ -729,7 +920,7 @@ for (const line of lines) {
       stops.push(frameOf(line, (from + to) / 2, slotAt(t.k)));
     }
   }
-  if (line.yard) continue;
+  if (line.yard || line.service) continue;
   for (const t of tracks.filter(
     (t) => t.line === line && (t.k === 1 || t.k === -2),
   )) {
@@ -771,6 +962,7 @@ for (const t of tracks) {
           : t.ends[at] === END.open
             ? 45
             : 4;
+  if (main && line.service) continue;
   const list = stretches(
     t,
     line.s[t.from] + inside(0),
@@ -830,7 +1022,10 @@ const draft = () =>
       ]).flat(),
     ),
     tracks: tracks.map((t) => [t.line.id, t.k, t.from, t.to, ...t.ends]),
-    platforms: platforms.map((p) => [p.line.id, p.k, p.from, p.to]),
+    platforms: platforms.map((p) =>
+      [p.line.id, p.k, p.from, p.to].concat(p.bare ? 1 : []),
+    ),
+    stations,
     trains: trains.map((t) => [t.line.id, t.k, Math.round(t.s), t.n, t.kind]),
     gantries,
     walls,
@@ -878,6 +1073,13 @@ for (const line of lines) {
     const open = (i) => {
       const edge = net.edges[line.id][side][i];
       if (!edge || line.bandra[i]) return false;
+      // The way in to a station.
+      if (
+        stations.some(
+          ([, l, a, b]) => l === line.id && i >= a - 2 && i <= b + 1,
+        )
+      )
+        return false;
       const off = edge + side * (WALL.off - PITCH / 2);
       // Here and there a piece has come down, and people cut across.
       if (hashOf(line.id, i >> 1, side) < 0.1) return false;

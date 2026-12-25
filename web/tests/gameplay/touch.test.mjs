@@ -32,6 +32,8 @@ const situations = {
   taxi: { driving: true, fare: true },
   patrol: { driving: true, siren: true },
   arena: { arena: true },
+  seated: { train: "seat" },
+  cab: { train: "cab" },
 };
 
 test("no two buttons share a place", () => {
@@ -58,6 +60,12 @@ test("buttons follow the situation", () => {
   assert.ok(buttonsFor(situations.patrol).includes("siren"));
   assert.ok(!buttonsFor(situations.taxi).includes("siren"));
   assert.ok(buttonsFor(situations.arena).includes("leave"));
+  const cab = buttonsFor(situations.cab);
+  for (const id of ["power", "slow", "horn", "exit"])
+    assert.ok(cab.includes(id), id);
+  assert.ok(!cab.includes("punch") && !cab.includes("jump"));
+  assert.ok(buttonsFor(situations.seated).includes("exit"));
+  assert.ok(!buttonsFor(situations.seated).includes("power"));
   assert.deepEqual(buttonsFor({ wheel: true }), []);
 });
 

@@ -14,6 +14,7 @@ import { loop, trailKerb } from "./kanheri-layout.ts";
 import { drivewayKerb } from "./petrol.ts";
 import { fortRoads } from "../fort-plan.ts";
 import { kerbLeft } from "./rail-track.ts";
+import { railNet } from "./rail-net.ts";
 import type {
   MapData,
   Segment,
@@ -496,11 +497,13 @@ export function createStreets(map: MapData) {
   }
 
   // Piers stand wherever there is room beneath a flyover, but not in a street
-  // that crosses or on a zebra.
+  // that crosses, on a railway or on a zebra.
   for (const street of decks) {
     const bar = (s: number) => {
       const p = along(street, s);
-      let shut = surfaceAt(p.x, p.z)?.kerb !== false;
+      let shut =
+        surfaceAt(p.x, p.z)?.kerb !== false ||
+        railNet.bedAt(p.x, p.z, 1.8) !== null;
       query(p.x, p.z, (on, d, y, t) => {
         if (shut || d > on.half) return;
         if (!on.core || p.y - y < HEADROOM + 0.3 || atCrossing(on, t, 4.5))

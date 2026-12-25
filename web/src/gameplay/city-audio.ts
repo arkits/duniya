@@ -16,6 +16,8 @@
 // Nothing loads or plays until unlock() runs from a user gesture. Should the
 // frames stop (pause menu, hidden tab) the loops fade by themselves.
 import { createRecordings } from "./recordings.ts";
+import { createTrainSound, nearestOn } from "./train-sound.ts";
+import type { HeardRailway } from "./train-sound.ts";
 import { engineOf, runs } from "./engine-sound.ts";
 import { revs, shiftGear } from "../vehicles/gearbox.ts";
 import { specFor } from "../vehicles/handling.ts";
@@ -70,7 +72,7 @@ export interface Moment {
   around: Surroundings;
   /** The gun store close by: its radio, and how far inside it one is, 0..1. */
   shop?: { radio: Place; inside: number } | null;
-  rail: XZ | null; // the nearest railway
+  rail: HeardRailway | null;
   /** The police vehicle calling the player out, while one is after them. */
   hailer: Point | null;
   earned: number; // ₹ from fares
@@ -78,7 +80,6 @@ export interface Moment {
 
 const VOICES = 5; // traffic engines heard at once, besides the player's
 const EARSHOT = 55; // m to the furthest of them
-const TRACKSIDE = 35; // m
 const CAUGHT_UP = 1.5; // s of a chase before the police say anything
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
@@ -698,7 +699,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     }
   }
 
-  // --- Out of sight: traffic, trains and crows ------------------------------
+  // --- Trains, and out of sight: traffic and crows ----------------------------
   interface Far {
     at: Point;
     reach: number;
@@ -744,8 +745,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     far.add(one);
   }
   const between = (a: number, b: number) => a + (b - a) * Math.random();
-  let train = between(8, 25), // s until the next
-    caw = between(4, 12),
+  let caw = between(4, 12),
     pass = between(1, 4),
     honk = between(3, 10),
     hail = CAUGHT_UP;
@@ -766,23 +766,36 @@ export function cityAudio<S extends Synth>(synth: S) {
       r = between(a, b);
     return { x: x + r * Math.cos(turn), y: y + up, z: z + r * Math.sin(turn) };
   }
+  let rolling: ReturnType<typeof createTrainSound> | null = null;
+  const sounded = new Set<number>(),
+    roared = new Set<number>();
+  function railway({ rail, pos, ear, dt }: Moment) {
+    if (rail?.trains.length) rolling ??= createTrainSound(ctx!, running);
+    rolling?.update(dt, rail, pos, ear);
+    for (const train of rail?.trains ?? []) {
+      const { id, coaches, horn, v } = train,
+        at = nearestOn(coaches, pos),
+        d = Math.hypot(at.x - pos.x, at.z - pos.z);
+      if (!horn) sounded.delete(id);
+      else if (!sounded.has(id) && d < 450) {
+        sounded.add(id);
+        const front =
+          coaches.find((c) => "leads" in c && c.leads) ?? coaches[0];
+        beyond("train-horn", front, { reach: 90, gain: 0.6, loud: true });
+      }
+      // One that comes past at speed.
+      if (d > 120) roared.delete(id);
+      else if (d < 60 && v > 8 && train !== rail!.aboard && !roared.has(id)) {
+        roared.add(id);
+        beyond("train", coaches[1], { reach: 26, gain: 0.55 });
+      }
+    }
+  }
   function distance(m: Moment) {
-    const { pos, rail, around, active, speed, dt } = m,
+    const { pos, around, active, speed, dt } = m,
       now = ctx!.currentTime,
       // As with the rest of the street, speed drowns them.
       passing = active ? 1 - 0.8 * ease(Math.abs(speed) / 16) : 1;
-    train -= rail ? dt : 0;
-    if (rail && train <= 0) {
-      // Nothing runs on the rails, so none is heard by someone beside them.
-      const near = Math.hypot(rail.x - pos.x, rail.z - pos.z) < TRACKSIDE;
-      train = near ? 5 : between(45, 110);
-      if (!near) {
-        const at = { x: rail.x, y: pos.y, z: rail.z },
-          warned = Math.random() < 0.6;
-        if (warned) beyond("train-horn", at, { reach: 110, gain: 0.5 });
-        beyond("train", at, { reach: 90, gain: 0.9, delay: warned ? 1.5 : 0 });
-      }
-    }
     // Less of a city by the sea, and none of it in the hills.
     const city = around.street > 0.2 ? dt * around.street : 0;
     pass -= city;
@@ -961,6 +974,7 @@ export function cityAudio<S extends Synth>(synth: S) {
       footsteps(m);
       ambience(m);
       shopFloor(m);
+      railway(m);
       distance(m);
       if (paid !== null && m.earned > paid) play("fare-paid", { gain: 0.5 });
       paid = m.earned;

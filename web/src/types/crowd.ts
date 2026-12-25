@@ -1,6 +1,7 @@
 // What the crowd's activities (football, feeding pigeons, sitting on the kerb)
 // know about the people doing them. The people themselves come from createSim()
 // in crowd/crowd-ai.ts and carry much more than this.
+import type { Riders } from "../crowd/train-passengers.ts";
 import type { RelaxedHands } from "../crowd/hands.ts";
 import type {
   BufferGeometry,
@@ -61,7 +62,13 @@ export type CrowdSites = Partial<
     "fort" | "chowpatty" | "gateway" | "sealink" | "road" | "street",
     CrowdSite | null
   >
->;
+> & {
+  /** The trains that run, and who rides in those near a point. */
+  trains?: {
+    evening: { value: number };
+    near(eye: XZ): Iterable<Riders>;
+  };
+};
 
 /** Where walkers roam: a disc, or a rectangle. */
 export interface Home {

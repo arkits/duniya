@@ -24,6 +24,7 @@ import { crowdBags, marketGrip } from "./shopping.ts";
 import { shoeContacts } from "./contacts.ts";
 import { padKeys, weighKeys } from "./pose-keys.ts";
 import { seatBus, busQueue } from "./bus-passengers.ts";
+import { createTrainPassengers, seatedFrame } from "./train-passengers.ts";
 import { WIND, windTime } from "../render/breeze.ts";
 import { reduceDetail, wasHidden } from "../render/culling.ts";
 import { strained } from "../render/strain.ts";
@@ -2614,6 +2615,7 @@ export async function populate(
     for (const scan of [frames[0], garments[0]]) bind(scan, height);
   const updateDetail = await createCrowdDetail(commuters);
   const passengerFrames: T.BufferGeometry[][] = [];
+  const trainFrames: Parameters<typeof createTrainPassengers>[2] = [];
   const drivers = movers;
   const driving = drivers.length ? drivingFrames(models[0]) : [];
   const riding = drivers.length ? ridingFrames(models[0]) : [];
@@ -2635,9 +2637,23 @@ export async function populate(
         for (const attr of ["position", "normal"] as const)
           first.morphAttributes[attr] = keys.map((g) => g.attributes[attr]);
     }
+    // Only the Mumbai of the game has trains.
+    const inTrain =
+      sites.trains && model < 2 ? seatedFrame(models[model], !!model) : null;
+    if (inTrain) weldNormals([inTrain]);
+    const last = inTrain ? [inTrain] : [];
     const farFrames =
       updateDetail &&
-      distantFrames(model ? frames : [...frames, ...driving, ...riding]);
+      distantFrames(
+        model
+          ? [...frames, ...last]
+          : [...frames, ...driving, ...riding, ...last],
+      );
+    if (inTrain)
+      trainFrames[model] = {
+        seated: farFrames?.at(-1) ?? inTrain,
+        standing: (farFrames ?? frames)[0],
+      };
     const smallFrames = farFrames && distantFrames(frames, FIGURINE);
     passengerFrames[model] = farFrames ?? frames;
     const batch = (
@@ -2805,6 +2821,16 @@ export async function populate(
       }),
     );
   if (sites.fort?.coach) board(sites.fort.coach);
+  const trainPassengers =
+    sites.trains && trainFrames.length === 2
+      ? createTrainPassengers(scene, models, trainFrames, {
+          instanced,
+          write,
+          outfit,
+          panels: sharedPanels,
+          evening: sites.trains.evening,
+        })
+      : null;
   function updateBuses(camera: T.Vector3) {
     for (const { root } of drivers)
       if (root.userData.bus && !aboard.has(root)) board(root);
@@ -3337,6 +3363,8 @@ export async function populate(
   ) {
     elapsed += dt;
     updateBuses(camera);
+    if (sites.trains)
+      trainPassengers?.update(elapsed, camera, view, sites.trains.near(camera));
     updateDetail?.(camera);
     for (const [a, transition] of changing) {
       transition.elapsed += dt;
