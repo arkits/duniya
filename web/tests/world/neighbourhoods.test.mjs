@@ -335,6 +335,9 @@ test("the low sun belongs to the west coast and Powai, and fades before Fort", (
   });
   assert.equal(mood("trombay", 118).lookout, 1);
   assert.equal(mood("trombay", 20).lookout, 0);
+  // The damp of the woods stays among the trees.
+  assert.equal(mood("aarey", find("aarey").y + 2).forest, 1);
+  assert.equal(mood("aarey", find("aarey").y + 60).forest, 0);
   // No visible jump anywhere on the way out.
   const { x, z } = find("juhu");
   for (let d = 0; d < 600; d += 4)

@@ -3,7 +3,7 @@ import { KERB_X, shoreX } from "../districts/chowpatty.ts";
 import { COVER } from "./open/geo.ts";
 import { onApproach } from "./open/approaches.ts";
 import { CAUSEWAY, MINARET } from "./open/landmarks.ts";
-import { moodAt } from "./open/moods.ts";
+import { forestDepth } from "./open/planting.ts";
 import { CHOWPATTY, siteAt, toSiteX, toSiteZ } from "./sites.ts";
 import type { OpenWorld } from "../types/open-world.ts";
 import type { Surroundings } from "../gameplay/city-audio.ts";
@@ -51,7 +51,7 @@ export function createSurroundings(
         shore = Math.min(1, wet / 6);
       }
       return {
-        street: (1 - moodAt(x, y, z).forest) * (1 - 0.6 * shore),
+        street: (1 - forestDepth(x, z)) * (1 - 0.6 * shore),
         beach: shore,
         rain: 0,
         minaret:

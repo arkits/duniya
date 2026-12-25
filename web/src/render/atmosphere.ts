@@ -568,6 +568,8 @@ export function setupAtmosphere(
     overcast.value = cloud;
     // How much of the view the weather takes away.
     murk.value = Math.max(mist, rain, 0.5 * cloud);
+    // The woods hold on to mist and rain. A clear day leaves them a trace.
+    const damp = forest * (0.2 + 0.8 * murk.value);
     lightLamps(lamps);
     wet.value = weather.wet;
     Object.assign(zones, {
@@ -590,13 +592,13 @@ export function setupAtmosphere(
       .lerp(goldFog, gold)
       .lerp(roseFog, rose)
       .lerp(mistFog, mist * 0.46)
-      .lerp(woodFog, forest)
+      .lerp(woodFog, damp)
       .lerp(rainFog, cloud)
       .lerp(duskFog, lamps)
       .lerp(nightFog, dark);
     (scene.fog as T.FogExp2).density =
       FOG_DENSITY * (1 - 0.5 * lookout) +
-      0.003 * forest +
+      0.003 * damp +
       (0.003 * mist + 0.0004 * cloud + 0.0016 * rain) * (1 - 0.8 * lookout);
 
     const sodium = market * lamps;

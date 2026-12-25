@@ -97,6 +97,12 @@ test("clear air leaves the end of a long street in view, day and night", () => {
       assert.ok(seen(400) > 0.85, `${hour} h: ${seen(400)}`);
       assert.ok(seen(1800) < 0.15, "the edge of the map still fades out");
     }
+  const woods = (air) =>
+    lightAt({ x: 1848, z: -7898 }, null, 1, { forest: 1 }, skyAt(720, air));
+  woods(AIR.clear);
+  assert.ok(seen(400) > 0.7, `in the woods: ${seen(400)}`);
+  woods(AIR.mist);
+  assert.ok(seen(400) < 0.1, "they fill with mist");
   lightAt({ x: 72, z: 56 }, null, 0, {}, skyAt(720, AIR.mist));
   assert.ok(seen(400) < 0.3, "mist is still mist");
 });

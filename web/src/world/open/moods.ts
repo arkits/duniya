@@ -7,7 +7,7 @@ import { pier } from "./pier-layout.ts";
 import { forestDepth } from "./planting.ts";
 
 export type Mood = {
-  /** Damp air held under the trees at Aarey. */
+  /** Damp air held under the trees at Aarey, and left below in the climb. */
   forest: number;
   /** Low sun over the sea, on the west coast and over the airport and Powai Lake. */
   golden: number;
@@ -29,6 +29,8 @@ const coast: [site: { x: number; z: number }, amount: number][] = [
   [approaches.get("pagoda")!, 0.52],
 ];
 const hill = districts.find((s) => s.id === "trombay")!;
+const woods = districts.find((s) => s.id === "aarey")!;
+const CANOPY = 16; // m from the ground to the tops of the trees
 const ease = (t: number) => {
   const k = Math.min(1, Math.max(0, t));
   return k * k * (3 - 2 * k);
@@ -42,7 +44,7 @@ export function moodAt(x: number, y: number, z: number): Mood {
       amount * ease((560 - Math.hypot(x - s.x, z - s.z)) / 400),
     );
   return {
-    forest: forestDepth(x, z),
+    forest: forestDepth(x, z) * ease((woods.y + 3 * CANOPY - y) / (2 * CANOPY)),
     golden,
     dusk: ease(
       (560 -
