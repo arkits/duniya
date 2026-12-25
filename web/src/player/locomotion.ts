@@ -88,19 +88,17 @@ export function createLocomotion() {
 export function overlapsVehicle(point: XZ & { y?: number }, car: Vehicle) {
   const x = point.x - car.position.x,
     z = point.z - car.position.z;
-  const { half = 1.19, halfWidth, parkedBus, bike } = car.userData;
+  const { half = 1.19, halfWidth, bus, bike } = car.userData;
   const r = (halfWidth ?? (bike ? 0.413 : 0.935)) + 0.3;
   if (
     !car.visible ||
     Math.abs(point.y! - car.position.y) > 2.2 ||
-    x * x + z * z > (half + r) ** 2 + (parkedBus ? r * r : 0)
+    x * x + z * z > (half + r) ** 2 + (bus ? r * r : 0)
   )
     return false;
   const c = Math.cos(car.rotation.y),
     s = Math.sin(car.rotation.y);
   const side = x * c - z * s,
     end = Math.max(0, Math.abs(x * s + z * c) - half);
-  return parkedBus
-    ? Math.abs(side) < r && end < 1.39
-    : side * side + end * end < r * r;
+  return bus ? Math.abs(side) < r && end < r : side * side + end * end < r * r;
 }

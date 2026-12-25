@@ -2,6 +2,7 @@
 //
 //   const template = await patrolTemplate()   { scene } for main.ts vehicle()
 //   const livery = dressBeacons(root)          per copy: livery.update(time)
+//                                              (a fire engine has them too)
 //
 // The template shares geometry with every copy. Only the light bar gets
 // its own materials, so each SUV flashes out of step with the others.
@@ -115,14 +116,16 @@ export function dressBeacons(
   phase: number = Math.random() * CYCLE,
 ) {
   const own = new Map();
+  const names =
+    root.userData.model === "FireEngine"
+      ? ["FireBeaconLeft", "FireBeaconRight"]
+      : ["BeaconRed", "BeaconBlue"];
   root.traverse((o) => {
-    if (o.name !== "BeaconRed" && o.name !== "BeaconBlue") return;
+    if (!names.includes(o.name)) return;
     if (!own.has(o.material)) own.set(o.material, o.material.clone());
     o.material = own.get(o.material);
   });
-  const lenses = ["BeaconRed", "BeaconBlue"].map(
-    (n) => root.getObjectByName(n)?.material,
-  );
+  const lenses = names.map((n) => root.getObjectByName(n)?.material);
   const calm = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")
     .matches;
   const livery = {

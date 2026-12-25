@@ -13,7 +13,7 @@ import type {
 } from "three";
 import type { Mood } from "../crowd/mood.ts";
 import type { Frame } from "../world/sites.ts";
-import type { Point, XZ } from "./vehicles.ts";
+import type { Point, Vehicle, XZ } from "./vehicles.ts";
 
 /** The place someone stands in. Only some places have water or pigeons. */
 export interface Site {
@@ -44,7 +44,7 @@ export interface MorphWeights {
 /** The district someone lives in, as the simulation sees it. */
 export interface CrowdSite extends Partial<Site> {
   /** The bus parked there, if any. */
-  coach?: Object3D;
+  coach?: Vehicle;
   /** Vada pav stands that need somebody behind the counter. */
   stands?: readonly { x: number; z: number; yaw: number }[];
   /** The streamed map: too wide and changeable for the memo of clear(). */

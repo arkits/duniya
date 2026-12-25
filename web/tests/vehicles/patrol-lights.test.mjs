@@ -62,3 +62,39 @@ test("the nearest SUVs get the real lights and the pool stays fixed", async () =
   assert.equal(glow.visible, false);
   assert.ok(lights.every((l) => l.visible && l.intensity === 0));
 });
+
+test("a fire engine's beacons take turns, and each engine has its own", () => {
+  const engine = () => {
+    const root = new T.Group();
+    root.userData.model = "FireEngine";
+    for (const [name, x] of [
+      ["FireBeaconLeft", -0.8],
+      ["FireBeaconRight", 0.8],
+    ]) {
+      const lamp = new T.Mesh(shape, glass[x > 0 ? 1 : 0]);
+      lamp.name = name;
+      lamp.position.set(x, 2.9, -2);
+      root.add(lamp);
+    }
+    return root;
+  };
+  const shape = new T.BoxGeometry(0.2, 0.2, 0.2),
+    glass = [0xff2010, 0x2040ff].map(
+      (emissive) => new T.MeshStandardMaterial({ emissive }),
+    );
+  const [a, b] = [engine(), engine()],
+    livery = dressBeacons(a, 0);
+  dressBeacons(b, 0);
+  const [left, right] = a.children.map((o) => o.material);
+  assert.notEqual(left, glass[0]);
+  assert.notEqual(left, right);
+  assert.notEqual(left, b.children[0].material);
+  const only = [0, 0];
+  for (let t = 0; t < 12; t += 1 / 60) {
+    livery.update(t);
+    const [l, r] = [left, right].map((m) => m.emissiveIntensity);
+    if (l > 2 * r) only[0]++;
+    if (r > 2 * l) only[1]++;
+  }
+  assert.ok(only[0] > 20 && only[1] > 20, only.join());
+});

@@ -60,7 +60,7 @@ export function rollShape(root: Vehicle) {
   const u = root.userData;
   const small = (u.half ?? 1.19) < 0.9;
   const w = (u.halfWidth ?? (small ? 0.69 : 0.94)) * 0.92,
-    H = u.height ?? (u.parkedBus ? 3.1 : small ? 1.75 : 1.55);
+    H = u.height ?? (small ? 1.75 : 1.55);
   return { w, H, hc: u.bike ? 0.55 : Math.min(1.25, H * 0.42) };
 }
 
@@ -85,7 +85,7 @@ function bodyHull(root: Vehicle, m: Mass) {
     ring(out, 0.02, 1.16, -0.35, 0.1); // nothing flat to stand on upside down
     return new Float32Array(out);
   }
-  const box = u.truck || u.parkedBus || H > 2.2;
+  const box = u.truck || H > 2.2;
   const belt = box ? H * 0.8 : H * 0.55;
   ring(out, w * 0.92, 0.2, -L * 0.94, L * 0.94);
   ring(out, w, 0.45, -L * 0.88, L * 0.88);

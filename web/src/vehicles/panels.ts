@@ -150,8 +150,7 @@ function bodyMeshes(
 
 function layout(root: Vehicle): Panel[] {
   const data = root.userData;
-  if (data.riderPose || data.bike || data.parkedBus || (data.half ?? 1.19) > 3)
-    return [];
+  if (data.riderPose || data.bike || (data.half ?? 1.19) > 3) return [];
   const frame = frameOf(root);
   root.updateWorldMatrix(true, true);
   const toBody = frame.matrixWorld.clone().invert(),

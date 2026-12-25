@@ -166,6 +166,7 @@ import { createFareMap } from "./gameplay/fare-map.ts";
 import { createGps } from "./gameplay/gps.ts";
 import { createFares } from "./gameplay/fares.ts";
 import {
+  boardingDistance,
   pickJack,
   doorSpot,
   local,
@@ -834,10 +835,22 @@ const bikeStart = {
   z: toMapZ(SEA_LINK, -170, 4.48),
   yaw: pi / 2 + SEA_LINK.yaw,
 };
+/** Measured from scripts/bus.py. */
+const BEST_BUS: VehicleData = {
+  model: "BESTBus",
+  bus: true,
+  truck: true,
+  half: 3.87,
+  halfWidth: 1.24,
+  height: 3.15,
+  wheelbase: 6.13,
+  mass: 11500,
+  doorZ: -4.3,
+};
 const SEDAN_COATS = [0xb9bec0, 0x345570, 0x943835, 0x596364, 0xd8d1bb];
 const BIKE_COATS = [0x77302d, 0x234a67, 0x29292c, 0xc7c0a8, 0x355650];
 let fleetIndex = 0,
-  smallIndex = 0,
+  scooterIndex = 0,
   bikeIndex = 0;
 function vehicle(
   x: number,
@@ -903,6 +916,7 @@ function vehicle(
     root.add(plate);
   }
   if (source === auto) root.userData.auto = true;
+  if (source === bus) Object.assign(root.userData, BEST_BUS);
   if (source === premier || source === taxi) root.userData.cabin = "Taxi";
   if (source === omni) root.userData.cabin = "Omni";
   if (source === tempo) root.userData.cabin = "Tempo";
@@ -949,7 +963,8 @@ function vehicle(
   );
   bakeFor(group, () => farVehicle(root, source), {
     fine: vehicleFine(root),
-    whole: () => unharmed(root),
+    // Whoever sits in a bus is not in its stand-in.
+    whole: () => unharmed(root) && !root.userData.passengers?.visible,
   });
   const animate = animateVehicle(root);
   visuals.set(root, (dt, braking, driven) => {
@@ -969,6 +984,7 @@ const DRIVES: Record<string, string> = {
   Traveller: "Drive minibus",
   FireEngine: "Drive fire engine",
   Ace: "Drive mini-truck",
+  BESTBus: "Drive BEST bus",
 };
 const cars = [
   vehicle(78.55, 27.32, 0),
@@ -1002,6 +1018,7 @@ const cars = [
   vehicle(65.62, -111, 0, false, regional.parked.Tractor),
   vehicle(65.62, -121, 0, false, regional.parked.BullockCart),
   vehicle(78.53, -101, pi, true, regional.parked.Avenger),
+  vehicle(78.5, 32.4, 0, true, regional.parked.Bullet),
   vehicle(78.38, -111, pi, false, regional.parked.Ambulance),
   vehicle(78.45, -121, pi, false, regional.parked.Padmini),
   vehicle(78.45, 66, pi, false, regional.parked.Thar),
@@ -1196,39 +1213,14 @@ function dismount() {
   for (const rider of riders.values()) rider.removeFromParent();
   if (active?.userData.bike) active.rotation.z = 0;
 }
-const coach = bus.scene;
-coach.position.set(65.66, 0.015, 17);
-Object.assign(coach.userData, {
-  half: 4.1,
-  halfWidth: 1.32,
-  height: 3.14,
-  parkedBus: true,
-});
-coach.traverse((o) => {
-  if (o.isMesh) o.castShadow = o.receiveShadow = true;
-});
-coach.add(shadow(3.94, 13));
-scene.add(coach);
+// The 124 waits for its passengers in the Fort.
+const coach = vehicle(65.66, 17, 0, false, bus);
 cars.push(coach);
 // Two more lay over beside the Borivali market.
 for (const { u, v } of buses) {
-  const x = station.x + u,
-    z = station.z + v,
-    layover = coach.clone();
-  layover.position.set(x, station.y + yardLevel(v) + 0.015, z);
-  layover.rotation.y = Math.PI;
-  Object.assign(layover.userData, coach.userData);
-  scene.add(layover);
+  const layover = vehicle(station.x + u, station.z + v, pi, false, bus);
+  layover.position.y = station.y + yardLevel(v) + 0.015;
   cars.push(layover);
-}
-for (const root of cars.filter((car) => car.userData.parkedBus)) {
-  const updateCaster = castAsOne(root, bus),
-    group = cullGroup(root as T.Object3D as T.Group, 7.4, 1.6);
-  bakeFor(group, () => farVehicle(root, bus), {
-    fine: 38,
-    whole: () => unharmed(root),
-  });
-  visuals.set(root, updateCaster);
 }
 // Reserve kerb spaces in order. Subsequent vehicles see the earlier ones.
 const reflection = bike.scene.getObjectByName("Enamel")!.material.envMap;
@@ -1251,9 +1243,11 @@ function parkCycles(
     cycle.getObjectByName(steering)!.material = finish;
     cars.push(cycle);
   }
+  return finishes;
 }
-parkCycles(
-  scooterModel(reflection),
+const scooter = scooterModel(reflection);
+const scooterCoats = parkCycles(
+  scooter,
   parkedScooters(frontage, cars),
   scooterPaint,
   "Scooter body",
@@ -1267,15 +1261,17 @@ parkCycles(
   "Fork blades",
 );
 function throughVehicle(x: number, z: number, angle: number, small?: boolean) {
-  if (small && (x < -7 || smallIndex++ % 3 !== 1))
-    return vehicle(x, z, angle, true, bike);
-  return vehicle(
-    x,
-    z,
-    angle,
-    small,
-    small ? undefined : regional.trafficModel(tempo),
-  );
+  if (!small)
+    return vehicle(x, z, angle, false, regional.trafficModel(tempo, bus));
+  const model = regional.lightModel();
+  if (model === "auto") return vehicle(x, z, angle, true);
+  if (model === "bike") return vehicle(x, z, angle, true, bike);
+  if (model !== "scooter") return vehicle(x, z, angle, true, model);
+  const root = vehicle(x, z, angle, true, scooter),
+    finish = scooterCoats[scooterIndex++ % scooterCoats.length];
+  for (const name of ["Scooter body", "Steering paint"])
+    root.getObjectByName(name)!.material = finish;
+  return root;
 }
 // The police Bolero from Apollo Bunder with spinning wheels and a flashing
 // light bar. Some are out on patrol in the traffic with the bar off.
@@ -1738,6 +1734,7 @@ const parkedModels: { model: Model; share?: number; coat?: number }[] = [
   regional.parked.Corolla,
   regional.parked.Padmini,
   regional.parked.Avenger,
+  regional.parked.Bullet,
   regional.parked.Innova,
   regional.parked.City,
   regional.parked.Creta,
@@ -1759,7 +1756,7 @@ function makeParked(kind: number) {
     0,
     0,
     0,
-    model === auto || model === bike || model === regional.parked.Avenger,
+    model === auto || !!model.scene.userData.bike || model === bike,
     model,
     false,
     coat,
@@ -2081,6 +2078,10 @@ function interact() {
     resetMotion();
     sidearms.holster();
     active = nearest;
+    // With somebody at the wheel its beacons go with the siren, no longer by
+    // themselves as in traffic (vehicles/vehicle-visuals.ts).
+    if (active.userData.model === "FireEngine" && !active.userData.livery)
+      active.userData.livery = dressBeacons(active);
     // Pick a toppled bike back up.
     if (active.userData.tip) righten(active);
     rideTime = scrapeTime = 0;
@@ -4292,9 +4293,9 @@ function findVehicle() {
   if (swimmer().on) return;
   let best = 4.7 ** 2;
   for (const car of cars) {
-    const d = car.position.distanceToSquared(p);
-    const { parkedBus, roll, fire } = car.userData;
-    if (!parkedBus && !roll && !fire?.blown && d < best) {
+    const d = boardingDistance(car, p) + (car.position.y - p.y) ** 2;
+    const { roll, fire } = car.userData;
+    if (!roll && !fire?.blown && d < best) {
       nearest = car;
       best = d;
     }

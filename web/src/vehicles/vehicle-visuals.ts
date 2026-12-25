@@ -223,6 +223,7 @@ const forward = new T.Vector3(),
 const needles: Record<string, [top: number, sweep: number]> = {
   CruiserNeedle: [160, 2.3],
   BikeNeedle: [160, 2.3],
+  BulletNeedle: [160, 2.3],
   ScooterNeedle: [100, 2.3],
   AutoNeedle: [80, 2.2],
   TractorNeedle: [40, 2.275],
@@ -266,7 +267,10 @@ export function animateVehicle(root: Vehicle) {
   let flashTime = 0;
   const crank = root.userData.bicycle && root.getObjectByName("Crank");
   const stand =
-    (root.userData.scooter || cruiser || crank) &&
+    (root.userData.scooter ||
+      cruiser ||
+      crank ||
+      root.userData.model === "Bullet") &&
     root.getObjectByName("Stand");
   const wheelbase = fork
     ? -2 * fork.position.z

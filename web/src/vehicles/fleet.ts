@@ -26,6 +26,7 @@ const colours: Record<string, number[]> = {
   Creta: [0xeceae4, 0x2b3f5c],
   Ace: [0x2c5f8c, 0xc9a02c],
   Traveller: [0xb9c0c4, 0x8ba3b4],
+  Bullet: [0x5c1a1d, 0x3f4a35],
 };
 
 /** Half the width and half the length of the road that a vehicle takes up, m. */
@@ -39,6 +40,11 @@ export function regionalFleet(scene: Object3D) {
   const parked: Record<string, Model> = {},
     variants: Record<string, Model[]> = {};
   for (const root of scene.children) {
+    // The loader numbers names that come up twice in the file, such as the
+    // fork and the stand of a second motorcycle.
+    root.traverse((o) => {
+      if (o.userData.name) o.name = o.userData.name;
+    });
     const name = root.userData.model;
     const model = { scene: root } as Model;
     parked[name] = model;
@@ -54,11 +60,34 @@ export function regionalFleet(scene: Object3D) {
       variants[name].push({ scene: copy } as Model);
     }
   }
+  // What is on two wheels, or three, takes turns of its own.
+  const light = [
+    "scooter",
+    "bike",
+    "auto",
+    "Bullet",
+    "bike",
+    "auto",
+    "scooter",
+    "Avenger",
+    "auto",
+  ];
+  let lightest = 0;
+  /** The next of them, by name if it is not one of the fleet's. */
+  function lightModel(): Model | "scooter" | "bike" | "auto" {
+    const slot = lightest++,
+      name = light[slot % light.length];
+    if (name === "scooter" || name === "bike" || name === "auto") return name;
+    const list = variants[name];
+    return list[Math.floor(slot / light.length) % list.length];
+  }
+  // A BEST bus comes round twice as often as any other body.
   // Every other slot draws from the existing mix of Premiers, sedans and Omnis.
   const rotation = [
     "Swift",
     "Innova",
     "Maruti800",
+    "bus",
     "Ace",
     "WagonR",
     "Creta",
@@ -73,6 +102,7 @@ export function regionalFleet(scene: Object3D) {
     "FireEngine",
     "Nano",
     "Santro",
+    "bus",
     "Ambassador",
     "Thar",
     "Octavia",
@@ -85,15 +115,16 @@ export function regionalFleet(scene: Object3D) {
     "tempo",
   ];
   let next = 0;
-  function trafficModel(tempo: Model): Model | undefined {
+  function trafficModel(tempo: Model, bus: Model): Model | undefined {
     const slot = next++;
     if (slot % 2) return;
     const index = slot / 2;
     const round = Math.floor(index / rotation.length);
     const name = rotation[index % rotation.length];
     if (name === "tempo") return tempo;
+    if (name === "bus") return bus;
     const list = variants[name];
     return list[round % list.length];
   }
-  return { parked, trafficModel };
+  return { parked, trafficModel, lightModel };
 }

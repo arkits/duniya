@@ -258,6 +258,11 @@ export function fireEngine() {
     truck: true,
     halfWidth: 1.123,
     wheelbase: 4.119,
+    // Where the beacons are, red then blue, for patrol-lights.ts.
+    lamps: sides.flatMap((s) => [
+      [0.48 * s, 2.79, -2.46],
+      [0.93 * s, DECK + 0.33, END - 0.1],
+    ]),
     mass: 11800,
     doorZ: -2.188,
   });

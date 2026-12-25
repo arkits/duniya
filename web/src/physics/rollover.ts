@@ -28,7 +28,7 @@ export function rolled(root: Vehicle) {
 
 export function rollKick(root: Vehicle, dv: number) {
   const u = root.userData;
-  if (u.bike || u.parkedBus || (u.half ?? 1.19) > 3) return null;
+  if (u.bike || (u.half ?? 1.19) > 3) return null;
   if (!(Math.abs(dv) > ROLL_DV)) return null;
   // Trip about the far sill: the kick's moment arm is the centre of mass
   // height, over the inertia about that sill. The tyres scrub off a share.

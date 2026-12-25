@@ -9,8 +9,9 @@
 // Everyone is drawn in one batch with a blend between the keys. takeSeat()
 // gives the blend and the place of the scan in the vehicle.
 //
-// The motorcyclists have their own batch, with the bars straight ahead and at
-// full lock: ridingFrames() and takeSaddle().
+// Those on two wheels have their own batch, with a key for each kind of machine
+// (MOUNTS) with the bars straight ahead and at full lock: ridingFrames() and
+// takeSaddle().
 import * as T from "three";
 import { sharedPanels } from "./detail.ts";
 import { bakedJoints } from "./fall.ts";
@@ -22,6 +23,7 @@ import { AUTO_BARS, BIKE_STEERING } from "../vehicles/vehicle-visuals.ts";
 import type { Joints } from "../physics/ragdoll.ts";
 import type { CrowdModel } from "../types/crowd.ts";
 import type { CabinLayout } from "../vehicles/cabin-layout.ts";
+import type { VehicleData } from "../types/vehicles.ts";
 
 const V = T.Vector3;
 const ramp = T.MathUtils.smoothstep;
@@ -354,20 +356,76 @@ export function drivingFrames(
   });
 }
 
-// Where the scan sits on a motorcycle, and its size there.
-const SADDLE = new V(0, 0.296, 0.114);
+type At = readonly [number, number, number];
+/** How someone sits on a kind of two-wheeler, in the vehicle's space. */
+interface Mount {
+  saddle: At; // where the scan goes
+  /** Ends of the left grip, inner first. */
+  grip: readonly [At, At];
+  axle: At; // the front one
+  axis: At; // that the fork turns about, through the axle
+  back: number; // rad that they sit further back than over a motorcycle's bars
+  /** Right ankle, if not on the pegs of a motorcycle, as the scan is baked. */
+  ankle?: At;
+}
+const MOUNTS: Mount[] = [
+  // motorbike.py, and the Bullet of scripts/fleet/bullet.mjs.
+  {
+    saddle: [0, 0.296, 0.114],
+    grip: [
+      [-0.24, 1.048, -0.372],
+      [-0.363, 1.048, -0.35],
+    ],
+    axle: [0, 0.318, -0.68],
+    axis: BIKE_STEERING,
+    back: 0,
+  },
+  // world/scooter.ts: upright, with the feet together on the floorboard.
+  {
+    saddle: [0, 0.296, 0.103],
+    grip: [
+      [-0.232, 0.973, -0.316],
+      [-0.353, 0.972, -0.283],
+    ],
+    axle: [0, 0.222, -0.58],
+    axis: [0, 0.755, 0.203],
+    back: 0.135,
+    ankle: [0.126, 0.337, -0.036],
+  },
+  // scripts/fleet/cruiser.mjs: low, with the feet out on forward pegs.
+  {
+    saddle: [0, 0.242, 0.168],
+    grip: [
+      [-0.261, 1.073, -0.208],
+      [-0.391, 1.049, -0.175],
+    ],
+    axle: [0, 0.297, -0.745],
+    axis: [0, 1, 0.625],
+    back: 0.235,
+    ankle: [0.218, 0.361, -0.233],
+  },
+];
+/** The mount of a two-wheeler, as an index into MOUNTS. */
+export const mountOf = (u: VehicleData) =>
+  u.scooter ? 1 : u.riderPose === "cruiser" ? 2 : 0;
 const saddleScale = (height: number) => (0.985 * 1.859) / height;
-// The left grip and the front axle in motorbike.py, in the vehicle's space.
-const BIKE_GRIP = [
-    [-0.24, 1.048, -0.372],
-    [-0.363, 1.048, -0.35],
-  ] as const,
-  AXLE = [0, 0.318, -0.68] as const;
+/** Turns the trunk of the riding scan back about the hips. */
+function sitBack(rest: Joints, back: number) {
+  const trunk = new T.Matrix4().makeRotationX(-back);
+  return trunk.setPosition(
+    rest.hips.clone().sub(rest.hips.clone().applyMatrix4(trunk)),
+  );
+}
+/** How far that takes the head on each mount, in scan units. */
+export const headShifts = (rest: Joints) =>
+  MOUNTS.map(({ back }) =>
+    rest.neck.clone().applyMatrix4(sitBack(rest, back)).sub(rest.neck),
+  );
 // To reach the far grip the shoulders turn by as much as the bars, and the one
 // on that side comes forward.
 const SWIVEL = 1,
   STRETCH = 0.05; // m
-/** The motorcyclist with the bars straight, at full left and full right lock. */
+/** For each mount, with the bars straight, at full left and full right lock. */
 export function ridingFrames(
   model: Pick<CrowdModel, "frames" | "height">,
 ): T.BufferGeometry[] {
@@ -378,17 +436,26 @@ export function ridingFrames(
   const rest = bakedJoints(model, POSE.ride);
   const hands = flatHands(model);
   const p = new V(),
+    q = new V(),
     r = new V();
   const unit = 1 / saddleScale(height);
-  const onScan = (at: readonly [number, number, number]) =>
-    new V(...at).sub(SADDLE).applyAxisAngle(Y, Math.PI).multiplyScalar(unit);
-  // The fork turns about a raked line through the front axle.
-  const axis = new V(...BIKE_STEERING).normalize().applyAxisAngle(Y, Math.PI);
-  const axle = onScan(AXLE);
-  const [inner, outer] = BIKE_GRIP.map(onScan);
-  const spine = rest.neck.clone().sub(rest.hips).normalize();
+  return MOUNTS.flatMap((mount) => LOCKS.map((steer) => mounted(mount, steer)));
 
-  return LOCKS.map((steer) => {
+  function mounted(mount: Mount, steer: number) {
+    const onScan = (at: At) =>
+      new V(...at)
+        .sub(new V(...mount.saddle))
+        .applyAxisAngle(Y, Math.PI)
+        .multiplyScalar(unit);
+    // The fork turns about a raked line through the front axle.
+    const axis = new V(...mount.axis).normalize().applyAxisAngle(Y, Math.PI);
+    const axle = onScan(mount.axle);
+    const [inner, outer] = mount.grip.map(onScan);
+    const trunk = sitBack(rest, mount.back);
+    const neck = rest.neck.clone().applyMatrix4(trunk);
+    const spine = neck.clone().sub(rest.hips).normalize();
+    // The head stays level, wherever the neck takes it.
+    const nod = neck.clone().sub(rest.neck);
     // The trunk turns into the corner from the waist up, and the head, which
     // wears a helmet of its own, stays where it is.
     const swivel = (v: T.Vector3, h: number) =>
@@ -399,9 +466,29 @@ export function ridingFrames(
           SWIVEL * steer * ramp(h, 0.54, 0.76) * (1 - ramp(h, 0.81, 0.87)),
         )
         .add(rest.hips);
-    const points: Joints = { ...rest };
+    const points: Joints = { ...rest, neck };
     for (const joint of ["LShoulder", "RShoulder"])
-      points[joint] = swivel(rest[joint].clone(), 0.79);
+      points[joint] = swivel(rest[joint].clone().applyMatrix4(trunk), 0.79);
+    const legs = mount.ankle && [-1, 1].map((side) => leg(side, mount.ankle!));
+    function leg(side: number, ankle: At) {
+      const s = side < 0 ? "R" : "L";
+      const length = (a: string, b: string) =>
+        rest[s + a].distanceTo(rest[s + b]);
+      // The scan faces +z, so its left is the machine's left, -x.
+      const end = onScan([-side * ankle[0], ankle[1], ankle[2]]);
+      points[s + "Ankle"] = end;
+      points[s + "Knee"] = bend(
+        rest[s + "Hip"],
+        length("Hip", "Knee"),
+        length("Knee", "Ankle"),
+        end,
+        [side * 0.235, 0.4, 1],
+      );
+      return {
+        thigh: segment({ rest, points }, s + "Hip", s + "Knee"),
+        shin: segment({ rest, points }, s + "Knee", s + "Ankle"),
+      };
+    }
     const arms = [-1, 1].map((side) => {
       const [a, b] = [inner, outer].map((end) =>
         end
@@ -447,7 +534,19 @@ export function ridingFrames(
       const lower = zone.getZ(i) + zone.getW(i);
       p.fromBufferAttribute(ride, i);
       const arm = arms[+(x > 0)](r.copy(p), h);
-      swivel(p, h * (1 - lower)).lerp(arm, armWeight(h, x, lower, forward));
+      const reach = armWeight(h, x, lower, forward),
+        thigh = lower * (1 - ramp(h, 0.47, 0.56));
+      if (legs && thigh > reach) {
+        const { thigh: over, shin } = legs[+(x > 0)];
+        const foot = q.copy(p).applyMatrix4(shin);
+        foot.lerp(r.copy(p).applyMatrix4(over), ramp(h, 0.23, 0.34));
+        p.applyMatrix4(trunk).lerp(foot, thigh);
+      } else {
+        const level = ramp(h, 0.81, 0.88) * (1 - lower);
+        q.copy(p).add(nod);
+        p.applyMatrix4(trunk).lerp(q, level);
+        swivel(p, h * (1 - lower)).lerp(arm, reach);
+      }
       out.setXYZ(i, p.x, p.y, p.z);
     }
     const frame = sharedPanels(frames[POSE.ride]);
@@ -455,7 +554,7 @@ export function ridingFrames(
     frame.setAttribute("position", out);
     frame.deleteAttribute("normal");
     return frame;
-  });
+  }
 }
 
 // Weights of the straight, left and right keys. A parabola through all three
@@ -511,15 +610,21 @@ function blend(weights: number[], shares: number[], steer: number) {
     }
 }
 
-/** The same on a motorcycle. Returns the size of the scan there. */
+/** The same on two wheels. Returns the size of the scan there. */
 export function takeSaddle(
+  mount: number,
   height: number,
   seat: T.Matrix4,
   weights: number[],
   steer = 0,
 ) {
-  [, weights[0], weights[1]] = lockWeights(steer);
+  const locks = lockWeights(steer);
+  for (let i = 1; i < 3 * MOUNTS.length; i++)
+    weights[i - 1] = Math.floor(i / 3) === mount ? locks[i % 3] : 0;
   const scale = saddleScale(height);
-  seat.makeRotationY(Math.PI).scale(size.setScalar(scale)).setPosition(SADDLE);
+  seat
+    .makeRotationY(Math.PI)
+    .scale(size.setScalar(scale))
+    .setPosition(...MOUNTS[mount].saddle);
   return scale;
 }

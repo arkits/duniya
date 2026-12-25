@@ -259,7 +259,9 @@ function consolePanel(
             ? "JALDHARA WATER"
             : p.model === "FireEngine"
               ? "MUMBAI FIRE BRIGADE"
-              : "S A H Y A D R I";
+              : p.model === "BESTBus"
+                ? "124 COLABA DEPOT"
+                : "S A H Y A D R I";
     text(plate, label, 0, 2, 43);
   }
   if (p.model === "Ambulance") {

@@ -41,9 +41,9 @@ test("vehicle clearance accepts plain knockdown probes and follows a rotated bus
   const car = new Group();
   assert.ok(overlapsVehicle({ x: 0, y: 0, z: 2.4 }, car));
   assert.ok(!overlapsVehicle({ x: 1.1, y: 0, z: 2.4 }, car));
-  car.userData = { parkedBus: true, half: 4.1, halfWidth: 1.32 };
+  car.userData = { bus: true, half: 3.87, halfWidth: 1.24 };
   car.rotation.y = Math.PI / 2;
-  assert.ok(overlapsVehicle({ x: 5.3, y: 0, z: 1.5 }, car));
+  assert.ok(overlapsVehicle({ x: 5.3, y: 0, z: 1.45 }, car));
   assert.ok(!overlapsVehicle({ x: 0, y: 0, z: 5 }, car));
   assert.ok(!overlapsVehicle({ x: 0, y: 5, z: 0 }, car));
 });

@@ -14,7 +14,6 @@ export function vehicleRunning(root: Vehicle, driver?: TrafficEntry) {
     driver?.live !== false &&
     !driver?.parked &&
     !driver?.wreck &&
-    !u.parkedBus &&
     !u.bicycle &&
     u.riderPose !== "cart" &&
     !u.roll &&
@@ -56,7 +55,9 @@ const lenses: Record<string, Lens> = {
   Traveller: [0.76, 0.99, 2.73],
   FireEngine: [0.8, 0.95, 3.29],
   Loader: [0.36, 1.31, 1.84],
+  BESTBus: [0.94, 0.94, 5.09],
   Avenger: [0, 0.87, 0.65],
+  Bullet: [0, 0.91, 0.66],
   WaterTanker: [0.77, 0.95, 3.29],
   PatrolSUV: [0.62, 0.88, 1.9],
   CIDSUV: [0.66, 0.82, 2.11],

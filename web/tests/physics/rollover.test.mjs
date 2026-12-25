@@ -42,7 +42,7 @@ test("only a hard sideways blow trips a car, and never a bus", () => {
   assert.equal(kick.side, -1);
   assert.ok(kick.rate > 0 && kick.lift > 0);
   const bus = car();
-  bus.userData.parkedBus = true;
+  bus.userData.half = 3.87;
   assert.equal(rollKick(bus, 12), null);
 });
 

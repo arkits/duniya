@@ -138,7 +138,9 @@ export interface VehicleData {
   auto?: boolean;
   riderPose?: "tractor" | "cart" | "cruiser";
   truck?: boolean;
-  parkedBus?: boolean;
+  bus?: boolean; // square at both ends, and keeps to the wider streets
+  /** Who rides in a bus (crowd/bus-passengers.ts). */
+  passengers?: Object3D;
   physics?: DriveState;
   steered?: number; // rad the front wheels are turned to the left, as drawn
   tip?: TipState;

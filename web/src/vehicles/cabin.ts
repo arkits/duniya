@@ -367,7 +367,10 @@ export function createCabin(
       // disposing the vehicle's shared geometry when the driver changes cars.
       bay?.removeFromParent();
       bay = next?.bay ? active.getObjectByName(next.bay)?.clone() : undefined;
-      if (bay) root.add(bay);
+      if (bay) {
+        bay.visible = !active.userData.fire;
+        root.add(bay);
+      }
       const { model, bodyColor } = active.userData;
       const color = model
         ? active.getObjectByName(model + "_paint")?.material.color.getHex()

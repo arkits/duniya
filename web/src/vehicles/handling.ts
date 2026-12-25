@@ -739,6 +739,32 @@ export const MODELS: Record<string, Spec> = {
     shift: 0.38,
     ride: { roll: 0.055, pitch: 0.035, spring: 70, damping: 5.5, rough: 0.008 },
   },
+  // Eleven tonnes and a wheelbase to match: everything has to be thought of
+  // early. The driver sits ahead of the front axle and sees the nose swing.
+  BESTBus: {
+    ...LORRY,
+    accel: 2.9,
+    top: 21,
+    brake: 6.2,
+    hardBrake: 8,
+    maxSteer: 0.8,
+    steerRate: 1.7,
+    steerReturn: 2.3,
+    grip: 0.8,
+    turnIn: 3.4,
+    tail: 0.12,
+    spool: 2.1,
+    torque: -0.9,
+    shift: 0.55,
+    voice: 0.9,
+    ride: {
+      roll: 0.075,
+      pitch: 0.022,
+      spring: 30,
+      damping: 4.4,
+      rough: 0.0045,
+    },
+  },
   Tractor: {
     ...LORRY,
     accel: 2.9,
@@ -799,6 +825,25 @@ export const MODELS: Record<string, Spec> = {
     gears: 0,
     shift: 0,
     ride: { roll: 0.02, pitch: 0.02, spring: 60, damping: 5, rough: 0.012 },
+  },
+  // Heavy flywheel, long stroke: pulls from nothing and hates to be hurried.
+  Bullet: {
+    ...BIKE,
+    accel: 7.2,
+    top: 34,
+    maxSteer: 0.53,
+    steerRate: 2.4,
+    grip: 1.08,
+    slipRecovery: 7.5,
+    turnIn: 6.5,
+    tail: 0.35,
+    spool: 5.5,
+    torque: -0.9,
+    gears: 4,
+    shift: 0.26,
+    lean: 0.58,
+    voice: 0.66,
+    ride: { roll: 0, pitch: 0.018, spring: 120, damping: 11, rough: 0.0032 },
   },
   // Long and low: thumps off the line, then takes its time to lie over.
   Avenger: {

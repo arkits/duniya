@@ -18,7 +18,9 @@ from models import (
     light,
     yellow,
     b,
+    part,
 )
+from mathutils import Vector
 from math import pi, sin, cos
 from random import Random
 
@@ -151,6 +153,12 @@ for s in (-1, 1):
             box(x + s * 0.019, y - 0.484, 1.601, 0.012, 0.037, 0.046, chrome, 0.003)
             # Leaning paired seats and curved passenger grab rails.
             seat_y = y - 0.203
+            # The driver sits by himself, far enough back to reach the wheel.
+            if s == 1 and i == 9:
+                box(0.78, 3.845, 1.86, 0.5, 0.11, 0.5, vinyl, 0.05).rotation_euler.x = (
+                    0.146
+                )
+                continue
             box(
                 s * 0.803,
                 seat_y,
@@ -269,6 +277,36 @@ for s in (-1, 1):
     o = b.context.object
     o.location.x = x + s * 0.085
     o.rotation_euler.z = s * pi / 2
+    if s == 1:
+        # The cab: a cowl under the windscreen, the wheel on its column and a
+        # half-height bulkhead between the driver and the front bench. The
+        # wheel is where vehicles/cabin-layout.ts has it.
+        box(0.72, 4.8, 1.745, 0.84, 0.26, 0.19, vinyl, 0.05)
+        box(0.78, 4.71, 1.862, 0.36, 0.13, 0.09, rubber, 0.03)
+        centre = Vector((0.78, 4.57, 1.86))
+        axis = Vector((0, -cos(0.6), sin(0.6)))
+        b.ops.mesh.primitive_torus_add(
+            major_radius=0.172,
+            minor_radius=0.014,
+            major_segments=32,
+            minor_segments=6,
+            location=centre,
+            rotation=(pi / 2 - 0.6, 0, 0),
+        )
+        part(rubber, 0)
+        rod(centre - axis * 0.2, centre + axis * 0.02, 0.024, rubber, 0.04)
+        for a in (0.1, pi - 0.1, -pi / 2):
+            out = Vector((cos(a), sin(a) * sin(0.6), sin(a) * cos(0.6)))
+            rod(centre, centre + out * 0.168, 0.013, rubber)
+        box(0.8, 3.74, 1.79, 0.72, 0.03, 0.25, teal, 0.01)
+        for h in (1.95, 2.12, 2.29):
+            rod((0.45, 3.74, h), (1.15, 3.74, h), 0.012, chrome)
+        rod((0.45, 3.74, 1.66), (0.45, 3.74, 2.64), 0.018, ochre)
+        # Across the aisle, a panel ahead of the bench keeps it off the step.
+        box(-0.788, 3.94, 1.766, 0.704, 0.04, 0.26, teal, 0.008)
+        rod((-0.436, 3.94, 1.66), (-0.436, 3.94, 2.47), 0.016, ochre)
+        for h in (1.895, 1.99):
+            rod((-0.436, 3.94, h), (-1.14, 3.94, h), 0.016, chrome)
     y = 5.018 * s
     box(0, y, 2.144, 0.084, 0.073, 1.034, red)
     box(0, y, 1.599, 2.23, 0.052, 0.041, chrome)

@@ -51,6 +51,7 @@ export async function farVehicle(
     if (
       (!o.visible && o !== root) ||
       o.name === "Rider" ||
+      o === root.userData.passengers ||
       o.userData.groundShadow
     )
       return;

@@ -40,7 +40,7 @@ export function massOf(o: Vehicle) {
   const radius = u.model ? u.halfWidth! : u.bike ? 0.413 : 0.935;
   let mass;
   if (u.mass) mass = u.mass;
-  else if (u.parkedBus || half > 3) mass = 11500;
+  else if (half > 3) mass = 11500;
   else if (u.bicycle) mass = 92; // steel roadster + rider
   else if (u.scooter) mass = 175; // step-through + rider
   else if (u.bike) mass = 230; // bike + rider

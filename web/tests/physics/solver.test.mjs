@@ -170,7 +170,7 @@ test("light bikes are thrown, a bus barely moves", () => {
   play(sim, me, 12, 1.2);
   assert.ok(bike.position.z < -14, `bike at ${bike.position.z}`);
   const me2 = vehicle(0, 0),
-    bus = vehicle(0, -12, 0, { half: 4.1, parkedBus: true });
+    bus = vehicle(0, -12, 0, { half: 4.1 });
   const sim2 = setup({ cars: [me2, bus] });
   let v = play(sim2, me2, 12, 1.5);
   assert.ok(bus.position.z > -12.8, `bus shoved to ${bus.position.z}`);

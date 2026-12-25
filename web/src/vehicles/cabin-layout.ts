@@ -232,6 +232,24 @@ layouts.MarutiOmni = {
   accent: 0x9da8b2,
   badge: "MARUTI",
 };
+// The seat and the wheel are those of scripts/bus.py.
+layouts.BESTBus = {
+  eye: [0.78, 2.2, -4.13],
+  column: [0.78, 1.86, -4.57, 0.172, -0.6],
+  front: -4.98,
+  header: -4.96,
+  roof: 2.633,
+  width: 1.16,
+  rear: 4.9,
+  back: 4.9,
+  seat: 0x4b4437,
+  dash: 0x37342f,
+  trim: 0x34584e,
+  accent: 0xd6ae52,
+  wheel: "truck",
+  badge: "BEST",
+  bay: "Bus passengers",
+};
 for (const [model, layout] of Object.entries(layouts))
   Object.assign(layout, { model });
 // The jeep modelled in districts/gateway-police.ts, with the Bolero's cabin.
@@ -269,7 +287,7 @@ layouts.ArmyALSV = {
 
 export function cabinFor(car: Vehicle | null | undefined): CabinLayout | null {
   const data = car?.userData;
-  if (!data || data.bike || data.auto || data.parkedBus) return null;
+  if (!data || data.bike || data.auto) return null;
   return cabinOf(data.cabin ?? data.model);
 }
 export function cabinOf(key = ""): CabinLayout | null {

@@ -10,6 +10,7 @@ import { createStreets } from "../../src/world/open/streets.ts";
 import { createPhysics } from "../../src/physics/solver.ts";
 import { box, overlap } from "./overlap.mjs";
 import {
+  chooseExit,
   createStreetTraffic,
   trafficCount,
 } from "../../src/vehicles/street-traffic.ts";
@@ -432,4 +433,33 @@ test("there is no traffic for whoever is out at sea", () => {
   for (let k = 0; k < 10; k++) sim.step();
   assert.equal(live(sim).length, 0);
   assert.ok(distanceOut(sim.pos.x, sim.pos.z) > 1000);
+});
+
+test("a bus takes a side street only where there is no other way", () => {
+  let chances = 0,
+    cars = 0;
+  for (const street of streets.streets) {
+    if (!street.class) continue;
+    for (const [node, s, way] of [
+      [street.a, 0, -1],
+      [street.b, street.length, 1],
+    ]) {
+      const at = streets.along(street, s),
+        heading = { x: at.dx * way, z: at.dz * way };
+      const exits = (long) =>
+        [0.1, 0.3, 0.5, 0.7, 0.9].map((roll) =>
+          chooseExit(streets, street, node, heading, roll, long),
+        );
+      const taken = exits(true);
+      if (!taken.some((exit) => exit?.street.class)) continue;
+      assert.ok(
+        taken.every((exit) => exit.street.class),
+        street.name,
+      );
+      chances++;
+      if (exits(false).some((exit) => !exit.street.class)) cars++;
+    }
+  }
+  // Cars do turn off at many of the same junctions.
+  assert.ok(chances > 100 && cars > 50, `${cars} of ${chances}`);
 });

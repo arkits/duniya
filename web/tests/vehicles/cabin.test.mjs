@@ -166,11 +166,16 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     "Ace",
     "Traveller",
     "FireEngine",
+    "BESTBus",
   ]) {
     const active = vehicle(false);
     if (["Taxi", "Omni", "Tempo"].includes(name)) active.userData.cabin = name;
     else active.userData.model = name;
-    const bays = { Ambulance: "PatientBay", Traveller: "PassengerBay" };
+    const bays = {
+      Ambulance: "PatientBay",
+      Traveller: "PassengerBay",
+      BESTBus: "Bus passengers",
+    };
     if (bays[name]) {
       const bay = new T.Mesh(new T.BoxGeometry(1.7, 0.1, 3.2));
       bay.position.set(0, 0.68, 1.05);
@@ -271,7 +276,7 @@ test("switching vehicles fits a single driver rig behind each wheel and leaves t
     fp.toggle(active);
     assert.equal(fp.update({ ...frame, dt: 0.5 }), 0, name);
   }
-  assert.equal(eyes.size, 25);
+  assert.equal(eyes.size, 26);
 });
 
 test("an auto's driver looks out under the hood, not from inside it", () => {

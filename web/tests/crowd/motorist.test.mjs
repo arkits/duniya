@@ -20,7 +20,7 @@ globalThis.fetch = async (url) => {
 T.TextureLoader.prototype.loadAsync = async () => new T.Texture();
 
 const MODELS =
-  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem EvoIX Santro Indica Octavia Corolla Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Innova City Creta Ace Traveller FireEngine Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV".split(
+  "Ambassador Maruti800 Bolero Nano Swift WagonR Esteem EvoIX Santro Indica Octavia Corolla Thar Scorpio Punjab Konkan WaterTanker MarutiOmni Padmini Ambulance Innova City Creta Ace Traveller FireEngine Taxi Omni Tempo PatrolSUV CIDSUV ArmyALSV BESTBus".split(
     " ",
   );
 const shadow = (w, d) =>
@@ -178,15 +178,22 @@ test("hands go round with the steering wheel and stay on its rim", async () => {
   }
 });
 
-test("an auto's driver and a motorcyclist keep hold of turned bars", async () => {
+const SCOOTER = { bike: true, scooter: true, half: 0.48 },
+  CRUISER = { bike: true, riderPose: "cruiser", half: 0.65 };
+
+test("an auto's driver and everyone on two wheels keep hold of turned bars", async () => {
   const w = await street([
     { auto: true, half: 0.65 },
     { bike: true, half: 0.65 },
+    SCOOTER,
+    CRUISER,
   ]);
-  // Column in coachwork.ts, fork in motorbike.py.
+  // Column in coachwork.ts, forks in motorbike.py, scooter.ts and cruiser.mjs.
   for (const [i, meshes, pivot, axis, share] of [
     [0, w.drivers, [0, 1.16, -0.72], [0, 1, 0], 0.5],
     [1, w.bikers, [0, 0.318, -0.68], BIKE_STEERING, 1],
+    [2, w.bikers, [0, 0.222, -0.58], [0, 0.755, 0.203], 1],
+    [3, w.bikers, [0, 0.297, -0.745], [0, 1, 0.625], 1],
   ]) {
     const about = new T.Vector3(...pivot),
       line = new T.Vector3(...axis).normalize();
@@ -201,6 +208,35 @@ test("an auto's driver and a motorcyclist keep hold of turned bars", async () =>
         const off = hand.distanceTo(grip);
         assert.ok(off < 0.02, [i, steered, side, off].join(" "));
       }
+  }
+});
+
+test("riders of scooters and cruisers reach the bars and the footrests", async () => {
+  const w = await street([SCOOTER, CRUISER]);
+  // The middle of the left grip, and the right ankle of rider.ts.
+  for (const [i, grip, ankle, crown] of [
+    [0, [-0.292, 0.973, -0.3], [0.126, 0.337, -0.036], 1.79],
+    [1, [-0.326, 1.061, -0.19], [0.218, 0.361, -0.233], 1.67],
+  ]) {
+    const { root } = w.movers[i];
+    w.draw(i);
+    root.updateMatrixWorld(true);
+    const points = body(w.bikers, root);
+    // Scans face +z, so their left is the machine's left, -x.
+    for (const side of [1, -1]) {
+      const hand = middle(part(points, 0.43, 0.48, side));
+      const at = new T.Vector3(...grip).setX(side * grip[0]);
+      assert.ok(hand.distanceTo(at) < 0.06, [i, side, hand.x, hand.y, hand.z]);
+      const shins = points.filter((_, k) => {
+        const h = rest.getY(k) / height;
+        return h > 0.045 && h < 0.06 && rest.getX(k) * side > 0;
+      });
+      const foot = middle(shins),
+        peg = new T.Vector3(...ankle).setX(-side * ankle[0]);
+      assert.ok(foot.distanceTo(peg) < 0.1, [i, side, foot.x, foot.y, foot.z]);
+    }
+    const top = Math.max(...part(points, 0.9, 1).map((p) => p.y));
+    assert.ok(Math.abs(top - crown) < 0.08, i + " crown " + top);
   }
 });
 

@@ -400,6 +400,13 @@ for (const [i, [key, badge]] of [
     border(w, h, "#b7baba", 2, 2);
     text(badge, w / 2, h / 2, 31, w - 14, white);
   });
+tile("bullet", 870, 1768, 348, 42, "#17171a", (w, h) => {
+  text("ROYAL ENFIELD", w / 2, h / 2 + 1, 35, w - 20, "#e0b45c");
+});
+tile("plateBullet", 1218, 1768, 160, 42, white, (w, h) => {
+  border(w, h, ink, 2, 2);
+  text("MH 01 AE 350", w / 2, h / 2 + 1, 25, w - 14, ink);
+});
 tile("fire", 0, 1810, 1024, 119, "#b01c17", (w, h) => {
   text("MUMBAI  FIRE  BRIGADE", w / 2, h / 2 + 3, 82, 968, ivory);
 });

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import {
+  boardingDistance,
   pickJack,
   doorSpot,
   local,
@@ -47,6 +48,21 @@ test("only nearby, slow, live traffic can be taken", () => {
   assert.equal(pickJack([near, jeep, onItsRoof], pos), jeep);
   // A closer parked car limits the reach.
   assert.equal(pickJack([near], pos, 1.5), null);
+});
+
+test("a bus can be boarded from its door, which is far from its middle", () => {
+  const bus = vehicle(3, 5, Math.PI / 2);
+  bus.userData.half = 3.87;
+  // It faces -x. Its door is ahead of the front axle, and nobody boards from
+  // well past either end.
+  const door = { x: 3 - 4.3, z: 5 - 1.9 };
+  assert.ok(boardingDistance(bus, door) < 3 ** 2);
+  assert.ok(boardingDistance(bus, { x: 3 - 8, z: 5 }) > 2.5 ** 2);
+  const stopped = { root: bus, v: 0, live: true };
+  assert.equal(pickJack([stopped], door), stopped);
+  // A car has no length to speak of.
+  const car = vehicle(0, 0, 0.4);
+  assert.ok(Math.abs(boardingDistance(car, { x: 3, z: 4 }) - 25) < 1e-9);
 });
 
 test("the driver gets out on the right-hand side, or wherever is free", () => {

@@ -13,6 +13,7 @@ import {
 } from "./cabin-parts.ts";
 import { fitDashboard } from "./fleet-dashboard.ts";
 import { panel, text } from "./cabin-dials.ts";
+import { saloon } from "./bus-cabin.ts";
 import type { CabinLayout } from "./cabin-layout.ts";
 
 export type Pane = (
@@ -408,10 +409,10 @@ function glass(b: ReturnType<typeof batch>, p: CabinLayout, paint: number) {
         rubber,
       );
     // Painted pelmet with stitched scallops and brass drops. The fire brigade
-    // has the board without the finery.
+    // and the BEST have the board without the finery.
     box(0, top - 0.047, header + 0.018, 2 * rw, 0.103, 0.052, p.trim, 0.011);
     box(0, top - 0.085, header + 0.041, 2 * rw, 0.008, 0.008, p.accent);
-    if (p.model !== "FireEngine")
+    if (p.model !== "FireEngine" && !p.saloon)
       for (let i = -9; i <= 9; i++) {
         const x = (i * rw) / 10;
         b.add(
@@ -694,14 +695,23 @@ export function buildInterior(
     end: localZ(layout.wall ?? layout.rear),
     nose: layout.nose && localZ(layout.nose),
     back: layout.back && localZ(layout.back),
-    taper: layout.wall ? 0.025 : layout.wheel === "utility" ? 0.05 : 0.09,
+    taper:
+      layout.wall || layout.model === "BESTBus"
+        ? 0.025
+        : layout.wheel === "utility"
+          ? 0.05
+          : 0.09,
     truck: layout.wheel === "truck",
     van: layout.model === "Omni" || layout.model === "MarutiOmni",
+    saloon: layout.model === "BESTBus",
   };
   if (p.model === "Padmini" && color != null) p.trim = color;
   const paint = color ?? (p.van ? 0xdca436 : 0xddd7c8);
-  seating(shell, p);
-  doors(shell, p);
+  if (p.saloon) saloon(shell, p, localZ);
+  else {
+    seating(shell, p);
+    doors(shell, p);
+  }
   glass(shell, p, paint);
   mirrors(shell, pane, p);
   steeringWheel(rim, mat, p);

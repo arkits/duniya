@@ -18,6 +18,7 @@ import { miniTruck } from "./fleet/mini-truck.mjs";
 import { backhoe } from "./fleet/backhoe.mjs";
 import { fireEngine } from "./fleet/fire-engine.mjs";
 import { cruiser } from "./fleet/cruiser.mjs";
+import { bullet } from "./fleet/bullet.mjs";
 
 // The Blender body keeps its painted tank, plumbing and signs in one draw.
 globalThis.self = globalThis;
@@ -49,6 +50,7 @@ for (const root of [
   fireEngine(),
   miniTruck(),
   backhoe(),
+  bullet(),
 ]) {
   root.position.x = scene.children.length * 3.4;
   scene.add(root);

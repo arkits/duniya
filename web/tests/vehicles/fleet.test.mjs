@@ -72,7 +72,7 @@ function clone(name) {
 test("fleet GLB has distinct enclosed vehicles with usable axle pivots", () => {
   assert.deepEqual(
     Object.keys(parked).sort(),
-    [...names, "BullockCart", "Tractor", "Loader", "Avenger"].sort(),
+    [...names, "BullockCart", "Tractor", "Loader", "Avenger", "Bullet"].sort(),
   );
   const shells = new Set();
   for (const name of names) {
@@ -130,12 +130,17 @@ test("fleet GLB has distinct enclosed vehicles with usable axle pivots", () => {
 
 test("the mixed rotation preserves legacy vehicles and shares geometry across paint variants", async () => {
   const { trafficModel } = await load();
-  const tempo = {};
-  const slots = (names.length + 1) * 3;
-  const pool = Array.from({ length: slots * 2 }, () => trafficModel(tempo));
+  const tempo = {},
+    bus = {};
+  // Beside those of the fleet come the tempo and, twice, the bus.
+  const slots = (names.length + 3) * 3;
+  const pool = Array.from({ length: slots * 2 }, () =>
+    trafficModel(tempo, bus),
+  );
   // At minimum density and detail, 40 slots include 13 small vehicles and 3 patrols.
   assert.ok(pool.slice(0, 24).some((o) => o?.scene?.name === "WaterTanker"));
   assert.equal(pool.filter((o) => o === tempo).length, 3);
+  assert.equal(pool.filter((o) => o === bus).length, 6);
   assert.equal(pool.filter((o) => !o).length, slots);
   for (const name of names) {
     const copies = pool.filter((o) => o?.scene?.name === name);
@@ -361,4 +366,53 @@ test("the tractor's speedometer follows its speed, with or without a driver", ()
   tractor.userData.physics = { steer: 0, speed: 10 / 3.6 };
   animate(0.05);
   assert.ok(Math.abs(needle.rotation.z - zero / 2) < 1e-6);
+});
+
+test("the Bullet stands on its tyres, and its needle turns with the fork", () => {
+  const bike = clone("Bullet"),
+    { bike: two, wheelbase, riderPose } = bike.userData;
+  assert.equal(two, true);
+  // Sat on upright, like the motorcycle, and not like the cruiser.
+  assert.equal(riderPose, undefined);
+  const fork = bike.getObjectByName("Fork"),
+    needle = fork.getObjectByName("BulletNeedle"),
+    wheels = bike.children.filter((o) => o.name.startsWith("Wheel"));
+  assert.equal(wheels.length, 2);
+  assert.ok(Math.abs(new Box3().setFromObject(bike).min.y) < 0.003);
+  assert.ok(
+    Math.abs(wheels[1].position.z - wheels[0].position.z - wheelbase) < 1e-6,
+  );
+  assert.equal(specFor(bike).wheelbase, wheelbase);
+  const animate = animateVehicle(bike);
+  animate(0.05);
+  const zero = needle.rotation.z;
+  assert.equal(bike.getObjectByName("Stand").visible, true);
+  bike.userData.physics = { steer: 0.4, speed: 14 };
+  bike.position.z = -0.7;
+  animate(0.05, false, true);
+  assert.ok(needle.rotation.z < zero);
+  assert.ok(fork.rotation.y > 0);
+  assert.equal(bike.getObjectByName("Stand").visible, false);
+});
+
+test("half of the bikes in traffic are not the plain motorcycle", async () => {
+  const { lightModel } = await load();
+  const round = Array.from({ length: 18 }, lightModel);
+  const count = (of) => round.filter(of).length;
+  assert.equal(
+    count((m) => m === "auto"),
+    6,
+  );
+  assert.equal(
+    count((m) => m === "scooter"),
+    4,
+  );
+  assert.equal(
+    count((m) => m === "bike"),
+    4,
+  );
+  const two = (name) => round.filter((m) => m.scene?.name === name);
+  assert.equal(two("Avenger").length, 2);
+  // It comes in more than one colour.
+  assert.equal(new Set(two("Bullet")).size, 2);
 });

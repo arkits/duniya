@@ -79,7 +79,7 @@ test("mass classes from vehicle userData", () => {
   assert.equal(massOf(o({ half: 1.19 })).mass, 1150);
   assert.equal(massOf(o({ half: 0.65 })).mass, 420);
   assert.equal(massOf(o({ half: 0.65, bike: true })).mass, 230);
-  assert.ok(massOf(o({ half: 4.1, parkedBus: true })).mass > 10000);
+  assert.ok(massOf(o({ half: 4.1 })).mass > 10000);
 });
 
 test("grid returns each item in range once", () => {

@@ -23,6 +23,28 @@ export const PANIC = 5.5; // s of running before slowing to a walk
 export const WALK = 1.5;
 export const GONE = 26; // s after which a fugitive is put away
 
+const OPEN_END = 1.5; // m of a long vehicle's half that counts as its middle
+/**
+ * Square of the distance someone at `pos` has to go to get in. One stands
+ * beside a car, but a lorry or a bus may be boarded from anywhere along it.
+ */
+export function boardingDistance(
+  { position, rotation, userData }: Vehicle,
+  pos: XZ & { y?: number },
+) {
+  const extra = Math.max(0, (userData?.half ?? 1.19) - OPEN_END);
+  let dx = pos.x - position.x,
+    dz = pos.z - position.z;
+  if (extra) {
+    const s = Math.sin(rotation.y),
+      c = Math.cos(rotation.y),
+      slide = Math.max(-extra, Math.min(extra, dx * s + dz * c));
+    dx -= slide * s;
+    dz -= slide * c;
+  }
+  return dx * dx + dz * dz;
+}
+
 /** The nearest live, slow traffic entry within reach of pos, or null. */
 export function pickJack(
   movers: TrafficEntry[],
@@ -39,7 +61,7 @@ export function pickJack(
     if (Math.abs(t.v ?? 0) > JACK_SPEED) continue;
     // Not one up on a flyover, nor one under it.
     if (pos.y !== undefined && Math.abs(root.position.y - pos.y) > 3) continue;
-    const d = (root.position.x - pos.x) ** 2 + (root.position.z - pos.z) ** 2;
+    const d = boardingDistance(root, pos);
     if (d < bestD) {
       best = t;
       bestD = d;

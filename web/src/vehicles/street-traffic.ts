@@ -178,7 +178,8 @@ function blind(streets: Streets, street: Street, dir: number) {
 
 /**
  * The street to take from a junction: mostly straight on, never back, and
- * never one that only leads to a dead end, where the car would vanish.
+ * never one that only leads to a dead end, where the car would vanish. One
+ * that is `long` takes a side street only if there is nothing else.
  */
 export function chooseExit(
   streets: Streets,
@@ -186,6 +187,7 @@ export function chooseExit(
   node: number,
   heading: XZ,
   roll: number,
+  long = false,
 ): Heading | null {
   const options: [number, Heading][] = [];
   let total = 0;
@@ -202,7 +204,10 @@ export function chooseExit(
       if (dot < -0.8) continue;
       // Most of those going on take the flyover.
       const weight =
-        (1.15 + dot) ** 2 * (1 + next.class) * (next.deck ? 1.6 : 1);
+        (1.15 + dot) ** 2 *
+        (1 + next.class) *
+        (next.deck ? 1.6 : 1) *
+        (long && !next.class ? 0.001 : 1);
       total += weight;
       options.push([weight, { street: next, dir, lane: dot > 0.5 }]);
     }
@@ -385,8 +390,9 @@ export function createStreetTraffic(
         found = { street: up.street, s: up.street.s[up.k] };
       // The main roads carry the most.
       if (!found || rand() > 0.5 + 0.25 * found.street.class) continue;
-      const { street } = found,
-        way = rand() < 0.5 ? 1 : -1,
+      const { street } = found;
+      if (car.root.userData.bus && !street.class) continue;
+      const way = rand() < 0.5 ? 1 : -1,
         dir = blind(streets, street, way) ? -way : way,
         at = Math.max(8, Math.min(street.length - 8, found.s));
       // Not where it ought to be changing lanes for a flyover.
@@ -1102,6 +1108,7 @@ export function createStreetTraffic(
         dir > 0 ? street.b : street.a,
         { x: q.dx * dir, z: q.dz * dir },
         rand(),
+        root.userData.bus,
       );
     }
     // Who waits at a light has no claim to the junction there.

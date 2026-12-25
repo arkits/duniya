@@ -59,7 +59,7 @@ export function checkIgnition(root: Vehicle) {
 export function ignite(root: Vehicle) {
   if (root.userData.riderPose === "cart") return false;
   const data = root.userData;
-  if (data.fire || data.parkedBus) return false;
+  if (data.fire) return false;
   data.fire = {
     t: 0,
     heat: 0,

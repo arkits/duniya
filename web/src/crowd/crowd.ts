@@ -128,6 +128,8 @@ import type {
 } from "../types/crowd.ts";
 import {
   drivingFrames,
+  headShifts,
+  mountOf,
   ridingFrames,
   takeSaddle,
   takeSeat,
@@ -2788,13 +2790,28 @@ export async function populate(
       batchOf[model][pose] = [near, simpler[0] || near, simpler[1] || near];
     }
   }
-  const passengers =
-    sites.fort?.coach &&
-    seatBus(sites.fort.coach, models, passengerFrames, {
-      instanced,
-      write,
-      outfit,
-    });
+  // The bus in the Fort has everyone aboard; those in the traffic are filled
+  // as they join it, and keep their passengers whoever drives them.
+  const aboard = new Map<Vehicle, ReturnType<typeof seatBus>>();
+  let loads = 0;
+  const board = (bus: Vehicle) =>
+    aboard.set(
+      bus,
+      seatBus(bus, models, passengerFrames, {
+        instanced,
+        write,
+        outfit,
+        load: loads++,
+      }),
+    );
+  if (sites.fort?.coach) board(sites.fort.coach);
+  function updateBuses(camera: T.Vector3) {
+    for (const { root } of drivers)
+      if (root.userData.bus && !aboard.has(root)) board(root);
+    for (const [bus, update] of aboard)
+      if (bus.parent) update(elapsed, camera);
+      else aboard.delete(bus); // scrapped
+  }
   // One mesh is shared by everyone on a motorcycle, another by those at the
   // controls of an auto or of something with a cabin (motorist.ts). Read each entry's root every
   // frame: a carjacking gives the entry a new body, which may be a different
@@ -2896,6 +2913,12 @@ export async function populate(
   visor.instanceMatrix = helmet.instanceMatrix;
   // Centre on the baked commuter's skull, 12 mm off the bike centreline.
   const head = new T.Matrix4().makeTranslation(-0.012, 1.328, 0.115);
+  // The same where they sit further back.
+  const heads = movers.length
+    ? headShifts(bakedJoints(models[0], POSE.ride)).map((shift) =>
+        new T.Matrix4().makeTranslation(shift).multiply(head),
+      )
+    : [];
   const local = new T.Matrix4();
   let helmets = 0;
   const mounted = new WeakMap<TrafficEntry, Vehicle>(); // traffic entry -> bike drawn with a rider
@@ -2947,7 +2970,12 @@ export async function populate(
     }
     const { a } = who;
     Object.assign(who, { entry, root });
-    const scale = takeSaddle(models[0].height, seat, []);
+    const scale = takeSaddle(
+      mountOf(root.userData),
+      models[0].height,
+      seat,
+      [],
+    );
     root.updateMatrix();
     ridePose.multiplyMatrices(root.matrix, seat);
     const at = new T.Vector3().setFromMatrixPosition(ridePose);
@@ -3100,7 +3128,8 @@ export async function populate(
       const keys = bike ? onBike : atControls,
         weights = keys.morphTargetInfluences,
         { height } = models[0];
-      if (bike) takeSaddle(height, seat, weights, steered);
+      const mount = bike ? mountOf(root.userData) : 0;
+      if (bike) takeSaddle(mount, height, seat, weights, steered);
       else takeSeat(cabinFor(root), height, seat, weights, steered);
       // A car that has been thrown over turns inside its root.
       const { rollBody } = root.userData;
@@ -3120,7 +3149,7 @@ export async function populate(
       write(b.attrs, b.mesh, b.n++, riderLook(i));
       if (bike) {
         mounted.set(entry, root);
-        helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, head));
+        helmet.setMatrixAt(h++, local.multiplyMatrices(ridePose, heads[mount]));
       }
     }
     helmets = h;
@@ -3307,7 +3336,7 @@ export async function populate(
     driving: boolean,
   ) {
     elapsed += dt;
-    passengers?.(elapsed, camera);
+    updateBuses(camera);
     updateDetail?.(camera);
     for (const [a, transition] of changing) {
       transition.elapsed += dt;
@@ -3970,7 +3999,7 @@ export async function populate(
         const { root } = entry;
         if (entry.live === false || mounted.get(entry) !== root) continue;
         if (ray.distanceSqToPoint(root.position) > 2.5 ** 2) continue;
-        takeSaddle(models[0].height, seat, []);
+        takeSaddle(mountOf(root.userData), models[0].height, seat, []);
         root.updateMatrix();
         ridePose.multiplyMatrices(root.matrix, seat);
         const d = riderDistance(ray, reach, joints.ride, ridePose);

@@ -185,6 +185,7 @@ const FLEET = {
   PatrolSUV: 2.73,
   CIDSUV: 2.68,
   ArmyALSV: 3.18,
+  BESTBus: 6.13,
 };
 const model = (name) => {
   const c = car();
@@ -204,6 +205,10 @@ const others = {
   tempo: () =>
     Object.assign(car(), { userData: { half: 1.19, cabin: "Tempo" } }),
   bike: () => Object.assign(car(), { userData: { half: 0.65, bike: true } }),
+  Bullet: () =>
+    Object.assign(car(), {
+      userData: { half: 0.65, bike: true, model: "Bullet", wheelbase: 1.37 },
+    }),
   scooter: () =>
     Object.assign(car(), {
       userData: { half: 0.5, bike: true, scooter: true },

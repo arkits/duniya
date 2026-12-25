@@ -595,14 +595,10 @@ test("coach passengers animate in the cabin and the waiting lines stay on the pa
   );
   assert.equal(
     occupants.reduce((n, m) => n + m.count, 0),
-    18,
+    17,
   );
   const matrix = new T.Matrix4(),
     point = new T.Vector3();
-  const wheel = cabin.getObjectByName("Bus steering wheel");
-  wheel.updateMatrix();
-  const wheelSpace = wheel.matrix.clone().invert();
-  const contact = [Infinity, Infinity];
   for (const mesh of occupants) {
     const g = mesh.geometry;
     for (let i = 0; i < mesh.count; i++) {
@@ -617,24 +613,10 @@ test("coach passengers animate in the cabin and the waiting lines stay on the pa
           .applyMatrix4(matrix);
         crown = Math.max(crown, point.y);
         assert.ok(Math.abs(point.x) < 1.22 && Math.abs(point.z) < 5);
-        if (mesh.name === "Bus driver") {
-          point.applyMatrix4(wheelSpace);
-          if (Math.abs(point.x) > 0.2) {
-            const side = +(point.x > 0);
-            contact[side] = Math.min(
-              contact[side],
-              Math.hypot(Math.hypot(point.x, point.y) - 0.27, point.z),
-            );
-          }
-        }
       }
       assert.ok(crown > 2.1 && crown < 2.64);
     }
   }
-  assert.ok(
-    contact.every((d) => d < 0.02),
-    "both hands meet the steering rim",
-  );
   const mesh = cabin.getObjectByName("Window passengers");
   const { oExtra, oPose } = mesh.geometry.attributes;
   const look = oExtra.getW(0),
