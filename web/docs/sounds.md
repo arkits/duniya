@@ -39,6 +39,12 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 | `heli-rotor`      | Helicopter hovering close overhead, powerful rhythmic chop of the main rotor blades, each blade a deep punchy whump with an airy slap, steady constant speed, turbine engine underneath, no voices, no radio, close-mic |
 | `heli-turbine`    | Helicopter jet turbine whine, clear steady high-pitched tonal whistle with a lower gearbox whirr, constant pitch, clean and bright, very little air noise, no voices, close-mic                                         |
 | `heli-start`      | Helicopter turbine engine starting up quickly, starter whirr and igniter clicking, then the jet whine rising fast from low to high pitch, no rotor blades, no voices, dry, close-mic                                    |
+| `cessna-idle`     | Small single-propeller piston aeroplane engine idling on the ground, slow uneven chugging flat-four, propeller ticking over, steady, close-mic, no voices, no radio                                                     |
+| `cessna-drive`    | Small single-propeller piston aeroplane at full power, deep throaty flat-four engine drone with a buzzing propeller, constant pitch, steady, close-mic, no voices, no radio                                             |
+| `cessna-start`    | Small propeller aeroplane engine starting, starter motor cranks the propeller a few turns, engine coughs, fires and settles into a chugging idle, close-mic, dry, no voices                                             |
+| `turboprop`       | Twin turboprop aeroplane engines running, deep humming propeller drone with a tonal turbine whine on top, constant pitch, steady, powerful, close-mic, no voices, no radio                                              |
+| `jet-idle`        | Airliner jet engine whine on the airport apron, loud screaming turbine whistle of a passenger jet taxiing past, steady, no voices                                                                                       |
+| `jet-roar`        | Jet airliner taking off, loud jet engine roar with a high turbine whine, heard from beside the runway, continuous, no voices                                                                                            |
 | `skid`            | Car tyres skidding on dry asphalt, harsh sustained screech                                                                                                                                                              |
 | `engine-start`    | Old car starter motor cranking briefly then engine catching and settling                                                                                                                                                |
 | `bike-start`      | Royal Enfield motorcycle kick-started, engine fires straight away, revs up once, then keeps running at a steady thumping idle, close-mic                                                                                |
@@ -93,6 +99,23 @@ Loops were generated with looping on. Each is as long as its entry in `LOOPS`, e
 `heliMix()` in `city-audio.ts` mixes the rotor and the turbine. Their level and speed follow the engine's power, so they wind up on boarding and wind down once the pilot has got out. The blades slap harder in a climb, in a turn and at speed.
 
 The takes are `heli-rotor` 1 (h58KqWVLAtWnIXS7zvV7) and `heli-start` 2 (Tirx24hTpPZNYh4jVdxd), at a prompt influence of 0.6, and `heli-turbine` 4 (O2gLxgUZzYXh64PPbSJf) at 0.7. They were picked by measurement, not by ear. The rotor take has the clearest beat, 9.2 blades a second. `CHOP` in `scripts/sounds.py` cuts out the stretch where it is strongest, from beat to beat. Prompts for a turbine that did not ask for a tonal whistle gave plain noise.
+
+## Planes
+
+`planeMix()` in `city-audio.ts` mixes each plane's engines from its thrust and from how far they have started. The Cessna goes from `cessna-idle` to `cessna-drive`. The jets whine on `jet-idle` and roar on `jet-roar`, and the widebody plays both lower. The turboprop has its own loop with some of `jet-roar` underneath. The engines start on boarding and run down over 1 to 3 seconds once the pilot has got out.
+
+| Sound          | Takes                                                  | Prompt influence |
+| -------------- | ------------------------------------------------------ | ---------------- |
+| `cessna-idle`  | 1 (mEnint7Pnqi4VVQKQeQc)                               | 0.6              |
+| `cessna-drive` | 3 (rkZS8nMX3Gs1oYn67ZdQ)                               | 0.6              |
+| `cessna-start` | 1 (9YYp0sI9lzN2KHlSD3Fg)                               | 0.6              |
+| `turboprop`    | 2 (VuFE5nZ4jk2KUwCx5rHu)                               | 0.6              |
+| `jet-idle`     | 6 (td69wQkdPu8iAQZyraQQ) over 3 (mnUjmqePb59CDct4bPi6) | 0.5 and 0.7      |
+| `jet-roar`     | 5 (j6WbJCHqIibbzcrCPAQ8) over 1 (j3tr0OhNxtGKcPEoL0jK) | 0.5 and 0.6      |
+
+They were picked by measurement and with the classifier above, not by ear. The jets' prompts in the first table are for takes 6 and 5. The takes underneath came from "Passenger jet turbofan engine at idle, clear steady tonal fan whine, high whistling hum, constant pitch, close-mic, no voices, no radio" and "Passenger jet engines at full take-off thrust, thunderous deep roar with crackling low rumble and buzz-saw fan drone, constant, steady, close, no voices, no radio". On their own those sounded like air conditioning to the classifier.
+
+The good jet takes are of a plane going past. `scatter()` in `scripts/sounds.py` lays pieces of their steadiest part over each other in random order, so that the loop has no fly-past in it. There is no recording of a jet starting. Every take of one made the classifier hear a train, and `jet-idle` played from half its speed upwards did not.
 
 ## Arsenal and gun stores
 

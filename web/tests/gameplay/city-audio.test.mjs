@@ -10,6 +10,7 @@ import { createSurroundings } from "../../src/world/surroundings.ts";
 import {
   cityAudio,
   heliMix,
+  planeMix,
   honking,
   inTheWay,
   rideMix,
@@ -63,6 +64,7 @@ class FakeAudio {
   destination = {};
   state = "running";
   started = [];
+  sources = [];
   constructor() {
     FakeAudio.last = this;
   }
@@ -76,7 +78,7 @@ class FakeAudio {
       exponentialRampToValueAtTime() {},
       cancelScheduledValues() {},
     });
-    const started = this.started;
+    const { started, sources } = this;
     const made = {
       gain: param(),
       Q: param(),
@@ -96,6 +98,7 @@ class FakeAudio {
       start: (_, offset) => {
         made.offset = offset;
         started.push(made);
+        sources.push(made);
       },
       stop: () => void (made.stopped = true),
     };
@@ -122,6 +125,12 @@ class FakeAudio {
   /** Names of the files started since the last call. */
   heard() {
     return this.files().map((f) => f.replace(/^\/audio\/|(-\d)?\.mp3$/g, ""));
+  }
+  /** Names of the loops that go on. */
+  looping() {
+    return this.sources
+      .filter((s) => s.loop && !s.stopped)
+      .map((s) => s.buffer.file.slice("/audio/".length, -".mp3".length));
   }
 }
 const settled = () => new Promise((done) => setTimeout(done, 5));
@@ -598,4 +607,43 @@ test("a helicopter plays its recordings until the rotor stands still", () =>
     f.power = 0;
     await frame({ flight: f, heli });
     assert.ok(heard().includes("heli-start"));
+  }));
+
+test("a plane's engines go from idling to pulling, and stand still in between", () => {
+  const loud = (mix) => Object.values(mix).reduce((sum, [g]) => sum + g, 0);
+  for (const id of ["cessna", "turboprop", "jet", "widebody"]) {
+    assert.equal(loud(planeMix(id, 0.7, 0)), 0);
+    assert.ok(loud(planeMix(id, 1, 1)) > 1.2 * loud(planeMix(id, 0, 1)), id);
+    for (const [name, [, rate]] of Object.entries(planeMix(id, 0, 1))) {
+      assert.ok(planeMix(id, 0, 0.3)[name][1] < 0.8 * rate, "spools up");
+      assert.ok(planeMix(id, 1, 1)[name][1] >= rate, "revs up");
+    }
+  }
+  const idle = planeMix("jet", 0, 1),
+    full = planeMix("jet", 1, 1);
+  assert.ok(idle["jet-idle"][0] > 3 * idle["jet-roar"][0]);
+  assert.ok(full["jet-roar"][0] > 2 * full["jet-idle"][0]);
+  assert.ok(planeMix("widebody", 1, 1)["jet-roar"][1] < full["jet-roar"][1]);
+});
+
+test("a plane starts, flies on its recordings and runs down once left", () =>
+  withAudio(async ({ heard, frame }) => {
+    const plane = (id) => ({ id, x: 0, y: 0, z: 0, power: 0, speed: 0 });
+    const jet = plane("jet"),
+      cessna = plane("cessna"),
+      loops = () => FakeAudio.last.looping().sort();
+    await frame({ flight: jet, dt: 0.1 });
+    assert.deepEqual(loops(), ["jet-idle", "jet-roar"]);
+    for (let i = 0; i < 20; i++) await frame({});
+    await frame({ flight: undefined });
+    assert.deepEqual(loops(), ["jet-idle", "jet-roar"], "runs down");
+    for (let i = 0; i < 20; i++) await frame({});
+    assert.deepEqual(loops(), []);
+    // From one straight into another.
+    await frame({ flight: jet });
+    await frame({ flight: cessna });
+    assert.deepEqual(loops(), ["cessna-drive", "cessna-idle"]);
+    assert.ok(heard().includes("cessna-start"));
+    await frame({});
+    assert.ok(!heard().includes("cessna-start"), "started once");
   }));

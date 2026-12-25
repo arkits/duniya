@@ -131,11 +131,23 @@ STARTS = {
     "bike-start": ([4, 6], 2),
     "scooter-start": ([4, 5], 2),
     "heli-start": ([2], 4),
+    "cessna-start": ([1], 3.2),
 }
 HELICOPTER = {"heli-rotor": 1, "heli-turbine": 4}
 # The stretch of the rotor where the blades slap hardest, from beat to beat: its
 # start, length and join, s.
 CHOP = (3.0, 5.35, 0.07)
+# Loops of the planes' engines, as the takes laid over each other: the take, the
+# stretch of it to scatter over the loop (None for all of it, as it is), how loud
+# it is and what to keep below, Hz. The best jets fly past, which must not be
+# heard every time round.
+PLANES = {
+    "cessna-idle": [(1, None, 1, None)],
+    "cessna-drive": [(3, None, 1, None)],
+    "turboprop": [(2, None, 1, None)],
+    "jet-idle": [(6, (1.9, 5.8), 1, None), (3, None, 0.7, None)],
+    "jet-roar": [(5, (1.9, 6), 1, None), (1, None, 1, 500)],
+}
 TRAINS = [1, 2, 3]
 # Where the quiet before these is cut, so that they answer at once.
 PROMPT = {"menu-open", "menu-close", "map-open", "map-close"}
@@ -326,6 +338,49 @@ def steady(x):
     return y
 
 
+def even(x):
+    """A loop without its slow swells, which still repeats without a seam."""
+    f = np.fft.rfftfreq(len(x), 1 / RATE)[:, None]
+    slow = np.exp(-0.5 * (0.7 * f) ** 2)
+    power = np.fft.irfft(np.fft.rfft(x**2, axis=0) * slow, len(x), axis=0)
+    level = np.sqrt(np.maximum(power, 0))
+    return x / np.maximum(level, 0.02 * level.max())
+
+
+def scatter(x, n, seed):
+    """`n` samples of loop out of pieces of `x`, laid over each other in no order
+    that the ear could learn."""
+    rng = np.random.default_rng(seed)
+    half = round(0.4 * RATE)
+    window = np.sin(np.pi * (np.arange(2 * half) + 0.5) / (2 * half))[:, None]
+    y = np.zeros((n, x.shape[1]))
+    last = -RATE
+    for at in range(0, n, half):
+        start = last
+        while abs(start - last) < 0.15 * RATE:
+            start = int(rng.integers(0, len(x) - 2 * half))
+        y[(at + np.arange(2 * half)) % n] += x[start : start + 2 * half] * window
+        last = start
+    return y
+
+
+def aeroplane(takes):
+    """An engine out of one or more takes, (samples, stretch, gain, top) each."""
+    out = 0
+    for x, part, gain, top in takes:
+        y = even(x)
+        if part:
+            start, end = (round(t * RATE) for t in part)
+            y = scatter(y[start:end], len(x), 1)
+        y = y / y.std()
+        if top:
+            f = np.fft.rfftfreq(len(y), 1 / RATE)[:, None]
+            low = np.fft.rfft(y, axis=0) / np.sqrt(1 + (f / top) ** 4)
+            y = np.fft.irfft(low, len(y), axis=0)
+        out = out + gain * y
+    return out
+
+
 def hiss(seconds, shape, unsteady, seed):
     """Stereo noise that repeats without a seam. `shape` is the level in dB at
     each Hz, `unsteady` how far it swells, in dB, at each rate in Hz."""
@@ -481,6 +536,9 @@ def main(takes, *only):
         if name == "heli-rotor":
             x = np.tanh(0.16 * stretch(x, *CHOP) / x.std())
         save(name, loop(x, 0.14), "96k")
+    for name, layers in asked(PLANES):
+        x = [(load(takes / f"{name}-{n}.mp3", 1), *how) for n, *how in layers]
+        save(name, loop(aeroplane(x), 0.14), "96k")
     for name, (kept, longest) in asked(STARTS):
         for i, take in enumerate(kept, 1):
             x = single(load(takes / f"{name}-{take}.mp3", 1), longest, 0.12)
