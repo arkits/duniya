@@ -142,6 +142,7 @@ export interface VehicleData {
   /** Who rides in a bus (crowd/bus-passengers.ts). */
   passengers?: Object3D;
   physics?: DriveState;
+  signal?: number; // of a driver in traffic: 1 left, -1 right, 0 neither
   steered?: number; // rad the front wheels are turned to the left, as drawn
   tip?: TipState;
   roll?: RollState;

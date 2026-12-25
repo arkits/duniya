@@ -463,3 +463,41 @@ test("a bus takes a side street only where there is no other way", () => {
   // Cars do turn off at many of the same junctions.
   assert.ok(chances > 100 && cars > 50, `${cars} of ${chances}`);
 });
+
+test("drivers signal before they turn, on the side they turn to", () => {
+  const sim = city(60),
+    before = new Map();
+  let right = 0,
+    wrong = 0,
+    straight = 0;
+  for (let k = 0; k < 30 * 120; k++) {
+    sim.step();
+    for (const c of live(sim)) {
+      const { signal } = c.root.userData,
+        last = before.get(c);
+      if (last?.street !== c.street) {
+        // Judge the last one by how far it has come round since.
+        if (last?.said !== undefined && last.street.b !== last.street.a) {
+          const p = streets.along(last.street, last.s),
+            q = streets.along(c.street, c.s),
+            hx = p.dx * last.dir,
+            hz = p.dz * last.dir,
+            x = q.dx * c.dir,
+            z = q.dz * c.dir,
+            side = x * hz - z * hx;
+          if (Math.abs(side) > 0.8) {
+            if (last.said === Math.sign(side)) right++;
+            else wrong++;
+          } else if (x * hx + z * hz > 0.95 && !last.said) straight++;
+        }
+      }
+      before.set(c, { street: c.street, s: c.s, dir: c.dir, said: signal });
+    }
+    for (const c of before.keys()) if (!c.live) before.delete(c);
+  }
+  assert.ok(
+    right > 20 && straight > 20,
+    `${right} turned, ${straight} did not`,
+  );
+  assert.ok(wrong < 0.1 * right, `${wrong} wrong, ${right} right`);
+});

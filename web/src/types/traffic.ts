@@ -65,6 +65,7 @@ export interface StreetCar extends TrafficEntry {
   charge: number; // s left of driving on regardless of them
   bold: boolean; // overtakes over the middle of the road
   next?: Heading | null;
+  turns: number; // which way that is: 1 left, -1 right, 0 straight on
   /** The side it came from, if that ran beside or up a ramp. */
   from?: Band | null;
   /** The last street, if a ramp runs up it or beside it. */

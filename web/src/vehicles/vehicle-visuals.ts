@@ -1,6 +1,7 @@
 import * as T from "three";
 import { animateBullocks } from "./bullocks.ts";
 import { fitCoachwork } from "./coachwork.ts";
+import { turnSignal } from "./turn-signal.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import { onRestored } from "../render/restored.ts";
 import { plainColors } from "../render/shared-shaders.ts";
@@ -146,6 +147,13 @@ function lacquer(source: T.MeshStandardMaterial, reflection: T.Texture) {
   m.envMap = reflection;
   return m;
 }
+// Lamps that come on by themselves, by the names scripts/bus.py gives them.
+const AMBER = 0xff5200,
+  signalLamps: Record<string, number> = {
+    IndicatorLeft: 1,
+    IndicatorRight: -1,
+  };
+const REVERSING = 0.2; // m/s backwards that the white lamp comes on at
 const tailLamps = new Set(["a71512", "e83727", "ec2521"]);
 // Object-space grime sticks to the shell while the car moves. Film on the
 // lower sills and a finer mist higher up also break up specular highlights.
@@ -253,6 +261,9 @@ export function animateVehicle(root: Vehicle) {
   const wheels: T.Object3D[] = [],
     lights: T.MeshStandardMaterial[] = [],
     headlights = { value: 0 };
+  const indicators: [side: number, lamp: T.MeshStandardMaterial][] = [],
+    reversing: T.MeshStandardMaterial[] = [],
+    signal = turnSignal();
   const walk =
     root.userData.riderPose === "cart" ? animateBullocks(root) : null;
   const steering =
@@ -305,6 +316,19 @@ export function animateVehicle(root: Vehicle) {
       o.material.emissive.set(0xff2108);
       lights.push(o.material);
     }
+    const side = o.isMesh && signalLamps[o.material.name];
+    if (side) {
+      o.material = ownCopy(o.material);
+      o.material.emissive.set(AMBER);
+      o.material.emissiveIntensity = 0;
+      indicators.push([side, o.material]);
+    }
+    if (o.isMesh && o.material.name === "ReversingLamp") {
+      o.material = ownCopy(o.material);
+      o.material.emissive.set(0xfff1d8);
+      o.material.emissiveIntensity = 0;
+      reversing.push(o.material);
+    }
   });
   const hubs = wheels.map((wheel) => wheel.position.y);
   // The contact shadow stays flat on the road.
@@ -343,6 +367,21 @@ export function animateVehicle(root: Vehicle) {
     const lit = (parts?.rear ?? 0) < 0.6;
     for (const m of lights)
       m.emissiveIntensity = !lit ? 0 : braking ? 2.4 : running ? 0.085 : 0;
+    if (indicators.length) {
+      const { physics, signal: said } = root.userData,
+        now = signal(
+          dt,
+          running ? { steer, signal: physics ? undefined : said } : null,
+        );
+      for (const [side, m] of indicators)
+        m.emissiveIntensity = lit && now === side ? 1.9 : 0;
+    }
+    if (reversing.length) {
+      const pace =
+        root.userData.physics?.speed ?? distance / Math.max(dt, 0.001);
+      for (const m of reversing)
+        m.emissiveIntensity = lit && running && pace < -REVERSING ? 1.8 : 0;
+    }
   };
   /** Wheels, steering and whatever else moves on it. */
   function turnParts(

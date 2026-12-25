@@ -12,6 +12,7 @@ from models import (
     save,
     shell,
     mat,
+    mats,
     chrome,
     rubber,
     glass,
@@ -69,6 +70,21 @@ pane = mat(glass)
 pane.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = 0.48
 pane.surface_render_method = "BLENDED"
 pane.use_backface_culling = True
+
+
+# Lamps that the game switches on (vehicles/vehicle-visuals.ts finds them by
+# name). The side of an indicator is the driver's.
+def lamp(name, colour):
+    mats[name] = mat(colour).copy()
+    mats[name].name = name
+    return name
+
+
+indicator = {
+    -1: lamp("IndicatorLeft", "a5540d"),
+    1: lamp("IndicatorRight", "a5540d"),
+}
+reversing = lamp("ReversingLamp", "8b908f")
 
 
 def window(x, y, z, w, h, side=False):
@@ -161,7 +177,7 @@ def rear(y):
     # Stop, turn and reversing lamps, with a reflector underneath.
     for j in (-1, 1):
         box(j * 0.94, y, 0.985, 0.205, 0.095, 0.56, rubber, 0.03)
-        for z, colour in ((1.165, "ec2521"), (0.99, yellow), (0.83, "d9dcd8")):
+        for z, colour in ((1.165, "ec2521"), (0.99, indicator[j]), (0.83, reversing)):
             rod((j * 0.94, y - 0.02, z), (j * 0.94, y - 0.058, z), 0.082, chrome)
             rod((j * 0.94, y - 0.03, z), (j * 0.94, y - 0.072, z), 0.07, colour)
         box(j * 0.94, y - 0.05, 0.733, 0.15, 0.012, 0.03, "8f1712", 0.003)
@@ -251,7 +267,7 @@ for s in (-1, 1):
         box(x + s * 0.024, y, 0.863, 0.026, 0.144, 0.073, rubber, 0.009)
         box(x + s * 0.04, y, 0.863, 0.02, 0.12, 0.046, ochre, 0.008)
     for y in [-4.635, 4.635]:
-        box(x + s * 0.01, y, 2.707, 0.021, 0.168, 0.068, yellow, 0.007)
+        box(x + s * 0.01, y, 2.707, 0.021, 0.168, 0.068, indicator[s], 0.007)
     for y in (-3.15, 2.98):
         wheel(s * 1.159, y, s, 0.497)
         for k in range(14):
@@ -372,6 +388,8 @@ for s in (-1, 1):
         box(j * 0.938, y, 0.935, 0.41, 0.095, 0.23, rubber)
         for u in (0.855, 1.021):
             rod((u * j, y, 0.94), (u * j, y + 0.07, 0.94), 0.074, light)
+        box(j * 0.98, y + 0.012, 1.12, 0.21, 0.05, 0.1, rubber, 0.014)
+        box(j * 0.98, y + 0.034, 1.12, 0.176, 0.028, 0.068, indicator[j], 0.01)
     if s > 0:
         for j in (-1, 1):
             # Wipers, parked along the foot of the glass.

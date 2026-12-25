@@ -104,6 +104,7 @@ const OVER = 1.4; // m past the usual line that overtaking goes
 const BRAKING = 3.2; // m/s², for a light that changes
 const CRUISE = [9, 12, 17]; // m/s by street class
 const PULL = 45; // m a change of lanes is spread over
+const SIGNAL = 30; // m before a junction that a driver signals the turn
 const HOLD = 15; // m before and after a ramp that it is over with
 const POOL: Record<Density, number> = { low: 110, medium: 170, high: 240 };
 /** Vehicles for a density. Where less is in sight, fewer keep it as busy. */
@@ -218,6 +219,19 @@ export function chooseExit(
   return null;
 }
 
+/** Which side a driver signals to go that way: 1 left, -1 right, 0 straight on. */
+export function turnInto(
+  streets: Streets,
+  { street, dir }: Heading,
+  heading: XZ,
+) {
+  const p = streets.along(street, dir > 0 ? 4 : street.length - 4),
+    x = p.dx * dir,
+    z = p.dz * dir;
+  if (x * heading.x + z * heading.z > 0.8) return 0;
+  return Math.sign(x * heading.z - z * heading.x);
+}
+
 type Box = Pick<Body, "x" | "z" | "fx" | "fz" | "wide" | "long">;
 /** m that two boxes on the road overlap by. Negative if they are apart. */
 function overlap(a: Box, b: Box) {
@@ -315,6 +329,7 @@ export function createStreetTraffic(
       against: null,
       crossing: null,
       next: null,
+      turns: 0,
       from: null,
       was: null,
       temper: 0,
@@ -355,6 +370,7 @@ export function createStreetTraffic(
     car.crossing = null;
     car.held = car.asked = car.stuck = car.wait = 0;
     delete car.root.userData.waiting;
+    car.turns = car.root.userData.signal = 0;
     car.root.visible = false;
     car.root.position.y = -1000;
   }
@@ -452,6 +468,7 @@ export function createStreetTraffic(
         skew: 0,
         wreck: false,
         next: null,
+        turns: 0,
         from: null,
         was: null,
       });
@@ -1101,16 +1118,27 @@ export function createStreetTraffic(
       at = car.s + dir * reach;
     const left = dir > 0 ? street.length - car.s : car.s;
     if (left < Math.max(reach, HOLD + PULL + 30)) {
-      streets.along(street, dir > 0 ? street.length : 0, q);
-      car.next ??= chooseExit(
-        streets,
-        street,
-        dir > 0 ? street.b : street.a,
-        { x: q.dx * dir, z: q.dz * dir },
-        rand(),
-        root.userData.bus,
-      );
+      if (!car.next) {
+        const node = dir > 0 ? street.b : street.a;
+        streets.along(street, dir > 0 ? street.length : 0, q);
+        const heading = { x: q.dx * dir, z: q.dz * dir };
+        car.next = chooseExit(
+          streets,
+          street,
+          node,
+          heading,
+          rand(),
+          root.userData.bus,
+        );
+        car.turns =
+          car.next && streets.ways(node).length > 2
+            ? turnInto(streets, car.next, heading)
+            : 0;
+      }
     }
+    // Signal in good time, and until the car is round the corner.
+    if (car.next && left < SIGNAL) root.userData.signal = car.turns;
+    else if (Math.abs(car.skew) < 0.15) root.userData.signal = 0;
     // Who waits at a light has no claim to the junction there.
     if (
       red < Infinity &&
@@ -1460,6 +1488,7 @@ export function createStreetTraffic(
     const stolen = car.root;
     delete stolen.userData.streetMover;
     delete stolen.userData.waiting;
+    delete stolen.userData.signal;
     car.root = body ?? make(0, 0, 0, car.small);
     car.root.userData.streetMover = true;
     car.half = car.root.userData.half!;
