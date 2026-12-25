@@ -119,6 +119,61 @@ def window(x, y, z, w, h, side=False):
     b.context.collection.objects.link(ob)
 
 
+def rear(y):
+    """The back: the stripes come round from the sides, one half of the window
+    is the emergency exit, and the lamps stand in a column at each corner."""
+    for z, h, colour in ((1.48, 0.146, "deb74a"), (1.32, 0.113, "365d42")):
+        shell(
+            [(z + a * h / 2, 1.231, -5.033, -4.62, 0.181) for a in (-1, 1)],
+            colour,
+        )
+    for h in (1.68, 1.83, 1.98):
+        rod((-1.1, y - 0.069, h), (1.1, y - 0.069, h), 0.016, chrome)
+    text("4382 / C", y - 0.0175, 1.477, 0.103, vinyl)
+    b.context.object.location.x = -0.82
+
+    # The exit is hung from the top and opens with the red lever.
+    for x in (0.15, 0.94):
+        box(x, y - 0.02, 2.69, 0.13, 0.03, 0.05, chrome, 0.008)
+        rod((x - 0.07, y - 0.036, 2.672), (x + 0.07, y - 0.036, 2.672), 0.012, chrome)
+    text("EMERGENCY  EXIT", y - 0.008, 2.725, 0.062, ivory)
+    b.context.object.location.x = 0.545
+    box(0.545, y - 0.035, 1.6, 0.2, 0.03, 0.06, chrome, 0.01)
+    rod((0.6, y - 0.05, 1.6), (0.6, y - 0.075, 1.6), 0.02, chrome)
+    rod((0.62, y - 0.075, 1.6), (0.47, y - 0.075, 1.6), 0.014, "c4261c")
+
+    # The route again, in a box of its own on the dome.
+    box(0, y + 0.035, 2.892, 0.6, 0.103, 0.3, chrome, 0.04)
+    box(0, y, 2.896, 0.54, 0.04, 0.246, rubber)
+    text("124", y - 0.026, 2.898, 0.2, ivory)
+
+    # Boot lid: a pressed panel with its hinges, catch and enamel plaque.
+    box(0, y - 0.002, 1.056, 1.42, 0.03, 0.388, vinyl, 0.012)
+    box(0, y - 0.012, 1.056, 1.394, 0.03, 0.362, red, 0.014)
+    for x in (-0.5, 0.5):
+        box(x, y - 0.024, 1.232, 0.12, 0.024, 0.05, chrome, 0.006)
+    box(0, y - 0.022, 1.075, 1.02, 0.03, 0.25, vinyl, 0.014)
+    box(0, y - 0.03, 1.075, 0.98, 0.034, 0.212, ivory, 0.014)
+    text("B.E.S.T.", y - 0.049, 1.07, 0.19, red)
+    rod((0.6, y - 0.03, 0.93), (0.6, y - 0.05, 0.93), 0.032, chrome)
+    box(0.6, y - 0.056, 0.93, 0.016, 0.014, 0.056, chrome, 0.004)
+
+    # Stop, turn and reversing lamps, with a reflector underneath.
+    for j in (-1, 1):
+        box(j * 0.94, y, 0.985, 0.205, 0.095, 0.56, rubber, 0.03)
+        for z, colour in ((1.165, "ec2521"), (0.99, yellow), (0.83, "d9dcd8")):
+            rod((j * 0.94, y - 0.02, z), (j * 0.94, y - 0.058, z), 0.082, chrome)
+            rod((j * 0.94, y - 0.03, z), (j * 0.94, y - 0.072, z), 0.07, colour)
+        box(j * 0.94, y - 0.05, 0.733, 0.15, 0.012, 0.03, "8f1712", 0.003)
+
+    # Silencer pipe, and an eye to be towed by.
+    rod((0.62, y + 0.4, 0.4), (0.62, y - 0.07, 0.4), 0.045, vinyl)
+    rod((0.62, y - 0.066, 0.4), (0.62, y - 0.074, 0.4), 0.034, rubber)
+    for x in (-0.05, 0.05):
+        box(x, y - 0.12, 0.56, 0.022, 0.09, 0.09, vinyl, 0.008)
+    rod((-0.08, y - 0.135, 0.56), (0.08, y - 0.135, 0.56), 0.014, chrome)
+
+
 for s in (-1, 1):
     x = s * 1.22
     box(x, 0, 1.48, 0.024, 9.8, 0.146, "deb74a")
@@ -312,29 +367,30 @@ for s in (-1, 1):
     box(0, y, 1.599, 2.23, 0.052, 0.041, chrome)
     for j in [-1, 1]:
         window(j * 0.544, y, 2.149, 1.08, 1.062)
+        if s < 0:
+            continue
         box(j * 0.938, y, 0.935, 0.41, 0.095, 0.23, rubber)
         for u in (0.855, 1.021):
-            rod(
-                (u * j, y, 0.94),
-                (u * j, y + 0.07 * s, 0.94),
-                0.074,
-                light if s == 1 else "ec2521",
-            )
-    if s < 0:
-        for h in [1.68, 1.83, 1.98]:
-            rod((-1.1, y - 0.069, h), (1.1, y - 0.069, h), 0.016, chrome)
-        box(0, y, 1.424, 2.3, 0.041, 0.086, "d9af51")
+            rod((u * j, y, 0.94), (u * j, y + 0.07, 0.94), 0.074, light)
+    if s > 0:
         for j in (-1, 1):
-            box(j * 0.943, y - 0.048, 1.162, 0.407, 0.048, 0.122, yellow)
+            # Wipers, parked along the foot of the glass.
+            rod((j * 0.8, y + 0.03, 1.6), (j * 0.8, y + 0.07, 1.6), 0.026, rubber)
             rod(
-                (j * 0.87, y - 0.047, 2.12), (j * 0.33, y - 0.047, 1.565), 0.018, rubber
+                (j * 0.8, y + 0.062, 1.6), (j * 0.53, y + 0.056, 1.715), 0.011, rubber
             )
-    box(0, y - s * 0.035, 2.882, 2.06, 0.103, 0.372, chrome, 0.048)
-    box(0, y, 2.888, 1.988, 0.04, 0.324, rubber)
-    text("124   COLABA DEPOT", y + s * 0.026, 2.89, 0.162, ivory, s)
+            rod(
+                (j * 0.2, y + 0.044, 1.694), (j * 0.86, y + 0.044, 1.736), 0.011, rubber
+            )
+        # The blind with the route and where it ends.
+        box(0, y - 0.035, 2.882, 2.06, 0.103, 0.372, chrome, 0.048)
+        box(0, y, 2.888, 1.988, 0.04, 0.324, rubber)
+        text("124   COLABA DEPOT", y + 0.026, 2.89, 0.162, ivory, s)
+        for k in range(6):
+            box(0, y, 1.055 + k * 0.057, 1.24, 0.046, 0.036, rubber)
+    else:
+        rear(y)
     box(0, y + s * 0.081, 0.599, 2.346, 0.053, 0.064, chrome)
-    for k in range(6):
-        box(0, y, 1.055 + k * 0.057, 1.24, 0.046, 0.036, rubber)
     box(0, y, 0.58, 2.454, 0.196, 0.222, rubber, 0.06)
     plate(y + s * 0.09, 0.782, s, "MH 01 LA 4382")
 save("best")
