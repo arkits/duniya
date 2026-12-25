@@ -8,7 +8,6 @@ import type {
   InstancedMesh,
   MeshDepthMaterial,
   MeshStandardMaterial,
-  Object3D,
   Vector3,
 } from "three";
 import type { Mood } from "../crowd/mood.ts";

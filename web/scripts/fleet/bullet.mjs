@@ -125,7 +125,7 @@ function wheel({ part, add, rod, root }, leading) {
 }
 
 // Deep guards in chrome, so that they go with whatever colour the tank is.
-function mudguard({ surface, line, rod }, z, w, from, to) {
+function mudguard({ surface, line }, z, w, from, to) {
   const arc = (u, v) => {
     const t = from + (to - from) * u,
       k = 2 * v - 1,
