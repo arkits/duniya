@@ -30,6 +30,7 @@ export interface Flight extends Stand {
   pitch: number;
   altitude: number;
   airborne: boolean;
+  perched: boolean; // where it stands is a roof
   gear: number;
   power: number;
 }

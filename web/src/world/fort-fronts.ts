@@ -450,12 +450,20 @@ export function closedBays(seed: number) {
   return bake();
 }
 
+/** Where the larger things on a terrace are: see roofTerrace(). */
+export function terracePlan(seed: number, rand = random(seed)) {
+  const tall = 0.8 + 0.4 * rand(), // the parapet
+    u = rand() < 0.5 ? -2.6 : 2.6, // the head of the stairs
+    w = rand() < 0.5 ? -1.9 : 1.6,
+    sheet = rand() < 0.6 ? -u * 0.95 : null; // u of a shed of tin sheeting
+  return { tall, u, w, sheet };
+}
 /** What stands on a flat roof twelve metres square, from its top at y = 0. */
 export function roofTerrace(seed: number) {
   const { box, beam, lathe, bake } = workshop(false);
   const rand = random(seed);
   const edge = 5.93;
-  const tall = 0.8 + 0.4 * rand();
+  const { tall, u, w, sheet } = terracePlan(seed, rand);
   for (const s of [-1, 1])
     for (const [w, d, x, z] of [
       [2 * edge, 0.17, 0, s * edge],
@@ -477,15 +485,13 @@ export function roofTerrace(seed: number) {
           0.34,
         );
   // The head of the stairs, and a lean-to beside it.
-  const u = rand() < 0.5 ? -2.6 : 2.6,
-    w = rand() < 0.5 ? -1.9 : 1.6;
   box(0xf1ece2, u, 1.32, w, 3.1, 2.64, 4.1);
   box(0xd3cdc0, u, 2.7, w, 3.6, 0.15, 4.6);
   box(TEAK, u - Math.sign(u) * 1.56, 1, w - 0.7, 0.05, 1.95, 0.9);
   box(0x2c3032, u, 1.7, w + 2.06, 0.9, 0.8, 0.04);
-  if (rand() < 0.6) {
+  if (sheet !== null) {
     // A shed of posts and tin sheeting.
-    const x = -u * 0.95,
+    const x = sheet,
       lean = new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), 0.09);
     for (const a of [-1.9, 1.9])
       for (const b of [-2.6, 2.6]) box(IRON, x + a, 1.2, b, 0.07, 2.4, 0.07);

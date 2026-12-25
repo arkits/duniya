@@ -45,7 +45,8 @@ import {
   roomWalls,
 } from "./facade-relief.ts";
 import { createSkyline, skylineShader } from "./skyline-mesh.ts";
-import { createDetails, detailShader, hipped } from "./details.ts";
+import { createDetails, detailShader } from "./details.ts";
+import { hipped, stairHead } from "./rooftops.ts";
 import { createMonuments, monumentShader, workshop } from "./monuments.ts";
 import { VEHICLES, grime, railwayOf, vehicleOf } from "./rail-net-mesh.ts";
 import { netIn } from "./rail-net.ts";
@@ -2239,32 +2240,24 @@ export function createKit({
       if (tile.skyline?.sites.has(b)) continue;
       const seed = b.tint / 255;
       list.push([b, 0, 0, b.w, b.h + SUNK, b.d, b.y - SUNK, b.style, seed]);
-      if (b.style === STYLE.tower && b.h > 34)
+      // Those on a terrace are too small to see from afar.
+      const head =
+        b.style === STYLE.tower ||
+        (fine && b.style < STYLE.tower && !hipped(b, tile))
+          ? stairHead(b)
+          : null;
+      if (head)
         list.push([
           b,
-          0,
-          0,
-          b.w * 0.6,
-          SUNK + 4 + 6 * seed,
-          b.d * 0.6,
+          head.u,
+          head.v,
+          head.w,
+          SUNK + head.h,
+          head.d,
           b.y + b.h - SUNK,
           PLAIN,
           seed,
         ]);
-      else if (fine && b.style < STYLE.tower && !hipped(b, tile)) {
-        const s = b.tint % 2 ? 1 : -1;
-        list.push([
-          b,
-          b.w * 0.24 * s,
-          -b.d * 0.2,
-          3.4,
-          SUNK + 2.7,
-          4,
-          b.y + b.h - SUNK,
-          PLAIN,
-          seed,
-        ]);
-      }
     }
     const mesh = instances(
       block,

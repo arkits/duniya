@@ -130,6 +130,14 @@ export function skyline(tile: Tile, streets: Streets) {
         const foot = shift(p, s * width * 0.31, 0);
         solids.push({ ...foot, y: p.y - 1.5, w: 1.35, d: 1.75, h: lift + 1.5 });
       }
+    else
+      for (const s of [-1, 1])
+        solids.push({
+          ...shift(p, s * width * 0.31, 0),
+          w: 0.52,
+          d: 0.72,
+          h: lift,
+        });
     solids.push({
       ...p,
       y: p.y + lift,

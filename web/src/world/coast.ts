@@ -38,7 +38,7 @@ export function locationAt(x: number, z: number) {
 export function waterfront(
   sites: Sites,
   city: {
-    height: (x: number, z: number, r: number) => number;
+    height: (x: number, z: number, r: number, feet?: number) => number;
     clear: (q: { x: number; z: number; y?: number }, r: number) => boolean;
   },
   open: OpenWorld | null = null,
@@ -54,7 +54,7 @@ export function waterfront(
     if (site) return site.height(x, z);
     if (onArmour(x, z)) return armourHeight(x);
     if (open?.covers(x, z)) return open.height(x, z, feet, r === 0);
-    return city.height(x, z, r);
+    return city.height(x, z, r, feet);
   }
   /** The railings of a waterfront, for someone on the street beside it. */
   function fenced(x: number, z: number, r: number) {

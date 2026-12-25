@@ -7,6 +7,7 @@ import {
 } from "../world/open/airport-layout.ts";
 import { BOUNDS } from "../world/open/geo.ts";
 import type { Flight, Stand, Point } from "../types/vehicles.ts";
+import type { Top } from "../world/roofs.ts";
 
 export const performanceByType = {
   helicopter: { name: "Sagar Air helicopter", max: 65 },
@@ -27,14 +28,17 @@ export function flightState(origin: Stand): Flight {
     pitch: 0,
     altitude: 0,
     airborne: false,
+    perched: false,
     gear: 1,
     power: 0,
   };
 }
-interface Airspace {
+export interface Airspace {
   height: (x: number, z: number) => number;
   clear: (p: Point, r: number, drive: boolean) => boolean;
   ray: (o: Point, d: Point, reach: number, pad: number) => number;
+  /** The top of whatever stands at a point, below `feet`. */
+  roof?: (x: number, z: number, feet: number) => Top | null;
 }
 const { damp, clamp, smoothstep } = MathUtils;
 const approach = (n: number, target: number, amount: number) =>
@@ -187,12 +191,14 @@ export function flightReadout(f: Flight) {
   return name + " · " + status;
 }
 
+const CLOSE = 5.5; // m, just outside the cabin
 const focus = new Vector3();
 export function flightCamera(
   camera: PerspectiveCamera,
   f: Flight,
   yaw: number,
   pitch: number,
+  ray?: Airspace["ray"],
 ) {
   const { axis, span, length } = aircraft[f.id];
   const distance = Math.max(
@@ -202,13 +208,18 @@ export function flightCamera(
   );
   const elevation = clamp(pitch, 0.04, 1.14);
   focus.set(f.x, f.y + axis + 0.078 * span, f.z);
+  camera.position.set(
+    Math.sin(yaw) * Math.cos(elevation),
+    Math.sin(elevation),
+    Math.cos(yaw) * Math.cos(elevation),
+  );
+  // Among the roofs a taller building can get in between.
+  const sight =
+    f.id === "helicopter" && ray
+      ? ray(focus, camera.position, distance, 0.3)
+      : Infinity;
   camera.position
-    .set(
-      Math.sin(yaw) * Math.cos(elevation),
-      Math.sin(elevation),
-      Math.cos(yaw) * Math.cos(elevation),
-    )
-    .multiplyScalar(distance)
+    .multiplyScalar(Math.min(distance, Math.max(CLOSE, sight)))
     .add(focus);
   camera.lookAt(focus);
   camera.rotateZ(0.14 * f.bank);
@@ -216,8 +227,38 @@ export function flightCamera(
 
 const attitude = new Euler(),
   hub = new Vector3();
+// Both ends of each skid, and between them.
+const SKIDS = [
+  [-1, -1.5],
+  [-1, 1.9],
+  [1, -1.5],
+  [1, 1.9],
+  [0, 0],
+];
+const LEVEL = 0.2; // m, how uneven a roof may be under the skids
+/** What the skids would come down on: the ground, or a roof above it. */
+function beneath(f: Flight, x: number, z: number, world: Airspace) {
+  const ground = airportDistance(x, z) > 0 ? airportLevel : world.height(x, z),
+    s = Math.sin(f.yaw),
+    c = Math.cos(f.yaw);
+  const tops = SKIDS.map(
+    ([u, v]) =>
+      world.roof?.(x + u * c + v * s, z - u * s + v * c, f.y + 0.3) ?? null,
+  );
+  const y = Math.max(ground, ...tops.map((top) => top?.y ?? -Infinity)),
+    roof = y > ground + LEVEL;
+  return {
+    y: y + 0.085,
+    roof,
+    sound: () =>
+      roof
+        ? tops.every((top) => top?.flat && y - top.y < LEVEL)
+        : world.clear({ x, y: y + 0.085, z }, 1, true),
+  };
+}
 // Collective holds vertical speed. Below ten metres ease into a flare so
-// holding descend all the way to a flat pad is a safe landing.
+// holding descend all the way to a flat pad or roof is a safe landing. Coming
+// up slowly against something only stops it; the rotor forgives nothing.
 function hover(
   f: Flight,
   dt: number,
@@ -239,6 +280,7 @@ function hover(
   f.speed = approach(f.speed, target, dt * (target ? 9 : 15));
   const forward = f.speed / performanceByType.helicopter.max;
   const authority = smoothstep(f.altitude, 0, 4);
+  const oldYaw = f.yaw;
   f.yaw += dt * steer * (1.32 - 0.94 * Math.abs(forward));
   f.bank = damp(f.bank, steer * forward * 0.58 * authority, 4, dt);
   f.pitch = damp(
@@ -272,16 +314,22 @@ function hover(
     f.bank = 0;
     return "turn";
   }
-  const ground =
-    (airportDistance(x, z) > 0 ? airportLevel : world.height(x, z)) + 0.085;
+  const under = beneath(f, x, z, world),
+    ground = under.y;
   const y = f.y + dt * f.climb;
+  function touch() {
+    if (f.climb < -5 || Math.abs(f.speed) > 3) return "crash";
+    f.yaw = oldYaw;
+    f.speed = f.climb = 0;
+    return "held";
+  }
   attitude.set(-f.pitch, f.yaw, -f.bank, "YXZ");
   direction.set(0, 0, 1).applyEuler(attitude);
   hub.set(x, y, z);
   center.set(0, 1.4, -1.8).applyEuler(attitude).add(hub);
-  if (Number.isFinite(world.ray(center, direction, 4, 0.88))) return "crash";
+  if (Number.isFinite(world.ray(center, direction, 4, 0.88))) return touch();
   center.set(0, 2.12, -7.65).applyEuler(attitude).add(hub);
-  if (Number.isFinite(world.ray(center, direction, 6, 0.47))) return "crash";
+  if (Number.isFinite(world.ray(center, direction, 6, 0.47))) return touch();
   // Overlapping chords cover the swept disc, including its low edge in a bank.
   const r = aircraft.helicopter.span / 2;
   cross.set(1, 0, 0).applyEuler(attitude);
@@ -297,13 +345,10 @@ function hover(
   }
   const landed = y <= ground;
   if (landed) {
-    if (
-      f.climb < -5 ||
-      Math.abs(f.speed) > 8 ||
-      ground - y > 0.6 ||
-      !world.clear({ x, y: ground, z }, 1, true)
-    )
+    if (f.climb < -5 || Math.abs(f.speed) > 8 || ground - y > 0.6)
       return "crash";
+    if (!under.sound()) return touch();
+    f.perched = under.roof;
     f.speed = f.climb = f.pitch = f.bank = 0;
   }
   f.x = x;

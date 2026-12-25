@@ -7,6 +7,7 @@
 //   open.height(x, z, feet)       ground or street height, or the footbridge
 //                                 that someone with their feet there is on
 //   open.clear(q, r, drive)       may a disc stand here?
+//   open.roof(x, z, feet)         the top of what stands there, for landing on
 //   open.ray(o, d, reach)         distance to a building, or Infinity
 //   open.shot(o, d, reach)        the same for a bullet, which finds its own way
 //                                 between the goods on a stall
@@ -86,6 +87,8 @@ import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
 import { hideBroken, lift, lower } from "../../render/owned.ts";
+import { EAVE, createRoofs, gap, strike, strikeFittings } from "../roofs.ts";
+import { roofOf } from "./rooftops.ts";
 import type {
   Box,
   Furniture,
@@ -95,6 +98,7 @@ import type {
   Viewpoint,
 } from "../../types/open-world.ts";
 import type { Point, XZ } from "../../types/vehicles.ts";
+import type { Roof } from "../roofs.ts";
 import type { Part, Prop, Yard } from "../../physics/props.ts";
 
 const HASH = 24; // m, building and post buckets
@@ -103,6 +107,7 @@ const bucket = (x: number, z: number) =>
 const SEABED = -8;
 const WADE = -1.15; // lowest ground a person or car may stand on
 const PATIENCE = 20e3; // ms a tile may take to arrive
+const STOREY = 2; // m, lower than any roof
 const CLIMB = { foot: 1.1, drive: 0.62 }; // steepest rise per metre
 
 export const RANGES = Object.freeze({
@@ -382,14 +387,6 @@ export async function createOpenWorld(
     tile.trees = tile.posts = tile.furniture = tile.buckets = null!;
     tile.wiring = undefined;
   }
-  /** Distance from a point to a rotated footprint; 0 inside. */
-  function gap(b: Box, x: number, z: number) {
-    const dx = x - b.x,
-      dz = z - b.z,
-      u = Math.abs(dx * b.cos - dz * b.sin) - b.w / 2,
-      v = Math.abs(dx * b.sin + dz * b.cos) - b.d / 2;
-    return Math.hypot(Math.max(0, u), Math.max(0, v));
-  }
   function solid(
     x: number,
     z: number,
@@ -412,6 +409,19 @@ export async function createOpenWorld(
     });
     return hit;
   }
+  const flatTop = (b: Box) => ({ y: b.y + b.h, flat: !!b.flat, fittings: [] });
+  const inReach =
+    (all: boolean) =>
+    (x: number, z: number, r: number, fn: (b: Box, roof: Roof) => void): void =>
+      spread(x - r, x + r, z - r, z + r, (k) => {
+        for (const b of (solids.get(k) ?? []) as Box[])
+          if (b.r || b.broken) continue;
+          else if (b.style != null) fn(b, roofOf(b));
+          else if (all || b.flat) fn(b, flatTop(b));
+      });
+  // The roofs people walk on, and whatever skids could come down on.
+  const roofs = createRoofs(inReach(false)),
+    tops = createRoofs(inReach(true));
   // Street furniture that breaks: the Yard of physics/props.ts. Its props
   // are the scattered items themselves and last as long as their tile does.
   const drawn = new Map<Tile, T.Group>(); // tile -> the group that draws it
@@ -531,6 +541,12 @@ export async function createOpenWorld(
   }
   // `boot` asks for the tread of a stair rather than the grade through them.
   function height(x: number, z: number, feet?: number, boot = false) {
+    const floor = floorAt(x, z, feet, boot);
+    // Up on a roof, or on the way down past one.
+    if (feet === undefined || feet < floor + STOREY) return floor;
+    return Math.max(floor, roofs.under(x, z, feet, EAVE)?.y ?? floor);
+  }
+  function floorAt(x: number, z: number, feet?: number, boot = false) {
     const on = streets.surfaceAt(x, z, feet),
       tile = streamer.tileAt(x, z);
     if (feet !== undefined) {
@@ -621,6 +637,14 @@ export async function createOpenWorld(
         return false;
     } else if (y !== undefined && footbridgeUnder(tile, x, z, y) !== null) {
       // Up on a footbridge the ground below does not matter.
+    } else if (
+      y !== undefined &&
+      !drive &&
+      y > ground(x, z, tile) + STOREY &&
+      roofs.under(x, z, y, EAVE)
+    ) {
+      // Nor does it up on a roof, where other things are in the way.
+      if (roofs.blocked(x, z, r, y)) return false;
     } else if (on) {
       if (below(on.y)) return false;
       // The sea link has crash barriers and a median of its own.
@@ -692,12 +716,13 @@ export async function createOpenWorld(
       z,
       r,
       (s) =>
-        s.style != null ||
-        (!s.overhead &&
-          !(up && s.deck) &&
-          feet < s.y + s.h &&
-          // Those who keep to the ground have to get back to their chairs.
-          !(s.seat && y === undefined && !drive)),
+        feet < s.y + s.h &&
+        (s.style != null ||
+          (!s.overhead &&
+            !(up && s.deck) &&
+            !(s.hung && feet + 1.9 < s.y) &&
+            // Those who keep to the ground have to get back to their chairs.
+            !(s.seat && y === undefined && !drive))),
     );
   }
 
@@ -728,26 +753,13 @@ export async function createOpenWorld(
         for (const b of (solids.get(k) ?? []) as Box[]) {
           if (b.r || b.broken || (fixed && b.kind) || seen.has(b)) continue;
           seen.add(b);
-          const dx = o.x - b.x,
-            dz = o.z - b.z;
-          let t0 = -Infinity,
-            t1 = Infinity;
-          for (const [p, v, half] of [
-            [dx * b.cos - dz * b.sin, d.x * b.cos - d.z * b.sin, b.w / 2 + pad],
-            [dx * b.sin + dz * b.cos, d.x * b.sin + d.z * b.cos, b.d / 2 + pad],
-            [o.y - b.y - b.h / 2, d.y, b.h / 2 + pad],
-          ]) {
-            if (Math.abs(v) < 1e-9) {
-              if (Math.abs(p) > half) t0 = Infinity;
-              continue;
-            }
-            const a = (-half - p) / v,
-              c = (half - p) / v;
-            t0 = Math.max(t0, Math.min(a, c));
-            t1 = Math.min(t1, Math.max(a, c));
-          }
-          if (t0 <= t1 && t1 > 0 && t0 < best && !through(b))
-            best = Math.max(0, t0);
+          let near = strike(b, o, d, pad);
+          if (b.style != null)
+            near = Math.min(
+              near,
+              strikeFittings(b, roofOf(b), o, d, reach, pad),
+            );
+          if (near < best && !through(b)) best = near;
         }
       },
     );
@@ -976,6 +988,8 @@ export async function createOpenWorld(
     },
     lake,
     clear,
+    /** The highest thing below a pair of skids, or null for the ground. */
+    roof: (x: number, z: number, feet: number) => tops.under(x, z, feet),
     ray,
     shot,
     pumpFire: pumps.fire,

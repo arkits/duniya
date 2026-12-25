@@ -87,7 +87,13 @@ export function createAirplanes(
         f.speed = 0;
         if (f.id !== "helicopter") f.power = 0;
         pose(0);
-        remove = foundations({ ...f, name: "Parked " + f.id }).map(register);
+        remove = foundations({ ...f, name: "Parked " + f.id })
+          // The street under a helicopter on a roof stays clear.
+          .map((box) => {
+            const y = f.perched ? Math.max(box.y, f.y) : box.y;
+            return { ...box, y, h: box.y + box.h - y, hung: f.perched };
+          })
+          .map(register);
       }
       park();
       function show(x: number, z: number) {

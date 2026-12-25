@@ -295,7 +295,8 @@ type Wall = (
   bottom?: number,
   overhead?: boolean,
 ) => void;
-export function airportWalls(s: Site, box: Wall) {
+/** `flat` marks the last box as a roof to land on, whose top is the one drawn. */
+export function airportWalls(s: Site, box: Wall, flat: () => void) {
   if (s.id === "terminal1" || s.id === "terminal2")
     for (const { x, z, u, v, h, dx, dz } of bridges[s.id]) {
       box(
@@ -333,20 +334,27 @@ export function airportWalls(s: Site, box: Wall) {
       for (let i = -5; i < 5; i++) box(i * 10 + 5, 36, 0.6, 0.6, 8);
       break;
     case "terminal2":
-      box(0, 0, 144, 64, 21);
+      box(0, 0, 144, 64, 21.5);
+      flat();
       box(0, 45, 144, 26, 6.8, s.yaw, 5.99);
-      box(0, 52, 148, 44, 22, s.yaw, 19.6);
+      box(0, 52, 148, 44, 21.5, s.yaw, 19.6);
+      flat();
       for (const x of columns) box(x, 43, 1.55, 1.55, 20);
-      for (const p of piers) box(p.x, p.z, p.length, 20, 13, s.yaw + p.yaw);
+      for (const p of piers) {
+        box(p.x, p.z, p.length, 20, 13, s.yaw + p.yaw);
+        flat();
+      }
       break;
     case "baggage":
       box(0, 0, 1.86, 12.2, 1.75);
       break;
     case "hangar":
       box(0, 0, 55, 38, 15);
+      flat();
       break;
     case "parking":
       box(0, 0, 128, 48, 15);
+      flat();
       break;
     case "helicopter":
       box(0, 0.48, 2, 4.9, 2.7);

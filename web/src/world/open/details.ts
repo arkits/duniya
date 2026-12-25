@@ -7,6 +7,7 @@ import { stocktake } from "../../physics/shelves.ts";
 import { windDepth } from "../../render/breeze.ts";
 import { hideBroken } from "../../render/owned.ts";
 import { STYLE, TILE } from "./geo.ts";
+import { hipped, parapetOf, rainSheet, tanksOf } from "./rooftops.ts";
 import { HOME, layOut, RELIEF } from "./facade-relief.ts";
 import { FACADE, shedRoof, shedWall, type createFacades } from "./facades.ts";
 import { bays, shedDoor, wallWash } from "../storefronts.ts";
@@ -660,14 +661,6 @@ const trim: Record<number, number> = {
 // How far off, in metres, a railing or an aerial can still be made out.
 const THIN_RANGE = 60;
 
-/** Whether a building has a tiled roof in place of a terrace. */
-export function hipped(b: Box, tile: Tile) {
-  if (b.style! > STYLE.flats || b.h > 20 || tile.skyline?.crowned.has(b))
-    return false;
-  const t = hash(Math.round(b.x * 10), Math.round(b.z * 10), 77);
-  return t < (b.style === STYLE.heritage ? 0.42 : b.h < 14 ? 0.24 : 0);
-}
-
 const FINISH = { iron: IRON, tiles: TILES, canvas: 0 };
 /** A colour as the paint of the building leaves it, some of it shaded. */
 function washed(colour: number, tint: number, shade = 1) {
@@ -881,7 +874,7 @@ function terrace(
   const { w, d, h, tint } = b,
     side = tint! % 2 ? 1 : -1,
     plaster = washed(0xb3a997, tint!),
-    high = 0.7 + 0.45 * roll(60);
+    high = parapetOf(b);
   for (const s of [-1, 1]) {
     box(0, h + high / 2, s * (d / 2 + 0.02), w + 0.2, high, 0.17, plaster);
     box(s * (w / 2 + 0.02), h + high / 2, 0, 0.17, high, d - 0.1, plaster);
@@ -932,15 +925,14 @@ function terrace(
       0,
       side * 0.7,
     );
-  if (roll(64) < 0.42) {
-    // A sheet on posts keeps the rain off.
-    const long = Math.min(5.4, w * 0.36),
-      deep = Math.min(4, d * 0.3),
-      at = d * 0.24;
+  const sheet = rainSheet(b);
+  if (sheet) {
+    // Keeps the rain off.
+    const { u, long, deep, v: at } = sheet;
     for (const s of [-1, 1])
       for (const t of [-1, 1])
         thin(
-          side * w * 0.22 + s * (long / 2 - 0.15),
+          u + s * (long / 2 - 0.15),
           h + 1.12,
           at + t * (deep / 2 - 0.15),
           0.07,
@@ -949,7 +941,7 @@ function terrace(
           STEEL,
         );
     box(
-      side * w * 0.22,
+      u,
       h + 2.3,
       at,
       long + 0.3,
@@ -1257,17 +1249,18 @@ function building(
     terrace(b, box, thin, drum, roll, !!tile.skyline?.crowned.has(b));
   }
   // Ribbed rooftop water tanks, clear of the stair headroom.
-  const x = style === STYLE.shanty ? 0 : -side * w * 0.22,
-    z = d * 0.22;
+  const [tank, second] = tanksOf(b),
+    x = style === STYLE.shanty ? 0 : tank.u,
+    z = tank.v;
   const base = h + (style === STYLE.shanty ? 0.24 : 0);
   box(x, base + 0.13, z, 1.93, 0.29, 1.93, STONE);
   const colour = roll(5) < 0.8 ? 0x262d32 : 0x285987;
   drum(x, base + 1.01, z, 1.67, 1.53, 1.67, colour, TANK);
   drum(x, base + 1.82, z, 0.85, 0.13, 0.85, colour);
   // Larger houses need another.
-  if (style! <= STYLE.flats && w > 17) {
-    drum(x - side * 2.1, h + 0.75, z, 1.3, 1.2, 1.3, colour, TANK);
-    drum(x - side * 2.1, h + 1.4, z, 0.66, 0.12, 0.66, colour);
+  if (style! <= STYLE.flats && second) {
+    drum(second.u, h + 0.75, z, 1.3, 1.2, 1.3, colour, TANK);
+    drum(second.u, h + 1.4, z, 0.66, 0.12, 0.66, colour);
   }
 }
 

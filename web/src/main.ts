@@ -141,6 +141,7 @@ import {
   fly,
   heading as flightHeading,
   performanceByType,
+  type Airspace,
   stopped,
 } from "./vehicles/flight.ts";
 import {
@@ -280,6 +281,7 @@ import {
   propHeight,
   yard,
   fronts,
+  fortRoofs,
 } from "./world/world.ts";
 import type { StreetCar } from "./types/traffic.ts";
 import type { Arena } from "./types/arenas.ts";
@@ -548,13 +550,29 @@ const open = await track(
 const coast = waterfront(
   sites,
   {
-    height: (x: number, z: number, r: number) =>
+    height: (x: number, z: number, r: number, feet?: number) =>
+      fortRoofs.walked(x, z, feet)?.y ??
       groundHeight(x, z, r) + open.bumps.at(x, z),
     clear: (q: { x: number; z: number; y?: number }, r: number) =>
-      canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
+      fortRoofs.walked(q.x, q.z, q.y)
+        ? !fortRoofs.blocked(q.x, q.z, r, q.y!)
+        : canMove(q, r) && !solidAt(q.x, q.z, r, q.y),
   },
   open,
 );
+// What aircraft fly over, land on and hit.
+const airspace: Airspace = {
+  height: (x, z) => Math.max(coast.height(x, z), coast.plane(x, z) ?? -8),
+  clear: (q, r, drive) =>
+    open.covers(q.x, q.z) ? open.clear(q, r, drive) : coast.clear(q, r),
+  ray: (o, d, reach, pad) =>
+    Math.min(open.ray(o, d, reach, pad), fortRoofs.ray(o, d, reach, pad)),
+  roof(x, z, feet) {
+    const a = open.roof(x, z, feet),
+      b = fortRoofs.under(x, z, feet);
+    return a && b ? (a.y > b.y ? a : b) : (a ?? b);
+  },
+};
 // Set-piece arenas sit far outside the city and bring their own ground.
 stage("Clearing the arenas");
 const arenas = await track(loadArenas());
@@ -1814,7 +1832,7 @@ const chase = createChaseCamera(camera, {
   cars,
   traffic: movers,
   posts,
-  walls: open.ray,
+  walls: airspace.ray,
   walking: { height: 1.445, dist: 3.51 },
 });
 const firstPerson = createFirstPerson(camera);
@@ -1913,8 +1931,9 @@ function leavePlane(plane: Airplane) {
       const point = new V(side * (radius + 1.75), 0, length * along)
         .applyAxisAngle(new V(0, 1, 0), f.yaw)
         .add(plane.root.position);
-      point.y = groundAt(point.x, point.z);
-      if (!clearInCity(point)) continue;
+      point.y = groundAt(point.x, point.z, f.y);
+      // Not over the edge of a roof.
+      if (Math.abs(point.y - f.y) > 1.5 || !clearInCity(point)) continue;
       plane.park();
       pilot = null;
       p.copy(point);
@@ -1928,11 +1947,16 @@ function leavePlane(plane: Airplane) {
       return;
     }
   }
-  alertBanner("Taxi to a clear spot to exit", "failed");
+  alertBanner(
+    f.id === "helicopter"
+      ? "No room to get out here"
+      : "Taxi to a clear spot to exit",
+    "failed",
+  );
 }
 function stepFlight(plane: Airplane, dt: number) {
   const f = plane.f;
-  const result = fly(f, dt, keys, open);
+  const result = fly(f, dt, keys, airspace);
   if (result === "crash") {
     audio.boom([0, 0.7]);
     plane.park(true);
@@ -1944,7 +1968,10 @@ function stepFlight(plane: Airplane, dt: number) {
     alertBanner("Aircraft reset after impact", "failed");
   } else if (result === "turn")
     alertBanner("Map edge · turned back", "escaped");
-  else if (result === "landed") {
+  else if (result === "held") {
+    if (keys.has("KeyX") || keys.has("ArrowUp"))
+      alertBanner("Can't land here", "failed");
+  } else if (result === "landed") {
     alertBanner(
       f.id === "helicopter" ? "Touchdown" : "Touchdown · brake to stop",
       "escaped",
@@ -4756,7 +4783,7 @@ function present(dt: number, now: number, input: { x: number; y: number }) {
   });
   if (pilot) {
     keepInSight(0);
-    flightCamera(camera, pilot.f, yaw, pitch);
+    flightCamera(camera, pilot.f, yaw, pitch, airspace.ray);
   }
   if (firstPerson.on && swim.on && !swim.under) {
     // Keep the eyes out of the wave one is riding.

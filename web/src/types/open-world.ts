@@ -25,6 +25,8 @@ export interface Box extends Point {
   landmark?: boolean;
   overhead?: boolean; // can be walked under
   deck?: boolean; // a flyover, which is no obstacle to those up on it
+  flat?: boolean; // its top is a roof to land and walk on
+  hung?: boolean; // clear of the ground, for those who can pass below
   seat?: boolean; // a chair, which residents may walk up to and sit on
   kind?: string; // of furniture
   broken?: boolean; // furniture that no longer stands
@@ -41,6 +43,7 @@ export interface Pole extends Point {
   overhead?: undefined;
   deck?: undefined;
   seat?: undefined;
+  hung?: undefined;
   kind?: string; // in physics/props.ts
   broken?: boolean;
 }

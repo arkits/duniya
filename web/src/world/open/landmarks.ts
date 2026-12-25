@@ -433,7 +433,7 @@ export function foundations(s: Site): Box[] {
     return boxes;
   }
 
-  airportWalls(s, box);
+  airportWalls(s, box, () => (boxes.at(-1)!.flat = true));
   districtWalls(s.id, (u, v, w, d, top, seat) => {
     box(u, v, w, d, top);
     if (seat) boxes.at(-1)!.seat = true;

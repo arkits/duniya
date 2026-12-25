@@ -295,3 +295,23 @@ test("low street props below the lens do not deflect a portrait or chase shot", 
   assert.equal(camera.position.x, 0);
   assert.equal(camera.position.z, 4.38);
 });
+
+test("on a roof the camera swings out over the block that walls off the street", () => {
+  const camera = cam(),
+    blocks = [[-20, -20, 40, 40]],
+    pull = (y, walls) => {
+      const chase = createChaseCamera(camera, {
+        blocks,
+        walls,
+        ground: () => y,
+      });
+      return chase.update({
+        dt: DT,
+        pos: new Vector3(0, y, 0),
+        pitch: 0.2,
+      }).dist;
+    };
+  assert.ok(pull(30, () => Infinity) > 3);
+  assert.ok(pull(30, () => 1) <= 1, "a stair head is still in the way");
+  assert.ok(pull(0, () => Infinity) < 1);
+});

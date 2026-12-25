@@ -7,6 +7,7 @@ import {
   HOOD,
   REVEAL,
   roofTerrace,
+  terracePlan,
   tiledRoof,
 } from "./fort-fronts.ts";
 import type { FrontName } from "./fort-fronts.ts";
@@ -58,6 +59,7 @@ import * as T from "three";
 import { FADE_GLSL } from "../render/weathering.ts";
 import { patchShader } from "../render/patch-shader.ts";
 import { glowGeometry, glowMaterial, placeGlow } from "../render/lamp-glow.ts";
+import { createFortRoofs } from "./fort-roofs.ts";
 import { avenueLamps, moreLamps, type FortLamp } from "./fort-lamps.ts";
 import type { Post, Prop } from "../physics/props.ts";
 import type { Batch, Face, Wire } from "../types/dressing.ts";
@@ -78,6 +80,10 @@ export const posts: Post[] = [];
 export const yard = createYard(posts);
 /** The Fort's shops, for what is driven into them. */
 export const fronts = createFronts();
+/** Its buildings, for whoever comes down on them. */
+export const fortRoofs = createFortRoofs();
+const TERRACES = [3, 26];
+const terracePlans = TERRACES.map((seed) => terracePlan(seed));
 // One entry per street-facing lot wall, for the signage and clutter layout.
 export const frontage: Lot[] = [];
 // Kerb stones alternate black and yellow; the paint is chipped and faded
@@ -564,7 +570,7 @@ export async function world(
     new T.Float32BufferAttribute(new Float32Array(12).fill(1), 3),
   );
   const columns = [balconies(5), balconies(18), closedBays(7)],
-    terraces = [3, 26].map(roofTerrace),
+    terraces = TERRACES.map(roofTerrace),
     tiles = tiledRoof();
   const LIMEWASH = [0xd2bf9c, 0xc4bba8, 0xcfc8b8, 0xbdae92, 0xbfc2ba, 0xcdb298];
   /** Which plaster a lot has, how high above whole panels it goes, and its roof. */
@@ -660,6 +666,9 @@ export async function world(
     tint: number,
     pitched = false,
   ) {
+    const yaw = pitched ? 0 : ((n % 7) * pi) / 2;
+    if (pitched) fortRoofs.pitched(a, b, 12, top, 2);
+    else fortRoofs.terrace(a, b, top, yaw, terracePlans[n % 2]);
     put(
       pitched ? tiles : terraces[n % 2],
       joinery,
@@ -670,7 +679,7 @@ export async function world(
       1,
       1,
       1,
-      pitched ? 0 : ((n % 7) * pi) / 2,
+      yaw,
     );
   }
   function ground(
@@ -970,7 +979,8 @@ export async function world(
           const single = (k === 0 || k === 3) && l === 3;
           const tower = k >= 2 && l < 2 && i === 1 && j % 2 === 0;
           const imported = place && (corner || single || tower);
-          if (place && corner && k === 0 && l === 0)
+          if (place && corner && k === 0 && l === 0) {
+            fortRoofs.pitched(x - 12, z - 18, 24, 24, 2.4);
             place(
               put,
               "residency",
@@ -982,7 +992,9 @@ export async function world(
               -pi / 2,
               j % 2 ? 0xc6bba8 : 0xd2cabb,
             );
-          if (place && single)
+          }
+          if (place && single) {
+            fortRoofs.pitched(a, b, 12, 17.9, 1);
             place(
               put,
               "chawl",
@@ -995,7 +1007,9 @@ export async function world(
               // Its paint is yellow; the sun has had most of it.
               new T.Color(0.68, 0.65, 0.78),
             );
-          if (place && tower && k === 2 && l === 0)
+          }
+          if (place && tower && k === 2 && l === 0) {
+            fortRoofs.pitched(x + 12, z - 18, 24, 47, 3.7);
             place(
               put,
               "hospital",
@@ -1007,6 +1021,7 @@ export async function world(
               pi / 2,
               0xd6cdbd,
             );
+          }
           const naturalLevels = 1 + Math.floor(rand() * 2.6);
           const heritage = art && i === 0 && k === 3 && l < 3 && j === 0;
           const levels = imported ? 0 : heritage ? 2 : naturalLevels,
@@ -1299,6 +1314,7 @@ export async function world(
   function towerBlock(x: number, z: number, n: number, w: number) {
     const tier = Math.abs(Math.floor(x * 17 + z)) % 4;
     const paint = [0xe6dbca, 0xc5ccce, 0xd4bfb5, 0xfff7e8][tier];
+    fortRoofs.tower(x, z, w, n * 34, tier);
     for (let i = 0; i < n; i++) {
       put(cube, highrise, paint, x, i * 34 + 17, z, w, 34, w);
       if (tier < 2) {

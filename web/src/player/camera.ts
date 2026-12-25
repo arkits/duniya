@@ -2,7 +2,8 @@
 //
 // The boom runs from a focus point (player chest / car roof) back along the
 // yaw/pitch direction. Each frame it is swept against:
-//   - blocks   [x, z, w, d]   building footprints, treated as infinitely tall
+//   - blocks   [x, z, w, d]   building footprints, without a top for whoever is
+//                              on the street; from a roof only `walls` count
 //   - vehicles cars[] + traffic[].root, oriented boxes from rotation.y/userData.half
 //   - posts    [x, z]         poles/trunks; the camera is pushed sideways out of them
 // Every obstacle is inflated by the near-plane radius, so the clip plane never
@@ -47,6 +48,7 @@ const NEAR_R = 0.2; // camera sphere: covers the near-plane corners with margin
 // Vehicles: on-foot focus may be 1.12 m from a taxi's axis (clearOnFoot), only
 // 7 cm off the mirrors, so their inflation must stay below that gap.
 const CAR_R = 0.06;
+const ALOFT = 5; // m, a focus no street reaches
 const POST_R = 0.3; // post radius incl. trunk bend near the ground + camera radius
 // Measured from public/kaali.glb and public/auto.glb.
 const TAXI = { halfW: 1.05, extraL: 1.0, top: 1.7 }; // extraL: beyond userData.half
@@ -174,7 +176,7 @@ export function createChaseCamera(
     let wall = Infinity,
       car = Infinity;
     const r = NEAR_R + rMargin;
-    for (let i = 0; i < blocks.length; i++) {
+    for (let i = 0; o.y < ALOFT && i < blocks.length; i++) {
       const b = blocks[i],
         x = b[0] - r,
         z = b[1] - r;
