@@ -7,7 +7,9 @@ import * as T from "three";
 import { coplanar } from "../coplanar.mjs";
 import { createGateway, height } from "../../src/districts/gateway.ts";
 import { TILE } from "../../src/world/open/geo.ts";
+import { ekta, gate } from "../../src/world/open/ekta-layout.ts";
 import { createKit } from "../../src/world/open/mesh.ts";
+import { createMonuments } from "../../src/world/open/monuments.ts";
 import { scatter } from "../../src/world/open/scatter.ts";
 import { skyline } from "../../src/world/open/skyline.ts";
 import { createStreets } from "../../src/world/open/streets.ts";
@@ -92,6 +94,23 @@ test("the Gateway and the Taj have no surfaces in one plane", async () => {
   });
   assert.ok(total(fights) < 3, worst(fights));
 });
+
+for (const site of [ekta, gate])
+  test(`${site.name} has no surfaces in one plane`, () => {
+    const build = createMonuments(new T.MeshStandardMaterial());
+    for (const fine of [true, false]) {
+      const meshes = finish(
+        build({ landmarks: [site], ox: 0, oz: 0 }, fine),
+      ).filter((mesh) => !mesh.isInstancedMesh);
+      for (const mesh of meshes) mesh.updateMatrixWorld(true);
+      const { fights } = coplanar(meshes, {
+        origin: [site.x, 0, site.z],
+        ground: () => site.y - 4,
+      });
+      // The ends of the crossing, which meet at the seam between the tiles.
+      assert.ok(total(fights) < 1.5, worst(fights));
+    }
+  });
 
 // Between them: construction sites, hoardings, every kind of building and
 // street furniture, boats, junctions, road decks and both ends of the sea link.

@@ -64,24 +64,30 @@ function garden(
   width: number,
   depth: number,
 ) {
-  const { box, ring } = w;
+  const { box, put, ring } = w;
   box(x, 0.36, z, width, 0.72, depth, pink, STONE);
   box(x, 0.74, z, width + 0.2, 0.14, depth + 0.2, cream);
   box(x, 0.86, z, width - 0.4, 0.15, depth - 0.4, 0x52763b);
   for (let i = -1; i <= 1; i++) {
     const u = x + i * width * 0.29;
-    ring(u, 0.86, z, 0.9, 1.18, 0x365936, 1.23, 0, 10);
-    ring(u, 2.04, z, 1.23, 0.85, 0x68813e, 0.52, 0, 10);
+    // A clipped shrub, wider than it is tall.
+    put(
+      new T.IcosahedronGeometry(1, w.fine ? 3 : 1).scale(1.35, 1.05, 1.35),
+      u,
+      1.6,
+      z,
+      0x4a6b34,
+    );
     if (w.fine)
       for (let k = -3; k <= 3; k++)
         ring(
           u + k * 0.44,
           0.9,
           z + depth * 0.34,
-          0.25,
+          0.16,
           0.36,
           k % 2 ? 0xf29223 : 0xd45034,
-          0.31,
+          0.21,
           0,
           6,
         );
@@ -123,37 +129,97 @@ function crossing(w: Workshop, start: number, end: number, origin: number) {
   }
 }
 
+const SIDES = 12;
+/** A tier with a flat wall on each side, or its courses of stone would smear. */
+function tier(
+  { put }: Workshop,
+  y: number,
+  r: number,
+  h: number,
+  top: number,
+  colour: number,
+  finish = STONE,
+) {
+  const g = new T.CylinderGeometry(top, r, h, SIDES).toNonIndexed();
+  g.computeVertexNormals();
+  put(g, 0, y + h / 2, 0, colour, finish);
+}
+/** A gallery: glazing all round, behind stone fins and under a coping. */
+function gallery(
+  w: Workshop,
+  y: number,
+  h: number,
+  r: number,
+  fins: number,
+  eaves: number,
+) {
+  const half = Math.PI / SIDES,
+    out = r * Math.cos(half) + 0.17,
+    pitch = (2 * out * Math.tan(half)) / fins;
+  tier(w, y, r, h, r, dark, GLASS);
+  tier(w, y + h, eaves, 0.8, eaves, cream);
+  for (let i = 0; i < SIDES; i++) {
+    const a = (2 * i + 1) * half,
+      c = Math.cos(a),
+      s = Math.sin(a);
+    for (let k = 0; k < fins; k++) {
+      const u = (k - (fins - 1) / 2) * pitch;
+      w.box(
+        out * s + u * c,
+        y + h / 2,
+        out * c - u * s,
+        0.8,
+        h,
+        2.1,
+        pink,
+        STONE,
+        a,
+      );
+    }
+  }
+}
+
 export function memorial(w: Workshop) {
-  const { box, ring, fine, later } = w;
-  box(0, -4, 2, 132, 8, 136, pink, STONE);
+  const { box, fine, later } = w;
+  // The stone stops under the paving. Two tops at one level flicker.
+  box(0, -4.24, 2, 132, 7.52, 136, pink, STONE);
   box(0, -0.24, 2, 132.2, 0.48, 136.2, cream, PAVING);
   box(0, 0.006, 63, 7, 0.02, 14, red, PAVING);
-  box(0, 0.53, -65.8, 132, 1.06, 0.4, pink);
+  box(0, 0.53, -65.8, 131.2, 1.06, 0.4, pink);
   for (const s of [-1, 1]) {
     box(s * 65.8, 0.53, 2, 0.4, 1.06, 136, pink);
-    box(s * 36.5, 0.53, 69.8, 59, 1.06, 0.4, pink);
+    box(s * 36.3, 0.53, 69.8, 58.6, 1.06, 0.4, pink);
     for (const v of [-44, 49]) garden(w, s * 44, v, 23, 7);
   }
   // The museum rises in receding galleries. Vertical blades frame the
   // shadowed glazing on all four sides of the central drum.
-  box(0, 12, 0, 64, 24, 64, red, STONE);
+  box(0, 9.5, 0, 64, 19, 64, red, STONE);
+  box(0, 19.25, 0, 65, 0.5, 65, cream);
   for (const s of [-1, 1]) {
     box(s * 37, 9, 0, 10, 18, 56, glass, GLASS);
     box(s * 37, 18.2, 0, 11, 0.85, 57, cream);
-    box(s * 20, 8, 36, 21, 16, 8, glass, GLASS);
+    box(s * 20, 8, 36, 20.6, 16, 8, glass, GLASS);
     box(s * 20, 16.35, 36, 22, 1, 9, cream);
     for (let k = -27; k <= 27; k += 3)
       box(s * 42, 9, k, 1.5, 18, 0.86, pink, STONE);
     for (let k = 10; k <= 30; k += 2.5)
       box(s * k, 8, 40, 1, 16, 1.48, pink, STONE);
-    box(s * 9.5, 4, 44, 1, 8, 24, pink, STONE);
-    box(s * 9.5, 8.05, 44, 1.2, 0.24, 24, cream);
+    // The ends of both wings, and the floors behind the glass.
+    for (const k of [33.6, 36.2, 38.8, 41.4])
+      for (const e of [-1, 1])
+        box(s * k, 9, e * 28, 0.86, 18, 1.2, pink, STONE);
+    for (const v of [33.6, 36.1])
+      box(s * 30.3, 8, v, 1.2, 16, 0.86, pink, STONE);
+    for (const y of [6, 12]) box(s * 37, y, 0, 10.3, 0.4, 56.3, dark);
+    for (const y of [5.4, 10.8]) box(s * 20, y, 36, 20.9, 0.4, 8.3, dark);
+    box(s * 9.5, 4, 43.9, 1, 8, 24.2, pink, STONE);
+    box(s * 9.5, 8.05, 43.9, 1.2, 0.24, 24.6, cream);
     box(s * 8, 10, 36, 1, 6, 1, cream, STONE);
   }
   box(0, steps.rise / 2, 36, 18, steps.rise, 8, pink, PAVING);
   box(0, 9.7, 32.12, 15, 5, 0.35, glass, GLASS);
   for (let i = -7; i <= 7; i++) box(i, 9.7, 32.34, 0.09, 5, 0.14, gold);
-  box(0, 13.35, 35, 21, 2.7, 9, red);
+  box(0, 13.35, 35, 20.9, 2.7, 9, red);
   box(0, 14.85, 35, 22, 0.42, 10, cream);
   for (let i = 0; i < steps.count; i++) {
     const d = (steps.foot - steps.top) / steps.count,
@@ -170,41 +236,18 @@ export function memorial(w: Workshop) {
     );
   }
   for (const [y, r, h, top, c] of [
-    [19, 43, 6, 39, pink],
+    [19.2, 43, 5.8, 39, pink],
     [25, 40, 1.3, 40, cream],
-    [26.3, 38, 15, 33, pink],
+    [26.3, 36, 15, 33, pink],
     [41.3, 34, 1, 34, cream],
-    [42.3, 32, 11, 29, red],
+    [42.3, 31, 11, 29, red],
     [53.3, 30, 2.2, 30, cream],
     [55.5, 29, 2.5, 28, red],
   ]) {
-    ring(0, y, 0, r, h, c, top, STONE, 12);
+    tier(w, y, r, h, top, c);
   }
-  later(() => {
-    for (let i = 0; i < 12; i++) {
-      const a = ((i + 0.5) * Math.PI) / 6;
-      for (const [y, r, h, width] of [
-        [33, 35.2, 12, 16],
-        [47, 30.3, 8, 14],
-      ]) {
-        box(r * Math.sin(a), y, r * Math.cos(a), width, h, 1.7, dark, GLASS, a);
-        for (let k = -3; k <= 3; k++) {
-          const x = (k * width) / 7;
-          box(
-            (r + 1) * Math.sin(a) + x * Math.cos(a),
-            y,
-            (r + 1) * Math.cos(a) - x * Math.sin(a),
-            0.74,
-            h + 1,
-            2.1,
-            pink,
-            STONE,
-            a,
-          );
-        }
-      }
-    }
-  });
+  later(() => gallery(w, 26.3, 12.7, 37.3, 8, 39.2));
+  later(() => gallery(w, 42.3, 8.7, 32.2, 7, 34));
   if (fine)
     for (const s of [-1, 1])
       for (let i = 0; i < 4; i++)
@@ -214,11 +257,11 @@ export function memorial(w: Workshop) {
 
 export function lakeGate(w: Workshop) {
   const { box, ring, later } = w;
-  box(0, -3.5, -13, 64, 7, 70, pink, STONE);
+  box(0, -3.71, -13, 64, 6.58, 70, pink, STONE);
   box(0, -0.21, -13, 64.1, 0.42, 70, cream, PAVING);
   box(0, 0.008, -13, 4, 0.02, 70, red, PAVING);
   for (const s of [-1, 1]) {
-    box(s * 19.5, 0.53, -47.8, 25, 1.06, 0.4, pink);
+    box(s * 19.3, 0.53, -47.8, 24.6, 1.06, 0.4, pink);
     box(s * 31.8, 0.53, -13, 0.4, 1.06, 70, pink);
     garden(w, s * 21, -25, 12, 5);
     garden(w, s * 11, 13, 11, 3);
@@ -227,7 +270,7 @@ export function lakeGate(w: Workshop) {
     box(s * 14, 2.34, 0, 7.9, 2.22, 4.85, glass, GLASS);
     for (let k = -4; k <= 4; k++)
       box(s * (14 + k), 2.34, 2.46, 0.12, 2.25, 0.19, gold);
-    box(s * 14, 1.2, 2.64, 8, 0.19, 0.83, cream);
+    box(s * 14, 1.2, 2.64, 8.1, 0.19, 0.83, cream);
     box(s * 14, 3.78, 0, 10, 0.7, 7, pink, STONE);
     box(s * 14, 4.24, 0, 10.6, 0.22, 7.6, red);
     for (const x of [2, 4, 6]) {
@@ -235,7 +278,7 @@ export function lakeGate(w: Workshop) {
       ring(s * x, 0.77, 5, 0.162, 0.12, gold, 0.162, 0, 10);
     }
     box(s * 7.6, 3, 0, 1.8, 6, 3, pink, STONE);
-    for (const y of [0.33, 4.85, 5.27])
+    for (const y of [0.33, 4.84, 5.29])
       box(s * 7.6, y, 0, 2.1, 0.43, 3.46, red);
     for (let i = -2; i <= 2; i++)
       box(s * 7.6 + i * 0.32, 2.57, 1.52, 0.15, 3.98, 0.1, cream);
