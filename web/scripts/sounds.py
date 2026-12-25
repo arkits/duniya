@@ -125,8 +125,17 @@ SHOUTS = {
 }
 # Where the shop's radio cuts into its song, for how long and the join, s.
 RADIO = (2.6, 41.739, 0.12)
-# Starts give way to the engine's own loop, so they fade out slowly.
-STARTS = {"bike-start": [4, 6], "scooter-start": [4, 5]}
+# Starts give way to the engine's own loop, so they fade out slowly. The takes,
+# and how long they are.
+STARTS = {
+    "bike-start": ([4, 6], 2),
+    "scooter-start": ([4, 5], 2),
+    "heli-start": ([2], 4),
+}
+HELICOPTER = {"heli-rotor": 1, "heli-turbine": 4}
+# The stretch of the rotor where the blades slap hardest, from beat to beat: its
+# start, length and join, s.
+CHOP = (3.0, 5.35, 0.07)
 TRAINS = [1, 2, 3]
 # Where the quiet before these is cut, so that they answer at once.
 PROMPT = {"menu-open", "menu-close", "map-open", "map-close"}
@@ -203,12 +212,18 @@ def shot(x, at, down):
     return single(np.tanh(1.8 * x / abs(x).max()), 3 * down, 0.12)
 
 
-def transistor(x):
-    """A song on a small old radio, cut to 16 bars so that it repeats."""
-    start, length, blend = (round(t * RATE) for t in RADIO)
+def stretch(x, *seconds):
+    """Part of a take that repeats: where it starts, its length and the join."""
+    start, length, blend = (round(t * RATE) for t in seconds)
     y = x[start : start + length].copy()
     s = np.linspace(0, np.pi / 2, blend)[:, None]
     y[:blend] = y[:blend] * np.sin(s) + x[start + length :][:blend] * np.cos(s)
+    return y
+
+
+def transistor(x):
+    """A song on a small old radio, cut to 16 bars."""
+    y = stretch(x, *RADIO)
     f = np.fft.rfftfreq(len(y), 1 / RATE)[:, None]
     band = 1 / np.sqrt((1 + (320 / np.maximum(f, 1)) ** 6) * (1 + (f / 3600) ** 6))
     y = np.fft.irfft(np.fft.rfft(y, axis=0) * band, len(y), axis=0)
@@ -461,9 +476,14 @@ def main(takes, *only):
         for i, take in enumerate(kept, 1):
             x = loudspeaker(load(takes / f"{take}.mp3", 1))
             save(f"{name}-{i}", single(x, 4.5), "64k")
-    for name, kept in asked(STARTS):
+    for name, take in asked(HELICOPTER):
+        x = load(takes / f"{name}-{take}.mp3", 1)
+        if name == "heli-rotor":
+            x = np.tanh(0.16 * stretch(x, *CHOP) / x.std())
+        save(name, loop(x, 0.14), "96k")
+    for name, (kept, longest) in asked(STARTS):
         for i, take in enumerate(kept, 1):
-            x = single(load(takes / f"{name}-{take}.mp3", 1), 2, 0.12)
+            x = single(load(takes / f"{name}-{take}.mp3", 1), longest, 0.12)
             save(f"{name}-{i}", fade(x, 0, 0.7), "96k")
     for _, kept in asked({"train": TRAINS}):
         for i, take in enumerate(kept, 1):

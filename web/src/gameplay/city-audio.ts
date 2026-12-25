@@ -60,6 +60,8 @@ export interface Moment {
   pos: Point;
   active: Vehicle | null;
   flight?: Flight;
+  /** The helicopter being flown, or one whose rotor is running down. */
+  heli?: { f: Flight; flown: boolean; place: Place } | null;
   speed: number; // m/s, of the active vehicle
   gas: number; // -1..1
   brake: boolean;
@@ -159,6 +161,30 @@ export function rideMix(v: number, shelter: "shut" | "car" | "open") {
         places: passing,
         placesTop: 20000,
       };
+}
+
+/**
+ * How loud and how fast the rotor and the turbine run. Both follow the power
+ * as it builds up and dies away. In the air the blades keep their speed and
+ * bite harder: in a climb, in a turn and as the helicopter gathers speed.
+ */
+export function heliMix({
+  power,
+  climb,
+  speed,
+  bank,
+}: Pick<Flight, "power" | "climb" | "speed" | "bank">) {
+  const bite = clamp(
+    0.5 * clamp(climb / 14) +
+      0.5 * clamp(Math.abs(speed) / 65) +
+      0.7 * Math.abs(bank),
+  );
+  return {
+    rotor: power ** 1.4 * (0.95 + 0.4 * bite),
+    chop: 0.28 + 0.72 * power + 0.05 * bite,
+    turbine: power ** 1.2 * (0.2 + 0.08 * bite),
+    whine: 0.4 + 0.6 * power + 0.05 * bite,
+  };
 }
 
 /** Is `at` on the road just ahead of `car`? */
@@ -598,12 +624,44 @@ export function cityAudio<S extends Synth>(synth: S) {
   }
   let wind: ReturnType<typeof strand> = null,
     road: ReturnType<typeof strand> = null;
+  // The helicopter.
+  let blades: Strand | null = null,
+    turbine: Strand | null = null,
+    airframe: { filter: BiquadFilterNode; pan: StereoPannerNode } | undefined,
+    flown = false;
+  function helicopter({ heli }: Moment) {
+    const starting = !!heli?.flown && !flown && heli.f.power < 0.3;
+    flown = !!heli?.flown;
+    if (starting) play("heli-start", { gain: 0.5 });
+    if (!heli) {
+      blades?.stop();
+      turbine?.stop();
+      blades = turbine = null;
+      return;
+    }
+    if (!airframe) {
+      airframe = {
+        filter: ctx!.createBiquadFilter(),
+        pan: ctx!.createStereoPanner(),
+      };
+      airframe.filter.type = "lowpass";
+      airframe.filter.connect(airframe.pan).connect(running);
+    }
+    const { filter, pan } = airframe,
+      now = ctx!.currentTime,
+      [side, near] = heli.place,
+      mix = heliMix(heli.f);
+    blades ??= strand("heli-rotor", filter);
+    turbine ??= strand("heli-turbine", filter);
+    blades?.set(near * mix.rotor, mix.chop, 0.12);
+    turbine?.set(near * mix.turbine, mix.whine, 0.12);
+    pan.pan.setTargetAtTime(0.8 * side, now, 0.08);
+    filter.frequency.setTargetAtTime(1500 + 16500 * near, now, 0.1);
+  }
   // Piston firing pulses or the fan and turbine notes, mixed below the
   // slipstream. Use the same pause envelope as the other vehicle loops.
   let aircraftTone:
     | {
-        pulse: OscillatorNode;
-        depth: GainNode;
         bass: OscillatorNode;
         high: OscillatorNode;
         gain: GainNode;
@@ -617,6 +675,7 @@ export function cityAudio<S extends Synth>(synth: S) {
     speed,
     dt,
     flight,
+    heli,
     shop,
   }: Moment) {
     const v = flight ? Math.abs(flight.speed) : active ? Math.abs(speed) : 0,
@@ -630,7 +689,9 @@ export function cityAudio<S extends Synth>(synth: S) {
       mix.places *= 1 - 0.6 * shop.inside;
       mix.placesTop += (1300 - mix.placesTop) * shop.inside;
     }
-    if (flight) {
+    // Little of the street gets through the rotor.
+    if (heli?.flown) mix.places *= 1 - 0.8 * heli.f.power;
+    if (flight && !heli?.flown) {
       if (!aircraftTone) {
         const bass = ctx!.createOscillator(),
           high = ctx!.createOscillator(),
@@ -641,39 +702,17 @@ export function cityAudio<S extends Synth>(synth: S) {
           note.connect(gain);
           note.start();
         }
-        const pulse = ctx!.createOscillator(),
-          depth = ctx!.createGain();
-        depth.gain.value = 0;
-        pulse.connect(depth).connect(gain.gain);
-        pulse.start();
-        aircraftTone = { bass, high, gain, pulse, depth };
+        aircraftTone = { bass, high, gain };
       }
-      const { bass, high, gain, pulse, depth } = aircraftTone;
-      const heli = flight.id === "helicopter";
-      pulse.frequency.setTargetAtTime(26 * flight.power, now, 0.1);
-      depth.gain.setTargetAtTime(heli ? 0.046 * flight.power : 0, now, 0.1);
+      const { bass, high, gain } = aircraftTone;
       const prop = flight.id === "cessna" || flight.id === "turboprop";
-      bass.type = heli || prop ? "triangle" : "sine";
-      const rpm = heli ? flight.power : 0.38 + flight.power * 0.62;
-      bass.frequency.setTargetAtTime(
-        (heli ? 78 : prop ? 95 : 154) * rpm,
-        now,
-        0.18,
-      );
-      high.frequency.setTargetAtTime(
-        (heli ? 390 : prop ? 188 : 689) * rpm,
-        now,
-        0.21,
-      );
-      gain.gain.setTargetAtTime(
-        (heli ? 0.055 : prop ? 0.049 : 0.026) * rpm,
-        now,
-        0.14,
-      );
+      bass.type = prop ? "triangle" : "sine";
+      const rpm = 0.38 + flight.power * 0.62;
+      bass.frequency.setTargetAtTime((prop ? 95 : 154) * rpm, now, 0.18);
+      high.frequency.setTargetAtTime((prop ? 188 : 689) * rpm, now, 0.21);
+      gain.gain.setTargetAtTime((prop ? 0.049 : 0.026) * rpm, now, 0.14);
     } else if (aircraftTone) {
       const { bass, high, gain } = aircraftTone;
-      aircraftTone.depth.gain.setTargetAtTime(0, now, 0.05);
-      aircraftTone.pulse.stop(now + 0.4);
       gain.gain.setTargetAtTime(0, now, 0.05);
       bass.stop(now + 0.4);
       high.stop(now + 0.4);
@@ -973,6 +1012,7 @@ export function cityAudio<S extends Synth>(synth: S) {
       scrape(m);
       footsteps(m);
       ambience(m);
+      helicopter(m);
       shopFloor(m);
       railway(m);
       distance(m);

@@ -4825,6 +4825,17 @@ function followPlayer(pos: T.Vector3) {
         Math.hypot(pos.x - l.at.x, pos.z - l.at.z) < l.sight;
   }
 }
+/** The helicopter in use, or one just left, until its rotor stands still. */
+function helicopterHeard() {
+  const isOne = (a: Airplane | null) => a?.f.id === "helicopter",
+    flown = isOne(pilot),
+    heard = flown
+      ? pilot
+      : open.airplanes.find((a) => isOne(a) && a.f.power > 0);
+  return (
+    heard && { f: heard.f, flown, place: flown ? [0, 1] : earshot(heard.f, 25) }
+  );
+}
 // Engines, horns, footsteps and the sound of the place (gameplay/city-audio.ts).
 function listen(dt: number, input: { y: number }, pos: T.Vector3) {
   const { agents } = updateCrowd;
@@ -4840,6 +4851,7 @@ function listen(dt: number, input: { y: number }, pos: T.Vector3) {
     movers,
     walker: active || pilot ? null : player.root,
     flight: pilot?.f,
+    heli: helicopterHeard(),
     sand: surroundings.sand(pos.x, pos.z),
     around: currentArena
       ? {

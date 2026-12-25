@@ -9,6 +9,7 @@ import { nearestOn, trainMix } from "../../src/gameplay/train-sound.ts";
 import { createSurroundings } from "../../src/world/surroundings.ts";
 import {
   cityAudio,
+  heliMix,
   honking,
   inTheWay,
   rideMix,
@@ -564,4 +565,37 @@ test("the radio plays in a gun store and stops down the road", () =>
     audio.shop("bell", [0, 1]);
     audio.shop("buy", [0, 1]);
     assert.deepEqual(synth, []);
+  }));
+
+test("a helicopter spools up, works harder in the air and winds down", () => {
+  const still = { power: 1, climb: 0, speed: 0, bank: 0 },
+    hover = heliMix(still);
+  assert.equal(heliMix({ ...still, power: 0 }).rotor, 0);
+  assert.equal(heliMix({ ...still, power: 0 }).turbine, 0);
+  assert.ok(heliMix({ ...still, power: 0.4 }).chop < 0.6 * hover.chop);
+  for (const more of [{ climb: 12 }, { speed: 60 }, { bank: 0.5 }])
+    assert.ok(heliMix({ ...still, ...more }).rotor > hover.rotor);
+  assert.equal(heliMix({ ...still, climb: -9 }).rotor, hover.rotor);
+});
+
+test("a helicopter plays its recordings until the rotor stands still", () =>
+  withAudio(async ({ heard, frame }) => {
+    const f = { id: "helicopter", power: 0, climb: 0, speed: 0, bank: 0 };
+    const heli = { f, flown: true, place: [0, 1] };
+    await frame({ flight: f, heli });
+    assert.deepEqual(heard().sort(), [
+      "heli-rotor",
+      "heli-start",
+      "heli-turbine",
+    ]);
+    f.power = 1;
+    await frame({});
+    // Out of it, and back in before it has run down.
+    await frame({ flight: undefined, heli: { ...heli, flown: false } });
+    await frame({ flight: f, heli });
+    assert.deepEqual(heard(), []);
+    await frame({ flight: undefined, heli: null });
+    f.power = 0;
+    await frame({ flight: f, heli });
+    assert.ok(heard().includes("heli-start"));
   }));
