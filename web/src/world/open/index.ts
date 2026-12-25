@@ -87,7 +87,15 @@ import { facadeAtlases } from "../facade-atlas.ts";
 import { cityFront } from "../storefronts.ts";
 import { ownersOf } from "../../physics/props.ts";
 import { hideBroken, lift, lower } from "../../render/owned.ts";
-import { EAVE, createRoofs, gap, strike, strikeFittings } from "../roofs.ts";
+import {
+  EAVE,
+  FOOTHOLD,
+  createRoofs,
+  gap,
+  strike,
+  strikeFittings,
+  topAt,
+} from "../roofs.ts";
 import { roofOf } from "./rooftops.ts";
 import type {
   Box,
@@ -716,7 +724,7 @@ export async function createOpenWorld(
       z,
       r,
       (s) =>
-        feet < s.y + s.h &&
+        feet < (s.profile ? topAt(s, x, z) - FOOTHOLD : s.y + s.h) &&
         (s.style != null ||
           (!s.overhead &&
             !(up && s.deck) &&

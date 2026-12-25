@@ -12,6 +12,8 @@ import type { Point, XZ } from "./vehicles.ts";
 export type OpenWorld = Awaited<ReturnType<typeof createOpenWorld>>;
 export type Streets = ReturnType<typeof createStreets>;
 
+/** Points from one side of a top to the other: across `w`, and below its crown. */
+export type Profile = readonly (readonly [u: number, drop: number])[];
 /** A rotated footprint: a building, a landmark's wall or street furniture. */
 export interface Box extends Point {
   w: number;
@@ -26,6 +28,7 @@ export interface Box extends Point {
   overhead?: boolean; // can be walked under
   deck?: boolean; // a flyover, which is no obstacle to those up on it
   flat?: boolean; // its top is a roof to land and walk on
+  profile?: Profile; // of a pitched or vaulted top
   hung?: boolean; // clear of the ground, for those who can pass below
   seat?: boolean; // a chair, which residents may walk up to and sit on
   kind?: string; // of furniture
@@ -43,6 +46,7 @@ export interface Pole extends Point {
   overhead?: undefined;
   deck?: undefined;
   seat?: undefined;
+  profile?: undefined;
   hung?: undefined;
   kind?: string; // in physics/props.ts
   broken?: boolean;

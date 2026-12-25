@@ -20,6 +20,7 @@ import {
   end,
   portals,
   islands,
+  lanterns,
   lines,
   platformEnd,
   platformStart,
@@ -32,6 +33,8 @@ import {
 } from "./csmt-layout.ts";
 
 const basalt = 0x987154,
+  lead = 0x7e8587,
+  louvre = 0x4a4439,
   dress = 0xe0c299,
   red = 0x914834,
   roof = 0x514844,
@@ -270,8 +273,23 @@ function entrance(w: Workshop) {
   bar([0, 15.58, 9.57], [1.04, 16.18, 9.57], 0.083, iron);
 }
 
+/** The ridge of the hall opens into louvres, under a flat of lead. */
+function lantern(w: Workshop, { u, v, w: wide, d, top }: (typeof lanterns)[0]) {
+  const { box, fine } = w,
+    long = wide - 0.5,
+    deep = d - 0.5;
+  box(u, top - 0.11, v, wide, 0.22, d, lead);
+  box(u, top - 1.02, v, long, 1.65, deep, louvre);
+  if (!fine) return;
+  for (const y of [0.42, 0.62, 0.82, 1.02])
+    box(u, top - y, v, long + 0.16, 0.05, deep + 0.16, cream);
+  for (let i = 0; i <= 8; i++)
+    box(u + long * (i / 8 - 0.5), top - 0.92, v, 0.16, 1.45, deep + 0.2, cream);
+}
+
 function hall(w: Workshop) {
   const { box, later, put } = w;
+  for (const l of lanterns) later(() => lantern(w, l));
   box(0, 6.1, -8, 60, 13.8, 28, basalt, STONE);
   for (const y of [4.02, 8.28, 12.56])
     box(0, y, -8, 60.5, 0.28, 28.59, dress, STONE);

@@ -25,6 +25,8 @@ export interface Top {
 export const EAVE = 0.34;
 const TALL = 1.8; // m, of a person
 const SLACK = 0.05;
+/** How much higher than a walker's feet the next step up a slope may be. */
+export const FOOTHOLD = 0.5;
 
 /** Distance from a point to a rotated footprint; 0 inside. */
 export function gap(b: Box, x: number, z: number) {
@@ -33,6 +35,18 @@ export function gap(b: Box, x: number, z: number) {
     u = Math.abs(dx * b.cos - dz * b.sin) - b.w / 2,
     v = Math.abs(dx * b.sin + dz * b.cos) - b.d / 2;
   return Math.hypot(Math.max(0, u), Math.max(0, v));
+}
+
+/** Height of the top of a box over a point, or over the nearest one on it. */
+export function topAt(b: Box, x: number, z: number) {
+  const top = b.y + b.h;
+  if (!b.profile) return top;
+  const u = (x - b.x) * b.cos - (z - b.z) * b.sin,
+    i = b.profile.findIndex(([v]) => v >= u);
+  if (i <= 0) return top - b.profile.at(i)![1];
+  const [u0, a] = b.profile[i - 1],
+    [u1, c] = b.profile[i];
+  return top - a - ((c - a) * (u - u0)) / (u1 - u0);
 }
 
 /** Distance along a unit ray to a box grown by `pad`, or Infinity. */
@@ -54,6 +68,20 @@ export function strike(b: Box, o: Point, d: Point, pad: number) {
       c = (half - p) / v;
     t0 = Math.max(t0, Math.min(a, c));
     t1 = Math.min(t1, Math.max(a, c));
+  }
+  // Below every slope of its top as well.
+  for (let i = 1; i < (b.profile?.length ?? 0); i++) {
+    const [u0, a] = b.profile![i - 1],
+      [u1, c] = b.profile![i],
+      long = Math.hypot(u1 - u0, c - a),
+      nu = (c - a) / long,
+      ny = (u1 - u0) / long,
+      over =
+        (dx * b.cos - dz * b.sin - u0) * nu + (o.y - b.y - b.h + a) * ny - pad,
+      away = (d.x * b.cos - d.z * b.sin) * nu + d.y * ny;
+    if (away > 1e-9) t1 = Math.min(t1, -over / away);
+    else if (away < -1e-9) t0 = Math.max(t0, -over / away);
+    else if (over > 0) return Infinity;
   }
   return t0 <= t1 && t1 > 0 ? Math.max(0, t0) : Infinity;
 }
@@ -120,15 +148,16 @@ export function createRoofs(visit: Visit) {
     under(x: number, z: number, feet: number, r = 0): Top | null {
       let best: Top | null = null;
       const consider = (b: Box, y: number, flat: boolean) => {
+        // Feet climb a slope that skids only come down on.
         if (
-          y <= feet + SLACK &&
+          y <= feet + (b.profile && r ? FOOTHOLD : SLACK) &&
           y > (best?.y ?? -Infinity) &&
           gap(b, x, z) <= r
         )
           best = { y, flat };
       };
       visit(x, z, r, (b, roof) => {
-        consider(b, roof.y, roof.flat);
+        consider(b, b.profile ? topAt(b, x, z) : roof.y, roof.flat);
         for (const f of roof.fittings) consider(f, f.y + f.h, !!f.flat);
       });
       return best;
@@ -137,7 +166,9 @@ export function createRoofs(visit: Visit) {
       let hit = false;
       visit(x, z, r, (b, roof) => {
         hit ||=
-          (feet < b.y + b.h - SLACK && gap(b, x, z) < r) ||
+          (feet < topAt(b, x, z) - (b.profile ? FOOTHOLD : SLACK) &&
+            feet + TALL > b.y &&
+            gap(b, x, z) < r) ||
           roof.fittings.some(
             (f) =>
               feet < f.y + f.h - SLACK && feet + TALL > f.y && gap(f, x, z) < r,

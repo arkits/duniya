@@ -1,7 +1,7 @@
 // VABB. The two centrelines are the aeroways in the Mumbai OSM extract.
 // Horizontal distances here are already compressed into game metres.
 import { TILE, toGeo } from "./geo.ts";
-import type { Site, Tile } from "../../types/open-world.ts";
+import type { Profile, Site, Tile } from "../../types/open-world.ts";
 
 export const airportLevel = 2.1;
 export const domestic = toGeo(1160, -5820);
@@ -295,8 +295,28 @@ type Wall = (
   bottom?: number,
   overhead?: boolean,
 ) => void;
-/** `flat` marks the last box as a roof to land on, whose top is the one drawn. */
-export function airportWalls(s: Site, box: Wall, flat: () => void) {
+/** Terminal 1's barrel vaults, with the facets they are drawn with. */
+export const vaults = {
+  x: [-3, -2, -1, 0, 1, 2, 3].map((j) => j * 15),
+  y: 11,
+  half: 7.5,
+  rise: 3.15,
+  length: 50,
+  facets: 16,
+};
+const vaulted: Profile = Array.from({ length: vaults.facets + 1 }, (_, i) => {
+  const a = Math.PI * (i / vaults.facets - 0.5);
+  return [vaults.half * Math.sin(a), vaults.rise * (1 - Math.cos(a))];
+});
+/**
+ * `flat` marks the last box as a roof to land on, whose top is the one drawn.
+ * A vault is level enough for skids along its crown.
+ */
+export function airportWalls(
+  s: Site,
+  box: Wall,
+  flat: (profile?: Profile) => void,
+) {
   if (s.id === "terminal1" || s.id === "terminal2")
     for (const { x, z, u, v, h, dx, dz } of bridges[s.id]) {
       box(
@@ -329,8 +349,19 @@ export function airportWalls(s: Site, box: Wall, flat: () => void) {
       break;
     }
     case "terminal1":
-      box(0, 0, 104, 46, 12);
-      box(0, 32, 111, 21, 8.5, s.yaw, 7.6);
+      box(0, 0, 104, 46, 11);
+      box(0, 0, 106, 48, 11.325, s.yaw, 10.675);
+      flat();
+      for (const x of vaults.x) {
+        const { y, half, rise, length } = vaults;
+        box(x, 0, 2 * half, length, y + rise, s.yaw, y);
+        flat(vaulted);
+      }
+      box(0, 32, 111, 21, 8.28, s.yaw, 7.6);
+      flat();
+      // The name stands up from the canopy.
+      box(0, 25.2, 13.1, 0.2, 12.2, s.yaw, 8.2);
+      flat();
       for (let i = -5; i < 5; i++) box(i * 10 + 5, 36, 0.6, 0.6, 8);
       break;
     case "terminal2":

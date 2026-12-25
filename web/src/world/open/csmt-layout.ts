@@ -4,6 +4,7 @@
 import { CELL, CELLS, toWorld } from "./geo.ts";
 import type { Footprint } from "./rail-track.ts";
 import { heightAt, type decodeTile } from "./tile.ts";
+import type { Profile } from "../../types/open-world.ts";
 
 const location = { lat: 18.94137144, lon: 72.83589026 };
 export const csmt = {
@@ -99,15 +100,47 @@ export function csmtFloor(x: number, z: number, margin = 0) {
   );
 }
 
-type Wall = (u: number, v: number, w: number, d: number, h: number) => void;
+type Wall = (
+  u: number,
+  v: number,
+  w: number,
+  d: number,
+  h: number,
+  yaw?: number,
+) => void;
+/** The tiles over the main hall as csmt.ts draws them: ridge, and pitch. */
+const tiles = { v: -8, ridge: 16.78, pitch: 0.245 };
+/** Louvred lanterns along that ridge, one each side of the dome, leaded flat. */
+export const lanterns = [-20, 20].map((u) => ({
+  u,
+  v: tiles.v,
+  w: 18,
+  d: 7.2,
+  top: 17.15,
+}));
 export const portals = [-143, -166, -188, -210, -232, -248].map((u) => ({
   u,
   west: trackAt(0, u) + 4.6,
   east: trackAt(3, u) - 4.6,
 }));
 
-export function terminusWalls(box: Wall, ceiling: Wall) {
-  box(0, -8, 60, 28, 14);
+export function terminusWalls(
+  box: Wall,
+  ceiling: Wall,
+  flat: (profile?: Profile) => void,
+) {
+  // Turned a quarter, so that its width runs across the ridge.
+  const eaves = 14 * Math.tan(tiles.pitch);
+  box(0, tiles.v, 28, 60, tiles.ridge, csmt.yaw + Math.PI / 2);
+  flat([
+    [-14, eaves],
+    [0, 0],
+    [14, eaves],
+  ]);
+  for (const { u, v, w, d, top } of lanterns) {
+    box(u, v, w, d, top);
+    flat();
+  }
   box(0, 7.5, 13, 3, 21);
   box(0, 0, 13, 13, 30);
   for (const side of [-1, 1]) {

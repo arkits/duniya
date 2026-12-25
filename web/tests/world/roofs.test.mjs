@@ -4,7 +4,9 @@ import * as T from "three";
 import { loadMap } from "./load-map.mjs";
 import { fly, flightState } from "../../src/vehicles/flight.ts";
 import { STYLE } from "../../src/world/open/geo.ts";
+import { foundations } from "../../src/world/open/landmarks.ts";
 import { roofOf } from "../../src/world/open/rooftops.ts";
+import { strike, topAt } from "../../src/world/roofs.ts";
 import { TERRACE_LOT, landOn, spots } from "./rooftop-kit.mjs";
 
 const noop = new Proxy(function () {}, {
@@ -146,6 +148,131 @@ test("hangars, the car park and Terminal 2 have roofs to land on", async (t) => 
     assert.ok(f?.perched);
     assert.equal(open.height(x, z, top.y), top.y);
   }
+});
+
+const beside = (b, u, v) => ({
+  x: b.x + u * b.cos + v * b.sin,
+  z: b.z - u * b.sin + v * b.cos,
+});
+
+test("Terminal 1, CSMT and Antilia can be landed on, and walked over as drawn", async (t) => {
+  const scene = new T.Scene(),
+    open = await loadMap(t, scene),
+    ray = new T.Raycaster(),
+    down = new T.Vector3(0, -1, 0);
+  for (const [id, spots] of [
+    // The middle vault, an end one, and the canopy over the kerb.
+    [
+      "terminal1",
+      [
+        [0, 0, 14.15],
+        [45, 12, 14.15],
+        [-30, 34, 8.28],
+      ],
+    ],
+    // The lanterns either side of the dome.
+    [
+      "csmt",
+      [
+        [-20, -8, 17.15],
+        [20, -8, 17.15],
+      ],
+    ],
+    ["antilia", [[-2, -1, 86.9]]],
+  ]) {
+    const { x, z } = open.landmarks.find((s) => s.id === id);
+    await open.prime(x, z);
+    for (let i = 0; i < 400; i++) open.update(x, z, 0, 0, 50);
+    scene.updateMatrixWorld(true);
+    const { tile, handle } = [...open.streamer.held.values()].find((h) =>
+        h.tile?.landmarks?.some((s) => s.id === id),
+      ),
+      s = tile.landmarks.find((l) => l.id === id),
+      frame = { x, z, cos: Math.cos(s.yaw), sin: Math.sin(s.yaw) };
+    for (const [u, v, high] of spots) {
+      const at = beside(frame, u, v);
+      for (const turn of [0, 1, 2, 3]) {
+        const b = { ...at, w: 0, d: 0, yaw: s.yaw + (turn * Math.PI) / 2 },
+          f = landOn({ ...b, cos: 1, sin: 0 }, s.y + high, open);
+        assert.ok(f?.perched, `${id} ${u},${v}`);
+        assert.ok(Math.abs(f.y - s.y - high - 0.085) < 0.01);
+      }
+    }
+    const roofs = foundations(s).filter((b) => b.flat);
+    let same = 0,
+      all = 0;
+    for (const b of roofs)
+      for (let i = -4; i <= 4; i++)
+        for (let j = -4; j <= 4; j++) {
+          const p = beside(b, (i / 8) * (b.w - 0.6), (j / 8) * (b.d - 0.6)),
+            top = b.y + b.h + 40;
+          ray.set(new T.Vector3(p.x, top, p.z), down);
+          const [hit] = ray.intersectObject(handle, true);
+          same += Math.abs(hit.point.y - open.roof(p.x, p.z, top).y) < 0.05;
+          all++;
+        }
+    assert.ok(same > all * 0.9, `${id} ${same} of ${all}`);
+  }
+});
+
+test("a pilot walks up and down the slopes of a roof", async (t) => {
+  const open = await loadMap(t, new T.Scene());
+  for (const [id, from, to, rises] of [
+    ["csmt", [0, -21], [0, -9], 3], // up the tiles to the ridge
+    ["csmt", [10, -20], [10, 4], 3], // and down the far side
+    ["terminal1", [-52, 3], [52, 3], 2.8], // over all seven vaults
+  ]) {
+    const { x, z } = open.landmarks.find((s) => s.id === id);
+    await open.prime(x, z);
+    open.update(x, z);
+    const s = open.streamer.tileAt(x, z).landmarks.find((l) => l.id === id),
+      frame = { x, z, cos: Math.cos(s.yaw), sin: Math.sin(s.yaw) };
+    let y = s.y + 40,
+      low = Infinity,
+      high = -Infinity;
+    const n = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 0.1);
+    for (let i = 0; i <= n; i++) {
+      const p = beside(
+        frame,
+        from[0] + ((to[0] - from[0]) * i) / n,
+        from[1] + ((to[1] - from[1]) * i) / n,
+      );
+      assert.ok(open.clear({ ...p, y }, 0.32), `${id} stuck at ${i} of ${n}`);
+      y = open.height(p.x, p.z, y);
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+    assert.ok(low > s.y + 11, "still up there");
+    assert.ok(high - low > rises);
+  }
+});
+
+test("rays meet a pitched roof where it is, not the box round it", () => {
+  const b = {
+    x: 5,
+    y: 0,
+    z: 0,
+    w: 20,
+    d: 30,
+    h: 10,
+    yaw: 0,
+    cos: 1,
+    sin: 0,
+    profile: [
+      [-10, 5],
+      [0, 0],
+      [10, 5],
+    ],
+  };
+  const down = (x) => strike(b, { x, y: 30, z: 0 }, { x: 0, y: -1, z: 0 }, 0);
+  assert.ok(Math.abs(down(5) - 20) < 1e-9);
+  assert.ok(Math.abs(down(11) - 23) < 1e-9);
+  assert.equal(topAt(b, 11, 0), 7);
+  assert.equal(topAt(b, 40, 0), 5);
+  const level = (y) => strike(b, { x: -20, y, z: 0 }, { x: 1, y: 0, z: 0 }, 0);
+  assert.ok(Math.abs(level(8) - 21) < 1e-9);
+  assert.equal(level(11), Infinity);
+  assert.ok(Math.abs(level(2) - 15) < 1e-9);
 });
 
 test("the Fort's lots stop a helicopter and its tower blocks carry one", async () => {

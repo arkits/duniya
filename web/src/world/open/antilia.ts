@@ -2,8 +2,12 @@
 // occupied floors open at both distances, including under the roof trellis.
 import * as T from "three";
 import { GLASS, LAMP, STONE, type Workshop } from "./heritage.ts";
+import { helideck } from "./landmarks.ts";
 
 const steel = 0x35373c,
+  deck = 0x4c5254,
+  white = 0xe9e6dc,
+  amber = 0xffc36b,
   trim = 0x787778,
   stone = 0xd6c5b8,
   glass = 0x375261,
@@ -248,4 +252,44 @@ export function antilia({ box, put, fine, later }: Workshop) {
     for (const z of [-9, -3, 3, 9])
       box(6.5, 56.96, z, 7.2, 0.1, 0.13, light, LAMP);
   }
+
+  // A helideck covers the grille, marked out and lit round the edge.
+  box(-2, helideck - 0.22, -1, 18.4, 0.44, 21.4, deck);
+  for (const side of [-1, 1]) {
+    box(-2 + side * 1.35, helideck, -1, 0.55, 0.03, 4.6, white);
+    box(-2 + side * 8.75, helideck, -1, 0.22, 0.03, 20.7, white);
+    box(-2, helideck, -1 + side * 10.24, 17.28, 0.03, 0.22, white);
+    if (fine)
+      for (let i = 0; i <= 4; i++) {
+        box(
+          -2 + side * 9.05,
+          helideck,
+          -11 + i * 5,
+          0.16,
+          0.16,
+          0.16,
+          amber,
+          LAMP,
+        );
+        if (i < 4)
+          box(
+            -9.2 + i * 4.8,
+            helideck,
+            -1 + side * 10.55,
+            0.16,
+            0.16,
+            0.16,
+            amber,
+            LAMP,
+          );
+      }
+  }
+  box(-2, helideck, -1, 2.15, 0.03, 0.55, white);
+  put(
+    new T.RingGeometry(5.6, 6, fine ? 48 : 24).rotateX(-Math.PI / 2),
+    -2,
+    helideck + 0.015,
+    -1,
+    white,
+  );
 }

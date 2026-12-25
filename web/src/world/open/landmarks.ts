@@ -58,7 +58,7 @@ import { bedUnder, layNet, onNet, railNet } from "./rail-net.ts";
 import { railAt, onRails, layRails, type Footprint } from "./rail-track.ts";
 import { caveWalls, stationWalls, gradeCourt } from "./precincts.ts";
 import { coverAt, groundAt } from "./tile.ts";
-import type { Box, Site, Tile, Tree } from "../../types/open-world.ts";
+import type { Box, Profile, Site, Tile, Tree } from "../../types/open-world.ts";
 
 function site(
   id: string,
@@ -191,6 +191,7 @@ export function hillHeight(
   return base + foot + (top - foot) * Math.min(1, (a - start) / (end - start));
 }
 
+export const helideck = 86.9; // m up, the top of Antilia
 // Look uphill from just off Gopalrao Deshmukh Marg. Turn the
 // house slightly across the approach to show the depth of the terraces.
 export const antilia = site("antilia", "Antilia", 18.96809, 72.8096, {
@@ -433,7 +434,12 @@ export function foundations(s: Site): Box[] {
     return boxes;
   }
 
-  airportWalls(s, box, () => (boxes.at(-1)!.flat = true));
+  /** Marks the last box as a roof to land and walk on. */
+  function flat(profile?: Profile) {
+    Object.assign(boxes.at(-1)!, { flat: true, profile });
+  }
+
+  airportWalls(s, box, flat);
   districtWalls(s.id, (u, v, w, d, top, seat) => {
     box(u, v, w, d, top);
     if (seat) boxes.at(-1)!.seat = true;
@@ -464,7 +470,7 @@ export function foundations(s: Site): Box[] {
       );
       break;
     case "csmt":
-      terminusWalls(box, ceiling);
+      terminusWalls(box, ceiling, flat);
       break;
     case "kanheri":
       caveWalls(box, ceiling);
@@ -508,7 +514,9 @@ export function foundations(s: Site): Box[] {
       // The tower steps back from the pool deck, then again at the crown.
       box(-2.5, -0.5, 17, 22, 57, s.yaw, 36);
       box(0, -0.5, 22, 23, 61, s.yaw, 57);
-      box(-2, -1, 18, 21, 86.5, s.yaw, 61);
+      flat();
+      box(-2, -1, 18.4, 21.4, helideck, s.yaw, 61);
+      flat();
       break;
     case "planetarium":
       round(0, 0, 14.5, 20);

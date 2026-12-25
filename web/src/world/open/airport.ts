@@ -1,6 +1,6 @@
 // Santacruz and Sahar. Local +Z faces the kerb. The gates open off the back.
 import * as T from "three";
-import { bridges, columns, piers } from "./airport-layout.ts";
+import { bridges, columns, piers, vaults } from "./airport-layout.ts";
 import { props } from "./district-props.ts";
 import { GLASS, LAMP, type Workshop } from "./heritage.ts";
 
@@ -137,30 +137,30 @@ function terminal1(w: Workshop) {
   const { box, ring, put, later } = w;
   hall(w, 104, 46, 11);
   // The low domestic hall has a series of barrel vaults.
-  for (let j = -3; j <= 3; j++)
+  const { y, half, rise, length, facets } = vaults;
+  for (const x of vaults.x)
     later(() => {
-      const x = j * 15;
       const vault = new T.CylinderGeometry(
-        7.5,
-        7.5,
-        50,
-        16,
+        half,
+        half,
+        length,
+        facets,
         1,
         true,
         -Math.PI / 2,
         Math.PI,
       )
         .rotateX(-Math.PI / 2)
-        .scale(1, 0.42, 1);
-      put(vault, x, 11, 0, alloy);
+        .scale(1, rise / half, 1);
+      put(vault, x, y, 0, alloy);
       for (const side of [-1, 1])
         put(
-          new T.CircleGeometry(7.5, 16, 0, Math.PI)
-            .scale(1, 0.42, 1)
+          new T.CircleGeometry(half, facets, 0, Math.PI)
+            .scale(1, rise / half, 1)
             .rotateY(side > 0 ? 0 : Math.PI),
           x,
-          11,
-          side * 25,
+          y,
+          (side * length) / 2,
           blue,
         );
     });
